@@ -55,6 +55,8 @@ type job struct {
 	reviewItems bool
 	// replied tells that the round posted a reply in a review thread or a conversation comment.
 	replied bool
+	// repliedThreads are the first comments of the review threads that the round replied to.
+	repliedThreads []int64
 	// oldHead is the head of the pull request before the first try to push, or "" before that try.
 	oldHead string
 	prompt  string
@@ -79,6 +81,14 @@ type job struct {
 	// takes them.
 	replies []heldReply
 	details []string
+}
+
+// markReplied records a reply to target. The caller holds the lock of the agent of the job.
+func (j *job) markReplied(target replyTarget) {
+	j.replied = true
+	if target.review {
+		j.repliedThreads = append(j.repliedThreads, target.id)
+	}
 }
 
 // outcome is the end of an Implementer session with no error. It is the end reason of the session.
@@ -695,7 +705,7 @@ func (e *Engine) holdReply(ctx context.Context, c caller, repository github.Repo
 		if err != nil {
 			return "", err
 		}
-		c.agent.setReplied()
+		c.agent.setReplied(target)
 		return e.sentOrLater(ctx, id, "Mobius posted the reply.", "Mobius posts the reply later. Do not reply again.")
 	}
 	c.agent.mu.Lock()
@@ -1900,7 +1910,7 @@ func (e *Engine) postReplies(ctx context.Context, a *Agent, repository github.Re
 		if _, err := e.sendReply(ctx, repository, pullRequest, held.target, held.text); err != nil {
 			return err
 		}
-		a.job.replied = true
+		a.job.markReplied(held.target)
 		a.replies = a.replies[1:]
 	}
 	return nil

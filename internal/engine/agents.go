@@ -931,11 +931,11 @@ func (a *Agent) replyText() string {
 	return a.reply.String()
 }
 
-// setReplied marks that the job posted a reply in a review thread or a conversation comment.
-func (a *Agent) setReplied() {
+// setReplied marks that the job posted a reply to target.
+func (a *Agent) setReplied(target replyTarget) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.job.replied = true
+	a.job.markReplied(target)
 }
 
 // hasReplied tells if the job posted a reply in a review thread or a conversation comment.

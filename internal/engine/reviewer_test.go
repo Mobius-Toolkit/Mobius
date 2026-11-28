@@ -849,7 +849,19 @@ func TestAFixRoundWithNoCommitNoReplyAndNoNewReportStopsTheTaskWithNoChange(t *t
 	}
 }
 
-func TestAFixRoundWithAReplyAndNoCommitStartsTheReviewer(t *testing.T) {
+// unchangedStop is the stop notice text of a review that has the head and the issue body of the last review round, with
+// the links of the comments of PR #42.
+func unchangedStop(sha string, comments ...int) string {
+	text := fmt.Sprintf("The head %s and the issue text are the same as at the last review round. Mobius started no review round.\n\nReview threads:", sha)
+	for _, comment := range comments {
+		text += fmt.Sprintf("\n- https://github.com/owner/shop/pull/42#discussion_r%d", comment)
+	}
+	return text
+}
+
+const unchangedNext = "Push a new commit or change the issue body, then Resume."
+
+func TestAFixRoundWithAReplyAndNoCommitOnTheSameHeadAndIssueBodyStartsNoReviewRound(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
 	repliesOnly := "[[prompts]]\nwhen = \"Action: fix\"\nshell = \"true\"\ncall = { tool = \"reply_thread\", arguments = { thread = 2, text = \"This is intended.\" } }\n\n" + commits
@@ -857,10 +869,8 @@ func TestAFixRoundWithAReplyAndNoCommitStartsTheReviewer(t *testing.T) {
 
 	fake.AddLabel(shop, 41, "mobius:ready", "owner")
 
-	reviewers := endedReviewers(t, server, 2)
-	if len(reviewers) != 2 {
-		t.Fatalf("reviewers = %d, want 2", len(reviewers))
-	}
+	testkit.WaitFor(t, func() bool { return taskState(t, server) == "needs_human" })
+	wantStopNotice(t, server, fake, "No change since the last review", unchangedStop(head(t, fake, "mobius/41"), 2), unchangedNext)
 	implementers := endedImplementers(t, server, 2)
 	if implementers[1].EndReason.String != "done" {
 		t.Errorf("implementer 2 end reason = %s, want done", implementers[1].EndReason.String)
@@ -869,9 +879,66 @@ func TestAFixRoundWithAReplyAndNoCommitStartsTheReviewer(t *testing.T) {
 	if len(thread.Comments) < 2 || !strings.Contains(thread.Comments[1].Body, "This is intended.") {
 		t.Errorf("thread comments = %+v", thread.Comments)
 	}
+	waitForPolls(t, fake)
+	if reviewers := roleSessions(t, server, engine.ReviewerRole); len(reviewers) != 1 {
+		t.Errorf("reviewers = %d, want 1", len(reviewers))
+	}
+	if task := liveTask(t, server, 41); task.ReviewRounds != 1 || task.State != "needs_human" {
+		t.Errorf("task = %+v", task)
+	}
+	runs := fake.CheckRuns(shop)
+	if !slices.ContainsFunc(runs, func(run testkit.CheckRun) bool {
+		return run.Name == "Mobius" && run.Conclusion == "failure" && run.Output != nil && run.Output.Title == "No change since the last review"
+	}) {
+		t.Errorf("check runs = %+v", runs)
+	}
 }
 
-func TestAFixRoundWithANewReportAndNoCommitStartsTheReviewer(t *testing.T) {
+func TestAFixRoundThatPushesANewCommitStartsAReviewRound(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, _ := connectTask(t, fake, finding+leadStarts, eachFix+commits, func(cfg *config.Config) { cfg.MaxFixRounds = 2 })
+
+	fake.AddLabel(shop, 41, "mobius:ready", "owner")
+
+	testkit.WaitFor(t, func() bool { return taskState(t, server) == "needs_human" })
+	wantStopNotice(t, server, fake, "Round limit", "The pull request has open items after 2 review rounds.",
+		"Read the open items of PR #42. Resolve the items that need no change. Then Resume, or close the pull request. Resume resets the round count.")
+	if reviewers := roleSessions(t, server, engine.ReviewerRole); len(reviewers) != 2 {
+		t.Errorf("reviewers = %d, want 2", len(reviewers))
+	}
+	if task := liveTask(t, server, 41); task.ReviewRounds != 2 {
+		t.Errorf("task = %+v", task)
+	}
+}
+
+func TestAFixRoundThatChangesTheIssueBodyOnTheSameHeadStartsAReviewRound(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	dataDir := t.TempDir()
+	goFile := filepath.Join(dataDir, "go")
+	repliesOnly := fmt.Sprintf("[[prompts]]\nwhen = \"Action: fix\"\nshell = \"while [ ! -e '%s' ]; do sleep 0.05; done\"\ncall = { tool = \"reply_thread\", arguments = { thread = 2, text = \"This is intended.\" } }\n\n", goFile) + commits
+	server, _ := connectTaskIn(t, fake, dataDir, finding+leadStarts, repliesOnly, noChange)
+	fake.AddLabel(shop, 41, "mobius:ready", "owner")
+	endedReviewers(t, server, 1)
+
+	fake.SetBody(shop, 41, "Plans have a unit.")
+	testkit.WaitFor(t, func() bool {
+		var body string
+		err := server.DB.QueryRow("SELECT body FROM issues WHERE repository = ? AND number = 41", shop).Scan(&body)
+		return err == nil && body == "Plans have a unit."
+	})
+	touch(t, goFile)
+
+	endedReviewers(t, server, 2)
+	testkit.WaitFor(t, func() bool { return taskState(t, server) == "needs_human" })
+	wantStopNotice(t, server, fake, "No change since the last review", unchangedStop(head(t, fake, "mobius/41"), 2, 5), unchangedNext)
+	if task := liveTask(t, server, 41); task.ReviewRounds != 2 || task.ReviewBody.String != "Plans have a unit." {
+		t.Errorf("task = %+v", task)
+	}
+}
+
+func TestAFixRoundWithANewReportAndNoCommitOnTheSameHeadAndIssueBodyStartsNoReviewRound(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
 	reportOnly := "[[prompts]]\nwhen = \"Action: fix\"\nshell = \"true\"\ncall = { tool = \"submit_report\", arguments = { report = \"Updated report text for the fix round.\" } }\n\n" + commits
@@ -879,17 +946,15 @@ func TestAFixRoundWithANewReportAndNoCommitStartsTheReviewer(t *testing.T) {
 
 	fake.AddLabel(shop, 41, "mobius:ready", "owner")
 
-	reviewers := endedReviewers(t, server, 2)
-	if len(reviewers) != 2 {
-		t.Fatalf("reviewers = %d, want 2", len(reviewers))
-	}
+	testkit.WaitFor(t, func() bool { return taskState(t, server) == "needs_human" })
+	wantStopNotice(t, server, fake, "No change since the last review", unchangedStop(head(t, fake, "mobius/41"), 2), unchangedNext)
 	implementers := endedImplementers(t, server, 2)
 	if implementers[1].EndReason.String != "done" {
 		t.Errorf("implementer 2 end reason = %s, want done", implementers[1].EndReason.String)
 	}
 	task := liveTask(t, server, 41)
-	if task.Report != "Updated report text for the fix round." {
-		t.Errorf("task report = %q", task.Report)
+	if task.Report != "Updated report text for the fix round." || task.ReviewRounds != 1 {
+		t.Errorf("task = %+v", task)
 	}
 }
 
@@ -927,7 +992,7 @@ func TestACIFixRoundWithNoCommitAndNoReplyDoesNotStopWithNoChange(t *testing.T) 
 	assertCIStop(t, server, fake, sha)
 }
 
-func TestAFixRoundThatPostedAReplyAndRestartsTheWorkerStartsTheReviewer(t *testing.T) {
+func TestAFixRoundThatPostedAReplyAndRestartsTheWorkerEndsDoneAndStartsNoReviewRoundOnTheSameHead(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
 	repliesAndFails := "[[prompts]]\n" + commitCents + "\n" +
@@ -939,10 +1004,8 @@ func TestAFixRoundThatPostedAReplyAndRestartsTheWorkerStartsTheReviewer(t *testi
 
 	fake.AddLabel(shop, 41, "mobius:ready", "owner")
 
-	reviewers := endedReviewers(t, server, 2)
-	if len(reviewers) != 2 {
-		t.Fatalf("reviewers = %d, want 2", len(reviewers))
-	}
+	testkit.WaitFor(t, func() bool { return taskState(t, server) == "needs_human" })
+	wantStopNotice(t, server, fake, "No change since the last review", unchangedStop(head(t, fake, "mobius/41"), 2), unchangedNext)
 	implementers := endedImplementers(t, server, 3)
 	if implementers[1].EndReason.String != "failed" {
 		t.Errorf("implementer 1 end reason = %s, want failed", implementers[1].EndReason.String)
@@ -953,6 +1016,9 @@ func TestAFixRoundThatPostedAReplyAndRestartsTheWorkerStartsTheReviewer(t *testi
 	thread := fake.ReviewThread(shop, 42, 2)
 	if len(thread.Comments) < 2 || !strings.Contains(thread.Comments[1].Body, "This is intended.") {
 		t.Errorf("thread comments = %+v", thread.Comments)
+	}
+	if reviewers := roleSessions(t, server, engine.ReviewerRole); len(reviewers) != 1 {
+		t.Errorf("reviewers = %d, want 1", len(reviewers))
 	}
 }
 

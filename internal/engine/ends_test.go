@@ -315,7 +315,7 @@ func TestARemovalOfNeedsHumanSendsTheOpenThreadOfTheMobiusAppToAFixRound(t *test
 	// The round gets the new script only in a new Harness process.
 	server.Engine.SetClock(func() time.Time { return time.Now().Add(61 * time.Minute) })
 	thread := fake.AddReviewComment(shop, 42, 0, "mobius-test[bot]", "Store the unit.")
-	testkit.InstallFakeHarness(t, dataDir, "devin", options+"[[prompts]]\nwhen = \"Action: fix\"\ncall = { tool = \"reply_thread\", arguments = { thread = "+itoa(thread)+", text = \"Stored.\" } }\n")
+	testkit.InstallFakeHarness(t, dataDir, "devin", options+"[[prompts]]\nwhen = \"Action: fix\"\nshell = \"echo 'cents per month' > plan.txt && git commit -q -am 'Store the unit'\"\ncall = { tool = \"reply_thread\", arguments = { thread = "+itoa(thread)+", text = \"Stored.\" } }\n")
 	moveToNeedsHuman(t, fake, server)
 
 	fake.RemoveLabel(shop, 41, "mobius:needs-human", "owner")
