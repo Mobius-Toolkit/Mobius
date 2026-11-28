@@ -33,6 +33,8 @@ type reviewJob struct {
 	title       string
 	pullRequest *gh.PullRequest
 	head        string
+	// body is the issue body that the prompt of the round has. It is empty before the prompt is built.
+	body string
 	// parent is the session of the Implementer that pushed the head.
 	parent sql.NullInt64
 }
@@ -62,8 +64,17 @@ func (e *Engine) roundText(task store.Task, afterConflict bool) string {
 }
 
 // review queues the Reviewer of the head that the done Implementer session pushed. A task that is not working, for
-// example after a decline of the Lead during the Implementer session, gets no Reviewer.
+// example after a decline of the Lead during the Implementer session, gets no Reviewer. A fix round with open review
+// items that ends with the head and the issue body of the last review round cannot give a new result, so the task goes
+// to a human instead. Another round has no such stop: a CI fix round needs the CI stop of its own, and a review after a
+// conflict round does not count.
 func (e *Engine) review(ctx context.Context, j *job, p pushed, session int64) error {
+	if j.reviewItems && !j.conflictRound {
+		unchanged, err := e.reviewedBefore(ctx, j, p)
+		if err != nil || unchanged {
+			return err
+		}
+	}
 	queued, err := e.queueTask(ctx, store.QueueTaskParams{QueuedAt: sql.NullString{String: now(), Valid: true}, ID: j.task.ID, FromState: "working"})
 	if err != nil || queued == 0 {
 		return err
@@ -77,6 +88,62 @@ func (e *Engine) review(ctx context.Context, j *job, p pushed, session int64) er
 	}
 	e.runReviewer(reviewJob{task: j.task, title: j.title, pullRequest: p.pullRequest, head: p.head, parent: sql.NullInt64{Int64: session, Valid: true}})
 	return nil
+}
+
+// reviewedBefore tells if the last review round of the task had the head p and the current issue body. In that case it
+// hands the task to a human, with the review threads as links that are unresolved or that the round replied to.
+func (e *Engine) reviewedBefore(ctx context.Context, j *job, p pushed) (bool, error) {
+	task, err := e.queries.GetLiveTask(ctx, store.GetLiveTaskParams{Repository: j.task.Repository, Issue: j.task.Issue})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if task.ReviewHead.String != p.head {
+		return false, nil
+	}
+	repository, err := e.repository(task.Repository)
+	if err != nil {
+		return false, err
+	}
+	issue, err := e.existingIssue(ctx, repository, task.Issue)
+	if err != nil {
+		return false, err
+	}
+	if !task.ReviewBody.Valid || task.ReviewBody.String != issue.GetBody() {
+		return false, nil
+	}
+	reviewThreads, err := repository.ReviewThreads(ctx, int64(p.pullRequest.GetNumber()))
+	if err != nil {
+		return false, err
+	}
+	text := fmt.Sprintf("The head %s and the issue text are the same as at the last review round. Mobius started no review round.", p.head)
+	var links strings.Builder
+	for _, thread := range reviewThreads {
+		if !thread.Resolved || slices.Contains(j.repliedThreads, thread.Comment) {
+			fmt.Fprintf(&links, "\n- %s#discussion_r%d", p.pullRequest.GetHTMLURL(), thread.Comment)
+		}
+	}
+	if links.Len() > 0 {
+		text += "\n\nReview threads:" + links.String()
+	}
+	reason := "the head and the issue text are the same as at the last review round. Mobius started no review round and added mobius:needs-human."
+	handed, err := e.handToHuman(ctx, task, j.title, stopText(task, j.title, reason), "", stopNotice{
+		reason:       "No change since the last review",
+		text:         text,
+		next:         "Push a new commit or change the issue body, then Resume.",
+		checkTitle:   "No change since the last review",
+		checkSummary: "The head and the issue text are the same as at the last review round.",
+		createCheck:  true,
+	})
+	if err != nil {
+		return false, err
+	}
+	if handed {
+		err = e.sendStopNotices(ctx, task.Repository, task.ID)
+	}
+	return true, err
 }
 
 // restartReviewer starts the Reviewer of the queued or working task again after a restart of the server, or after the
@@ -285,6 +352,7 @@ func (e *Engine) reviewRound(ctx context.Context, a *Agent, j *reviewJob, task s
 	if err != nil {
 		return err
 	}
+	j.body = issue.GetBody()
 	report := task.Report
 	if report == "" {
 		report = "The Implementer gave no report."
@@ -485,8 +553,8 @@ func (e *Engine) endReview(ctx context.Context, repository github.Repository, j 
 }
 
 // endRound writes the result of the review round of the task with the links of the open threads into the comment of
-// the round, as an outgoing change. The same transaction counts the round. A review after a conflict round is not
-// counted.
+// the round, as an outgoing change. The same transaction stores the head and the issue body of the round, and counts
+// the round. A review after a conflict round is not counted.
 func (e *Engine) endRound(ctx context.Context, repository github.Repository, j *reviewJob, task store.Task, result string, open []github.ReviewThread) error {
 	var links strings.Builder
 	for _, thread := range open {
@@ -497,6 +565,10 @@ func (e *Engine) endRound(ctx context.Context, repository github.Repository, j *
 	err := e.inTx(ctx, func(q *store.Queries) error {
 		var err error
 		change, err = e.addOutgoingChange(ctx, q, repository.FullName, int64(j.pullRequest.GetNumber()), 0, reviewCommentEditField, strings.TrimRight(body, "\n"))
+		if err != nil {
+			return err
+		}
+		err = q.SetTaskReviewed(ctx, store.SetTaskReviewedParams{ReviewHead: sql.NullString{String: j.head, Valid: true}, ReviewBody: sql.NullString{String: j.body, Valid: true}, ID: task.ID})
 		if err != nil || afterConflictRound(task) {
 			return err
 		}
