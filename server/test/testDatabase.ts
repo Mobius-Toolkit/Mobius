@@ -9,7 +9,7 @@ export class TestDatabaseError extends Schema.TaggedError<TestDatabaseError>()(
 const noTransactionMarker = "-- +goose NO TRANSACTION\n";
 
 // bun:sqlite runs a file with many statements only through `Database.run`.
-const applyMigration = (database: Database, sql: string) =>
+const applyMigration = Effect.fn("testDatabase.applyMigration")((database: Database, sql: string) =>
   Effect.try({
     try: () => {
       if (sql.startsWith(noTransactionMarker)) {
@@ -19,7 +19,8 @@ const applyMigration = (database: Database, sql: string) =>
       }
     },
     catch: (cause) => new TestDatabaseError({ cause }),
-  });
+  }),
+);
 
 export const testDatabase = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;

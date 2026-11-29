@@ -3,7 +3,6 @@ import { BunRuntime } from "@effect/platform-bun";
 import { Config, Console, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
-// Holds a write transaction open for 500 ms after it writes the row "holder".
 const program = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql.withTransaction(
