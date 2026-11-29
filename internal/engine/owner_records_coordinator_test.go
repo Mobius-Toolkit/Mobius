@@ -64,7 +64,8 @@ func TestTheDrainOfTheOwnerAddsOneRecordToTheCoordinatorChatOfEachOrganization(t
 	t.Cleanup(func() { server.Engine.CancelDrain() })
 
 	for range 2 {
-		if status, text := send(t, server, http.MethodPost, "/api/drain", ""); status != http.StatusOK {
+		status, text := send(t, server, http.MethodPost, "/api/drain", "")
+		if status != http.StatusOK || !strings.Contains(text, `"on":true`) {
 			t.Fatalf("POST: status %d: %s", status, text)
 		}
 	}

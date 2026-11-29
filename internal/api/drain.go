@@ -18,12 +18,6 @@ type Drain struct {
 	Waiting int64 `gork:"waiting"`
 }
 
-// DrainEnd tells how a drain ended.
-type DrainEnd struct {
-	// End is drained when no agent and no npm upgrade of Mobius runs, and cancelled when the Owner cancelled the drain
-	End string `gork:"end" validate:"oneof=drained cancelled"`
-}
-
 // Upgrade is the state of the upgrade.
 type Upgrade struct {
 	// Step is idle when no upgrade runs, and else the step of the upgrade: release, download, retry (the wait before the
@@ -40,33 +34,24 @@ type Upgrade struct {
 // GetDrainRequest is the request of GetDrain.
 type GetDrainRequest struct{}
 
-// GetDrainResponse is the response of GetDrain.
-type GetDrainResponse struct {
+// DrainResponse is the response of StartDrain and of GetDrain.
+type DrainResponse struct {
 	Body Envelope[Drain]
 }
 
 // GetDrain returns the state of the drain.
-func (h *handlers) GetDrain(_ context.Context, _ GetDrainRequest) (*GetDrainResponse, error) {
-	return &GetDrainResponse{Body: Envelope[Drain]{Data: drainOf(h.engine.Draining())}}, nil
+func (h *handlers) GetDrain(_ context.Context, _ GetDrainRequest) (*DrainResponse, error) {
+	return &DrainResponse{Body: Envelope[Drain]{Data: drainOf(h.engine.Draining())}}, nil
 }
 
 // StartDrainRequest is the request of StartDrain.
 type StartDrainRequest struct{}
 
-// DrainEndResponse is the response of StartDrain.
-type DrainEndResponse struct {
-	Body Envelope[DrainEnd]
-}
-
-// StartDrain holds each new Worker in the queue, and returns when no agent runs or when the Owner cancels the drain.
-func (h *handlers) StartDrain(ctx context.Context, _ StartDrainRequest) (*DrainEndResponse, error) {
-	// The wait can end after the cancel, and the Record of the cancel must come after this Record.
-	h.engine.AddRecord(ctx, h.engine.TurnOnDrain())
-	end, err := h.engine.WaitForDrain(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return &DrainEndResponse{Body: Envelope[DrainEnd]{Data: DrainEnd{End: string(end)}}}, nil
+// StartDrain holds each new Worker in the queue and returns the state of the drain. It does not wait for the end of
+// the drain.
+func (h *handlers) StartDrain(_ context.Context, _ StartDrainRequest) (*DrainResponse, engine.Record, error) {
+	record := h.engine.TurnOnDrain()
+	return &DrainResponse{Body: Envelope[Drain]{Data: drainOf(h.engine.Draining())}}, record, nil
 }
 
 // CancelDrainRequest is the request of CancelDrain.

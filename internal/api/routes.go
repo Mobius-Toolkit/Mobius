@@ -95,7 +95,7 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	r.Get("/api/harnesses", h.ListHarnesses, loggedIn("harnesses")...)
 	r.Get("/api/ci-stops", h.ListCIStops, loggedIn("ci-stops")...)
 	r.Get("/api/drain", h.GetDrain, loggedIn("upgrade")...)
-	r.Post("/api/drain", h.StartDrain, loggedIn("upgrade")...)
+	ownerAction(e, r.Post, "/api/drain", h.StartDrain, loggedIn("upgrade")...)
 	ownerActionNoBody(e, r.Delete, "/api/drain", h.CancelDrain, loggedIn("upgrade")...)
 	r.Get("/api/upgrade", h.GetUpgrade, loggedIn("upgrade")...)
 	ownerAction(e, r.Post, "/api/upgrade", h.StartUpgrade, append(loggedIn("upgrade"), api.WithErrorResponses(http.StatusConflict))...)
