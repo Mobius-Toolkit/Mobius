@@ -29,7 +29,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('web/bun.lock') }}
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
 
       - uses: golangci/golangci-lint-action@v9
@@ -139,10 +139,11 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('web/bun.lock') }}
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
 
       - run: bun install --frozen-lockfile
+        working-directory: .
 
       - id: playwright
         run: echo "key=playwright-$RUNNER_OS-$ImageOS-$ImageVersion-$(bunx --bun playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"

@@ -11,6 +11,7 @@ To install Mobius, to write the config file and to start the server, read [docs/
 - `make dev-api` starts the Go server. Caution: with no `MOBIUS_CONFIG`, the server uses `~/.mobius`. For development, set `MOBIUS_CONFIG` to a config file with another `data_dir`.
 - `make dev-web` starts the Vite dev server. Vite sends `/api` to the Go server.
 - `make build` builds the UI and then `bin/mobius`.
+- `bun run dev` in `server` starts the Bun server. Set `MOBIUS_DB` to the path of `mobius.db` and `MOBIUS_SOCKET` to the path of a Unix socket.
 
 ## Layout
 
@@ -30,6 +31,8 @@ internal/testkit/fakeagent/  the fake ACP agent that plays a TOML script (the fo
 internal/testkit/fakedf/     the program df of the tests, with the free space of SetFreeSpace
 internal/testkit/testserver/ starts the Mobius server for a test
 api/openapi.json       the generated OpenAPI spec
+server/                the Bun server (Effect, TypeScript): the entry, the Effect HttpApi definitions and the database service. The Go server does not start it yet
+server/test/           the test kit of the Bun server: testDatabase, testServer, the fake GitHub, and the tests
 web/                   the web client (Vite, TypeScript, Tailwind CSS): Foldkit single-page application
 web/src/app/           the Foldkit application: model, messages, update, subscriptions, router, frame and view
 web/src/api/           the generated API client and types

@@ -51,10 +51,12 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('web/bun.lock') }}
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
 
-      - run: bun install --frozen-lockfile && bun run build
+      - run: bun install --frozen-lockfile
+
+      - run: bun run build
         working-directory: web
         env:
           RELEASE: ${{ steps.tag.outputs.tag }}

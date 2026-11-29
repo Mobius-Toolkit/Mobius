@@ -6,13 +6,22 @@ cd "$(dirname "$0")/.."
 golangci-lint run
 go tool lintgork ./...
 
+bun install --frozen-lockfile
+
 (
   cd web
-  bun install --frozen-lockfile
   bun run lint
   bun run format:check
   bun run test
   bun run build
+)
+
+(
+  cd server
+  bun run lint
+  bun run format:check
+  bun run typecheck
+  bun run test
 )
 
 make generate

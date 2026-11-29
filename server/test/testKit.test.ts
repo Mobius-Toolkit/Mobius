@@ -1,0 +1,85 @@
+import { SqliteClient } from "@effect/sql-sqlite-bun";
+import { BunServices } from "@effect/platform-bun";
+import { assert, describe, it, layer } from "@effect/vitest";
+import { Effect, Layer, Path, Schema, Stream } from "effect";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { SqlClient, SqlSchema } from "effect/sql";
+import { HealthResponse } from "../src/api/Api.ts";
+import { FakeGitHub } from "./FakeGitHub.ts";
+import { testDatabase } from "./testDatabase.ts";
+import { TestServer } from "./testServer.ts";
+
+const NotFoundBody = Schema.Struct({ message: Schema.String });
+
+// The layer waits for a real process, so it runs with the real clock.
+layer(TestServer.layer.pipe(Layer.provide(BunServices.layer)), { excludeTestServices: true })(
+  "testServer",
+  (suite) => {
+    suite.effect("the health route answers after testServer starts", () =>
+      Effect.gen(function* () {
+        const server = yield* TestServer;
+        const response = yield* server.client.get("/internal/health");
+        const body = yield* HttpClientResponse.schemaBodyJson(HealthResponse)(response);
+        assert.strictEqual(response.status, 200);
+        assert.deepStrictEqual(body, { data: { ok: true } });
+      }),
+    );
+  },
+);
+
+describe("a write of the Bun process and a second connection", () => {
+  it.effect("a write transaction waits for an open BEGIN IMMEDIATE transaction", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const { file } = yield* testDatabase;
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`CREATE TABLE lock_order (id INTEGER PRIMARY KEY, writer TEXT NOT NULL)`;
+
+        const holder = yield* spawner.spawn(
+          ChildProcess.make("bun", [path.resolve(import.meta.dirname, "holdLock.ts")], {
+            env: { MOBIUS_DB: file },
+            extendEnv: true,
+            stderr: "inherit",
+          }),
+        );
+        yield* holder.stdout.pipe(
+          Stream.decodeText(),
+          Stream.splitLines,
+          Stream.filter((line) => line === "locked"),
+          Stream.take(1),
+          Stream.runDrain,
+        );
+
+        yield* sql.withTransaction(sql`INSERT INTO lock_order (writer) VALUES ('waiter')`);
+
+        const writers = yield* SqlSchema.findAll({
+          Request: Schema.Void,
+          Result: Schema.Struct({ writer: Schema.String }),
+          execute: () => sql`SELECT writer FROM lock_order ORDER BY id`,
+        })();
+        assert.deepStrictEqual(
+          writers.map((row) => row.writer),
+          ["holder", "waiter"],
+        );
+      }).pipe(Effect.provide(SqliteClient.layer({ filename: file })));
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+});
+
+layer(FakeGitHub.layer.pipe(Layer.provideMerge(FetchHttpClient.layer)))("FakeGitHub", (suite) => {
+  suite.effect("answers 404 with the GitHub error body", () =>
+    Effect.gen(function* () {
+      const github = yield* FakeGitHub;
+      const client = yield* HttpClient.HttpClient;
+      const response = yield* client.get(`${github.url}/repos/owner/shop`);
+      const body = yield* HttpClientResponse.schemaBodyJson(NotFoundBody)(response);
+      assert.strictEqual(response.status, 404);
+      assert.deepStrictEqual(body, { message: "Not Found" });
+      assert.deepStrictEqual(github.state.requests, [{ method: "GET", url: "/repos/owner/shop" }]);
+    }),
+  );
+});
