@@ -93,6 +93,35 @@ func TestTheLeadGetsTheMobiusURLAndOnlyTheLeadTools(t *testing.T) {
 	}
 }
 
+func TestTheDescriptionsOfTheLeadToolsTellToPutTheNoteInTheIssueBody(t *testing.T) {
+	t.Parallel()
+	server, _ := connect(t, testkit.NewFakeGitHub(t), "[[prompts]]\nlist_tools = true\n")
+	_, text := leadReply(t, server)
+	var list struct {
+		Tools []struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal([]byte(text), &list); err != nil {
+		t.Fatal(err)
+	}
+	descriptions := map[string]string{}
+	for _, tool := range list.Tools {
+		descriptions[tool.Name] = tool.Description
+	}
+	for name, parts := range map[string][]string{
+		"start_implementer": {"issue body", "edit_issue_body"},
+		"send_message":      {"start_implementer", "issue body"},
+	} {
+		for _, part := range parts {
+			if !strings.Contains(descriptions[name], part) {
+				t.Errorf("description of %s %q does not contain %q", name, descriptions[name], part)
+			}
+		}
+	}
+}
+
 func TestEachRoleGetsOnlyItsOwnTools(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)

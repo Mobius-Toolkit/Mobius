@@ -507,6 +507,8 @@ type Task struct {
 	MergeHeadAt          sql.NullString
 	TotalFixRounds       int64
 	TotalReviewRounds    int64
+	ReviewHead           sql.NullString
+	ReviewBody           sql.NullString
 }
 
 type TaskState struct {
