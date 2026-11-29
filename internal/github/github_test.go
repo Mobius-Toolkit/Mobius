@@ -18,7 +18,7 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
-	gogithub "github.com/google/go-github/v92/github"
+	gogithub "github.com/google/go-github/v93/github"
 )
 
 func start(t *testing.T, fake *testkit.FakeGitHub) (*github.GitHub, *store.Queries) {
