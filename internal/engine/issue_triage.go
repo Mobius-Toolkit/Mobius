@@ -12,7 +12,7 @@ import (
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
-	gh "github.com/google/go-github/v92/github"
+	gh "github.com/google/go-github/v93/github"
 )
 
 // setTriage sets the triage state of the issue number in issues and adds the outgoing change that writes the label
