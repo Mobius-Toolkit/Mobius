@@ -383,14 +383,10 @@ func describe(err error) error {
 	if !errors.As(err, &requestErr) {
 		return err
 	}
-	if requestErr.Data == nil {
+	if len(requestErr.Data) == 0 || string(requestErr.Data) == "null" {
 		return &acpError{err: requestErr, text: requestErr.Message}
 	}
-	data, marshalErr := json.Marshal(requestErr.Data)
-	if marshalErr != nil {
-		return err
-	}
-	return &acpError{err: requestErr, text: fmt.Sprintf("%s %s", requestErr.Message, data)}
+	return &acpError{err: requestErr, text: fmt.Sprintf("%s %s", requestErr.Message, requestErr.Data)}
 }
 
 func (s *Session) open(ctx context.Context, cwd, mcpURL string, more []MCPServer, chrome bool) error {
@@ -399,8 +395,11 @@ func (s *Session) open(ctx context.Context, cwd, mcpURL string, more []MCPServer
 		return err
 	}
 	s.images = initialized.AgentCapabilities.PromptCapabilities.Image
-	steering, _ := initialized.Meta["steering"].(map[string]any)
-	s.steering = steering["supported"] == true
+	var steering struct {
+		Supported bool `json:"supported"`
+	}
+	_ = initialized.Meta.Get("steering", &steering)
+	s.steering = steering.Supported
 	servers := []acp.McpServer{}
 	if mcpURL != "" {
 		servers = append(servers, acp.McpServer{Http: &acp.McpServerHttpInline{
@@ -415,7 +414,11 @@ func (s *Session) open(ctx context.Context, cwd, mcpURL string, more []MCPServer
 	request := acp.NewSessionRequest{Cwd: cwd, McpServers: servers}
 	if chrome {
 		// The adapter gives extraArgs to the SDK, which turns a null value into a flag with no value.
-		request.Meta = map[string]any{"claudeCode": map[string]any{"options": map[string]any{"extraArgs": map[string]any{"chrome": nil}}}}
+		meta, err := acp.NewMeta(map[string]any{"claudeCode": map[string]any{"options": map[string]any{"extraArgs": map[string]any{"chrome": nil}}}})
+		if err != nil {
+			return err
+		}
+		request.Meta = meta
 	}
 	response, err := acp.SendRequest[acp.NewSessionResponse](s.conn, ctx, acp.AgentMethodSessionNew, request)
 	if err != nil {

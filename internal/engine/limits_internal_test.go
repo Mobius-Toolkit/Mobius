@@ -13,7 +13,7 @@ var limitNow = time.Date(2026, 9, 28, 10, 0, 0, 0, time.UTC)
 
 func TestClaudeCodeTakesTheResetTimeOfTheUsageUpdate(t *testing.T) {
 	t.Parallel()
-	limit := &acp.RequestError{Code: -32603, Message: "Internal error", Data: map[string]any{"errorKind": "rate_limit"}}
+	limit := acp.NewRequestError(-32603, "Internal error", map[string]any{"errorKind": "rate_limit"})
 	hint := time.Date(2026, 9, 28, 13, 0, 0, 0, time.UTC)
 
 	if until, ok := detect(config.ClaudeCode, limit, hint, limitNow); !ok || !until.Equal(hint) {
@@ -23,8 +23,8 @@ func TestClaudeCodeTakesTheResetTimeOfTheUsageUpdate(t *testing.T) {
 
 func TestClaudeCodeReadsTheResetTimeInTheText(t *testing.T) {
 	t.Parallel()
-	limit := &acp.RequestError{Code: -32603, Message: "Claude usage limit reached. Your limit resets 3pm.", Data: map[string]any{"errorKind": "rate_limit"}}
-	early := &acp.RequestError{Code: -32603, Message: "Your limit resets 9:30am", Data: map[string]any{"errorKind": "rate_limit"}}
+	limit := acp.NewRequestError(-32603, "Claude usage limit reached. Your limit resets 3pm.", map[string]any{"errorKind": "rate_limit"})
+	early := acp.NewRequestError(-32603, "Your limit resets 9:30am", map[string]any{"errorKind": "rate_limit"})
 
 	if until, ok := detect(config.ClaudeCode, limit, time.Time{}, limitNow); !ok || !until.Equal(time.Date(2026, 9, 28, 15, 0, 0, 0, time.UTC)) {
 		t.Errorf("until = %v, %v", until, ok)
@@ -36,8 +36,8 @@ func TestClaudeCodeReadsTheResetTimeInTheText(t *testing.T) {
 
 func TestClaudeCodeWithNoTimeWaits30MinutesAndAnotherErrorIsNoLimit(t *testing.T) {
 	t.Parallel()
-	limit := &acp.RequestError{Code: -32603, Message: "Rate limit", Data: map[string]any{"errorKind": "rate_limit"}}
-	other := &acp.RequestError{Code: -32603, Message: "Internal error", Data: map[string]any{"errorKind": "overloaded"}}
+	limit := acp.NewRequestError(-32603, "Rate limit", map[string]any{"errorKind": "rate_limit"})
+	other := acp.NewRequestError(-32603, "Internal error", map[string]any{"errorKind": "overloaded"})
 
 	if until, ok := detect(config.ClaudeCode, limit, time.Time{}, limitNow); !ok || !until.Equal(limitNow.Add(30*time.Minute)) {
 		t.Errorf("until = %v, %v", until, ok)
@@ -73,9 +73,9 @@ func TestResetInReadsMinutesAndSeconds(t *testing.T) {
 
 func TestDevinTakesTheRetryTimeAndWaits30MinutesWithNoTime(t *testing.T) {
 	t.Parallel()
-	limit := &acp.RequestError{Code: -32011, Message: "Rate limited", Data: map[string]any{"retryAfterSeconds": 600}}
+	limit := acp.NewRequestError(-32011, "Rate limited", map[string]any{"retryAfterSeconds": 600})
 	noTime := &acp.RequestError{Code: -32011, Message: "Rate limited"}
-	other := &acp.RequestError{Code: -32603, Message: "Internal error", Data: map[string]any{"retryAfterSeconds": 600}}
+	other := acp.NewRequestError(-32603, "Internal error", map[string]any{"retryAfterSeconds": 600})
 
 	if until, ok := detect(config.Devin, limit, time.Time{}, limitNow); !ok || !until.Equal(limitNow.Add(10*time.Minute)) {
 		t.Errorf("until = %v, %v", until, ok)
@@ -122,7 +122,7 @@ func TestDSHHasNoLimitOnAnotherErrorOrAnotherCode(t *testing.T) {
 
 func TestCodexWaits30MinutesOnTheUsageLimitExceededErrorAndTakesNoTimeFromTheMessage(t *testing.T) {
 	t.Parallel()
-	limit := &acp.RequestError{Code: -32603, Message: "You've hit your usage limit. Try again at 3:45 PM.", Data: map[string]any{"codexErrorInfo": "usageLimitExceeded"}}
+	limit := acp.NewRequestError(-32603, "You've hit your usage limit. Try again at 3:45 PM.", map[string]any{"codexErrorInfo": "usageLimitExceeded"})
 
 	if until, ok := detect(config.Codex, limit, limitNow.Add(time.Hour), limitNow); !ok || !until.Equal(limitNow.Add(noTimeWait)) {
 		t.Errorf("until = %v, %v", until, ok)
@@ -132,10 +132,10 @@ func TestCodexWaits30MinutesOnTheUsageLimitExceededErrorAndTakesNoTimeFromTheMes
 func TestCodexHasNoLimitOnAnotherErrorInfoAnotherCodeOrNoData(t *testing.T) {
 	t.Parallel()
 	for _, limit := range []*acp.RequestError{
-		{Code: -32603, Message: "Usage limit", Data: map[string]any{"codexErrorInfo": "serverOverloaded"}},
+		acp.NewRequestError(-32603, "Usage limit", map[string]any{"codexErrorInfo": "serverOverloaded"}),
 		{Code: -32603, Message: "Usage limit exceeded"},
-		{Code: -32011, Message: "Usage limit", Data: map[string]any{"codexErrorInfo": "usageLimitExceeded"}},
-		{Code: -32603, Message: "Usage limit", Data: map[string]any{"errorKind": "rate_limit"}},
+		acp.NewRequestError(-32011, "Usage limit", map[string]any{"codexErrorInfo": "usageLimitExceeded"}),
+		acp.NewRequestError(-32603, "Usage limit", map[string]any{"errorKind": "rate_limit"}),
 	} {
 		if until, ok := detect(config.Codex, limit, time.Time{}, limitNow); ok {
 			t.Errorf("%+v: until = %v", limit, until)
@@ -145,7 +145,7 @@ func TestCodexHasNoLimitOnAnotherErrorInfoAnotherCodeOrNoData(t *testing.T) {
 
 func TestAResetTimeThatJustPassedGivesTheWaitWithNoTimeAndALaterOneMovesToTheNextDay(t *testing.T) {
 	t.Parallel()
-	limit := &acp.RequestError{Code: -32603, Message: "Your limit resets 10am", Data: map[string]any{"errorKind": "rate_limit"}}
+	limit := acp.NewRequestError(-32603, "Your limit resets 10am", map[string]any{"errorKind": "rate_limit"})
 	justPassed := limitNow.Add(30 * time.Second)
 	hoursLater := limitNow.Add(3 * time.Hour)
 
