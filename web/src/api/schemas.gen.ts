@@ -643,11 +643,12 @@ export const GetDrainResponse = S.Struct({
 
 
 /**
- * StartDrain holds each new Worker in the queue, and returns when no agent runs or when the Owner cancels the drain.
+ * StartDrain holds each new Worker in the queue and returns the state of the drain. It does not wait for the end of the drain.
  */
 export const StartDrainResponse = S.Struct({
   "data": S.Struct({
-  "end": S.Literals(['drained', 'cancelled']).annotate({ description: 'End is drained when no agent and no npm upgrade of Mobius runs, and cancelled when the Owner cancelled the drain' })
+  "on": S.Boolean.annotate({ description: 'On is true while the drain holds the new Workers. A completed drain stays on until a cancel or the restart' }),
+  "waiting": S.Number.annotate({ description: 'Waiting is the number of agents and npm upgrades that the drain waits for' })
 }).annotate({ description: 'Data is the payload of the response' })
 }).annotate({ description: 'Envelope is the body of each success response.' })
 

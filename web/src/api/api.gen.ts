@@ -991,25 +991,6 @@ export interface Drain {
 }
 
 /**
- * End is drained when no agent and no npm upgrade of Mobius runs, and cancelled when the Owner cancelled the drain
- */
-export type DrainEndEnd = typeof DrainEndEnd[keyof typeof DrainEndEnd];
-
-
-export const DrainEndEnd = {
-  drained: 'drained',
-  cancelled: 'cancelled',
-} as const;
-
-/**
- * DrainEnd tells how a drain ended.
- */
-export interface DrainEnd {
-  /** End is drained when no agent and no npm upgrade of Mobius runs, and cancelled when the Owner cancelled the drain */
-  end: DrainEndEnd;
-}
-
-/**
  * Envelope is the body of each success response.
  */
 export interface EnvelopeActionBrief {
@@ -1660,14 +1641,6 @@ export interface EnvelopeDevices {
 export interface EnvelopeDrain {
   /** Data is the payload of the response */
   data: Drain;
-}
-
-/**
- * Envelope is the body of each success response.
- */
-export interface EnvelopeDrainEnd {
-  /** Data is the payload of the response */
-  data: DrainEnd;
 }
 
 /**
@@ -4616,7 +4589,7 @@ export const getDrain = async ( ): Promise<getDrainResponse> => {
 
 
 export type startDrainResponse200 = {
-  data: EnvelopeDrainEnd
+  data: EnvelopeDrain
   status: 200
 }
 
@@ -4658,7 +4631,7 @@ export const getStartDrainUrl = () => {
 }
 
 /**
- * StartDrain holds each new Worker in the queue, and returns when no agent runs or when the Owner cancels the drain.
+ * StartDrain holds each new Worker in the queue and returns the state of the drain. It does not wait for the end of the drain.
  */
 export const startDrain = async ( ): Promise<startDrainResponse> => {
 

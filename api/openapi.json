@@ -1437,14 +1437,14 @@
         ]
       },
       "post": {
-        "description": "StartDrain holds each new Worker in the queue, and returns when no agent runs or when the Owner cancels the drain.",
+        "description": "StartDrain holds each new Worker in the queue and returns the state of the drain. It does not wait for the end of the drain.",
         "operationId": "StartDrain",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_DrainEnd"
+                  "$ref": "#/components/schemas/Envelope_Drain"
                 }
               }
             },
@@ -9001,24 +9001,6 @@
         ],
         "description": "Drain is the state of the drain before an upgrade."
       },
-      "DrainEnd": {
-        "type": "object",
-        "title": "DrainEnd",
-        "properties": {
-          "end": {
-            "type": "string",
-            "description": "End is drained when no agent and no npm upgrade of Mobius runs, and cancelled when the Owner cancelled the drain",
-            "enum": [
-              "drained",
-              "cancelled"
-            ]
-          }
-        },
-        "required": [
-          "end"
-        ],
-        "description": "DrainEnd tells how a drain ended."
-      },
       "Envelope_ActionBrief": {
         "type": "object",
         "title": "Envelope_ActionBrief",
@@ -9461,20 +9443,6 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/Drain",
-            "description": "Data is the payload of the response"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "description": "Envelope is the body of each success response."
-      },
-      "Envelope_DrainEnd": {
-        "type": "object",
-        "title": "Envelope_DrainEnd",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/DrainEnd",
             "description": "Data is the payload of the response"
           }
         },

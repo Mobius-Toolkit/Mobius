@@ -18,12 +18,6 @@ type Drain struct {
 	Waiting int64 `gork:"waiting"`
 }
 
-// DrainEnd tells how a drain ended.
-type DrainEnd struct {
-	// End is drained when no agent and no npm upgrade of Mobius runs, and cancelled when the Owner cancelled the drain
-	End string `gork:"end" validate:"oneof=drained cancelled"`
-}
-
 // Upgrade is the state of the upgrade.
 type Upgrade struct {
 	// Step is idle when no upgrade runs, and else the step of the upgrade: release, download, retry (the wait before the
@@ -40,40 +34,32 @@ type Upgrade struct {
 // GetDrainRequest is the request of GetDrain.
 type GetDrainRequest struct{}
 
-// GetDrainResponse is the response of GetDrain.
-type GetDrainResponse struct {
+// DrainResponse is the response of StartDrain and of GetDrain.
+type DrainResponse struct {
 	Body Envelope[Drain]
 }
 
 // GetDrain returns the state of the drain.
-func (h *handlers) GetDrain(_ context.Context, _ GetDrainRequest) (*GetDrainResponse, error) {
-	return &GetDrainResponse{Body: Envelope[Drain]{Data: drainOf(h.engine.Draining())}}, nil
+func (h *handlers) GetDrain(_ context.Context, _ GetDrainRequest) (*DrainResponse, error) {
+	return &DrainResponse{Body: Envelope[Drain]{Data: drainOf(h.engine.Draining())}}, nil
 }
 
 // StartDrainRequest is the request of StartDrain.
 type StartDrainRequest struct{}
 
-// DrainEndResponse is the response of StartDrain.
-type DrainEndResponse struct {
-	Body Envelope[DrainEnd]
-}
-
-// StartDrain holds each new Worker in the queue, and returns when no agent runs or when the Owner cancels the drain.
-func (h *handlers) StartDrain(ctx context.Context, _ StartDrainRequest) (*DrainEndResponse, error) {
-	end, err := h.engine.Drain(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return &DrainEndResponse{Body: Envelope[DrainEnd]{Data: DrainEnd{End: string(end)}}}, nil
+// StartDrain holds each new Worker in the queue and returns the state of the drain. It does not wait for the end of
+// the drain.
+func (h *handlers) StartDrain(_ context.Context, _ StartDrainRequest) (*DrainResponse, engine.Record, error) {
+	record := h.engine.TurnOnDrain()
+	return &DrainResponse{Body: Envelope[Drain]{Data: drainOf(h.engine.Draining())}}, record, nil
 }
 
 // CancelDrainRequest is the request of CancelDrain.
 type CancelDrainRequest struct{}
 
 // CancelDrain ends the drain, so the held Workers start. It does nothing while the upgrade replaces the program.
-func (h *handlers) CancelDrain(_ context.Context, _ CancelDrainRequest) error {
-	h.engine.CancelDrain()
-	return nil
+func (h *handlers) CancelDrain(_ context.Context, _ CancelDrainRequest) (engine.Record, error) {
+	return h.engine.CancelDrain(), nil
 }
 
 // StartUpgradeRequest is the request of StartUpgrade.
@@ -87,15 +73,15 @@ type UpgradeResponse struct {
 // StartUpgrade starts the upgrade in the background and returns its state. The upgrade reads the newest release,
 // downloads it, drains the agents, and restarts Mobius with the new release. It tries again after an error that can
 // pass, until it is done or the Owner cancels it.
-func (h *handlers) StartUpgrade(_ context.Context, _ StartUpgradeRequest) (*UpgradeResponse, error) {
-	state, err := h.engine.Upgrade()
+func (h *handlers) StartUpgrade(_ context.Context, _ StartUpgradeRequest) (*UpgradeResponse, engine.Record, error) {
+	state, record, err := h.engine.Upgrade()
 	if engine.Refused(err) {
-		return nil, api.NewHTTPError(http.StatusConflict, err.Error())
+		return nil, engine.Record{}, api.NewHTTPError(http.StatusConflict, err.Error())
 	}
 	if err != nil {
-		return nil, err
+		return nil, engine.Record{}, err
 	}
-	return &UpgradeResponse{Body: Envelope[Upgrade]{Data: upgradeOf(state)}}, nil
+	return &UpgradeResponse{Body: Envelope[Upgrade]{Data: upgradeOf(state)}}, record, nil
 }
 
 // CancelUpgradeRequest is the request of CancelUpgrade.
@@ -103,9 +89,8 @@ type CancelUpgradeRequest struct{}
 
 // CancelUpgrade ends the upgrade and the drain. It does nothing while the upgrade replaces the program. With no upgrade,
 // it ends only the drain.
-func (h *handlers) CancelUpgrade(_ context.Context, _ CancelUpgradeRequest) error {
-	h.engine.CancelUpgrade()
-	return nil
+func (h *handlers) CancelUpgrade(_ context.Context, _ CancelUpgradeRequest) (engine.Record, error) {
+	return h.engine.CancelUpgrade(), nil
 }
 
 // GetUpgradeRequest is the request of GetUpgrade.

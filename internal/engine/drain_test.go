@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -57,24 +58,22 @@ func drainEvents(t *testing.T, server *testserver.Server) <-chan drainState {
 // startDrain starts the drain through the API, and gives the end of the drain when it comes.
 func startDrain(t *testing.T, server *testserver.Server) <-chan string {
 	t.Helper()
+	response, err := server.Client.Post(server.URL+"/api/drain", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("start: status %d", response.StatusCode)
+	}
 	ends := make(chan string, 1)
 	go func() {
-		response, err := server.Client.Post(server.URL+"/api/drain", "application/json", nil)
+		end, err := server.Engine.WaitForDrain(context.Background())
 		if err != nil {
 			ends <- err.Error()
 			return
 		}
-		defer func() { _ = response.Body.Close() }()
-		var body struct {
-			Data struct {
-				End string `json:"end"`
-			} `json:"data"`
-		}
-		if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
-			ends <- err.Error()
-			return
-		}
-		ends <- body.Data.End
+		ends <- string(end)
 	}()
 	return ends
 }
@@ -404,7 +403,7 @@ func TestASessionCountsInTheDrainAgainBeforeItSendsThePromptAfterThePause(t *tes
 	}
 	testkit.WaitForValue(t, func() (pause, bool) { return devinPause(t, server) })
 
-	if err := server.Engine.Resume(t.Context(), "devin"); err != nil {
+	if _, err := server.Engine.Resume(t.Context(), "devin"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -429,7 +428,7 @@ func TestASessionSendsThePromptAfterThePauseWhenTheSealIsAborted(t *testing.T) {
 	server.Engine.AbortDrain()
 	testkit.WaitForValue(t, func() (pause, bool) { return devinPause(t, server) })
 
-	if err := server.Engine.Resume(t.Context(), "devin"); err != nil {
+	if _, err := server.Engine.Resume(t.Context(), "devin"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -449,7 +448,7 @@ func TestASessionSendsThePromptWhenThePauseEndsInASealedDrainAndTheSealIsAborted
 		t.Fatalf("seal = %s", got)
 	}
 	testkit.WaitForValue(t, func() (pause, bool) { return devinPause(t, server) })
-	if err := server.Engine.Resume(t.Context(), "devin"); err != nil {
+	if _, err := server.Engine.Resume(t.Context(), "devin"); err != nil {
 		t.Fatal(err)
 	}
 	waitForPolls(t, fake)
@@ -483,7 +482,7 @@ func TestASessionDoesNotSendThePromptAfterThePauseWhenTheDrainIsSealed(t *testin
 	}
 	testkit.WaitForValue(t, func() (pause, bool) { return devinPause(t, server) })
 
-	if err := server.Engine.Resume(t.Context(), "devin"); err != nil {
+	if _, err := server.Engine.Resume(t.Context(), "devin"); err != nil {
 		t.Fatal(err)
 	}
 
