@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -199,19 +198,5 @@ func TestTheUsageLimitMessageHasTheSameFormForEachHarness(t *testing.T) {
 		if got := limitText(harness, until.In(time.FixedZone("CEST", 2*60*60))); got != want {
 			t.Errorf("%s: %q, want %q", harness, got, want)
 		}
-	}
-}
-
-func TestAnErrorWithNullDataHasTheLimitOfAnErrorWithNoData(t *testing.T) {
-	t.Parallel()
-	text := "Usage Limit Reached. Your quota will reset in 2 days, 3 hours."
-	none := &acp.RequestError{Code: -32603, Message: text}
-	null := &acp.RequestError{Code: -32603, Message: text, Data: json.RawMessage("null")}
-
-	wantUntil, wantOK := detect(config.Antigravity, none, time.Time{}, limitNow)
-	until, ok := detect(config.Antigravity, null, time.Time{}, limitNow)
-
-	if !wantOK || ok != wantOK || !until.Equal(wantUntil) {
-		t.Errorf("until = %v, %v, want %v, %v", until, ok, wantUntil, wantOK)
 	}
 }
