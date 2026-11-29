@@ -7,7 +7,7 @@ import {
   setRecurringTaskPaused,
 } from "@/api/api.gen";
 import { answer, request } from "@/lib/effects";
-import { showNotice } from "@/lib/notice";
+import { showNotice, showRecord } from "@/lib/notice";
 import { Message } from "./message";
 
 const panelOf = (instance: string) => document.getElementById(`${instance}-panel-recurring`);
@@ -50,7 +50,7 @@ export const SetPaused = Command.define("SetPaused", {
         if (res.status !== 200) {
           return failed(res.data.error);
         }
-        showNotice(`${paused ? "Paused" : "Resumed"} the recurring task`);
+        showRecord(res.data.record);
         return Message.PausedChanged({ task: res.data.data });
       }),
       Effect.catchTag("RequestFailed", (error) => Effect.succeed(failed(error.message))),
@@ -63,10 +63,7 @@ export const DeleteTask = Command.define("DeleteTask", {
   messages: [Message.TaskDeleted, Message.LoginRequired, Message.DeleteFailed],
   execute: ({ owner, name, number, id }) =>
     answer(() => deleteRecurringTask(owner, name, number, id), {
-      done: () => {
-        showNotice("Deleted the recurring task");
-        return Message.TaskDeleted({ id });
-      },
+      done: () => Message.TaskDeleted({ id }),
       login: Message.LoginRequired,
       failed: (error) => {
         showNotice(`The recurring task did not delete: ${error}`);
@@ -119,6 +116,7 @@ export const RunTask = Command.define("RunTask", {
         if (res.status !== 200) {
           return refused(`The recurring task did not run: ${res.data.error}`);
         }
+        showRecord(res.data.record);
         return Message.RunStarted({ task: res.data.data });
       }),
       Effect.catchTag("RequestFailed", (error) =>

@@ -88,7 +88,7 @@ func TestWithoutAMergeLevelEachDeploymentNeedGivesATodoAndTheOwnerGetsNoApproval
 		t.Errorf("approvals = %d, merge calls = %d, draft = %v", approvals(fake), fake.MergeCalls(), draft(fake))
 	}
 
-	if status, body := dismissItem(t, server, second.ID); status != http.StatusNoContent {
+	if status, body := dismissItem(t, server, second.ID); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -207,7 +207,7 @@ func TestWithAMergeLevelDismissOfTheLastOptionalTodoMergesThePullRequest(t *test
 		t.Errorf("todo = %+v, merge calls = %d, approvals = %d, draft = %v", todo, fake.MergeCalls(), approvals(fake), draft(fake))
 	}
 
-	if status, body := dismissItem(t, server, todo.ID); status != http.StatusNoContent {
+	if status, body := dismissItem(t, server, todo.ID); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -311,7 +311,7 @@ func optionalTodoOfAMandatoryNeed(t *testing.T, fake *testkit.FakeGitHub, dismis
 	sendChat(t, server, leadChat, "Approve #41")
 	todo := waitForItem(t, server, "todo")
 	if dismissFirst {
-		if status, body := dismissItem(t, server, todo.ID); status != http.StatusNoContent {
+		if status, body := dismissItem(t, server, todo.ID); status != http.StatusOK {
 			t.Fatalf("status = %d: %s", status, body)
 		}
 	}
@@ -407,7 +407,7 @@ func TestTheOwnerDismissesAnOptionalTodoAndTheTodoRowKeepsTheTimeOfTheDismissal(
 		t.Fatalf("todo = %+v", todo.Todo)
 	}
 
-	if status, body := dismissItem(t, server, todo.ID); status != http.StatusNoContent {
+	if status, body := dismissItem(t, server, todo.ID); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -476,7 +476,7 @@ func TestTheOwnerDismissesAnOptionalTodoOfAnEndedTask(t *testing.T) {
 	testkit.WaitFor(t, func() bool { return taskState(t, server) == "" })
 	todo := waitForItem(t, server, "todo")
 
-	if status, body := dismissItem(t, server, todo.ID); status != http.StatusNoContent {
+	if status, body := dismissItem(t, server, todo.ID); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -496,7 +496,7 @@ func TestTheOwnerDismissesAnItemOfAnotherKindWithTheRecordOfTheTitle(t *testing.
 	ready := waitForItem(t, server, "ready for review")
 	waitForItem(t, server, "todo")
 
-	if status, body := dismissItem(t, server, ready.ID); status != http.StatusNoContent {
+	if status, body := dismissItem(t, server, ready.ID); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -727,7 +727,7 @@ func TestWithNoMergeLevelDismissOfTheLastOptionalTodoMakesThePullRequestReady(t 
 		t.Fatal("the pull request is ready for review with an open optional todo")
 	}
 
-	if status, body := dismissItem(t, server, todo.ID); status != http.StatusNoContent {
+	if status, body := dismissItem(t, server, todo.ID); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -779,7 +779,7 @@ func TestACompletionRefusesAWorkstreamWithAnOpenTodoUntilTheOwnerCompletesIt(t *
 	if status, body := doneTodo(t, server, todo.ID, "Set in prod."); status != http.StatusOK {
 		t.Fatalf("done status = %d: %s", status, body)
 	}
-	if status, body := complete(t, server, 12); status != http.StatusNoContent {
+	if status, body := complete(t, server, 12); status != http.StatusOK {
 		t.Fatalf("complete status = %d: %s", status, body)
 	}
 	if state, reason := fake.State(shop, 12); state != "closed" || reason != "completed" {
@@ -812,7 +812,7 @@ func TestTheOwnerDismissesAnOptionalTodoPublishesAWorkstreamsChange(t *testing.T
 	waitForPolls(t, fake)
 	events := liveEvents(t, server, "workstreams")
 
-	if status, body := dismissItem(t, server, todo.ID); status != http.StatusNoContent {
+	if status, body := dismissItem(t, server, todo.ID); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 

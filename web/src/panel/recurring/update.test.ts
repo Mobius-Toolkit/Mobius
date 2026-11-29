@@ -138,7 +138,7 @@ describe("the subpage", () => {
 });
 
 describe("the run", () => {
-  it("waits, shows the task that the answer gives, and tells that the Lead got the event", () => {
+  it("waits and shows the task that the answer gives", () => {
     const ran = task({ runs: [{ time: "2026-09-28T08:00:00Z", result: "manual", reason: "" }] });
     story(
       update,
@@ -153,8 +153,7 @@ describe("the run", () => {
         expect(m.running).toEqual([]);
         expect(m.tasks).toEqual(Option.some([ran, second]));
       }),
-      StoryCommand.expectExact(ShowNotice({ text: "The Lead got the event." })),
-      StoryCommand.resolve(ShowNotice, Message.CompletedShowNotice()),
+      StoryCommand.expectNone(),
     );
   });
 

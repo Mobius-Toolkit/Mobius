@@ -45,7 +45,9 @@ test("the Coordinator chat shows a row for each missing Workstream, Create adds 
   await routeChatMessages(page);
   await page.route("**/api/inbox/301/dismiss", (route) => {
     current = [missingSkillsItem];
-    return route.fulfill({ status: 204 });
+    return route.fulfill({
+      json: { record: 'You dismissed "Maintenance Workstream is missing".' },
+    });
   });
 
   await page.goto("/chat");
@@ -76,7 +78,7 @@ test("the Coordinator chat shows a row for each missing Workstream, Create adds 
   await maintenance.getByRole("button", { name: "Dismiss" }).click();
   await dismissed;
 
-  await expect(page.getByText("Dismissed: Maintenance Workstream is missing")).toBeVisible();
+  await expect(page.getByText('You dismissed "Maintenance Workstream is missing".')).toBeVisible();
   await reconnect(page, context);
   await expect(maintenance).toHaveCount(0);
   await expect(skills).toHaveCount(1);
@@ -96,7 +98,9 @@ test("the row of an organization with no issue repository shows None and no Crea
     (url) => url.pathname === "/api/checkup/issue-repository",
     (route) => {
       saved = true;
-      return route.fulfill({ json: { data: { organization: "owner", repository: "owner/shed" } } });
+      return route.fulfill({
+        json: { data: { organization: "owner", repository: "owner/shed" }, record: "" },
+      });
     },
   );
 

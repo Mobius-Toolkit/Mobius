@@ -9,7 +9,6 @@ import {
   stopIssue,
 } from "@/api/api.gen";
 import { answer, request } from "@/lib/effects";
-import { showNotice } from "@/lib/notice";
 import { Message } from "./message";
 import { TaskLine } from "./model";
 
@@ -121,13 +120,6 @@ const run = {
   stop: stopIssue,
 };
 
-const doneText = {
-  start: (reference: string) => `Started ${reference}`,
-  "start-blocked": (reference: string) => `${reference} starts when unblocked`,
-  resume: (reference: string) => `Resumed ${reference}`,
-  stop: (reference: string) => `Stopped ${reference}`,
-};
-
 export const ChangeIssue = Command.define("ChangeIssue", {
   args: {
     key: Schema.String,
@@ -135,15 +127,11 @@ export const ChangeIssue = Command.define("ChangeIssue", {
     owner: Schema.String,
     name: Schema.String,
     number: Schema.Number,
-    reference: Schema.String,
   },
   messages: [Message.ChangedIssue, Message.ChangeFailed],
-  execute: ({ key, action, owner, name, number, reference }) =>
+  execute: ({ key, action, owner, name, number }) =>
     answer(() => run[action](owner, name, number), {
-      done: () => {
-        showNotice(doneText[action](reference));
-        return Message.ChangedIssue({ key });
-      },
+      done: () => Message.ChangedIssue({ key }),
       failed: (error) => Message.ChangeFailed({ key, error }),
     }),
 });

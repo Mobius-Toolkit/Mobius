@@ -552,7 +552,7 @@ func TestDismissKeepsTheWaitingMessageAndTheNextTryDeliversIt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if status, body := send(t, server, http.MethodPost, "/api/inbox/"+itoa(item.ID)+"/dismiss", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/inbox/"+itoa(item.ID)+"/dismiss", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 

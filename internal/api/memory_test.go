@@ -120,7 +120,7 @@ func TestTheMemoryRouteGivesTheVersionsNewestFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := listMemory(t, server, shop)[0].ID
-	if reply := call(t, server.Client, http.MethodPut, memoryFileURL(server, shop, "shared"), `{"text": "Run make fmt.\nRun make check.\n", "base_version": `+strconv.FormatInt(base, 10)+`}`, nil); reply.StatusCode != http.StatusNoContent {
+	if reply := call(t, server.Client, http.MethodPut, memoryFileURL(server, shop, "shared"), `{"text": "Run make fmt.\nRun make check.\n", "base_version": `+strconv.FormatInt(base, 10)+`}`, nil); reply.StatusCode != http.StatusOK {
 		t.Fatalf("save: status %d", reply.StatusCode)
 	}
 
@@ -234,7 +234,7 @@ func TestTheSaveRouteOfARoleFileChangesOnlyThatFile(t *testing.T) {
 	saveMemoryFile(t, server, "implementer", "Old.\n")
 	implementer := listMemoryPage(t, server, shop, "implementer", 0).Versions[0]
 
-	if reply := call(t, server.Client, http.MethodPut, memoryFileURL(server, shop, "implementer"), `{"text": "New.\n", "base_version": `+strconv.FormatInt(implementer.ID, 10)+`}`, nil); reply.StatusCode != http.StatusNoContent {
+	if reply := call(t, server.Client, http.MethodPut, memoryFileURL(server, shop, "implementer"), `{"text": "New.\n", "base_version": `+strconv.FormatInt(implementer.ID, 10)+`}`, nil); reply.StatusCode != http.StatusOK {
 		t.Fatalf("save: status %d", reply.StatusCode)
 	}
 
@@ -278,7 +278,7 @@ func TestTheSaveRouteRefusesATextOfMoreThan200LinesAndTellsTheLimit(t *testing.T
 	if long.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(failure.Error, "201 lines") || !strings.Contains(failure.Error, "maximum is 200") {
 		t.Errorf("long text: status %d, error %q", long.StatusCode, failure.Error)
 	}
-	if limit.StatusCode != http.StatusNoContent {
+	if limit.StatusCode != http.StatusOK {
 		t.Errorf("200 lines: status %d", limit.StatusCode)
 	}
 	if versions := listMemory(t, server, shop); len(versions) != 1 || strings.Count(versions[0].Text, "\n") != 200 {
@@ -305,7 +305,7 @@ func TestTheRevertRouteUndoesOnlyTheChangeOfTheVersionAndKeepsTheLaterChanges(t 
 
 	reply := revertMemory(t, server, versions[1])
 
-	if reply.StatusCode != http.StatusNoContent {
+	if reply.StatusCode != http.StatusOK {
 		t.Fatalf("revert: status %d", reply.StatusCode)
 	}
 	got := listMemory(t, server, shop)
@@ -326,7 +326,7 @@ func TestTheRevertRouteOfTheFirstVersionSavesAnEmptyTextWhenNothingElseChanged(t
 	reply := revertMemory(t, server, first)
 
 	got := listMemory(t, server, shop)
-	if reply.StatusCode != http.StatusNoContent || len(got) != 2 || got[0].Author != "owner" || got[0].Text != "" {
+	if reply.StatusCode != http.StatusOK || len(got) != 2 || got[0].Author != "owner" || got[0].Text != "" {
 		t.Errorf("status %d, versions = %q", reply.StatusCode, texts(got))
 	}
 }
@@ -338,7 +338,7 @@ func TestTheRevertRouteOfAVersionThatRemovedLinesPutsTheLinesBackAtTheirPlace(t 
 
 	reply := revertMemory(t, server, versions[1])
 
-	if reply.StatusCode != http.StatusNoContent {
+	if reply.StatusCode != http.StatusOK {
 		t.Fatalf("revert: status %d", reply.StatusCode)
 	}
 	if got := currentMemory(t, server); got != "One.\nTwo.\nThree.\nFour.\n" {

@@ -1504,8 +1504,8 @@ test("Start of a task with a blocker sends the start request, and the row shows 
       response.request().method() === "POST",
   );
   await start.click();
-  expect((await request).status()).toBe(204);
-  await expect(page.getByText("#71 starts when unblocked")).toBeVisible();
+  expect((await request).status()).toBe(200);
+  await expect(page.getByRole("status").filter({ hasText: "You started #71." })).toBeVisible();
   await expect(row.getByText("start waits", { exact: true })).toBeVisible();
   await expect(row.getByText("blocked by #70")).toBeVisible();
   await expect(start).toHaveCount(0);
@@ -1608,7 +1608,7 @@ test("the Tasks tab shows owner/name#N and the Start button for a task of anothe
   const requests: string[] = [];
   await page.route("**/api/repositories/*/*/issues/*/start", async (route) => {
     requests.push(new URL(route.request().url()).pathname);
-    await route.fulfill({ status: 204 });
+    await route.fulfill({ json: { record: "" } });
   });
   await page.goto("/workstreams/plants/garden/19");
   await page.getByRole("tab", { name: "Tasks" }).filter({ visible: true }).click();
@@ -1703,7 +1703,7 @@ test("Stop sends the stop request for its issue, and a 409 answer shows its erro
         json: { error: "The Owner must authorize the Mobius App." },
       });
     } else {
-      await route.fulfill({ status: 204 });
+      await route.fulfill({ json: { record: "" } });
     }
   });
   await page.goto("/workstreams/plants/garden/19");
@@ -1995,7 +1995,7 @@ test("the Autopilot trigger shows a level that the server gives after the select
     });
     return response.status;
   });
-  expect(status).toBe(204);
+  expect(status).toBe(200);
   await expect(level("Off")).toBeVisible();
 });
 
@@ -2063,7 +2063,7 @@ for (const [device, size] of [
         });
         return response.status;
       });
-      expect(status).toBe(204);
+      expect(status).toBe(200);
     }
   });
 }
@@ -2384,7 +2384,7 @@ test("the close of a Workstream does not leave the page that the user opened", a
   await page.locator(`nav a[href="${second}"]`).filter({ visible: true }).click();
   await expect(page).toHaveURL(second);
   const answered = page.waitForResponse("**/api/workstreams/owner/shop/12/complete");
-  await held?.fulfill({ status: 204 });
+  await held?.fulfill({ json: { record: "" } });
   await answered;
   await expect(page).toHaveURL(second);
   await expect(page.getByRole("main").getByLabel("Message to the Lead")).toBeVisible();
@@ -2412,7 +2412,7 @@ test("the close of a Workstream in the Details tab does not leave the page that 
   await page.locator(`nav a[href="${second}"]`).filter({ visible: true }).click();
   await expect(page).toHaveURL(second);
   const answered = page.waitForResponse("**/api/workstreams/owner/shop/12/close");
-  await held?.fulfill({ status: 204 });
+  await held?.fulfill({ json: { record: "" } });
   await answered;
   await expect(page).toHaveURL(second);
 });

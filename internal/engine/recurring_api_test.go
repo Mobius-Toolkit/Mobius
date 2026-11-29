@@ -111,7 +111,7 @@ func TestAResumeAndADeleteThroughTheAPIGiveALeadEventEach(t *testing.T) {
 		t.Fatalf("resume status = %d: %s", status, text)
 	}
 	status, text = send(t, server, http.MethodDelete, tasksPath+"/"+itoa(task.ID), "")
-	if status != http.StatusNoContent || text != "" {
+	if status != http.StatusOK || text != `{"record":"You deleted the recurring task `+itoa(task.ID)+`."}` {
 		t.Fatalf("delete status = %d: %s", status, text)
 	}
 

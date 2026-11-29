@@ -554,7 +554,10 @@ test("the Tools page upgrades an outdated package and shows the new version and 
   const upgraded = { ...outdated, version: "0.2.1-rc.5", outdated: false };
   await page.route(
     (url) => url.pathname === "/api/checkup/tools/upgrade",
-    (route) => route.fulfill({ json: { data: [upgraded] } }),
+    (route) =>
+      route.fulfill({
+        json: { data: [upgraded], record: "You upgraded dsh to 0.2.1-rc.5." },
+      }),
   );
   await routeCheckup(page, [outdated], { owner: healthy, plants: healthy });
 
@@ -568,7 +571,7 @@ test("the Tools page upgrades an outdated package and shows the new version and 
 
   await expect(dialog.getByText("Installed: 0.2.1-rc.5")).toBeVisible();
   await expect(page.locator("main").getByText("0.2.1-rc.5", { exact: true })).toBeVisible();
-  await expect(page.getByText("Upgraded dsh to 0.2.1-rc.5")).toBeVisible();
+  await expect(page.getByText("You upgraded dsh to 0.2.1-rc.5.")).toBeVisible();
 });
 
 test("a failed upgrade shows the npm error and keeps the old version", async ({ page }) => {
@@ -627,7 +630,12 @@ test("the Tools page turns the Auto-upgrade of a package on and off and shows th
     (route) => {
       const body = JSON.parse(route.request().postData() ?? "{}") as { on: boolean };
       sent.push(body.on);
-      return route.fulfill({ json: { data: [{ ...outdated, autoUpgrade: body.on }] } });
+      return route.fulfill({
+        json: {
+          data: [{ ...outdated, autoUpgrade: body.on }],
+          record: `You turned Auto-upgrade of dsh ${body.on ? "on" : "off"}.`,
+        },
+      });
     },
   );
   await routeCheckup(page, [outdated], { owner: healthy, plants: healthy });
@@ -640,12 +648,12 @@ test("the Tools page turns the Auto-upgrade of a package on and off and shows th
 
   await auto.click();
 
-  await expect(page.getByText("Auto-upgrade of dsh on")).toBeVisible();
+  await expect(page.getByText("You turned Auto-upgrade of dsh on.")).toBeVisible();
   await expect(auto).toBeChecked();
 
   await auto.click();
 
-  await expect(page.getByText("Auto-upgrade of dsh off")).toBeVisible();
+  await expect(page.getByText("You turned Auto-upgrade of dsh off.")).toBeVisible();
   await expect(auto).not.toBeChecked();
   expect(sent).toEqual([true, false]);
 });

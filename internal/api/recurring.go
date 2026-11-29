@@ -111,23 +111,18 @@ type SetRecurringTaskPausedRequest struct {
 	}
 }
 
-// SetRecurringTaskPausedResponse is the response of SetRecurringTaskPaused.
-type SetRecurringTaskPausedResponse struct {
-	Body Envelope[RecurringTask]
-}
-
 // SetRecurringTaskPaused pauses or resumes a recurring task and gives the Lead the quiet event recurring_change. A
 // task that already has the state stays as it is and gives no event. A resume gives no event for the times of the
 // pause. It returns 404 for an id that is not a task of the Workstream.
-func (h *handlers) SetRecurringTaskPaused(ctx context.Context, req SetRecurringTaskPausedRequest) (*SetRecurringTaskPausedResponse, engine.Record, error) {
+func (h *handlers) SetRecurringTaskPaused(ctx context.Context, req SetRecurringTaskPausedRequest) (RecurringTask, engine.Record, error) {
 	task, record, err := h.engine.OwnerSetRecurringTaskPaused(ctx, req.Path.Owner+"/"+req.Path.Name, req.Path.Number, req.Path.ID, req.Body.Paused)
 	if errors.Is(err, engine.ErrNoRecurringTask) {
-		return nil, engine.Record{}, api.NewHTTPError(http.StatusNotFound, "The Workstream has no such recurring task.")
+		return RecurringTask{}, engine.Record{}, api.NewHTTPError(http.StatusNotFound, "The Workstream has no such recurring task.")
 	}
 	if err != nil {
-		return nil, engine.Record{}, err
+		return RecurringTask{}, engine.Record{}, err
 	}
-	return &SetRecurringTaskPausedResponse{Body: Envelope[RecurringTask]{Data: recurringTaskOf(task)}}, record, nil
+	return recurringTaskOf(task), record, nil
 }
 
 // DeleteRecurringTaskRequest is the request of DeleteRecurringTask.
@@ -168,25 +163,20 @@ type RunRecurringTaskRequest struct {
 	}
 }
 
-// RunRecurringTaskResponse is the response of RunRecurringTask.
-type RunRecurringTaskResponse struct {
-	Body Envelope[RecurringTask]
-}
-
 // RunRecurringTask gives the Lead the event of a recurring task now, as a scheduled time does, and tells the Lead that
 // the Owner started the run by hand. It works also for a paused task, which stays paused, and it does not change the
 // next scheduled time. It returns 404 for an id that is not a task of the Workstream, and 409 when the earlier event
 // of the task is not delivered yet.
-func (h *handlers) RunRecurringTask(ctx context.Context, req RunRecurringTaskRequest) (*RunRecurringTaskResponse, engine.Record, error) {
+func (h *handlers) RunRecurringTask(ctx context.Context, req RunRecurringTaskRequest) (RecurringTask, engine.Record, error) {
 	task, record, err := h.engine.OwnerRunRecurringTask(ctx, req.Path.Owner+"/"+req.Path.Name, req.Path.Number, req.Path.ID)
 	if errors.Is(err, engine.ErrNoRecurringTask) {
-		return nil, engine.Record{}, api.NewHTTPError(http.StatusNotFound, "The Workstream has no such recurring task.")
+		return RecurringTask{}, engine.Record{}, api.NewHTTPError(http.StatusNotFound, "The Workstream has no such recurring task.")
 	}
 	if errors.Is(err, engine.ErrRecurringEventPending) {
-		return nil, engine.Record{}, api.NewHTTPError(http.StatusConflict, "The earlier event of this recurring task is not delivered yet.")
+		return RecurringTask{}, engine.Record{}, api.NewHTTPError(http.StatusConflict, "The earlier event of this recurring task is not delivered yet.")
 	}
 	if err != nil {
-		return nil, engine.Record{}, err
+		return RecurringTask{}, engine.Record{}, err
 	}
-	return &RunRecurringTaskResponse{Body: Envelope[RecurringTask]{Data: recurringTaskOf(task)}}, record, nil
+	return recurringTaskOf(task), record, nil
 }

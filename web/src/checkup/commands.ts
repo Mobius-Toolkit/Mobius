@@ -9,7 +9,7 @@ import {
   upgradeCheckupTool,
 } from "@/api/api.gen";
 import { answer, request } from "@/lib/effects";
-import { showNotice } from "@/lib/notice";
+import { showRecord } from "@/lib/notice";
 import { Message } from "./message";
 import { FixButton, ToolCheck } from "./schemas";
 
@@ -63,7 +63,7 @@ export const UpgradeTool = Command.define("UpgradeTool", {
         if (res.status !== 200) {
           return Message.UpgradeFailed({ error: res.data.error });
         }
-        showNotice(`Upgraded ${tool.name} to ${tool.newest}`);
+        showRecord(res.data.record);
         return Message.ToolsUpgraded({ tools: res.data.data });
       }),
       Effect.catchTag("RequestFailed", (error) =>
@@ -84,7 +84,7 @@ export const SetAutoUpgrade = Command.define("SetAutoUpgrade", {
         if (res.status !== 200) {
           return Message.UpgradeFailed({ error: res.data.error });
         }
-        showNotice(`Auto-upgrade of ${tool.name} ${on ? "on" : "off"}`);
+        showRecord(res.data.record);
         return Message.ToolsUpgraded({ tools: res.data.data });
       }),
       Effect.catchTag("RequestFailed", (error) =>

@@ -120,7 +120,7 @@ func TestDeleteRecurringTaskDeletesTheTaskAndItsRuns(t *testing.T) {
 
 	rec := recurringRequest(t, mux, http.MethodDelete, recurringPath+"/1", "")
 
-	if rec.Code != http.StatusNoContent {
+	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
 	}
 	var tasks, runs int
@@ -135,7 +135,7 @@ func TestDeleteRecurringTaskDeletesTheTaskAndItsRuns(t *testing.T) {
 func TestAnUnknownRecurringTaskGivesNotFoundForPutAndDelete(t *testing.T) {
 	mux, db := testMux(t)
 	addRecurringRows(t, db)
-	if rec := recurringRequest(t, mux, http.MethodDelete, recurringPath+"/2", ""); rec.Code != http.StatusNoContent {
+	if rec := recurringRequest(t, mux, http.MethodDelete, recurringPath+"/2", ""); rec.Code != http.StatusOK {
 		t.Fatalf("DELETE known id: status = %d: %s", rec.Code, rec.Body)
 	}
 

@@ -26,7 +26,8 @@ import { clearDraft, restoreDraft, sentInboxItems, sentSelections } from "@/comp
 import { StoreFailed, request, store } from "@/lib/effects";
 import { restoreInboxItem, hideInboxItem } from "@/lib/inbox";
 import { pushUrl } from "@/lib/navigation";
-import { issueRef, showNotice } from "@/lib/notice";
+import type { Recorded } from "@/lib/harness";
+import { showRecord } from "@/lib/notice";
 import { listQueued, postQueued, removeQueued } from "@/lib/outbox";
 import { Message } from "./message";
 import { draftInboxItem } from "./model";
@@ -56,7 +57,7 @@ function withLogin<A extends Outcome>(
   );
 }
 
-const showNoticeOf = (text: string) => Effect.sync(() => showNotice(text));
+const showRecordOf = (record: string) => Effect.sync(() => showRecord(record));
 
 function pageFailed(sent: string | null, error: string) {
   return { message: Message.PageFailed({ error, sent: sent ?? undefined }) };
@@ -337,6 +338,15 @@ const refusalOf = (res: { status: number; data: { error: string } }): Refusal =>
   status: res.status,
 });
 
+// A 200 shows its Record as the notice.
+const recorded = (res: Recorded): Refusal | null => {
+  if (res.status !== 200) {
+    return refusalOf(res);
+  }
+  showRecord(res.data.record);
+  return null;
+};
+
 const unreachable = (error: { message: string }): Effect.Effect<Refusal> =>
   Effect.succeed({ error: error.message });
 
@@ -374,23 +384,18 @@ export const AnswerInboxItem = Command.define("AnswerInboxItem", {
     repository: Schema.String,
     issue: Schema.Number,
     answer: Schema.String,
-    notice: Schema.String,
     ...partArgs,
   },
   messages: [Message.AnswerCompleted],
-  execute: ({ id, repository, issue, answer, notice, ...parts }) =>
+  execute: ({ id, repository, issue, answer, ...parts }) =>
     withLogin(
       Effect.gen(function* () {
         yield* Effect.sync(() => hideInboxItem({ id, repository, issue }));
         yield* clearDraft(answerDraftKey(id));
         const refusal = yield* request(() =>
           answerInboxItem(id, { text: answer, ...bodyParts(parts) }),
-        ).pipe(
-          Effect.map((res) => (res.status === 200 ? null : refusalOf(res))),
-          Effect.catchTag("RequestFailed", unreachable),
-        );
+        ).pipe(Effect.map(recorded), Effect.catchTag("RequestFailed", unreachable));
         if (refusal === null) {
-          yield* showNoticeOf(notice);
           return { message: Message.AnswerCompleted({ id, error: "" }) };
         }
         yield* restoreParts(answerDraftKey(id), answer, parts);
@@ -408,22 +413,20 @@ export const DoneInboxItem = Command.define("DoneInboxItem", {
     id: Schema.Number,
     repository: Schema.String,
     issue: Schema.Number,
-    notice: Schema.String,
     note: Schema.String,
     ...partArgs,
   },
   messages: [Message.AnswerCompleted],
-  execute: ({ id, repository, issue, notice, note, ...parts }) =>
+  execute: ({ id, repository, issue, note, ...parts }) =>
     withLogin(
       Effect.gen(function* () {
         yield* Effect.sync(() => hideInboxItem({ id, repository, issue }));
         yield* clearDraft(answerDraftKey(id));
         const refusal = yield* request(() => doneInboxItem(id, { note, ...bodyParts(parts) })).pipe(
-          Effect.map((res) => (res.status === 200 ? null : refusalOf(res))),
+          Effect.map(recorded),
           Effect.catchTag("RequestFailed", unreachable),
         );
         if (refusal === null) {
-          yield* showNoticeOf(notice);
           return { message: Message.AnswerCompleted({ id, error: "" }) };
         }
         yield* restoreParts(answerDraftKey(id), note, parts);
@@ -442,21 +445,19 @@ export const ResumeStoppedItem = Command.define("ResumeStoppedItem", {
     id: Schema.Number,
     repository: Schema.String,
     issue: Schema.Number,
-    notice: Schema.String,
   },
   messages: [Message.AnswerCompleted],
-  execute: ({ id, repository, issue, notice }) =>
+  execute: ({ id, repository, issue }) =>
     withLogin(
       Effect.gen(function* () {
         const [owner, name] = repository.split("/");
         yield* Effect.sync(() => hideInboxItem({ id, repository, issue }));
         yield* clearDraft(answerDraftKey(id));
         const refusal = yield* request(() => resumeIssue(owner, name, issue)).pipe(
-          Effect.map((res) => (res.status === 204 ? null : refusalOf(res))),
+          Effect.map(recorded),
           Effect.catchTag("RequestFailed", unreachable),
         );
         if (refusal === null) {
-          yield* showNoticeOf(notice);
           return { message: Message.AnswerCompleted({ id, error: "" }) };
         }
         yield* Effect.sync(() => restoreInboxItem(id));
@@ -483,7 +484,6 @@ function decide(decision: "approve" | "reject") {
     inboxItemId,
     repository,
     issue,
-    title,
     text,
     ...parts
   }: Parts & {
@@ -491,7 +491,6 @@ function decide(decision: "approve" | "reject") {
     inboxItemId: number;
     repository: string;
     issue: number;
-    title: string;
     text: string;
   }) =>
     withLogin(
@@ -505,13 +504,13 @@ function decide(decision: "approve" | "reject") {
               restoreInboxItem(inboxItemId);
             }
           }).pipe(Effect.as({ message: Message.ActionFailed({ id: inboxItemId, error }), status }));
-        const completed = (decided: PendingAction): Effect.Effect<Decided> =>
+        const completed = (decided: PendingAction, record: string): Effect.Effect<Decided> =>
           Effect.gen(function* () {
             if (decided.state !== "pending") {
               if (inboxItemId > 0) {
                 yield* clearDraft(answerDraftKey(inboxItemId));
               }
-              yield* showNoticeOf(`${decision === "approve" ? "Approved" : "Rejected"}: ${title}`);
+              yield* showRecordOf(record);
             } else if (decided.error && inboxItemId > 0) {
               yield* Effect.sync(() => restoreInboxItem(inboxItemId));
             }
@@ -522,7 +521,7 @@ function decide(decision: "approve" | "reject") {
         ).pipe(
           Effect.flatMap((res) =>
             res.status === 200
-              ? completed(res.data.data)
+              ? completed(res.data.data, res.data.record)
               : failed(res.status === 401 ? "" : res.data.error, res.status),
           ),
           Effect.catchTag("RequestFailed", (error) => failed(error.message)),
@@ -536,7 +535,6 @@ const decisionArgs = {
   inboxItemId: Schema.Number,
   repository: Schema.String,
   issue: Schema.Number,
-  title: Schema.String,
   text: Schema.String,
   ...partArgs,
 };
@@ -608,16 +606,15 @@ export const ResumeIssue = Command.define("ResumeIssue", {
     id: Schema.Number,
     repository: Schema.String,
     issue: Schema.Number,
-    workstreamRepository: Schema.String,
   },
   messages: [Message.ResumeCompleted],
-  execute: ({ id, repository, issue, workstreamRepository }) =>
+  execute: ({ id, repository, issue }) =>
     withLogin(
       Effect.gen(function* () {
         const [owner, name] = repository.split("/");
         const res = yield* request(() => resumeIssue(owner, name, issue));
-        if (res.status === 204) {
-          yield* showNoticeOf(`Resumed ${issueRef(repository, issue, workstreamRepository)}`);
+        if (res.status === 200) {
+          yield* showRecordOf(res.data.record);
           return { message: Message.ResumeCompleted({ id, error: undefined }) };
         }
         return {
@@ -655,23 +652,19 @@ export const RunTrayAction = Command.define("RunTrayAction", {
         if (kind === "merge") {
           const res = yield* request(() => mergeInboxItem(id));
           if (res.status === 200) {
-            yield* showNoticeOf(
-              `Started the merge of PR ${issueRef(item.repository, item.pullRequest, item.workstreamRepository)}`,
-            );
+            yield* showRecordOf(res.data.record);
             return done("", undefined, res.data.data.merging);
           }
           return done(res.status === 401 ? "" : res.data.error, res.status);
         }
         const res = yield* request(() => (kind === "dismiss" ? dismiss(id) : sendAgain(id)));
-        if (res.status === 204) {
-          if (kind === "dismiss") {
-            if (item.todo !== null) {
-              yield* Effect.sync(() =>
-                hideInboxItem({ id, repository: item.repository, issue: item.issue }),
-              );
-            }
-            yield* showNoticeOf(`Dismissed: ${item.title || item.reason}`);
+        if (res.status === 200) {
+          if (kind === "dismiss" && item.todo !== null) {
+            yield* Effect.sync(() =>
+              hideInboxItem({ id, repository: item.repository, issue: item.issue }),
+            );
           }
+          yield* showRecordOf(res.data.record);
           return done("");
         }
         return done(res.status === 401 ? "" : res.data.error, res.status);

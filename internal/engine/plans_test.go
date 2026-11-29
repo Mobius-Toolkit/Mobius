@@ -39,7 +39,7 @@ func TestSetAutopilotChangesTheRowAndTheSendWritesTheLabelAsTheApp(t *testing.T)
 	server := startWithBilling(t, fake)
 	changes := listen(t, server)
 
-	if status, body := setAutopilot(t, server, "start"); status != http.StatusNoContent {
+	if status, body := setAutopilot(t, server, "start"); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -63,7 +63,7 @@ func TestSetAutopilotOffRemovesTheLabelsAsTheApp(t *testing.T) {
 		t.Fatal("autopilot is off")
 	}
 
-	if status, body := setAutopilot(t, server, "off"); status != http.StatusNoContent {
+	if status, body := setAutopilot(t, server, "off"); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -107,7 +107,7 @@ func TestSetAutopilotWithEachLevelWritesTheLabelsAsTheAppAndGivesTheLevel(t *tes
 			fake.AddLabel(shop, 20, "mobius:autopilot", "mobius-test[bot]")
 			fake.AddLabel(shop, 20, "mobius:auto-merge", "mobius-test[bot]")
 
-			if status, body := setAutopilot(t, server, want.level); status != http.StatusNoContent {
+			if status, body := setAutopilot(t, server, want.level); status != http.StatusOK {
 				t.Fatalf("status = %d: %s", status, body)
 			}
 

@@ -132,25 +132,20 @@ type IssueRepositoryChoice struct {
 	Repository string `gork:"repository"`
 }
 
-// SetIssueRepositoryResponse is the response of SetIssueRepository.
-type SetIssueRepositoryResponse struct {
-	Body Envelope[IssueRepositoryChoice]
-}
-
 // SetIssueRepository stores the choice of the issue repository of the organization. A new choice replaces the earlier
 // choice. It returns 409 when config.toml sets the issue repository of the organization, and 422 when the repository is
 // not a repository of the organization that the App sees.
-func (h *handlers) SetIssueRepository(ctx context.Context, req SetIssueRepositoryRequest) (*SetIssueRepositoryResponse, engine.Record, error) {
+func (h *handlers) SetIssueRepository(ctx context.Context, req SetIssueRepositoryRequest) (IssueRepositoryChoice, engine.Record, error) {
 	repository, record, err := h.engine.SetIssueRepository(ctx, req.Body.Organization, req.Body.Repository)
 	switch {
 	case errors.Is(err, engine.ErrIssueRepositoryInConfig):
-		return nil, engine.Record{}, api.NewHTTPError(http.StatusConflict, err.Error())
+		return IssueRepositoryChoice{}, engine.Record{}, api.NewHTTPError(http.StatusConflict, err.Error())
 	case engine.Refused(err):
-		return nil, engine.Record{}, api.NewHTTPError(http.StatusUnprocessableEntity, err.Error())
+		return IssueRepositoryChoice{}, engine.Record{}, api.NewHTTPError(http.StatusUnprocessableEntity, err.Error())
 	case err != nil:
-		return nil, engine.Record{}, err
+		return IssueRepositoryChoice{}, engine.Record{}, err
 	}
-	return &SetIssueRepositoryResponse{Body: Envelope[IssueRepositoryChoice]{Data: IssueRepositoryChoice{Organization: req.Body.Organization, Repository: repository}}}, record, nil
+	return IssueRepositoryChoice{Organization: req.Body.Organization, Repository: repository}, record, nil
 }
 
 func labelFix(repositories []engine.RepositoryCheckup) string {
@@ -220,14 +215,9 @@ type UpgradeCheckupToolRequest struct {
 	}
 }
 
-// UpgradeCheckupToolResponse is the response of UpgradeCheckupTool.
-type UpgradeCheckupToolResponse struct {
-	Body Envelope[[]ToolCheck]
-}
-
 // UpgradeCheckupTool installs the newest version of the npm package of a tool, and returns the new tool list. It
 // returns 409 with the reason when Mobius does not upgrade the package or the npm run fails.
-func (h *handlers) UpgradeCheckupTool(ctx context.Context, req UpgradeCheckupToolRequest) (*UpgradeCheckupToolResponse, engine.Record, error) {
+func (h *handlers) UpgradeCheckupTool(ctx context.Context, req UpgradeCheckupToolRequest) ([]ToolCheck, engine.Record, error) {
 	found, record, err := h.engine.UpgradeTool(ctx, req.Body.Package)
 	if err != nil {
 		return nil, engine.Record{}, api.NewHTTPError(http.StatusConflict, err.Error())
@@ -236,7 +226,7 @@ func (h *handlers) UpgradeCheckupTool(ctx context.Context, req UpgradeCheckupToo
 	for _, tool := range found {
 		tools = append(tools, ToolCheck(tool))
 	}
-	return &UpgradeCheckupToolResponse{Body: Envelope[[]ToolCheck]{Data: tools}}, record, nil
+	return tools, record, nil
 }
 
 // SetToolAutoUpgradeRequest is the request of SetToolAutoUpgrade.
@@ -249,14 +239,9 @@ type SetToolAutoUpgradeRequest struct {
 	}
 }
 
-// SetToolAutoUpgradeResponse is the response of SetToolAutoUpgrade.
-type SetToolAutoUpgradeResponse struct {
-	Body Envelope[[]ToolCheck]
-}
-
 // SetToolAutoUpgrade turns the auto-upgrade of the npm package of a tool on or off, and returns the new tool list. It
 // returns 409 with the reason when Mobius does not upgrade the package.
-func (h *handlers) SetToolAutoUpgrade(ctx context.Context, req SetToolAutoUpgradeRequest) (*SetToolAutoUpgradeResponse, engine.Record, error) {
+func (h *handlers) SetToolAutoUpgrade(ctx context.Context, req SetToolAutoUpgradeRequest) ([]ToolCheck, engine.Record, error) {
 	found, record, err := h.engine.SetToolAutoUpgrade(ctx, req.Body.Package, *req.Body.On)
 	if err != nil {
 		return nil, engine.Record{}, api.NewHTTPError(http.StatusConflict, err.Error())
@@ -265,7 +250,7 @@ func (h *handlers) SetToolAutoUpgrade(ctx context.Context, req SetToolAutoUpgrad
 	for _, tool := range found {
 		tools = append(tools, ToolCheck(tool))
 	}
-	return &SetToolAutoUpgradeResponse{Body: Envelope[[]ToolCheck]{Data: tools}}, record, nil
+	return tools, record, nil
 }
 
 // FixLabelsRequest is the request of FixLabels.

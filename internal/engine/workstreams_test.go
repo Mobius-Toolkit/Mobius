@@ -432,7 +432,7 @@ func TestACompletionClosesTheWorkstreamIssueAndLeavesTheList(t *testing.T) {
 
 	status, body := complete(t, server, 12)
 
-	if status != http.StatusNoContent {
+	if status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 	if state, reason := fake.State(shop, 12); state != "closed" || reason != "completed" {
@@ -461,7 +461,7 @@ func TestACompletionDismissesTheQuestionItemsAndRemovesTheQuestionLabelAtOnce(t 
 
 	status, body := complete(t, server, 12)
 
-	if status != http.StatusNoContent {
+	if status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 	if items := inbox(t, server); len(items) != 0 {
@@ -482,7 +482,7 @@ func TestAFailedCompletionClosesWorkstreamsAndClosesOnGitHubAfterRetry(t *testin
 
 	status, body := complete(t, server, 12)
 
-	if status != http.StatusNoContent {
+	if status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 	if list := workstreams(t, server); len(list) != 0 {
@@ -823,7 +823,7 @@ func TestACompletionWithoutSubIssuesClosesAfterReportFinished(t *testing.T) {
 	}
 
 	status, body = complete(t, server, 12)
-	if status != http.StatusNoContent {
+	if status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 	if state, reason := fake.State(shop, 12); state != "closed" || reason != "completed" {
@@ -865,7 +865,7 @@ func TestCloseClearsFinishedAtAndReopenNeedsANewReport(t *testing.T) {
 		t.Fatal("finished_at is NULL after report_finished")
 	}
 
-	if status, body := closeWontDo(t, server, 12); status != http.StatusNoContent {
+	if status, body := closeWontDo(t, server, 12); status != http.StatusOK {
 		t.Fatalf("close status = %d: %s", status, body)
 	}
 	if got := finishedAtOf(t, server); got.Valid {

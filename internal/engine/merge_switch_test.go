@@ -12,7 +12,7 @@ const mergePaused = "Autopilot paused: no automatic merge."
 
 func turnMerge(t *testing.T, server *testserver.Server, on bool) {
 	t.Helper()
-	if status := putSwitch(t, server, "merge", on); status != http.StatusNoContent {
+	if status := putSwitch(t, server, "merge", on); status != http.StatusOK {
 		t.Fatalf("status = %d", status)
 	}
 }

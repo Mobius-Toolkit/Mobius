@@ -85,7 +85,7 @@ func TestACloseAsWontDoClosesTheOpenItemsAndKeepsTheOthers(t *testing.T) {
 			t.Errorf("item %d = %+v", i, item)
 		}
 	}
-	if status, body := closeWontDo(t, server, 12); status != http.StatusNoContent {
+	if status, body := closeWontDo(t, server, 12); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -152,7 +152,7 @@ func TestACloseAsWontDoStopsTheRunningImplementer(t *testing.T) {
 		return len(sessions) > 0 && sessions[0].AcpSessionID.Valid
 	})
 
-	if status, body := closeWontDo(t, server, 12); status != http.StatusNoContent {
+	if status, body := closeWontDo(t, server, 12); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -185,7 +185,7 @@ func TestACloseAsWontDoClosesTheOpenPullRequestOfAClosedTaskIssue(t *testing.T) 
 	if len(items) != 3 || items[0].Kind != "pullRequest" || items[0].Number != 45 || items[1].Number != 42 || items[2].Number != 12 {
 		t.Fatalf("items = %+v", items)
 	}
-	if status, body := closeWontDo(t, server, 12); status != http.StatusNoContent {
+	if status, body := closeWontDo(t, server, 12); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -231,7 +231,7 @@ func TestTheCloseOfTheWorkstreamIssueByAWontDoCloseAddsNoWriteBack(t *testing.T)
 	addWorkstream(fake)
 	server := startCopied(t, fake)
 
-	if status, body := closeWontDo(t, server, 12); status != http.StatusNoContent {
+	if status, body := closeWontDo(t, server, 12); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -259,7 +259,7 @@ func TestACloseAsWontDoHidesTheWorkstreamWhileTheCloseRuns(t *testing.T) {
 
 	waitForNoWorkstream(t, server)
 	release()
-	if status := <-statuses; status != http.StatusNoContent {
+	if status := <-statuses; status != http.StatusOK {
 		t.Fatalf("status = %d", status)
 	}
 	if list := workstreams(t, server); len(list) != 0 {
@@ -325,7 +325,7 @@ func TestAFailedRemovalOfTheQuestionLabelAfterWontDoRetriesOnTheNextPoll(t *test
 	fake.AddLabel(shop, 12, "mobius:question", "owner")
 	fake.FailRemoveLabels(shop, 12, true)
 
-	if status, body := closeWontDo(t, server, 12); status != http.StatusNoContent {
+	if status, body := closeWontDo(t, server, 12); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 	var state string

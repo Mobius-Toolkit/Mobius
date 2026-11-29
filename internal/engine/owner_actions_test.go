@@ -164,7 +164,7 @@ func TestAStopOfATaskInOwnerActionDismissesItsOwnerActionItem(t *testing.T) {
 	server, _, _ := pausedTask(t, findingAndAction)
 	authorize(t, server)
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 

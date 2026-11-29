@@ -655,10 +655,13 @@ test("screenshots", async ({ page }) => {
   ]);
   await page.route("**/api/inbox/201/answer", (route) =>
     route.fulfill({
-      json: { data: { url: "https://github.com/owner/shop/issues/41#issuecomment-1" } },
+      json: {
+        data: { url: "https://github.com/owner/shop/issues/41#issuecomment-1" },
+        record: 'You answered "Add plan model".',
+      },
     }),
   );
-  const answered = noticeOf(page, "Resumed #41");
+  const answered = noticeOf(page, 'You answered "Add plan model".');
   await screenshot(
     page,
     "notice-answer",
@@ -3202,13 +3205,15 @@ test("screenshots", async ({ page }) => {
     },
   );
   const readyRow = main.getByRole("listitem").filter({ hasText: "Name the plan tiers" });
-  const merged = noticeOf(page, "Started the merge of PR #44");
+  const merged = noticeOf(page, "You started the merge of PR #44.");
   await screenshot(page, "inbox-merge", "/inbox", (device) => [
     ...inboxReady(device),
     readyRow.getByRole("button", { name: "Merge" }),
   ]);
   await page.route("**/api/inbox/103/merge", (route) =>
-    route.fulfill({ json: { data: { merging: true } } }),
+    route.fulfill({
+      json: { data: { merging: true }, record: "You started the merge of PR #44." },
+    }),
   );
   await screenshot(
     page,
@@ -4867,7 +4872,7 @@ test("screenshots", async ({ page }) => {
         await answer(unknownTitle, "Wait for the migration of #12.")();
         await panel.getByRole("button", { name: "Reject" }).click();
         await expect(panel).toBeHidden();
-        await skipNotice(page, noticeOf(page, "Rejected: "));
+        await skipNotice(page, noticeOf(page, `You rejected "${unknownTitle}".`));
         await fixRecordTimes(page);
         await page.goto("/chat");
       }
@@ -5413,7 +5418,7 @@ test("screenshots", async ({ page }) => {
   await page.getByRole("dialog").getByRole("button", { name: "Send", exact: true }).click();
   expect((await inboxAnswered).status()).toBe(200);
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await skipNotice(page, noticeOf(page, "Sent the answer to the Lead of #12"));
+  await skipNotice(page, noticeOf(page, 'You answered "Add plan prices".'));
   await page.request.delete(`/e2e/inbox-items/${inboxQuestionId}`);
   await fixRecordTimes(page);
   await page.evaluate(clearDrafts);
@@ -5462,7 +5467,7 @@ test("screenshots", async ({ page }) => {
   await page.getByRole("dialog").getByRole("button", { name: "Send", exact: true }).click();
   expect((await inboxTodoDone).status()).toBe(200);
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await skipNotice(page, noticeOf(page, "Marked the todo MOBIUS_SMTP_HOST as done"));
+  await skipNotice(page, noticeOf(page, 'You marked the todo "MOBIUS_SMTP_HOST"'));
   await page.request.delete(`/e2e/inbox-items/${inboxTodoId}`);
   await fixRecordTimes(page);
   await page.evaluate(clearDrafts);

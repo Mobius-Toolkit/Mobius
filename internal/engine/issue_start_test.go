@@ -126,7 +126,7 @@ func TestAStartOfAnIssueWithAnOpenBlockerKeepsItsColumnsAndDispatchesAfterTheBlo
 	fake.AddBlockedBy(shop, 41, 40)
 	testkit.WaitFor(t, func() bool { return blockersOf41(t, server, "open") == 1 })
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/start", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/start", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -157,7 +157,7 @@ func TestAStartOfAnIssueWithAStoppedTaskAndAPullRequestResumesAndKeepsTheTaskRow
 	server := startWithStoppedTask(t, fake)
 	before := liveTask(t, server, 41)
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/start", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/start", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -182,14 +182,14 @@ func TestStopOfAWaitingStartClearsTheStartColumns(t *testing.T) {
 	fake.AddBlockedBy(shop, 41, 40)
 	testkit.WaitFor(t, func() bool { return blockersOf41(t, server, "open") == 1 })
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/start", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/start", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 	if !hasStart(t, server, 41) {
 		t.Fatal("start was not stored")
 	}
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -264,7 +264,7 @@ func TestAHeldStartMakesNoGitHubIssueReadWhileTheStartSwitchIsOff(t *testing.T) 
 	testkit.WaitFor(t, func() bool { return hasIssueRow(t, server, 41) })
 	turnStartOff(t, server)
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/start", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/start", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 	waitForStartHeld(t, server, 41)

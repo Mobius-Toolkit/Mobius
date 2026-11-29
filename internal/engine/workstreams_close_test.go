@@ -155,7 +155,7 @@ func TestACompletionClosesTheWorkstreamAndEndsTheLiveTask(t *testing.T) {
 	if !live(t, server) {
 		t.Fatal("the task of #41 is not live")
 	}
-	if status, body := complete(t, server, 12); status != http.StatusNoContent {
+	if status, body := complete(t, server, 12); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 	if state, reason := fake.State(shop, 12); state != "closed" || reason != "completed" {
@@ -253,7 +253,7 @@ func TestACompletionStopsTheLead(t *testing.T) {
 	fake.CloseIssue(shop, 41)
 	testkit.WaitFor(t, func() bool { return workstreams(t, server)[0].AllTasksClosed })
 
-	if status, body := complete(t, server, 12); status != http.StatusNoContent {
+	if status, body := complete(t, server, 12); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -265,7 +265,7 @@ func TestARefusedCompletionKeepsTheLeadRunning(t *testing.T) {
 	fake := testkit.NewFakeGitHub(t)
 	server, _ := startWithLead(t, fake)
 
-	if status, body := complete(t, server, 12); status == http.StatusNoContent {
+	if status, body := complete(t, server, 12); status == http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -284,7 +284,7 @@ func TestACompletionWithAFailedGitHubCloseStopsTheLeadAndClosesOnRetry(t *testin
 	testkit.WaitFor(t, func() bool { return workstreams(t, server)[0].AllTasksClosed })
 	fake.FailClose(shop, 12)
 
-	if status, body := complete(t, server, 12); status != http.StatusNoContent {
+	if status, body := complete(t, server, 12); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 	stoppedLead(t, server)
@@ -380,7 +380,7 @@ func TestACompletionStopsTheRunningReviewer(t *testing.T) {
 	if !live(t, server) {
 		t.Fatal("the task of #41 is not live")
 	}
-	if status, body := complete(t, server, 12); status != http.StatusNoContent {
+	if status, body := complete(t, server, 12); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 	if live(t, server) {

@@ -278,7 +278,7 @@ func TestAUsageLimitPausesTheHarnessUntilResumeNowSendsThePromptAgain(t *testing
 		return len(tree(t, server)) == 2 && tree(t, server)[1].Session.QueueReason.String == reason
 	})
 
-	if status, text := send(t, server, http.MethodPost, "/api/pauses/devin/resume", ""); status != http.StatusNoContent {
+	if status, text := send(t, server, http.MethodPost, "/api/pauses/devin/resume", ""); status != http.StatusOK {
 		t.Fatalf("resume: status %d: %s", status, text)
 	}
 
@@ -306,7 +306,7 @@ func TestAUsageLimitPausesTheHarnessUntilResumeNowSendsThePromptAgain(t *testing
 	if text := reply(t, server, agent.ID()); text != "Done." {
 		t.Errorf("reply = %q", text)
 	}
-	if status, text := send(t, server, http.MethodPost, "/api/pauses/devin/resume", ""); status != http.StatusNoContent {
+	if status, text := send(t, server, http.MethodPost, "/api/pauses/devin/resume", ""); status != http.StatusOK {
 		t.Errorf("resume of a Harness with no pause: status %d: %s", status, text)
 	}
 	if got := inbox(t, server); len(got) != 0 {
@@ -400,7 +400,7 @@ func TestAPromptOfDSHThatFailsWithTheBalanceErrorPausesDSH(t *testing.T) {
 
 	testkit.WaitFor(t, func() bool { return dshPause(t, server) })
 
-	if status, text := send(t, server, http.MethodPost, "/api/pauses/dsh/resume", ""); status != http.StatusNoContent {
+	if status, text := send(t, server, http.MethodPost, "/api/pauses/dsh/resume", ""); status != http.StatusOK {
 		t.Fatalf("resume: status %d: %s", status, text)
 	}
 	if err := <-prompted; err != nil {
@@ -471,7 +471,7 @@ func TestAPromptOfCodexThatFailsWithTheUsageLimitExceededErrorPausesCodexForThe3
 	if left := time.Until(parseTime(t, until)); left < 29*time.Minute || left > 30*time.Minute {
 		t.Errorf("the pause ends in %v, want about 30 minutes", left)
 	}
-	if status, text := send(t, server, http.MethodPost, "/api/pauses/codex/resume", ""); status != http.StatusNoContent {
+	if status, text := send(t, server, http.MethodPost, "/api/pauses/codex/resume", ""); status != http.StatusOK {
 		t.Fatalf("resume: status %d: %s", status, text)
 	}
 	if err := <-prompted; err != nil {

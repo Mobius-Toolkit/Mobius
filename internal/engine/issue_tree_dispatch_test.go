@@ -211,7 +211,7 @@ func TestACloseAsWontDoClosesEachOpenIssueOfTheTreeInTheTableIssues(t *testing.T
 	testkit.WaitFor(t, func() bool { return len(issueRows(t, server)) == 5 })
 	testkit.WaitFor(t, func() bool { return !slices.Contains(fake.Labels(shop, 45), "mobius:ready") })
 
-	if status, body := closeWontDo(t, server, 12); status != http.StatusNoContent {
+	if status, body := closeWontDo(t, server, 12); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 

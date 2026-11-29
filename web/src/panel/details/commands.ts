@@ -10,7 +10,6 @@ import {
   workstreamClosure,
 } from "@/api/api.gen";
 import { answer, request } from "@/lib/effects";
-import { showNotice } from "@/lib/notice";
 import { Message } from "./message";
 
 const Workstream = { owner: Schema.String, name: Schema.String, number: Schema.Number };
@@ -74,10 +73,7 @@ export const SetMcpServers = Command.define("SetMcpServers", {
   messages: [Message.McpServersSaved, Message.LoginRequired, Message.McpServersFailed],
   execute: ({ owner, name, number, ids }) =>
     answer(() => setWorkstreamMcpServers(owner, name, number, { ids: [...ids] }), {
-      done: () => {
-        showNotice(`Changed the MCP servers of #${number}`);
-        return Message.McpServersSaved({ ids });
-      },
+      done: () => Message.McpServersSaved({ ids }),
       login: Message.LoginRequired,
       failed: (error) => Message.McpServersFailed({ error }),
     }),
@@ -88,10 +84,7 @@ export const SetEvergreen = Command.define("SetEvergreen", {
   messages: [Message.EvergreenChanged, Message.LoginRequired, Message.EvergreenFailed],
   execute: ({ owner, name, number, on }) =>
     answer(() => setEvergreen(owner, name, number, { on }), {
-      done: () => {
-        showNotice(`Evergreen is ${on ? "on" : "off"} for #${number}`);
-        return Message.EvergreenChanged({ on });
-      },
+      done: () => Message.EvergreenChanged({ on }),
       login: Message.LoginRequired,
       failed: (error) => Message.EvergreenFailed({ error }),
     }),
@@ -122,10 +115,7 @@ export const CloseWorkstream = Command.define("CloseWorkstream", {
   messages: [Message.WorkstreamClosed, Message.CloseFailed],
   execute: ({ owner, name, number }) =>
     answer(() => closeWorkstream(owner, name, number), {
-      done: () => {
-        showNotice(`Closed the Workstream #${number} as won't do`);
-        return Message.WorkstreamClosed();
-      },
+      done: () => Message.WorkstreamClosed(),
       failed: (error) => Message.CloseFailed({ error }),
     }),
 });

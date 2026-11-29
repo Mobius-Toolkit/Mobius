@@ -10,6 +10,7 @@ import {
   setRole,
 } from "@/api/api.gen";
 import { request } from "@/lib/effects";
+import { showRecord } from "@/lib/notice";
 import { RoleName } from "../schemas";
 import { Message } from "./message";
 
@@ -74,6 +75,7 @@ export const SaveRole = Command.define("SaveRole", {
         if (res.status !== 200) {
           return Message.SaveFailed({ error: res.data.error });
         }
+        showRecord(res.data.record);
         return Message.RoleChanged({ role: { ...res.data.data, role } });
       }),
       Effect.catchTag("RequestFailed", (error) =>
@@ -94,6 +96,7 @@ export const ResetRole = Command.define("ResetRole", {
         if (res.status !== 200) {
           return Message.SaveFailed({ error: res.data.error });
         }
+        showRecord(res.data.record);
         return Message.RoleChanged({ role: { ...res.data.data, role } });
       }),
       Effect.catchTag("RequestFailed", (error) =>
@@ -122,6 +125,7 @@ export const AddBinding = Command.define("AddBinding", {
         if (res.status !== 200) {
           return Message.SaveFailed({ error: res.data.error });
         }
+        showRecord(res.data.record);
         return Message.RoleChanged({ role: { ...res.data.data, role: "implementer" } });
       }),
       Effect.catchTag("RequestFailed", (error) =>
@@ -142,6 +146,7 @@ export const SetBinding = Command.define("SetBinding", {
         if (res.status !== 200) {
           return Message.SaveFailed({ error: res.data.error });
         }
+        showRecord(res.data.record);
         return Message.RoleChanged({ role: { ...res.data.data, role: "implementer" } });
       }),
       Effect.catchTag("RequestFailed", (error) =>
@@ -162,6 +167,7 @@ export const RemoveBinding = Command.define("RemoveBinding", {
         if (res.status !== 200) {
           return Message.SaveFailed({ error: res.data.error });
         }
+        showRecord(res.data.record);
         return Message.BindingsChanged({
           role: { ...res.data.data, role: "implementer" },
           tab: "0",

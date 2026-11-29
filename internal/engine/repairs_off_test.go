@@ -14,14 +14,14 @@ const repairsOffRefusal = "Mobius started no task: the Owner turned Repairs off 
 
 func turnRepairsOff(t *testing.T, server *testserver.Server) {
 	t.Helper()
-	if status := putSwitch(t, server, "repairs", false); status != http.StatusNoContent {
+	if status := putSwitch(t, server, "repairs", false); status != http.StatusOK {
 		t.Fatalf("Repairs off: status %d", status)
 	}
 }
 
 func turnRepairsOn(t *testing.T, server *testserver.Server) {
 	t.Helper()
-	if status := putSwitch(t, server, "repairs", true); status != http.StatusNoContent {
+	if status := putSwitch(t, server, "repairs", true); status != http.StatusOK {
 		t.Fatalf("Repairs on: status %d", status)
 	}
 }

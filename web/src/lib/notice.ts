@@ -14,6 +14,12 @@ export function showNotice(next: string) {
   timer = setTimeout(() => change(""), duration);
 }
 
+export function showRecord(record: string) {
+  if (record !== "") {
+    showNotice(record);
+  }
+}
+
 export function currentNotice(): string {
   return text;
 }

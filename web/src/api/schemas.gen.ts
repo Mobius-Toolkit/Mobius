@@ -69,8 +69,9 @@ export const ApproveActionResponse = S.Struct({
   "state": S.Literals(['pending', 'done', 'rejected', 'replaced', 'withdrawn']).annotate({ description: 'State is pending for an action that waits for the approval, done for an action that ran, rejected for an action that the Owner rejected, replaced for an action that a later call of the same tool replaced, and withdrawn for an action that the agent took back' }),
   "time": S.String.check(S.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)).annotate({ description: 'Time is the time of the call' }),
   "tool": S.String.annotate({ description: 'Tool is the name of the tool' })
-}).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
+}).annotate({ description: 'Data is the payload of the response' }),
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
 
 
 /**
@@ -163,8 +164,9 @@ export const RejectActionResponse = S.Struct({
   "state": S.Literals(['pending', 'done', 'rejected', 'replaced', 'withdrawn']).annotate({ description: 'State is pending for an action that waits for the approval, done for an action that ran, rejected for an action that the Owner rejected, replaced for an action that a later call of the same tool replaced, and withdrawn for an action that the agent took back' }),
   "time": S.String.check(S.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)).annotate({ description: 'Time is the time of the call' }),
   "tool": S.String.annotate({ description: 'Tool is the name of the tool' })
-}).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
+}).annotate({ description: 'Data is the payload of the response' }),
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
 
 
 /**
@@ -216,6 +218,10 @@ export const ListActiveAgentsResponse = S.Struct({
 export const StartCheckParams = S.Struct({
   "id": S.Number.annotate({ description: 'ID is the id of the session' })
 })
+
+export const StartCheckResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**
@@ -510,6 +516,10 @@ export const FixLabelsBody = S.Struct({
   "organization": S.String.annotate({ description: 'Organization is the owner of the repositories' })
 })
 
+export const FixLabelsResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
+
 
 /**
  * SetIssueRepository stores the choice of the issue repository of the organization. A new choice replaces the earlier choice. It returns 409 when config.toml sets the issue repository of the organization, and 422 when the repository is not a repository of the organization that the App sees.
@@ -523,8 +533,9 @@ export const SetIssueRepositoryResponse = S.Struct({
   "data": S.Struct({
   "organization": S.String.annotate({ description: 'Organization is the owner of the repositories' }),
   "repository": S.String.annotate({ description: 'Repository is the issue repository as \"owner\/name\"' })
-}).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
+}).annotate({ description: 'Data is the payload of the response' }),
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
 
 
 /**
@@ -566,8 +577,9 @@ export const SetToolAutoUpgradeResponse = S.Struct({
   "required": S.Boolean.annotate({ description: 'Required tells that a role uses the Harness of the row, or that the program is git' }),
   "status": S.String.annotate({ description: 'Status is not-found for a program that Mobius cannot find, and no-version for a program that gives no version. It is empty for a program with a version' }),
   "version": S.String.annotate({ description: 'Version is the first line of the version output. It is empty when Status is not empty' })
-}).annotate({ description: 'ToolCheck is the path and the version of a program that Mobius runs.' })).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
+}).annotate({ description: 'ToolCheck is the path and the version of a program that Mobius runs.' })).annotate({ description: 'Data is the payload of the response' }),
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
 
 
 /**
@@ -589,8 +601,9 @@ export const UpgradeCheckupToolResponse = S.Struct({
   "required": S.Boolean.annotate({ description: 'Required tells that a role uses the Harness of the row, or that the program is git' }),
   "status": S.String.annotate({ description: 'Status is not-found for a program that Mobius cannot find, and no-version for a program that gives no version. It is empty for a program with a version' }),
   "version": S.String.annotate({ description: 'Version is the first line of the version output. It is empty when Status is not empty' })
-}).annotate({ description: 'ToolCheck is the path and the version of a program that Mobius runs.' })).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
+}).annotate({ description: 'ToolCheck is the path and the version of a program that Mobius runs.' })).annotate({ description: 'Data is the payload of the response' }),
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
 
 
 /**
@@ -649,8 +662,17 @@ export const StartDrainResponse = S.Struct({
   "data": S.Struct({
   "on": S.Boolean.annotate({ description: 'On is true while the drain holds the new Workers. A completed drain stays on until a cancel or the restart' }),
   "waiting": S.Number.annotate({ description: 'Waiting is the number of agents and npm upgrades that the drain waits for' })
-}).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
+}).annotate({ description: 'Data is the payload of the response' }),
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
+
+
+/**
+ * CancelDrain ends the drain, so the held Workers start. It does nothing while the upgrade replaces the program.
+ */
+export const CancelDrainResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**
@@ -840,8 +862,9 @@ export const AnswerInboxItemBody = S.Struct({
 export const AnswerInboxItemResponse = S.Struct({
   "data": S.Struct({
   "url": S.String.annotate({ description: 'URL is the GitHub URL of the comment' })
-}).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
+}).annotate({ description: 'Data is the payload of the response' }),
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
 
 
 /**
@@ -850,6 +873,10 @@ export const AnswerInboxItemResponse = S.Struct({
 export const DismissParams = S.Struct({
   "id": S.Number.annotate({ description: 'ID is the id of the Inbox item' })
 })
+
+export const DismissResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**
@@ -957,8 +984,9 @@ export const DoneInboxItemResponse = S.Struct({
   "withdrawn": S.Boolean.annotate({ description: 'Withdrawn is true when the agent withdrew the question item' }),
   "workstream": S.Number.annotate({ description: 'Workstream is the number of the Workstream issue, or 0 for an issue with no Workstream' }),
   "workstreamRepository": S.String.annotate({ description: 'WorkstreamRepository is the repository of the Workstream issue as \"owner\/name\". It differs from Repository for a task whose Workstream is in another repository' })
-}).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
+}).annotate({ description: 'Data is the payload of the response' }),
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
 
 
 /**
@@ -1039,8 +1067,9 @@ export const MergeInboxItemResponse = S.Struct({
   "withdrawn": S.Boolean.annotate({ description: 'Withdrawn is true when the agent withdrew the question item' }),
   "workstream": S.Number.annotate({ description: 'Workstream is the number of the Workstream issue, or 0 for an issue with no Workstream' }),
   "workstreamRepository": S.String.annotate({ description: 'WorkstreamRepository is the repository of the Workstream issue as \"owner\/name\". It differs from Repository for a task whose Workstream is in another repository' })
-}).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
+}).annotate({ description: 'Data is the payload of the response' }),
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
 
 
 /**
@@ -1049,6 +1078,10 @@ export const MergeInboxItemResponse = S.Struct({
 export const SendAgainParams = S.Struct({
   "id": S.Number.annotate({ description: 'ID is the id of the Inbox item' })
 })
+
+export const SendAgainResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**
@@ -1215,8 +1248,9 @@ export const ChangeMcpServerResponse = S.Struct({
   "oauth": S.Literals(['none', 'connected', 'reconnect']).annotate({ description: 'OAuth is none (no token), connected (a token) or reconnect (the server needs a new connect)' }),
   "oauthReason": S.String.annotate({ description: 'OAuthReason is the reason that the server needs a new connect, and empty when OAuth is not reconnect' }),
   "url": S.String.annotate({ description: 'URL is the address of an http server, and empty for a stdio server' })
-}).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
+}).annotate({ description: 'Data is the payload of the response' }),
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
 
 
 /**
@@ -1226,6 +1260,10 @@ export const DeleteMcpServerParams = S.Struct({
   "organization": S.String.annotate({ description: 'Organization is the owner of the repositories' }),
   "id": S.Number.annotate({ description: 'ID is the id of the server' })
 })
+
+export const DeleteMcpServerResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**
@@ -1255,6 +1293,10 @@ export const DisconnectMcpOAuthParams = S.Struct({
   "organization": S.String.annotate({ description: 'Organization is the owner of the repositories' }),
   "id": S.Number.annotate({ description: 'ID is the id of the server' })
 })
+
+export const DisconnectMcpOAuthResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**
@@ -1286,6 +1328,10 @@ export const ListPausesResponse = S.Struct({
 export const ResumeParams = S.Struct({
   "harness": S.String.annotate({ description: 'Harness is the name of the paused Harness' })
 })
+
+export const ResumeResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**
@@ -1321,6 +1367,10 @@ export const SetTaskImplementerBody = S.Struct({
   "model": S.optional(S.String).annotate({ description: 'Model is the model' })
 }).annotate({ description: 'IssueSetting is the Harness, the model and the effort that the Owner sets for the sessions of a Role in a task or a Workstream.' })
 
+export const SetTaskImplementerResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
+
 
 /**
  * ClearTaskImplementer removes the Implementer setting of a task. It returns 204 also when the task has no setting.
@@ -1330,6 +1380,10 @@ export const ClearTaskImplementerParams = S.Struct({
   "name": S.String.annotate({ description: 'Name is the name of the repository' }),
   "number": S.Number.annotate({ description: 'Number is the number of the issue' })
 })
+
+export const ClearTaskImplementerResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**
@@ -1341,6 +1395,10 @@ export const ResumeIssueParams = S.Struct({
   "number": S.Number.annotate({ description: 'Number is the number of the issue' })
 })
 
+export const ResumeIssueResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
+
 
 /**
  * StartIssue clears the triage state of an issue and requests a Start, so Mobius starts the task.
@@ -1351,6 +1409,10 @@ export const StartIssueParams = S.Struct({
   "number": S.Number.annotate({ description: 'Number is the number of the issue' })
 })
 
+export const StartIssueResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
+
 
 /**
  * StopIssue stops the live task of an issue and its agents, or clears a waiting Start when the issue has no running task. It returns 409 with the reason when the issue has no task to stop.
@@ -1360,6 +1422,10 @@ export const StopIssueParams = S.Struct({
   "name": S.String.annotate({ description: 'Name is the name of the repository' }),
   "number": S.Number.annotate({ description: 'Number is the number of the issue' })
 })
+
+export const StopIssueResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**
@@ -1422,6 +1488,10 @@ export const SaveMemoryBody = S.Struct({
   "text": S.optional(S.String).annotate({ description: 'Text is the new text of the memory file' })
 })
 
+export const SaveMemoryResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
+
 
 /**
  * RevertMemory undoes the change of the version in the current text of the memory file and saves the result as a new version with the author owner. It returns 404 when the repository is not a repository of Mobius, when it has no file with that name, or when the version does not exist or belongs to another repository or file. It returns 409 when a later version changed the part, when the revert changes nothing, or when the result has more than 200 lines or is above the byte limit of the file.
@@ -1432,6 +1502,10 @@ export const RevertMemoryParams = S.Struct({
   "file": S.String.annotate({ description: 'File is the name of the memory file: shared, or the name of a role' }),
   "id": S.Number.annotate({ description: 'ID is the id of the version to revert' })
 })
+
+export const RevertMemoryResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**
@@ -1498,8 +1572,9 @@ export const AddImplementerBindingResponse = S.Struct({
   "max": S.Boolean.annotate({ description: 'Max is true when the UI gives the session limit' }),
   "model": S.Boolean.annotate({ description: 'Model is true when the UI gives the model' })
 }).annotate({ description: 'UI tells which values come from the UI' })
-}).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
+}).annotate({ description: 'Data is the payload of the response' }),
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
 
 
 /**
@@ -1540,8 +1615,9 @@ export const SetImplementerBindingResponse = S.Struct({
   "max": S.Boolean.annotate({ description: 'Max is true when the UI gives the session limit' }),
   "model": S.Boolean.annotate({ description: 'Model is true when the UI gives the model' })
 }).annotate({ description: 'UI tells which values come from the UI' })
-}).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
+}).annotate({ description: 'Data is the payload of the response' }),
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
 
 
 /**
@@ -1574,8 +1650,9 @@ export const RemoveImplementerBindingResponse = S.Struct({
   "max": S.Boolean.annotate({ description: 'Max is true when the UI gives the session limit' }),
   "model": S.Boolean.annotate({ description: 'Model is true when the UI gives the model' })
 }).annotate({ description: 'UI tells which values come from the UI' })
-}).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
+}).annotate({ description: 'Data is the payload of the response' }),
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
 
 
 /**
@@ -1616,8 +1693,9 @@ export const SetRoleResponse = S.Struct({
   "max": S.Boolean.annotate({ description: 'Max is true when the UI gives the session limit' }),
   "model": S.Boolean.annotate({ description: 'Model is true when the UI gives the model' })
 }).annotate({ description: 'UI tells which values come from the UI' })
-}).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
+}).annotate({ description: 'Data is the payload of the response' }),
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
 
 
 /**
@@ -1650,8 +1728,9 @@ export const ResetRoleResponse = S.Struct({
   "max": S.Boolean.annotate({ description: 'Max is true when the UI gives the session limit' }),
   "model": S.Boolean.annotate({ description: 'Model is true when the UI gives the model' })
 }).annotate({ description: 'UI tells which values come from the UI' })
-}).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
+}).annotate({ description: 'Data is the payload of the response' }),
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
 
 
 /**
@@ -1686,6 +1765,10 @@ export const SetSwitchParams = S.Struct({
 export const SetSwitchBody = S.Struct({
   "on": S.optional(S.Boolean).annotate({ description: 'On turns the switch on when true, and off when false' })
 })
+
+export const SetSwitchResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**
@@ -1753,8 +1836,17 @@ export const StartUpgradeResponse = S.Struct({
   "nextTry": S.NullOr(S.String.check(S.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))).annotate({ description: 'NextTry is the time of the next try in the step retry, or null' }),
   "step": S.Literals(['idle', 'release', 'download', 'retry', 'drain', 'restart']).annotate({ description: 'Step is idle when no upgrade runs, and else the step of the upgrade: release, download, retry (the wait before the next try), drain or restart' }),
   "tries": S.Number.annotate({ description: 'Tries is the number of failed tries since the start of the upgrade' })
-}).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
+}).annotate({ description: 'Data is the payload of the response' }),
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
+
+
+/**
+ * CancelUpgrade ends the upgrade and the drain. It does nothing while the upgrade replaces the program. With no upgrade, it ends only the drain.
+ */
+export const CancelUpgradeResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**
@@ -2210,6 +2302,10 @@ export const SetAutopilotBody = S.Struct({
   "level": S.Literals(['off', 'start', 'merge', 'start_and_merge']).annotate({ description: 'Level is the new Autopilot level' })
 })
 
+export const SetAutopilotResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
+
 
 /**
  * CloseWorkstream closes the Workstream as "won't do", also when it has open issues. For each item of WorkstreamClosure, Mobius adds a comment and closes the item. It closes the Workstream issue last. It returns 409 when the issue is not an open Workstream.
@@ -2219,6 +2315,10 @@ export const CloseWorkstreamParams = S.Struct({
   "name": S.String.annotate({ description: 'Name is the name of the repository' }),
   "number": S.Number.annotate({ description: 'Number is the number of the Workstream issue' })
 })
+
+export const CloseWorkstreamResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**
@@ -2249,6 +2349,10 @@ export const CompleteWorkstreamParams = S.Struct({
   "name": S.String.annotate({ description: 'Name is the name of the repository' }),
   "number": S.Number.annotate({ description: 'Number is the number of the Workstream issue' })
 })
+
+export const CompleteWorkstreamResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**
@@ -2304,6 +2408,10 @@ export const SetEvergreenBody = S.Struct({
   "on": S.optional(S.Boolean).annotate({ description: 'On makes the Workstream evergreen when true, and not evergreen when false' })
 })
 
+export const SetEvergreenResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
+
 
 /**
  * SetWorkstreamImplementer sets the Harness, the model and the effort of the Implementer of each task of a Workstream that has no setting of its own. It returns 409 when the issue is not an open Workstream, and 422 with the reason when the values fail a check.
@@ -2320,6 +2428,10 @@ export const SetWorkstreamImplementerBody = S.Struct({
   "model": S.optional(S.String).annotate({ description: 'Model is the model' })
 }).annotate({ description: 'IssueSetting is the Harness, the model and the effort that the Owner sets for the sessions of a Role in a task or a Workstream.' })
 
+export const SetWorkstreamImplementerResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
+
 
 /**
  * ClearWorkstreamImplementer removes the Implementer setting of a Workstream. It returns 409 when the issue is not an open Workstream.
@@ -2329,6 +2441,10 @@ export const ClearWorkstreamImplementerParams = S.Struct({
   "name": S.String.annotate({ description: 'Name is the name of the repository' }),
   "number": S.Number.annotate({ description: 'Number is the number of the issue' })
 })
+
+export const ClearWorkstreamImplementerResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**
@@ -2346,6 +2462,10 @@ export const SetWorkstreamLeadBody = S.Struct({
   "model": S.optional(S.String).annotate({ description: 'Model is the model' })
 }).annotate({ description: 'IssueSetting is the Harness, the model and the effort that the Owner sets for the sessions of a Role in a task or a Workstream.' })
 
+export const SetWorkstreamLeadResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
+
 
 /**
  * ClearWorkstreamLead removes the Lead setting of a Workstream. It returns 409 when the issue is not an open Workstream.
@@ -2355,6 +2475,10 @@ export const ClearWorkstreamLeadParams = S.Struct({
   "name": S.String.annotate({ description: 'Name is the name of the repository' }),
   "number": S.Number.annotate({ description: 'Number is the number of the issue' })
 })
+
+export const ClearWorkstreamLeadResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**
@@ -2369,6 +2493,10 @@ export const SetWorkstreamMcpServersParams = S.Struct({
 export const SetWorkstreamMcpServersBody = S.Struct({
   "ids": S.optional(S.Array(S.Number)).annotate({ description: 'IDs are the ids of the selected servers' })
 })
+
+export const SetWorkstreamMcpServersResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**
@@ -2386,6 +2514,10 @@ export const SetWorkstreamOperatorBody = S.Struct({
   "model": S.optional(S.String).annotate({ description: 'Model is the model' })
 }).annotate({ description: 'IssueSetting is the Harness, the model and the effort that the Owner sets for the sessions of a Role in a task or a Workstream.' })
 
+export const SetWorkstreamOperatorResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
+
 
 /**
  * ClearWorkstreamOperator removes the Operator setting of a Workstream. It returns 409 when the issue is not an open Workstream.
@@ -2395,6 +2527,10 @@ export const ClearWorkstreamOperatorParams = S.Struct({
   "name": S.String.annotate({ description: 'Name is the name of the repository' }),
   "number": S.Number.annotate({ description: 'Number is the number of the issue' })
 })
+
+export const ClearWorkstreamOperatorResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**
@@ -2436,6 +2572,10 @@ export const DeleteRecurringTaskParams = S.Struct({
   "id": S.Number.annotate({ description: 'ID is the id of the recurring task' })
 })
 
+export const DeleteRecurringTaskResponse = S.Struct({
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
+
 
 /**
  * SetRecurringTaskPaused pauses or resumes a recurring task and gives the Lead the quiet event recurring_change. A task that already has the state stays as it is and gives no event. A resume gives no event for the times of the pause. It returns 404 for an id that is not a task of the Workstream.
@@ -2465,8 +2605,9 @@ export const SetRecurringTaskPausedResponse = S.Struct({
   "time": S.String.check(S.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)).annotate({ description: 'Time is the time of the run' })
 }).annotate({ description: 'RecurringTaskRun is a time of a recurring task that gave an event or was skipped.' })).annotate({ description: 'Runs are the last 20 times of the task, newest first' }),
   "text": S.String.annotate({ description: 'Text is the text that the Lead gets at each time' })
-}).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
+}).annotate({ description: 'Data is the payload of the response' }),
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
 
 
 /**
@@ -2493,8 +2634,9 @@ export const RunRecurringTaskResponse = S.Struct({
   "time": S.String.check(S.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)).annotate({ description: 'Time is the time of the run' })
 }).annotate({ description: 'RecurringTaskRun is a time of a recurring task that gave an event or was skipped.' })).annotate({ description: 'Runs are the last 20 times of the task, newest first' }),
   "text": S.String.annotate({ description: 'Text is the text that the Lead gets at each time' })
-}).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
+}).annotate({ description: 'Data is the payload of the response' }),
+  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
+}).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
 
 
 /**

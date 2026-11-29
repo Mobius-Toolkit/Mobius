@@ -22,14 +22,14 @@ const (
 
 func turnStartOff(t *testing.T, server *testserver.Server) {
 	t.Helper()
-	if status := putSwitch(t, server, "start", false); status != http.StatusNoContent {
+	if status := putSwitch(t, server, "start", false); status != http.StatusOK {
 		t.Fatalf("Start off: status %d", status)
 	}
 }
 
 func turnStartOn(t *testing.T, server *testserver.Server) {
 	t.Helper()
-	if status := putSwitch(t, server, "start", true); status != http.StatusNoContent {
+	if status := putSwitch(t, server, "start", true); status != http.StatusOK {
 		t.Fatalf("Start on: status %d", status)
 	}
 }
@@ -176,7 +176,7 @@ func TestStartOffQueuesTheRoundOfAResumeAndStartOnRunsIt(t *testing.T) {
 	authorize(t, server)
 	turnStartOff(t, server)
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/resume", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/resume", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 

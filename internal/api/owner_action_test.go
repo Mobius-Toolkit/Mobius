@@ -15,8 +15,6 @@ import (
 
 type actionRequest struct{}
 
-type actionResponse struct{}
-
 var errAction = errors.New("the action failed")
 
 func recordEngine(t *testing.T) *engine.Engine {
@@ -47,13 +45,13 @@ func recordTexts(t *testing.T, e *engine.Engine, key engine.ChatKey) []string {
 func TestOwnerActionAddsTheRecordOfTheHandlerOnceAfterSuccessAndNothingAfterAnError(t *testing.T) {
 	e := recordEngine(t)
 	key := engine.ChatKey{Organization: "owner"}
-	var run func(context.Context, actionRequest) (*actionResponse, error)
+	var run func(context.Context, actionRequest) (*actionResponse[string], error)
 	route := func(_ string, handler interface{}, _ ...api.Option) {
-		run = handler.(func(context.Context, actionRequest) (*actionResponse, error))
+		run = handler.(func(context.Context, actionRequest) (*actionResponse[string], error))
 	}
 	var failure error
-	handler := func(context.Context, actionRequest) (*actionResponse, engine.Record, error) {
-		return &actionResponse{}, engine.Record{Chats: []engine.ChatKey{key}, Text: "You acted."}, failure
+	handler := func(context.Context, actionRequest) (string, engine.Record, error) {
+		return "the data", engine.Record{Chats: []engine.ChatKey{key}, Text: "You acted."}, failure
 	}
 	ownerAction(e, route, "/path", handler)
 
@@ -66,8 +64,12 @@ func TestOwnerActionAddsTheRecordOfTheHandlerOnceAfterSuccessAndNothingAfterAnEr
 	}
 
 	failure = nil
-	if _, err := run(t.Context(), actionRequest{}); err != nil {
+	response, err := run(t.Context(), actionRequest{})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if response.Body.Data != "the data" || response.Body.Record != "You acted." {
+		t.Errorf("body = %+v", response.Body)
 	}
 	if got := recordTexts(t, e, key); len(got) != 1 || got[0] != "You acted." {
 		t.Errorf("records after success = %q", got)
@@ -77,9 +79,9 @@ func TestOwnerActionAddsTheRecordOfTheHandlerOnceAfterSuccessAndNothingAfterAnEr
 func TestOwnerActionNoBodyAddsTheRecordOfTheHandlerOnceAfterSuccessAndNothingAfterAnError(t *testing.T) {
 	e := recordEngine(t)
 	key := engine.ChatKey{Organization: "owner"}
-	var run func(context.Context, actionRequest) error
+	var run func(context.Context, actionRequest) (*recordResponse, error)
 	route := func(_ string, handler interface{}, _ ...api.Option) {
-		run = handler.(func(context.Context, actionRequest) error)
+		run = handler.(func(context.Context, actionRequest) (*recordResponse, error))
 	}
 	var failure error
 	handler := func(context.Context, actionRequest) (engine.Record, error) {
@@ -88,7 +90,7 @@ func TestOwnerActionNoBodyAddsTheRecordOfTheHandlerOnceAfterSuccessAndNothingAft
 	ownerActionNoBody(e, route, "/path", handler)
 
 	failure = errAction
-	if err := run(t.Context(), actionRequest{}); !errors.Is(err, errAction) {
+	if _, err := run(t.Context(), actionRequest{}); !errors.Is(err, errAction) {
 		t.Fatalf("error = %v", err)
 	}
 	if got := recordTexts(t, e, key); len(got) != 0 {
@@ -96,8 +98,12 @@ func TestOwnerActionNoBodyAddsTheRecordOfTheHandlerOnceAfterSuccessAndNothingAft
 	}
 
 	failure = nil
-	if err := run(t.Context(), actionRequest{}); err != nil {
+	response, err := run(t.Context(), actionRequest{})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if response.Body.Record != "You acted." {
+		t.Errorf("body = %+v", response.Body)
 	}
 	if got := recordTexts(t, e, key); len(got) != 1 || got[0] != "You acted." {
 		t.Errorf("records after success = %q", got)

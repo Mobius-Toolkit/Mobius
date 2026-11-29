@@ -89,7 +89,7 @@ func cancelDrain(t *testing.T, server *testserver.Server) {
 		t.Fatal(err)
 	}
 	_ = response.Body.Close()
-	if response.StatusCode != http.StatusNoContent {
+	if response.StatusCode != http.StatusOK {
 		t.Fatalf("cancel: status %d", response.StatusCode)
 	}
 }

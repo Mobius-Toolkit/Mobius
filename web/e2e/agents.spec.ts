@@ -720,7 +720,8 @@ test("the Transcript of a session that waits for a low load has a button that st
 }) => {
   const main = page.getByRole("main");
   const requests: string[] = [];
-  let answer: { status: number; contentType?: string; body: string } = { status: 204, body: "" };
+  const recorded = { status: 200, contentType: "application/json", body: '{"record":""}' };
+  let answer: { status: number; contentType?: string; body: string } = recorded;
   await page.route(/\/api\/agents\/\d+\/start-check$/, (route) => {
     requests.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
     return route.fulfill(answer);
@@ -740,7 +741,7 @@ test("the Transcript of a session that waits for a low load has a button that st
       main.getByText("The check of session 3 does not wait for a low load."),
     ).toBeVisible();
 
-    answer = { status: 204, body: "" };
+    answer = recorded;
     await start.click();
     await expect(main.getByText("does not wait for a low load.")).toBeHidden();
   });

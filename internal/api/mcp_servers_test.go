@@ -215,7 +215,7 @@ func TestTheSelectionOfAWorkstreamIsInTheDetailsAndADeleteOfAServerRemovesIt(t *
 	}
 
 	body := `{"ids":[` + itoa(makeadir.ID) + `,` + itoa(files.ID) + `]}`
-	if status, text := mcpRequest(t, server, http.MethodPut, selectionPath, body); status != http.StatusNoContent {
+	if status, text := mcpRequest(t, server, http.MethodPut, selectionPath, body); status != http.StatusOK {
 		t.Fatalf("PUT selection: status %d: %s", status, text)
 	}
 
@@ -233,7 +233,7 @@ func TestTheSelectionOfAWorkstreamIsInTheDetailsAndADeleteOfAServerRemovesIt(t *
 			t.Errorf("PUT %s: status %d, want 404: %s", path, status, text)
 		}
 	}
-	if status, text := mcpRequest(t, server, http.MethodPut, selectionPath, `{"ids":[`+itoa(files.ID)+`]}`); status != http.StatusNoContent {
+	if status, text := mcpRequest(t, server, http.MethodPut, selectionPath, `{"ids":[`+itoa(files.ID)+`]}`); status != http.StatusOK {
 		t.Fatalf("PUT selection: status %d: %s", status, text)
 	}
 	if got, want := selectedMcpIDs(t, server), []int64{files.ID}; !slices.Equal(got, want) {
@@ -243,18 +243,18 @@ func TestTheSelectionOfAWorkstreamIsInTheDetailsAndADeleteOfAServerRemovesIt(t *
 	if got := records(t, server); !slices.Equal(got, wantRecords) {
 		t.Errorf("records = %q, want %q: the refused and the unknown requests add no Record", got, wantRecords)
 	}
-	if status, text := mcpRequest(t, server, http.MethodPut, selectionPath, `{"ids":[]}`); status != http.StatusNoContent {
+	if status, text := mcpRequest(t, server, http.MethodPut, selectionPath, `{"ids":[]}`); status != http.StatusOK {
 		t.Fatalf("PUT empty selection: status %d: %s", status, text)
 	}
 	wantRecords = append(wantRecords, "You cleared the MCP servers of the Workstream.")
 	if got := records(t, server); !slices.Equal(got, wantRecords) {
 		t.Errorf("records = %q, want %q", got, wantRecords)
 	}
-	if status, text := mcpRequest(t, server, http.MethodPut, selectionPath, `{"ids":[`+itoa(files.ID)+`]}`); status != http.StatusNoContent {
+	if status, text := mcpRequest(t, server, http.MethodPut, selectionPath, `{"ids":[`+itoa(files.ID)+`]}`); status != http.StatusOK {
 		t.Fatalf("PUT selection: status %d: %s", status, text)
 	}
 
-	if status, text := mcpRequest(t, server, http.MethodDelete, mcpServersPath+"/"+itoa(files.ID), ""); status != http.StatusNoContent {
+	if status, text := mcpRequest(t, server, http.MethodDelete, mcpServersPath+"/"+itoa(files.ID), ""); status != http.StatusOK {
 		t.Fatalf("DELETE: status %d: %s", status, text)
 	}
 
@@ -278,7 +278,7 @@ func TestWorkstreamMcpServersGivesTheHttpServersBeforeTheStdioServersWithTheSecr
 			ids = append(ids, itoa(added.ID))
 		}
 	}
-	if status, text := mcpRequest(t, server, http.MethodPut, selectionPath, `{"ids":[`+strings.Join(ids, ",")+`]}`); status != http.StatusNoContent {
+	if status, text := mcpRequest(t, server, http.MethodPut, selectionPath, `{"ids":[`+strings.Join(ids, ",")+`]}`); status != http.StatusOK {
 		t.Fatalf("PUT selection: status %d: %s", status, text)
 	}
 

@@ -83,7 +83,6 @@ export function update(model: Model, message: Message): UpdateReturn {
           tasks.map((other) => (other.id === task.id ? task : other)),
         ),
       },
-      commands: [ShowNotice({ text: "The Lead got the event." })],
     }),
     RunRefused: ({ id, reason }) => ({
       model: stopped(model, id),

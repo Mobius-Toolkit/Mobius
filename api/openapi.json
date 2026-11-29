@@ -43,7 +43,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_PendingAction"
+                  "$ref": "#/components/schemas/ActionEnvelope_PendingAction"
                 }
               }
             },
@@ -289,7 +289,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_PendingAction"
+                  "$ref": "#/components/schemas/ActionEnvelope_PendingAction"
                 }
               }
             },
@@ -406,8 +406,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -980,8 +987,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -1032,7 +1046,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_IssueRepositoryChoice"
+                  "$ref": "#/components/schemas/ActionEnvelope_IssueRepositoryChoice"
                 }
               }
             },
@@ -1142,7 +1156,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_Array_ToolCheck"
+                  "$ref": "#/components/schemas/ActionEnvelope_Array_ToolCheck"
                 }
               }
             },
@@ -1207,7 +1221,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_Array_ToolCheck"
+                  "$ref": "#/components/schemas/ActionEnvelope_Array_ToolCheck"
                 }
               }
             },
@@ -1444,7 +1458,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_Drain"
+                  "$ref": "#/components/schemas/ActionEnvelope_Drain"
                 }
               }
             },
@@ -1483,8 +1497,15 @@
         "description": "CancelDrain ends the drain, so the held Workers start. It does nothing while the upgrade replaces the program.",
         "operationId": "CancelDrain",
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -1977,7 +1998,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_AnsweredComment"
+                  "$ref": "#/components/schemas/ActionEnvelope_AnsweredComment"
                 }
               }
             },
@@ -2049,8 +2070,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -2130,7 +2158,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_InboxItem"
+                  "$ref": "#/components/schemas/ActionEnvelope_InboxItem"
                 }
               }
             },
@@ -2206,7 +2234,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_InboxItem"
+                  "$ref": "#/components/schemas/ActionEnvelope_InboxItem"
                 }
               }
             },
@@ -2278,8 +2306,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -2718,7 +2753,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_McpServer"
+                  "$ref": "#/components/schemas/ActionEnvelope_McpServer"
                 }
               }
             },
@@ -2803,7 +2838,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_McpServer"
+                  "$ref": "#/components/schemas/ActionEnvelope_McpServer"
                 }
               }
             },
@@ -2882,8 +2917,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -3033,8 +3075,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -3137,8 +3186,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -3314,8 +3370,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -3379,8 +3442,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -3446,8 +3516,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -3523,8 +3600,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -3600,8 +3684,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -3853,8 +3944,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -3949,8 +4047,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -4066,7 +4171,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_Role"
+                  "$ref": "#/components/schemas/ActionEnvelope_Role"
                 }
               }
             },
@@ -4132,7 +4237,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_Role"
+                  "$ref": "#/components/schemas/ActionEnvelope_Role"
                 }
               }
             },
@@ -4196,7 +4301,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_Role"
+                  "$ref": "#/components/schemas/ActionEnvelope_Role"
                 }
               }
             },
@@ -4284,7 +4389,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_Role"
+                  "$ref": "#/components/schemas/ActionEnvelope_Role"
                 }
               }
             },
@@ -4350,7 +4455,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_Role"
+                  "$ref": "#/components/schemas/ActionEnvelope_Role"
                 }
               }
             },
@@ -4462,8 +4567,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -4637,7 +4749,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_Upgrade"
+                  "$ref": "#/components/schemas/ActionEnvelope_Upgrade"
                 }
               }
             },
@@ -4686,8 +4798,15 @@
         "description": "CancelUpgrade ends the upgrade and the drain. It does nothing while the upgrade replaces the program. With no upgrade, it ends only the drain.",
         "operationId": "CancelUpgrade",
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -6078,8 +6197,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -6155,8 +6281,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -6316,8 +6449,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -6487,8 +6627,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -6574,8 +6721,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -6649,8 +6803,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -6736,8 +6897,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -6811,8 +6979,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -6898,8 +7073,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -6985,8 +7167,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -7060,8 +7249,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -7220,8 +7416,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordBody"
+                }
+              }
+            },
+            "description": "Success"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -7320,7 +7523,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_RecurringTask"
+                  "$ref": "#/components/schemas/ActionEnvelope_RecurringTask"
                 }
               }
             },
@@ -7413,7 +7616,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_RecurringTask"
+                  "$ref": "#/components/schemas/ActionEnvelope_RecurringTask"
                 }
               }
             },
@@ -7708,6 +7911,200 @@
           "brief"
         ],
         "description": "ActionBrief is the current Brief of the Workstream of an edit_brief action."
+      },
+      "ActionEnvelope_AnsweredComment": {
+        "type": "object",
+        "title": "ActionEnvelope_AnsweredComment",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AnsweredComment",
+            "description": "Data is the payload of the response"
+          },
+          "record": {
+            "type": "string",
+            "description": "Record is the text of the Record line that the action added to the chats. It is empty when the action added no line"
+          }
+        },
+        "required": [
+          "data",
+          "record"
+        ],
+        "description": "ActionEnvelope is the body of the success response of an action route that has data."
+      },
+      "ActionEnvelope_Array_ToolCheck": {
+        "type": "object",
+        "title": "ActionEnvelope_Array_ToolCheck",
+        "properties": {
+          "data": {
+            "type": "array",
+            "title": "[]ToolCheck",
+            "description": "Data is the payload of the response",
+            "items": {
+              "$ref": "#/components/schemas/ToolCheck"
+            }
+          },
+          "record": {
+            "type": "string",
+            "description": "Record is the text of the Record line that the action added to the chats. It is empty when the action added no line"
+          }
+        },
+        "required": [
+          "data",
+          "record"
+        ],
+        "description": "ActionEnvelope is the body of the success response of an action route that has data."
+      },
+      "ActionEnvelope_Drain": {
+        "type": "object",
+        "title": "ActionEnvelope_Drain",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Drain",
+            "description": "Data is the payload of the response"
+          },
+          "record": {
+            "type": "string",
+            "description": "Record is the text of the Record line that the action added to the chats. It is empty when the action added no line"
+          }
+        },
+        "required": [
+          "data",
+          "record"
+        ],
+        "description": "ActionEnvelope is the body of the success response of an action route that has data."
+      },
+      "ActionEnvelope_InboxItem": {
+        "type": "object",
+        "title": "ActionEnvelope_InboxItem",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/InboxItem",
+            "description": "Data is the payload of the response"
+          },
+          "record": {
+            "type": "string",
+            "description": "Record is the text of the Record line that the action added to the chats. It is empty when the action added no line"
+          }
+        },
+        "required": [
+          "data",
+          "record"
+        ],
+        "description": "ActionEnvelope is the body of the success response of an action route that has data."
+      },
+      "ActionEnvelope_IssueRepositoryChoice": {
+        "type": "object",
+        "title": "ActionEnvelope_IssueRepositoryChoice",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/IssueRepositoryChoice",
+            "description": "Data is the payload of the response"
+          },
+          "record": {
+            "type": "string",
+            "description": "Record is the text of the Record line that the action added to the chats. It is empty when the action added no line"
+          }
+        },
+        "required": [
+          "data",
+          "record"
+        ],
+        "description": "ActionEnvelope is the body of the success response of an action route that has data."
+      },
+      "ActionEnvelope_McpServer": {
+        "type": "object",
+        "title": "ActionEnvelope_McpServer",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/McpServer",
+            "description": "Data is the payload of the response"
+          },
+          "record": {
+            "type": "string",
+            "description": "Record is the text of the Record line that the action added to the chats. It is empty when the action added no line"
+          }
+        },
+        "required": [
+          "data",
+          "record"
+        ],
+        "description": "ActionEnvelope is the body of the success response of an action route that has data."
+      },
+      "ActionEnvelope_PendingAction": {
+        "type": "object",
+        "title": "ActionEnvelope_PendingAction",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PendingAction",
+            "description": "Data is the payload of the response"
+          },
+          "record": {
+            "type": "string",
+            "description": "Record is the text of the Record line that the action added to the chats. It is empty when the action added no line"
+          }
+        },
+        "required": [
+          "data",
+          "record"
+        ],
+        "description": "ActionEnvelope is the body of the success response of an action route that has data."
+      },
+      "ActionEnvelope_RecurringTask": {
+        "type": "object",
+        "title": "ActionEnvelope_RecurringTask",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RecurringTask",
+            "description": "Data is the payload of the response"
+          },
+          "record": {
+            "type": "string",
+            "description": "Record is the text of the Record line that the action added to the chats. It is empty when the action added no line"
+          }
+        },
+        "required": [
+          "data",
+          "record"
+        ],
+        "description": "ActionEnvelope is the body of the success response of an action route that has data."
+      },
+      "ActionEnvelope_Role": {
+        "type": "object",
+        "title": "ActionEnvelope_Role",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Role",
+            "description": "Data is the payload of the response"
+          },
+          "record": {
+            "type": "string",
+            "description": "Record is the text of the Record line that the action added to the chats. It is empty when the action added no line"
+          }
+        },
+        "required": [
+          "data",
+          "record"
+        ],
+        "description": "ActionEnvelope is the body of the success response of an action route that has data."
+      },
+      "ActionEnvelope_Upgrade": {
+        "type": "object",
+        "title": "ActionEnvelope_Upgrade",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Upgrade",
+            "description": "Data is the payload of the response"
+          },
+          "record": {
+            "type": "string",
+            "description": "Record is the text of the Record line that the action added to the chats. It is empty when the action added no line"
+          }
+        },
+        "required": [
+          "data",
+          "record"
+        ],
+        "description": "ActionEnvelope is the body of the success response of an action route that has data."
       },
       "ActionLabel": {
         "type": "object",
@@ -9043,20 +9440,6 @@
         ],
         "description": "Envelope is the body of each success response."
       },
-      "Envelope_AnsweredComment": {
-        "type": "object",
-        "title": "Envelope_AnsweredComment",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/AnsweredComment",
-            "description": "Data is the payload of the response"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "description": "Envelope is the body of each success response."
-      },
       "Envelope_Array_Agent": {
         "type": "object",
         "title": "Envelope_Array_Agent",
@@ -9465,34 +9848,6 @@
         ],
         "description": "Envelope is the body of each success response."
       },
-      "Envelope_InboxItem": {
-        "type": "object",
-        "title": "Envelope_InboxItem",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/InboxItem",
-            "description": "Data is the payload of the response"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "description": "Envelope is the body of each success response."
-      },
-      "Envelope_IssueRepositoryChoice": {
-        "type": "object",
-        "title": "Envelope_IssueRepositoryChoice",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/IssueRepositoryChoice",
-            "description": "Data is the payload of the response"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "description": "Envelope is the body of each success response."
-      },
       "Envelope_LiveText": {
         "type": "object",
         "title": "Envelope_LiveText",
@@ -9535,20 +9890,6 @@
         ],
         "description": "Envelope is the body of each success response."
       },
-      "Envelope_McpServer": {
-        "type": "object",
-        "title": "Envelope_McpServer",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/McpServer",
-            "description": "Data is the payload of the response"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "description": "Envelope is the body of each success response."
-      },
       "Envelope_MemoryVersionsPage": {
         "type": "object",
         "title": "Envelope_MemoryVersionsPage",
@@ -9569,20 +9910,6 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/Network",
-            "description": "Data is the payload of the response"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "description": "Envelope is the body of each success response."
-      },
-      "Envelope_PendingAction": {
-        "type": "object",
-        "title": "Envelope_PendingAction",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/PendingAction",
             "description": "Data is the payload of the response"
           }
         },
@@ -9619,20 +9946,6 @@
         ],
         "description": "Envelope is the body of each success response."
       },
-      "Envelope_RecurringTask": {
-        "type": "object",
-        "title": "Envelope_RecurringTask",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/RecurringTask",
-            "description": "Data is the payload of the response"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "description": "Envelope is the body of each success response."
-      },
       "Envelope_RecurringTasksList": {
         "type": "object",
         "title": "Envelope_RecurringTasksList",
@@ -9653,20 +9966,6 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/Release",
-            "description": "Data is the payload of the response"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "description": "Envelope is the body of each success response."
-      },
-      "Envelope_Role": {
-        "type": "object",
-        "title": "Envelope_Role",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/Role",
             "description": "Data is the payload of the response"
           }
         },
@@ -11739,6 +12038,20 @@
           "details"
         ],
         "description": "QuestionOption is an option of a Question."
+      },
+      "RecordBody": {
+        "type": "object",
+        "title": "RecordBody",
+        "properties": {
+          "record": {
+            "type": "string",
+            "description": "Record is the text of the Record line that the action added to the chats. It is empty when the action added no line"
+          }
+        },
+        "required": [
+          "record"
+        ],
+        "description": "RecordBody is the body of the success response of an action route that has no data."
       },
       "Recording": {
         "type": "object",

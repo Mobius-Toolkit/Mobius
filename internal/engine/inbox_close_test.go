@@ -150,7 +150,7 @@ func TestAQuestionItemClosesAndThePollGoesOnWhenGitHubGivesGoneForTheIssue(t *te
 
 func resume(t *testing.T, server *testserver.Server) {
 	t.Helper()
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/resume", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/resume", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 }

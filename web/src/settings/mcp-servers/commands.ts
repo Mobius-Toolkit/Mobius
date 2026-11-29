@@ -10,7 +10,7 @@ import {
   startMcpOAuth,
 } from "@/api/api.gen";
 import { answer, request } from "@/lib/effects";
-import { showNotice } from "@/lib/notice";
+import { showNotice, showRecord } from "@/lib/notice";
 import { Message } from "./message";
 import { Body } from "./schemas";
 
@@ -53,7 +53,7 @@ export const AddServer = Command.define("AddServer", {
         if (res.status !== 201) {
           return Message.SaveFailed({ error: res.data.error });
         }
-        showNotice(`Added ${res.data.data.name}`);
+        showRecord(res.data.record);
         return Message.ServerSaved({ server: res.data.data });
       }),
       Effect.catchTag("RequestFailed", (error) =>
@@ -74,7 +74,7 @@ export const ChangeServer = Command.define("ChangeServer", {
         if (res.status !== 200) {
           return Message.SaveFailed({ error: res.data.error });
         }
-        showNotice(`Changed ${res.data.data.name}`);
+        showRecord(res.data.record);
         return Message.ServerSaved({ server: res.data.data });
       }),
       Effect.catchTag("RequestFailed", (error) =>
@@ -84,14 +84,11 @@ export const ChangeServer = Command.define("ChangeServer", {
 });
 
 export const DeleteServer = Command.define("DeleteServer", {
-  args: { organization: Schema.String, id: Schema.Number, name: Schema.String },
+  args: { organization: Schema.String, id: Schema.Number },
   messages: [Message.ServerDeleted, Message.SheetLoginRequired, Message.DeleteFailed],
-  execute: ({ organization, id, name }) =>
+  execute: ({ organization, id }) =>
     answer(() => deleteMcpServer(organization, id), {
-      done: () => {
-        showNotice(`Deleted ${name}`);
-        return Message.ServerDeleted({ id });
-      },
+      done: () => Message.ServerDeleted({ id }),
       login: Message.SheetLoginRequired,
       failed: (error) => Message.DeleteFailed({ error }),
     }),
@@ -123,14 +120,11 @@ export const StartOAuth = Command.define("StartOAuth", {
 });
 
 export const DisconnectOAuth = Command.define("DisconnectOAuth", {
-  args: { organization: Schema.String, id: Schema.Number, name: Schema.String },
+  args: { organization: Schema.String, id: Schema.Number },
   messages: [Message.OAuthDisconnected, Message.SheetLoginRequired, Message.OAuthFailed],
-  execute: ({ organization, id, name }) =>
+  execute: ({ organization, id }) =>
     answer(() => disconnectMcpOAuth(organization, id), {
-      done: () => {
-        showNotice(`Disconnected ${name}`);
-        return Message.OAuthDisconnected({ id });
-      },
+      done: () => Message.OAuthDisconnected({ id }),
       login: Message.SheetLoginRequired,
       failed: (error) => Message.OAuthFailed({ error }),
     }),

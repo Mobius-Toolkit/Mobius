@@ -50,10 +50,8 @@ func requestUpgrade(t *testing.T, server *testserver.Server, method string) (int
 		Data  upgradeState `json:"data"`
 		Error string       `json:"error"`
 	}
-	if response.StatusCode != http.StatusNoContent {
-		if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
-			t.Fatal(err)
-		}
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		t.Fatal(err)
 	}
 	return response.StatusCode, body.Data, body.Error
 }
@@ -69,7 +67,7 @@ func startUpgrade(t *testing.T, server *testserver.Server) upgradeState {
 
 func cancelUpgrade(t *testing.T, server *testserver.Server) {
 	t.Helper()
-	if status, _, text := requestUpgrade(t, server, http.MethodDelete); status != http.StatusNoContent {
+	if status, _, text := requestUpgrade(t, server, http.MethodDelete); status != http.StatusOK {
 		t.Fatalf("cancel of the upgrade = %d %q", status, text)
 	}
 }

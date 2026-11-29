@@ -145,19 +145,14 @@ type AddMcpServerRequest struct {
 	Body McpServerBody
 }
 
-// AddMcpServerResponse is the response of AddMcpServer.
-type AddMcpServerResponse struct {
-	Body Envelope[McpServer]
-}
-
 // AddMcpServer adds an MCP server to the organization. It returns 422 with the reason when a field fails a check, and
 // 409 when another server of the organization has the name.
-func (h *handlers) AddMcpServer(ctx context.Context, req AddMcpServerRequest) (*AddMcpServerResponse, engine.Record, error) {
+func (h *handlers) AddMcpServer(ctx context.Context, req AddMcpServerRequest) (McpServer, engine.Record, error) {
 	server, record, err := h.engine.AddMcpServer(ctx, req.Path.Organization, mcpServerInput(req.Body))
 	if err != nil {
-		return nil, engine.Record{}, mcpServerError(err)
+		return McpServer{}, engine.Record{}, mcpServerError(err)
 	}
-	return &AddMcpServerResponse{Body: Envelope[McpServer]{Data: mcpServerOf(server)}}, record, nil
+	return mcpServerOf(server), record, nil
 }
 
 // ChangeMcpServerRequest is the request of ChangeMcpServer.
@@ -171,20 +166,15 @@ type ChangeMcpServerRequest struct {
 	Body McpServerBody
 }
 
-// ChangeMcpServerResponse is the response of ChangeMcpServer.
-type ChangeMcpServerResponse struct {
-	Body Envelope[McpServer]
-}
-
 // ChangeMcpServer replaces an MCP server of the organization. A header or an environment variable with an empty value
 // keeps the stored value of the same name. It returns 404 for an id that is not a server of the organization, 422 with
 // the reason when a field fails a check, and 409 when another server of the organization has the name.
-func (h *handlers) ChangeMcpServer(ctx context.Context, req ChangeMcpServerRequest) (*ChangeMcpServerResponse, engine.Record, error) {
+func (h *handlers) ChangeMcpServer(ctx context.Context, req ChangeMcpServerRequest) (McpServer, engine.Record, error) {
 	server, record, err := h.engine.UpdateMcpServer(ctx, req.Path.Organization, req.Path.ID, mcpServerInput(req.Body))
 	if err != nil {
-		return nil, engine.Record{}, mcpServerError(err)
+		return McpServer{}, engine.Record{}, mcpServerError(err)
 	}
-	return &ChangeMcpServerResponse{Body: Envelope[McpServer]{Data: mcpServerOf(server)}}, record, nil
+	return mcpServerOf(server), record, nil
 }
 
 // DeleteMcpServerRequest is the request of DeleteMcpServer.

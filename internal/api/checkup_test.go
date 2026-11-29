@@ -58,8 +58,14 @@ func getCheckup(t *testing.T, server *testserver.Server, organization string) ch
 
 func fixLabels(t *testing.T, server *testserver.Server, organization string) {
 	t.Helper()
-	if reply := call(t, server.Client, http.MethodPost, server.URL+"/api/checkup/fix", `{"organization": "`+organization+`"}`, nil); reply.StatusCode != http.StatusNoContent {
+	var body struct {
+		Record string `json:"record"`
+	}
+	if reply := call(t, server.Client, http.MethodPost, server.URL+"/api/checkup/fix", `{"organization": "`+organization+`"}`, &body); reply.StatusCode != http.StatusOK {
 		t.Fatalf("fix: status %d", reply.StatusCode)
+	}
+	if want := "You fixed the Mobius labels of " + organization + "."; body.Record != want {
+		t.Errorf("fix: record = %q, want %q", body.Record, want)
 	}
 }
 
@@ -284,7 +290,7 @@ func TestTheOwnerChoosesTheIssueRepositoryAndAnotherChoiceReplacesIt(t *testing.
 	createApp(t, server, "owner")
 	testkit.WaitFor(t, func() bool { return len(github.RepositoryLabels(skills)) == len(engine.Labels) })
 
-	if status, text := putIssueRepository(t, server, skills); status != http.StatusOK || text != `{"data":{"organization":"owner","repository":"`+skills+`"}}` {
+	if status, text := putIssueRepository(t, server, skills); status != http.StatusOK || text != `{"data":{"organization":"owner","repository":"`+skills+`"},"record":"You set the issue repository of owner to `+skills+`."}` {
 		t.Fatalf("status = %d: %s", status, text)
 	}
 	if found := getCheckup(t, server, "owner"); found.IssueRepository != skills || found.IssueRepositoryError != "" || found.IssueRepositorySource != "choice" {

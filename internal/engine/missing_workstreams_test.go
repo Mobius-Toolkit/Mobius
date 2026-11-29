@@ -121,7 +121,7 @@ func TestAfterTheOwnerDismissesAnItemACheckAddsNoNewItemOfThatKindAlsoAfterTheWo
 	item := waitForItem(t, server, "missing maintenance")
 	waitForItem(t, server, "missing skills")
 
-	if status, body := send(t, server, http.MethodPost, "/api/inbox/"+itoa(item.ID)+"/dismiss", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/inbox/"+itoa(item.ID)+"/dismiss", ""); status != http.StatusOK {
 		t.Fatalf("dismiss: status %d: %s", status, body)
 	}
 	if _, _, err := server.Engine.SetIssueRepository(t.Context(), "owner", shop); err != nil {

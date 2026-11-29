@@ -76,7 +76,7 @@ func TestTheDrainOfTheOwnerAddsOneRecordToTheCoordinatorChatOfEachOrganization(t
 	}
 
 	for range 2 {
-		if status, text := send(t, server, http.MethodDelete, "/api/drain", ""); status != http.StatusNoContent {
+		if status, text := send(t, server, http.MethodDelete, "/api/drain", ""); status != http.StatusOK {
 			t.Fatalf("DELETE: status %d: %s", status, text)
 		}
 	}
@@ -92,7 +92,7 @@ func TestTheResumeOfAHarnessWithNoPauseAddsNoRecord(t *testing.T) {
 	t.Parallel()
 	server := startWithTasks(t, testkit.NewFakeGitHub(t))
 
-	if status, text := send(t, server, http.MethodPost, "/api/pauses/devin/resume", ""); status != http.StatusNoContent {
+	if status, text := send(t, server, http.MethodPost, "/api/pauses/devin/resume", ""); status != http.StatusOK {
 		t.Fatalf("status %d: %s", status, text)
 	}
 
@@ -106,7 +106,7 @@ func TestASaveOfAMemoryFileAddsOneRecordAndTheSameTextAddsNone(t *testing.T) {
 	server := startWithTasks(t, testkit.NewFakeGitHub(t))
 	body := `{"text": "One.\n", "base_version": 0}`
 
-	if status, text := send(t, server, http.MethodPut, "/api/repositories/owner/shop/memory/shared", body); status != http.StatusNoContent {
+	if status, text := send(t, server, http.MethodPut, "/api/repositories/owner/shop/memory/shared", body); status != http.StatusOK {
 		t.Fatalf("first PUT: status %d: %s", status, text)
 	}
 	if status, text := send(t, server, http.MethodPut, "/api/repositories/owner/missing/memory/shared", body); status != http.StatusNotFound {
@@ -117,7 +117,7 @@ func TestASaveOfAMemoryFileAddsOneRecordAndTheSameTextAddsNone(t *testing.T) {
 		t.Fatalf("records after the first PUT = %q, want %q", got, want)
 	}
 
-	if status, text := send(t, server, http.MethodPut, "/api/repositories/owner/shop/memory/shared", `{"text": "One.\n", "base_version": 1}`); status != http.StatusNoContent {
+	if status, text := send(t, server, http.MethodPut, "/api/repositories/owner/shop/memory/shared", `{"text": "One.\n", "base_version": 1}`); status != http.StatusOK {
 		t.Fatalf("second PUT: status %d: %s", status, text)
 	}
 

@@ -22,7 +22,7 @@ test.afterEach(async ({ page }) => {
       (url) => fetch(url, { method: "DELETE" }).then((response) => response.status),
       path,
     );
-    expect(status).toBe(204);
+    expect(status).toBe(200);
   }
 });
 
@@ -54,14 +54,14 @@ const written = (page: Page, method: "PUT" | "DELETE", path: string) =>
 const save = async (page: Page, sheet: Locator, path: string) => {
   const saved = written(page, "PUT", path);
   await sheet.getByRole("button", { name: "Save" }).click();
-  expect((await saved).status()).toBe(204);
+  expect((await saved).status()).toBe(200);
   await expect(sheet).toBeHidden();
 };
 
 const useDefault = async (page: Page, sheet: Locator, path: string) => {
   const cleared = written(page, "DELETE", path);
   await sheet.getByRole("button", { name: "Use the default" }).click();
-  expect((await cleared).status()).toBe(204);
+  expect((await cleared).status()).toBe(200);
   await expect(sheet).toBeHidden();
 };
 
@@ -82,9 +82,9 @@ test("a Save in the sheet of a task shows its setting on the row, and Use the de
   await save(page, sheet, task);
   await expect(taskRow(page).getByText("claude-code · sonnet · medium")).toBeVisible();
   await expect(
-    page
-      .getByRole("status")
-      .filter({ hasText: "Set the Implementer of #39 to claude-code · sonnet · medium" }),
+    page.getByRole("status").filter({
+      hasText: "The Owner set the Implementer of #39 to claude-code · sonnet · medium.",
+    }),
   ).toBeVisible();
 
   await page.reload();

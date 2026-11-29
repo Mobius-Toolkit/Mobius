@@ -140,7 +140,9 @@ test("a failed auto-upgrade shows its npm error and the Owner dismisses it", asy
     text: "",
   };
   await routeInbox(page, [failed]);
-  await page.route("**/api/inbox/9/dismiss", (route) => route.fulfill({ status: 204 }));
+  await page.route("**/api/inbox/9/dismiss", (route) =>
+    route.fulfill({ json: { record: 'You dismissed "Auto-upgrade of dsh failed".' } }),
+  );
 
   await page.goto("/inbox");
   const row = page.getByRole("main").getByRole("listitem");
@@ -150,7 +152,7 @@ test("a failed auto-upgrade shows its npm error and the Owner dismisses it", asy
   const dismissed = page.waitForResponse("**/api/inbox/9/dismiss");
   await row.getByRole("button", { name: "Dismiss" }).click();
 
-  await expect(page.getByText("Dismissed: Auto-upgrade of dsh failed")).toBeVisible();
+  await expect(page.getByText('You dismissed "Auto-upgrade of dsh failed".')).toBeVisible();
   await dismissed;
 });
 
@@ -321,7 +323,9 @@ test("the field of the answer sends the image, the Inbox item and the selection 
   await routeInbox(page, items);
   await page.route("**/api/inbox/1/answer", (route) => {
     bodies.push(route.request().postData() ?? "");
-    return route.fulfill({ json: { data: { url: `${link}/issues/45#issuecomment-1` } } });
+    return route.fulfill({
+      json: { data: { url: `${link}/issues/45#issuecomment-1` }, record: "" },
+    });
   });
   const panel = await attachToAnswer(page);
 
@@ -435,7 +439,7 @@ test("Resume and Start again resume the issue", async ({ page }) => {
   await routeInbox(page, items);
   await page.route("**/api/repositories/*/*/issues/*/resume", (route) => {
     resumed.push(new URL(route.request().url()).pathname);
-    return route.fulfill({ status: 204 });
+    return route.fulfill({ json: { record: "" } });
   });
   await page.goto("/inbox");
   const main = page.getByRole("main");
@@ -461,11 +465,13 @@ test("Resume opens a panel with the stop reason, and a send with a note answers 
   await routeInbox(page, items);
   await page.route("**/api/repositories/*/*/issues/*/resume", (route) => {
     resumed.push(new URL(route.request().url()).pathname);
-    return route.fulfill({ status: 204 });
+    return route.fulfill({ json: { record: "" } });
   });
   await page.route("**/api/inbox/2/answer", (route) => {
     answers.push(formFields(route.request().postData() ?? ""));
-    return route.fulfill({ json: { data: { url: `${link}/issues/42#issuecomment-1` } } });
+    return route.fulfill({
+      json: { data: { url: `${link}/issues/42#issuecomment-1` }, record: "" },
+    });
   });
   await page.goto("/inbox");
   const main = page.getByRole("main");
@@ -573,7 +579,7 @@ test("Done opens a panel with the action, and the note marks the action as done"
   await page.route("**/api/inbox/8/done", (route) => {
     bodies.push(formFields(route.request().postData() ?? ""));
     return route.fulfill({
-      json: { data: { ...ownerAction, dismissedAt: "2026-09-28T09:40:00Z" } },
+      json: { data: { ...ownerAction, dismissedAt: "2026-09-28T09:40:00Z" }, record: "" },
     });
   });
   const { row, panel } = await openOwnerAction(page);
@@ -620,7 +626,7 @@ test("Send again sends the message of the Lead failed item again", async ({ page
   await routeInbox(page, items);
   await page.route("**/api/inbox/*/send", (route) => {
     sent.push(new URL(route.request().url()).pathname);
-    return route.fulfill({ status: 204 });
+    return route.fulfill({ json: { record: "" } });
   });
   await page.goto("/inbox");
 
@@ -638,7 +644,9 @@ test("Merge is the primary button of a ready for review item and shows Merging a
   await routeInbox(page, [{ ...readyItem, merging: false, mergeRefusal: "" }]);
   await page.route("**/api/inbox/*/merge", (route) => {
     merged.push(new URL(route.request().url()).pathname);
-    return route.fulfill({ json: { data: { ...readyItem, merging: true, mergeRefusal: "" } } });
+    return route.fulfill({
+      json: { data: { ...readyItem, merging: true, mergeRefusal: "" }, record: "" },
+    });
   });
   await page.goto("/inbox");
   const row = page.getByRole("main").getByRole("listitem");
@@ -684,7 +692,9 @@ test("a merging item leaves the To do list and the counts, and comes back with t
   let current = { ...readyItem, merging: false, mergeRefusal: "" };
   await page.route("**/api/inbox", (route) => route.fulfill({ json: { data: [current] } }));
   await page.route("**/api/inbox/*/merge", (route) =>
-    route.fulfill({ json: { data: { ...readyItem, merging: true, mergeRefusal: "" } } }),
+    route.fulfill({
+      json: { data: { ...readyItem, merging: true, mergeRefusal: "" }, record: "" },
+    }),
   );
   await page.goto("/inbox");
   const main = page.getByRole("main");
@@ -808,7 +818,9 @@ test("a pull request shows Complete todos, opens its list on tap, and returns af
   const bodies: unknown[] = [];
   await page.route("**/api/inbox/7/done", (route) => {
     bodies.push(formFields(route.request().postData() ?? ""));
-    return route.fulfill({ json: { data: { ...todo, dismissedAt: "2026-09-28T09:40:00Z" } } });
+    return route.fulfill({
+      json: { data: { ...todo, dismissedAt: "2026-09-28T09:40:00Z" }, record: "" },
+    });
   });
   await routeInbox(page, [afterMergeTodo, blockedReadyItem, optionalTodo, todo]);
   await page.goto("/inbox");
@@ -961,7 +973,7 @@ test("Dismiss on an optional todo panel returns to the list without the todo", a
   await page.route("**/api/inbox", (route) => route.fulfill({ json: { data: current } }));
   await page.route("**/api/inbox/8/dismiss", (route) => {
     current = [blockedReadyItem, todo];
-    return route.fulfill({ status: 204 });
+    return route.fulfill({ json: { record: 'You dismissed "MOBIUS_SMTP_TIMEOUT".' } });
   });
   await page.goto("/inbox");
   const row = page.getByRole("main").getByRole("listitem");
@@ -974,7 +986,7 @@ test("Dismiss on an optional todo panel returns to the list without the todo", a
   await dialog.getByRole("button", { name: "Dismiss" }).click();
   await dismissed;
 
-  await expect(page.getByText("Dismissed: MOBIUS_SMTP_TIMEOUT")).toBeVisible();
+  await expect(page.getByText('You dismissed "MOBIUS_SMTP_TIMEOUT".')).toBeVisible();
   await expect(dialog.getByRole("heading", { name: "Todos of PR #44" })).toBeVisible();
   await expect
     .poll(async () => (await buttonNames(dialog)).filter((name) => name !== "Close"))
@@ -1048,7 +1060,9 @@ test("a todo with an empty note is marked as done and closes the list when no to
   const bodies: unknown[] = [];
   await page.route("**/api/inbox/7/done", (route) => {
     bodies.push(formFields(route.request().postData() ?? ""));
-    return route.fulfill({ json: { data: { ...todo, dismissedAt: "2026-09-28T09:40:00Z" } } });
+    return route.fulfill({
+      json: { data: { ...todo, dismissedAt: "2026-09-28T09:40:00Z" }, record: "" },
+    });
   });
   const { row, panel } = await openTodo(page);
 
@@ -1084,7 +1098,9 @@ test("an after-merge todo with no row ready for review shows the row Deployment 
   page,
 }) => {
   await page.route("**/api/inbox/9/done", (route) =>
-    route.fulfill({ json: { data: { ...afterMergeTodo, dismissedAt: "2026-09-28T09:40:00Z" } } }),
+    route.fulfill({
+      json: { data: { ...afterMergeTodo, dismissedAt: "2026-09-28T09:40:00Z" }, record: "" },
+    }),
   );
   await routeInbox(page, [afterMergeTodo]);
   await page.goto("/inbox");
@@ -1163,7 +1179,9 @@ test("a tap on a disabled Merging button in a row with non-blocking todos does n
 }) => {
   await routeInbox(page, [{ ...readyItem, mergeRefusal: "" }, afterMergeTodo]);
   await page.route("**/api/inbox/4/merge", (route) =>
-    route.fulfill({ json: { data: { ...readyItem, merging: true, mergeRefusal: "" } } }),
+    route.fulfill({
+      json: { data: { ...readyItem, merging: true, mergeRefusal: "" }, record: "" },
+    }),
   );
   await page.goto("/inbox");
   const row = page.getByRole("main").getByRole("listitem");
