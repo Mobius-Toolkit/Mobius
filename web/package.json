@@ -37,7 +37,7 @@
     "jscpd": "5.4.3",
     "orval": "8.48.0",
     "oxlint": "^1.94.0",
-    "typescript": "~6.0.2",
+    "typescript": "~7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
   },
