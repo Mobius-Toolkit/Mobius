@@ -4739,7 +4739,7 @@ func (q *Queries) GetNetworkPause(ctx context.Context) (string, error) {
 }
 
 const getNewestCommentChange = `-- name: GetNewestCommentChange :one
-SELECT id, integration, repository, number, workstream, issue, reply_to, field, text, status, created_at FROM outgoing_changes WHERE repository = ? AND number = CAST(?2 AS INTEGER) AND field IN ('comment', 'question') ORDER BY id DESC LIMIT 1
+SELECT id, integration, repository, number, workstream, issue, reply_to, field, text, status, created_at, tried FROM outgoing_changes WHERE repository = ? AND number = CAST(?2 AS INTEGER) AND field IN ('comment', 'question') ORDER BY id DESC LIMIT 1
 `
 
 type GetNewestCommentChangeParams struct {
@@ -4762,6 +4762,7 @@ func (q *Queries) GetNewestCommentChange(ctx context.Context, arg GetNewestComme
 		&i.Text,
 		&i.Status,
 		&i.CreatedAt,
+		&i.Tried,
 	)
 	return i, err
 }
@@ -5146,7 +5147,7 @@ func (q *Queries) GetOpenWorkstreamByNumber(ctx context.Context, arg GetOpenWork
 }
 
 const getOutgoingChange = `-- name: GetOutgoingChange :one
-SELECT id, integration, repository, number, workstream, issue, reply_to, field, text, status, created_at FROM outgoing_changes WHERE id = ?
+SELECT id, integration, repository, number, workstream, issue, reply_to, field, text, status, created_at, tried FROM outgoing_changes WHERE id = ?
 `
 
 func (q *Queries) GetOutgoingChange(ctx context.Context, id int64) (OutgoingChange, error) {
@@ -5164,6 +5165,7 @@ func (q *Queries) GetOutgoingChange(ctx context.Context, id int64) (OutgoingChan
 		&i.Text,
 		&i.Status,
 		&i.CreatedAt,
+		&i.Tried,
 	)
 	return i, err
 }
@@ -10181,7 +10183,7 @@ func (q *Queries) ListPendingIncomingChanges(ctx context.Context, repository str
 }
 
 const listPendingOutgoingChanges = `-- name: ListPendingOutgoingChanges :many
-SELECT id, integration, repository, number, workstream, issue, reply_to, field, text, status, created_at FROM outgoing_changes WHERE repository = ? AND status = 'pending' ORDER BY id
+SELECT id, integration, repository, number, workstream, issue, reply_to, field, text, status, created_at, tried FROM outgoing_changes WHERE repository = ? AND status = 'pending' ORDER BY id
 `
 
 func (q *Queries) ListPendingOutgoingChanges(ctx context.Context, repository string) ([]OutgoingChange, error) {
@@ -10205,6 +10207,7 @@ func (q *Queries) ListPendingOutgoingChanges(ctx context.Context, repository str
 			&i.Text,
 			&i.Status,
 			&i.CreatedAt,
+			&i.Tried,
 		); err != nil {
 			return nil, err
 		}
@@ -13537,6 +13540,15 @@ type SetOutgoingChangeStatusParams struct {
 
 func (q *Queries) SetOutgoingChangeStatus(ctx context.Context, arg SetOutgoingChangeStatusParams) error {
 	_, err := q.db.ExecContext(ctx, setOutgoingChangeStatus, arg.Status, arg.ID)
+	return err
+}
+
+const setOutgoingChangeTried = `-- name: SetOutgoingChangeTried :exec
+UPDATE outgoing_changes SET tried = 1 WHERE id = ?
+`
+
+func (q *Queries) SetOutgoingChangeTried(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, setOutgoingChangeTried, id)
 	return err
 }
 
