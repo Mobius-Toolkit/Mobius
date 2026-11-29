@@ -437,8 +437,11 @@ func TestWorkOfTheHangTimeOrMoreAfterACheckStartsANewHourOfChecks(t *testing.T) 
 	server := connectSteering(t, fake, injected, "[[prompts]]\nhang = true\n\n[[prompts]]\nwhen = \""+checkRequest+"\"\nbusy = \"1500ms\"\nhang = true\n")
 	agent := start(t, server, leadSpec(t))
 	ctx, stop := context.WithCancel(t.Context())
-	done := make(chan error, 1)
-	go func() { done <- agent.Prompt(ctx, "One", nil) }()
+	done := make(chan struct{})
+	go func() {
+		_ = agent.Prompt(ctx, "One", nil)
+		close(done)
+	}()
 
 	testkit.WaitFor(t, func() bool {
 		return countNotes(t, server, agent.ID(), checkNote) >= 2 || countNotes(t, server, agent.ID(), "retry") > 0
