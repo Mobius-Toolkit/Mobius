@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { onEvent } from "./events";
 
 const Count = Schema.Struct({ chat: Schema.String, count: Schema.Number });

@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "bun:test";
+import { stubGlobal, unstubAllGlobals } from "@/testing/globals";
 import { emptyDraft, loadDraft, updateDraft } from "./draft";
 import { registerVoiceInput, settle } from "./voice";
 
@@ -19,7 +20,7 @@ describe("voice input field targeting", () => {
     const field1El = { id: "chat-input" };
     const field2El = { id: "task-input" };
 
-    vi.stubGlobal("document", {
+    stubGlobal("document", {
       getElementById: (id: string) =>
         id === "chat-input" ? field1El : id === "task-input" ? field2El : null,
     });
@@ -37,7 +38,7 @@ describe("voice input field targeting", () => {
       voice: { state: "converting", audio: null, conversion: "", error: "", seconds: 7, text: "" },
     }));
 
-    vi.stubGlobal("document", {
+    stubGlobal("document", {
       getElementById: (id: string) => (id === "task-input" ? field2El : null),
     });
 
@@ -48,11 +49,11 @@ describe("voice input field targeting", () => {
 
     unregister1();
     unregister2();
-    vi.unstubAllGlobals();
+    unstubAllGlobals();
   });
 
   it("the converted card keeps the seconds of the recording and holds the text", async () => {
-    vi.stubGlobal("document", { getElementById: () => ({ id: "chat-input" }) });
+    stubGlobal("document", { getElementById: () => ({ id: "chat-input" }) });
     const unregister = registerVoiceInput(key, "chat-input", () => {});
 
     await settle(key, { text: "Hello", error: "" }, "chat-input");
@@ -66,6 +67,6 @@ describe("voice input field targeting", () => {
       text: "Hello",
     });
     unregister();
-    vi.unstubAllGlobals();
+    unstubAllGlobals();
   });
 });

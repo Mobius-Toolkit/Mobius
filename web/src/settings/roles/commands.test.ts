@@ -1,25 +1,27 @@
 import { Effect } from "effect";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AddBinding, RemoveBinding, ResetRole, SaveRole, SetBinding } from "./commands";
+import { beforeEach, describe, expect, it, mock } from "bun:test";
+import * as api from "@/api/api.gen";
 
-const mocks = vi.hoisted(() => ({
-  setRole: vi.fn(),
-  resetRole: vi.fn(),
-  addImplementerBinding: vi.fn(),
-  setImplementerBinding: vi.fn(),
-  removeImplementerBinding: vi.fn(),
-  showRecord: vi.fn(),
-}));
+const mocks = {
+  setRole: mock(),
+  resetRole: mock(),
+  addImplementerBinding: mock(),
+  setImplementerBinding: mock(),
+  removeImplementerBinding: mock(),
+  showRecord: mock(),
+};
 
-vi.mock("@/api/api.gen", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/api/api.gen")>()),
+mock.module("@/api/api.gen", () => ({
+  ...api,
   setRole: mocks.setRole,
   resetRole: mocks.resetRole,
   addImplementerBinding: mocks.addImplementerBinding,
   setImplementerBinding: mocks.setImplementerBinding,
   removeImplementerBinding: mocks.removeImplementerBinding,
 }));
-vi.mock("@/lib/notice", () => ({ showRecord: mocks.showRecord }));
+mock.module("@/lib/notice", () => ({ showRecord: mocks.showRecord }));
+
+const { AddBinding, RemoveBinding, ResetRole, SaveRole, SetBinding } = await import("./commands");
 
 const binding = { harness: "claude-code", model: "opus", effort: "medium", context: 0, max: 1 };
 const role = {
@@ -42,7 +44,7 @@ const commands = [
 ] as const;
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  mock.clearAllMocks();
 });
 
 describe("the notice of a Role change", () => {

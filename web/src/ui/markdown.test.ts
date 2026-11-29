@@ -1,6 +1,6 @@
 import { Result } from "effect";
 import { inertHtml } from "foldkit/html";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { briefMarkdown } from "@/lib/briefDiff";
 import { diffLines } from "@/lib/diff";
 import { beginMarkdownRender, parseMarkdown, renderMarkdown, shieldEquals } from "./markdown";

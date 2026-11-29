@@ -1,6 +1,18 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, mock } from "bun:test";
 import { Command as StoryCommand, given, message, model, story } from "foldkit/story";
-import {
+import * as realVoice from "@/lib/voice";
+import { Message, OutMessage } from "./message";
+import { initialModel, type Model } from "./model";
+import type { Draft, Queued } from "@/chat/schemas";
+
+mock.module("@/lib/voice", () => ({
+  ...realVoice,
+  resend: mock(),
+  stopVoice: mock(),
+  toggleVoice: mock(),
+}));
+
+const {
   EnqueueMessage,
   RemoveVoice,
   ResendVoice,
@@ -10,14 +22,8 @@ import {
   SaveDraftText,
   StopVoice,
   ToggleVoice,
-} from "./commands";
-import { Message, OutMessage } from "./message";
-import { initialModel, type Model } from "./model";
-import type { Draft, Queued } from "@/chat/schemas";
-import { update } from "./update";
-
-// The voice library reads the document of the browser when it loads.
-vi.mock("@/lib/voice", () => ({ resend: vi.fn(), stopVoice: vi.fn(), toggleVoice: vi.fn() }));
+} = await import("./commands");
+const { update } = await import("./update");
 
 type Commands = ReturnType<typeof update>["commands"];
 

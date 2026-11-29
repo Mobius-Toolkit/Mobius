@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, mock } from "bun:test";
 import {
   Command as StoryCommand,
   expectOutMessage,
@@ -7,7 +7,30 @@ import {
   model,
   story,
 } from "foldkit/story";
+import * as realVoice from "@/lib/voice";
+import * as Selection from "@/ui/selection";
+import * as SelectionFixture from "@/ui/selection-fixtures";
+import type * as Composer from "@/composer";
+import { Message, OutMessage, toGotAnswerComposerMessage, toGotSelectionMessage } from "./message";
 import {
+  cardOwner,
+  dialogOwner,
+  initialModel,
+  quoteLabel,
+  retryDelays,
+  type Model,
+  type Waiting,
+} from "./model";
+import type { ChatMessage, Draft, InboxItem, PendingAction, Queued } from "./schemas";
+
+mock.module("@/lib/voice", () => ({
+  ...realVoice,
+  resend: mock(),
+  stopVoice: mock(),
+  toggleVoice: mock(),
+}));
+
+const {
   AnswerInboxItem,
   ApproveAction,
   FetchActionBrief,
@@ -23,28 +46,11 @@ import {
   SaveTrayState,
   StopChat,
   WaitToRetry,
-} from "./commands";
-import { StopVoice } from "@/composer/commands";
-import * as Selection from "@/ui/selection";
-import * as SelectionFixture from "@/ui/selection-fixtures";
-import type * as Composer from "@/composer";
-import * as ComposerFixture from "@/composer/fixtures";
-import { newAnswerComposer } from "./composer";
-import { Message, OutMessage, toGotAnswerComposerMessage, toGotSelectionMessage } from "./message";
-import {
-  cardOwner,
-  dialogOwner,
-  initialModel,
-  quoteLabel,
-  retryDelays,
-  type Model,
-  type Waiting,
-} from "./model";
-import type { ChatMessage, Draft, InboxItem, PendingAction, Queued } from "./schemas";
-import { enqueue, stopChat, update } from "./update";
-
-// The voice library reads the document of the browser when it loads.
-vi.mock("@/lib/voice", () => ({ resend: vi.fn(), stopVoice: vi.fn(), toggleVoice: vi.fn() }));
+} = await import("./commands");
+const { StopVoice } = await import("@/composer/commands");
+const ComposerFixture = await import("@/composer/fixtures");
+const { newAnswerComposer } = await import("./composer");
+const { enqueue, stopChat, update } = await import("./update");
 
 type Commands = ReturnType<typeof update>["commands"];
 

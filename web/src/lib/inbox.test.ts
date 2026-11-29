@@ -1,5 +1,6 @@
 import { Effect } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "bun:test";
+import { stubGlobal, unstubAllGlobals } from "@/testing/globals";
 import { currentInbox, dropMarks, hideInboxItem, loadInbox, restoreInboxItem } from "./inbox";
 
 const row = {
@@ -33,11 +34,11 @@ describe("the mark of an answered issue", () => {
 
 describe("the read of the Inbox", () => {
   afterEach(() => {
-    vi.unstubAllGlobals();
+    unstubAllGlobals();
   });
 
   it("gives the items that the server answers", async () => {
-    vi.stubGlobal("fetch", async () => Response.json({ data: [{ id: 4 }] }));
+    stubGlobal("fetch", async () => Response.json({ data: [{ id: 4 }] }));
 
     await Effect.runPromise(loadInbox());
 
@@ -45,10 +46,10 @@ describe("the read of the Inbox", () => {
   });
 
   it("keeps the items when the request fails", async () => {
-    vi.stubGlobal("fetch", async () => Response.json({ data: [{ id: 4 }] }));
+    stubGlobal("fetch", async () => Response.json({ data: [{ id: 4 }] }));
     await Effect.runPromise(loadInbox());
     const before = currentInbox();
-    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
+    stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
 
     await Effect.runPromise(loadInbox());
 
@@ -57,7 +58,7 @@ describe("the read of the Inbox", () => {
 
   it("keeps the items when the server answers with an error", async () => {
     const before = currentInbox();
-    vi.stubGlobal("fetch", async () => Response.json({ error: "boom" }, { status: 500 }));
+    stubGlobal("fetch", async () => Response.json({ error: "boom" }, { status: 500 }));
 
     await Effect.runPromise(loadInbox());
 

@@ -1,20 +1,28 @@
 import { Option } from "effect";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, mock } from "bun:test";
 import { Command as StoryCommand, given, message, model, story } from "foldkit/story";
-import { AnswerInboxItem, OpenChatWithItem, ResumeIssue, RunTrayAction } from "@/chat/commands";
-import { SaveDraftText } from "@/composer/commands";
-import * as ComposerFixture from "@/composer/fixtures";
+import * as realVoice from "@/lib/voice";
 import { Message, toGotAnswerComposerMessage, toGotWorkstreamSetupMessage } from "@/chat/message";
 import { initialModel, type Model } from "@/chat/model";
 import type { InboxItem } from "@/chat/schemas";
-import { update } from "@/chat/update";
-import { CreateWorkstream, FetchCheckup, SaveIssueRepository } from "@/workstreamSetup/commands";
 import { Message as SetupMessage } from "@/workstreamSetup/message";
 import { skillsWorkstreamRequest } from "@/workstreamSetup/requests";
 import type { Checkup } from "@/workstreamSetup/schemas";
 
-// The voice library reads the document of the browser when it loads.
-vi.mock("@/lib/voice", () => ({ resend: vi.fn(), stopVoice: vi.fn(), toggleVoice: vi.fn() }));
+mock.module("@/lib/voice", () => ({
+  ...realVoice,
+  resend: mock(),
+  stopVoice: mock(),
+  toggleVoice: mock(),
+}));
+
+const { AnswerInboxItem, OpenChatWithItem, ResumeIssue, RunTrayAction } =
+  await import("@/chat/commands");
+const { SaveDraftText } = await import("@/composer/commands");
+const ComposerFixture = await import("@/composer/fixtures");
+const { update } = await import("@/chat/update");
+const { CreateWorkstream, FetchCheckup, SaveIssueRepository } =
+  await import("@/workstreamSetup/commands");
 
 const createItem = (overrides: Partial<InboxItem> = {}): InboxItem => ({
   id: 1,

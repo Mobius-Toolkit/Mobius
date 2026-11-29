@@ -1,6 +1,6 @@
 import { Option } from "effect";
 import * as Scene from "foldkit/scene";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import {
   Command as StoryCommand,
   expectNoOutMessage,

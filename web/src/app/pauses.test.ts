@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { type PauseUser, usersOfOrganization } from "./pauses";
 
 const user = (fields: Partial<PauseUser>): PauseUser => ({

@@ -1,14 +1,15 @@
 import { Effect } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "bun:test";
+import { stubGlobal, unstubAllGlobals } from "@/testing/globals";
 import { currentWorkstreams, loadWorkstreams } from "./workstreams";
 
 describe("the read of the Workstream list", () => {
   afterEach(() => {
-    vi.unstubAllGlobals();
+    unstubAllGlobals();
   });
 
   it("shows a clear text when the request fails", async () => {
-    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
+    stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
 
     await Effect.runPromise(loadWorkstreams());
 
@@ -20,7 +21,7 @@ describe("the read of the Workstream list", () => {
   });
 
   it("keeps the text of the answer as the error", async () => {
-    vi.stubGlobal("fetch", async () => Response.json({ error: "boom" }, { status: 500 }));
+    stubGlobal("fetch", async () => Response.json({ error: "boom" }, { status: 500 }));
 
     await Effect.runPromise(loadWorkstreams());
 
@@ -28,7 +29,7 @@ describe("the read of the Workstream list", () => {
   });
 
   it("shows the status when the answer is a page and not JSON", async () => {
-    vi.stubGlobal("fetch", async () => new Response("<html>Bad Gateway</html>", { status: 502 }));
+    stubGlobal("fetch", async () => new Response("<html>Bad Gateway</html>", { status: 502 }));
 
     await Effect.runPromise(loadWorkstreams());
 
@@ -36,10 +37,10 @@ describe("the read of the Workstream list", () => {
   });
 
   it("clears the error when a later request succeeds", async () => {
-    vi.stubGlobal("fetch", async () => Response.json({ error: "boom" }, { status: 500 }));
+    stubGlobal("fetch", async () => Response.json({ error: "boom" }, { status: 500 }));
     await Effect.runPromise(loadWorkstreams());
     expect(currentWorkstreams().error).toBe("boom");
-    vi.stubGlobal("fetch", async (url: string) =>
+    stubGlobal("fetch", async (url: string) =>
       Response.json({ data: url === "/api/agents" ? { groups: [] } : [] }),
     );
 

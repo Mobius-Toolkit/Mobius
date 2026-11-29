@@ -1,15 +1,16 @@
 import { Effect } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "bun:test";
+import { stubGlobal, unstubAllGlobals } from "@/testing/globals";
 import { request } from "@/lib/effects";
 import { listWorkstreams } from "./api.gen";
 
 describe("the fetch of the API client", () => {
   afterEach(() => {
-    vi.unstubAllGlobals();
+    unstubAllGlobals();
   });
 
   it("gives the status and the error form for an HTML 502 answer", async () => {
-    vi.stubGlobal(
+    stubGlobal(
       "fetch",
       async () =>
         new Response("<html>Bad Gateway</html>", {
@@ -18,14 +19,14 @@ describe("the fetch of the API client", () => {
         }),
     );
 
-    const res = await listWorkstreams();
+    const res: { status: number; data: unknown } = await listWorkstreams();
 
     expect(res.status).toBe(502);
     expect(res.data).toEqual({ error: "The server is not available (502)." });
   });
 
   it("gives the error of a JSON answer as the server sends it", async () => {
-    vi.stubGlobal("fetch", async () => Response.json({ error: "boom" }, { status: 500 }));
+    stubGlobal("fetch", async () => Response.json({ error: "boom" }, { status: 500 }));
 
     const res = await listWorkstreams();
 
@@ -34,7 +35,7 @@ describe("the fetch of the API client", () => {
   });
 
   it("gives the data of a JSON answer and the headers", async () => {
-    vi.stubGlobal("fetch", async () => Response.json({ data: [] }));
+    stubGlobal("fetch", async () => Response.json({ data: [] }));
 
     const res = await listWorkstreams();
 
@@ -44,9 +45,9 @@ describe("the fetch of the API client", () => {
   });
 
   it("gives an empty value for an answer with no body", async () => {
-    vi.stubGlobal("fetch", async () => new Response(null, { status: 204 }));
+    stubGlobal("fetch", async () => new Response(null, { status: 204 }));
 
-    const res = await listWorkstreams();
+    const res: { status: number; data: unknown } = await listWorkstreams();
 
     expect(res.status).toBe(204);
     expect(res.data).toEqual({});
@@ -58,11 +59,11 @@ const failure = (run: () => Promise<unknown>) =>
 
 describe("the request effect", () => {
   afterEach(() => {
-    vi.unstubAllGlobals();
+    unstubAllGlobals();
   });
 
   it("tells that there is no network when fetch fails", async () => {
-    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+    stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
 
     expect(await failure(() => listWorkstreams())).toBe("No network connection.");
   });
@@ -70,14 +71,14 @@ describe("the request effect", () => {
   it.each(["TimeoutError", "AbortError"])(
     "tells that the request did not finish for a %s",
     async (name) => {
-      vi.stubGlobal("fetch", () => Promise.reject(new DOMException("stopped", name)));
+      stubGlobal("fetch", () => Promise.reject(new DOMException("stopped", name)));
 
       expect(await failure(() => listWorkstreams())).toBe("The request did not finish.");
     },
   );
 
   it("tells that the answer is not readable when the JSON does not parse", async () => {
-    vi.stubGlobal(
+    stubGlobal(
       "fetch",
       async () => new Response("{", { headers: { "Content-Type": "application/json" } }),
     );
@@ -88,7 +89,7 @@ describe("the request effect", () => {
   });
 
   it("tells that the answer is not readable when a good status has a page", async () => {
-    vi.stubGlobal("fetch", async () => new Response("<html></html>"));
+    stubGlobal("fetch", async () => new Response("<html></html>"));
 
     expect(await failure(() => listWorkstreams())).toBe(
       "The server sent an answer that Mobius cannot read.",
