@@ -1,12 +1,21 @@
 import { Mount } from "foldkit";
 import * as Scene from "foldkit/scene";
-import { describe, it } from "bun:test";
+import { describe, it, mock } from "bun:test";
+import * as realVoice from "@/lib/voice";
 import * as Selection from "@/ui/selection";
 import { Message, toGotSelectionMessage } from "./message";
 import { initialModel, type Model } from "./model";
 import type { InboxItem, PendingAction } from "./schemas";
-import { update } from "./update";
-import { PanelOpened, renderAnswerDialog } from "./view";
+
+mock.module("@/lib/voice", () => ({
+  ...realVoice,
+  resend: mock(),
+  stopVoice: mock(),
+  toggleVoice: mock(),
+}));
+
+const { update } = await import("./update");
+const { PanelOpened, renderAnswerDialog } = await import("./view");
 
 const action = (overrides: Partial<PendingAction>): PendingAction => ({
   id: 7,

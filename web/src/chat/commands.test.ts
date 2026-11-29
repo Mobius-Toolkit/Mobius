@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import * as api from "@/api/api.gen";
 import * as draft from "@/lib/draft";
+import * as realVoice from "@/lib/voice";
 import { emptyDraft, type Draft } from "@/lib/draft";
 
 const mocks = {
@@ -34,6 +35,12 @@ mock.module("@/lib/inbox", () => ({
   restoreInboxItem: mocks.restoreInboxItem,
 }));
 mock.module("@/lib/notice", () => ({ showRecord: mocks.showRecord }));
+mock.module("@/lib/voice", () => ({
+  ...realVoice,
+  resend: mock(),
+  stopVoice: mock(),
+  toggleVoice: mock(),
+}));
 
 const { AnswerInboxItem, ApproveAction, DoneInboxItem, RejectAction } = await import("./commands");
 

@@ -1,6 +1,18 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, mock } from "bun:test";
 import { Command as StoryCommand, given, message, model, story } from "foldkit/story";
-import {
+import * as realVoice from "@/lib/voice";
+import { Message, OutMessage } from "./message";
+import { initialModel, type Model } from "./model";
+import type { Draft, Queued } from "@/chat/schemas";
+
+mock.module("@/lib/voice", () => ({
+  ...realVoice,
+  resend: mock(),
+  stopVoice: mock(),
+  toggleVoice: mock(),
+}));
+
+const {
   EnqueueMessage,
   RemoveVoice,
   ResendVoice,
@@ -10,11 +22,8 @@ import {
   SaveDraftText,
   StopVoice,
   ToggleVoice,
-} from "./commands";
-import { Message, OutMessage } from "./message";
-import { initialModel, type Model } from "./model";
-import type { Draft, Queued } from "@/chat/schemas";
-import { update } from "./update";
+} = await import("./commands");
+const { update } = await import("./update");
 
 type Commands = ReturnType<typeof update>["commands"];
 
