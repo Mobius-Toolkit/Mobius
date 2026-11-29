@@ -177,8 +177,11 @@ func pausedDevinWithNoSession(t *testing.T, server *testserver.Server, fake *tes
 	t.Helper()
 	agent := start(t, server, implementerSpec(t, server, fake, 41))
 	ctx, cancel := context.WithCancel(t.Context())
-	prompted := make(chan error, 1)
-	go func() { prompted <- agent.Prompt(ctx, "Store plans in cents.", nil) }()
+	prompted := make(chan struct{})
+	go func() {
+		_ = agent.Prompt(ctx, "Store plans in cents.", nil)
+		close(prompted)
+	}()
 	testkit.WaitFor(t, func() bool { _, paused := devinPause(t, server); return paused })
 	cancel()
 	t.Logf("prompt: %v", <-prompted)
