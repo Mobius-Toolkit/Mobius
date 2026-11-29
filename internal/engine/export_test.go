@@ -57,6 +57,7 @@ var (
 	BeforeRemoveResearchCopy = &beforeRemoveResearchCopy
 	ErrHung                  = errHung
 	AbsorbTimeout            = &absorbTimeout
+	BeforeSendNowLock        = &beforeSendNowLock
 	BackgroundTimeout        = &backgroundTimeout
 	BackgroundCheckInterval  = &backgroundCheckInterval
 	LoadAverage              = &loadAverage
@@ -124,6 +125,15 @@ func SetRecordedSkillHarnesses(harnesses ...config.Harness) func() {
 	old := recordedSkillHarnesses
 	recordedSkillHarnesses = harnesses
 	return func() { recordedSkillHarnesses = old }
+}
+
+// SendOutgoingChanges sends the pending outgoing changes of the repository name as the poll does.
+func (e *Engine) SendOutgoingChanges(ctx context.Context, name string) error {
+	repository, err := e.repository(name)
+	if err != nil {
+		return err
+	}
+	return e.sendOutgoingChanges(ctx, repository)
 }
 
 // PollEnded tells if a poll ended. A poll replaces the work at its end.

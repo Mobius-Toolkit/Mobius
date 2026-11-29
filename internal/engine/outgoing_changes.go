@@ -163,15 +163,21 @@ func (e *Engine) postCommentOnce(ctx context.Context, repository github.Reposito
 	return e.postComment(ctx, repository, number, text)
 }
 
+// beforeSendNowLock is a hook of the tests. sendNow calls it with the change id before it locks the item.
+var beforeSendNowLock func(e *Engine, id int64)
+
 // sendNow sends the outgoing change id after its caller added it. It first sends each older pending change of the same
-// item in order, because a change that stays pending holds the later changes. It reads the comments of an older change,
-// because an earlier send of it can have made the comment, but not of the change id, because no earlier send of that
-// row exists. The row stays pending when an older change stays pending or when GitHub fails. The next poll sends it
-// then. Only a failed read or write of the database is an error.
+// item in order, because a change that stays pending holds the later changes. It reads the comments of each change,
+// also of the change id, because a poll can send the row before sendNow locks the item, and that send can have made the
+// comment and failed to tell. The row stays pending when an older change stays pending or when GitHub fails. The next
+// poll sends it then. Only a failed read or write of the database is an error.
 func (e *Engine) sendNow(ctx context.Context, repository github.Repository, id int64) error {
 	change, err := e.queries.GetOutgoingChange(ctx, id)
 	if err != nil || change.Status != "pending" {
 		return err
+	}
+	if beforeSendNowLock != nil {
+		beforeSendNowLock(e, id)
 	}
 	item := itemOf(change)
 	mu := e.outgoingItem(change.Repository, item)
@@ -186,8 +192,7 @@ func (e *Engine) sendNow(ctx context.Context, repository github.Repository, id i
 		return err
 	}
 	for _, next := range pending {
-		own := next.ID == change.ID
-		if stays, err := e.send(ctx, repository, next, !own); stays || own || err != nil {
+		if stays, err := e.send(ctx, repository, next); stays || next.ID == change.ID || err != nil {
 			return err
 		}
 	}
@@ -282,12 +287,12 @@ func (e *Engine) sendLocked(ctx context.Context, repository github.Repository, c
 	if err != nil || current.Status != "pending" {
 		return false, err
 	}
-	return e.send(ctx, repository, current, true)
+	return e.send(ctx, repository, current)
 }
 
 // send sends the pending outgoing change, and marks it sent or refused. It tells if the change stays pending. Only a
 // failed read or write of the database is an error. The caller holds the mutex of the item.
-func (e *Engine) send(ctx context.Context, repository github.Repository, change store.OutgoingChange, read bool) (bool, error) {
+func (e *Engine) send(ctx context.Context, repository github.Repository, change store.OutgoingChange) (bool, error) {
 	if change.Issue.Valid {
 		return e.sendIssue(ctx, repository, change)
 	}
@@ -315,21 +320,16 @@ func (e *Engine) send(ctx context.Context, repository github.Repository, change 
 	if slices.Contains([]string{workstreamField, stateField, titleField, bodyField}, change.Field) {
 		return e.sendWorkstream(ctx, repository, change)
 	}
-	if read {
-		comment, url, err := findWrittenComment(ctx, repository, change)
-		if err != nil {
-			return e.failed(ctx, repository, change, err)
-		}
-		if comment != 0 {
-			return e.complete(ctx, repository, change, comment, url)
-		}
+	comment, url, err := findWrittenComment(ctx, repository, change)
+	if err != nil {
+		return e.failed(ctx, repository, change, err)
+	}
+	if comment != 0 {
+		return e.complete(ctx, repository, change, comment, url)
 	}
 	text := change.Text.String
 	marker := "\n\n" + writeMarker(change.ID)
 	body := tail(text, commentLimit-utf8.RuneCountInString(marker)) + marker
-	var comment int64
-	var url string
-	var err error
 	if isReply(change) {
 		err = repository.ReplyToReviewComment(ctx, change.Number.Int64, change.ReplyTo.Int64, body)
 	} else {

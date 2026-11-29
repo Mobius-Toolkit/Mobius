@@ -190,7 +190,7 @@ func (e *Engine) sendIssueCreateNow(ctx context.Context, repository github.Repos
 			return err
 		}
 		if len(pending) > 0 && pending[0].ID == change.ID {
-			if _, err := e.send(ctx, repository, change, false); err != nil {
+			if _, err := e.send(ctx, repository, change); err != nil {
 				return err
 			}
 		}
@@ -318,7 +318,7 @@ func (e *Engine) sendNewIssue(ctx context.Context, repository github.Repository,
 		return false, err
 	}
 	for _, change := range pending {
-		if waiting, err := e.send(ctx, repository, change, false); err != nil || waiting {
+		if waiting, err := e.send(ctx, repository, change); err != nil || waiting {
 			return waiting, err
 		}
 	}
