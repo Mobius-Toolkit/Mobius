@@ -858,6 +858,9 @@ SELECT * FROM outgoing_changes WHERE repository = ? AND number = CAST(sqlc.arg(n
 -- name: SetOutgoingChangeStatus :exec
 UPDATE outgoing_changes SET status = ? WHERE id = ?;
 
+-- name: SetOutgoingChangeTried :exec
+UPDATE outgoing_changes SET tried = 1 WHERE id = ?;
+
 -- name: RefuseIssueChanges :exec
 UPDATE outgoing_changes SET status = 'refused' WHERE status = 'pending' AND issue = ?;
 

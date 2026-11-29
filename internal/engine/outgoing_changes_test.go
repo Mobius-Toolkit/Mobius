@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -300,6 +301,35 @@ func TestAReplyThatGitHubCreatedBeforeAFiveHundredIsNotPostedAgainAndItsThreadGe
 	waitForPolls(t, fake)
 	thread := fake.ReviewThreadWithMarkers(shop, 45, root)
 	if len(thread.Comments) != 2 || !strings.HasSuffix(thread.Comments[1].Body, "\n\n<!-- mobius:write 1 -->") {
+		t.Errorf("thread = %+v", thread)
+	}
+}
+
+// Serial: it sets the hook beforeSendNowLock, a package variable.
+func TestASendAtOnceReadsTheCommentThatAPollSendMadeBeforeItLockedTheItem(t *testing.T) {
+	fake := testkit.NewFakeGitHub(t)
+	fake.AddPullRequest(shop, 45, "Add plan model")
+	root := fake.AddReviewComment(shop, 45, 0, "owner", "Use cents.")
+	fake.LoseReviewReplyAnswers(true)
+	var once sync.Once
+	previous := *engine.BeforeSendNowLock
+	t.Cleanup(func() { *engine.BeforeSendNowLock = previous })
+	*engine.BeforeSendNowLock = func(e *engine.Engine, _ int64) {
+		once.Do(func() {
+			if err := e.SendOutgoingChanges(t.Context(), shop); err != nil {
+				t.Error(err)
+			}
+			if thread := fake.ReviewThread(shop, 45, root); len(thread.Comments) != 2 {
+				t.Errorf("thread after the poll send = %+v", thread)
+			}
+		})
+	}
+	server, _ := connect(t, fake, call("reply_thread", "{ repository = \"owner/shop\", thread = "+itoa(root)+`, text = "Fixed in abc123." }`))
+	addTask(t, server, fake, 41, 12, 45)
+
+	run(t, server, leadSpec(t), "1. ")
+
+	if thread := fake.ReviewThread(shop, 45, root); len(thread.Comments) != 2 {
 		t.Errorf("thread = %+v", thread)
 	}
 }

@@ -312,6 +312,7 @@ type OutgoingChange struct {
 	Text        sql.NullString
 	Status      string
 	CreatedAt   string
+	Tried       int64
 }
 
 type OwnerAction struct {
