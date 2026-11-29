@@ -79,7 +79,7 @@ func (e *Engine) roleTools(c caller) []mcp.Tool {
 				},
 				e.readIssueTool),
 			taskTool(e, c, "start_implementer",
-				"Start an Implementer for a dispatched task. The Implementer sees only the Brief, the issue, and your instructions. Mobius pushes its commits and opens a draft pull request. Returns at once.",
+				"Start an Implementer for a dispatched task. The Implementer sees only the Brief, the issue, and your instructions. Mobius pushes its commits and opens a draft pull request. Returns at once. Write each note for the Implementer in the issue body (with edit_issue_body) before the call. The session opens after the call returns, so send_message reaches the Implementer only after its session opens.",
 				map[string]any{
 					"repository":   repositoryProperty,
 					"n":            map[string]any{"type": "integer", "minimum": 1, "description": "The number of the task issue."},
@@ -595,7 +595,7 @@ func tool[In any](e *Engine, c caller, name, description string, properties map[
 
 func (e *Engine) sendMessageTool(c caller) mcp.Tool {
 	sendMessage := toolOf(e, c, noRepository, "send_message",
-		"Send a message from the Owner or the Lead to an agent that you started and that runs now: the Implementer of a task, a Researcher or an Operator. The agent keeps its session and its context. For an Implementer, give repository and n, and update the body of the task issue first. For a Researcher or an Operator, give id. It refuses an agent that does not run.",
+		"Send a message from the Owner or the Lead to an agent that you started and that runs now: the Implementer of a task, a Researcher or an Operator. The agent keeps its session and its context. For an Implementer, give repository and n, and update the body of the task issue first. For a Researcher or an Operator, give id. It refuses an agent that does not run. Right after start_implementer, the Implementer session is not open yet, so put the note in the issue body.",
 		map[string]any{
 			"text":       map[string]any{"type": "string", "minLength": 1, "description": "The message."},
 			"id":         map[string]any{"type": "integer", "minimum": 1, "description": "The id of a Researcher or an Operator, from start_researcher, start_operator or its report."},
