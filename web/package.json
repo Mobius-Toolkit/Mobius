@@ -5,11 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build && touch dist/.gitkeep",
+    "build": "bun check -b && vite build && touch dist/.gitkeep",
     "lint": "oxlint --deny-warnings",
     "format": "bun fmt",
     "format:check": "bun fmt --check",
-    "typecheck": "tsc -b",
+    "typecheck": "bun check -b",
     "test": "bun test --isolate",
     "cpd": "jscpd -c ../.jscpd.json",
     "gen:api": "orval",
