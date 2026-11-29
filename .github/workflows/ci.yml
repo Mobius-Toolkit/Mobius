@@ -34,7 +34,7 @@ jobs:
 
       - uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.14.0
+          version: v2.15.0
           install-mode: goinstall
           install-only: true
 
