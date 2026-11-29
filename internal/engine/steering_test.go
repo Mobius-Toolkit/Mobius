@@ -444,7 +444,7 @@ func TestWorkOfTheHangTimeOrMoreAfterACheckStartsANewHourOfChecks(t *testing.T) 
 		return countNotes(t, server, agent.ID(), checkNote) >= 2 || countNotes(t, server, agent.ID(), "retry") > 0
 	})
 	stop()
-	<-done
+	t.Logf("prompt ended: %v", <-done)
 
 	if count := countNotes(t, server, agent.ID(), checkNote); count < 2 {
 		t.Errorf("checks = %d", count)
