@@ -7,7 +7,7 @@ import (
 	"io"
 	"net/http"
 
-	gh "github.com/google/go-github/v92/github"
+	gh "github.com/google/go-github/v93/github"
 )
 
 // PullRequest gives the pull request number.
@@ -317,7 +317,7 @@ func (r Repository) MergePullRequest(ctx context.Context, number int64, sha stri
 // UpdatePullRequestBranch merges the base branch of the pull request number into its head branch, if the head is sha.
 // GitHub answers 202 Accepted when it starts the update, which is a success.
 func (r Repository) UpdatePullRequestBranch(ctx context.Context, number int64, sha string) error {
-	_, _, err := r.Client.PullRequests.UpdateBranch(ctx, r.Owner(), r.Name(), int(number), &gh.PullRequestBranchUpdateOptions{ExpectedHeadSHA: &sha})
+	_, _, err := r.Client.PullRequests.UpdateBranch(ctx, r.Owner(), r.Name(), int(number), gh.UpdatePullRequestBranchRequest{ExpectedHeadSHA: &sha})
 	var accepted *gh.AcceptedError
 	if errors.As(err, &accepted) {
 		return nil
