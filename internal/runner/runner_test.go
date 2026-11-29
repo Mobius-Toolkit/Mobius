@@ -751,7 +751,11 @@ func runSteeringAgent(outcome string) {
 	conn := acp.NewConnection(func(_ context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
 		switch method {
 		case acp.AgentMethodInitialize:
-			return acp.InitializeResponse{ProtocolVersion: acp.ProtocolVersionNumber, Meta: map[string]any{"steering": map[string]any{"supported": true}}}, nil
+			meta, err := acp.NewMeta(map[string]any{"steering": map[string]any{"supported": true}})
+			if err != nil {
+				return nil, acp.NewInternalError(err.Error())
+			}
+			return acp.InitializeResponse{ProtocolVersion: acp.ProtocolVersionNumber, Meta: meta}, nil
 		case acp.AgentMethodSessionNew:
 			return acp.NewSessionResponse{SessionId: "session-1"}, nil
 		case steeringMethod:
@@ -926,6 +930,9 @@ func (a *fakeAgent) NewSession(_ context.Context, request acp.NewSessionRequest)
 	if err != nil {
 		return acp.NewSessionResponse{}, err
 	}
+	if data, ok := os.LookupEnv("MOBIUS_FAKE_ERROR_DATA"); ok {
+		return acp.NewSessionResponse{}, &acp.RequestError{Code: -32603, Message: "Internal error", Data: json.RawMessage(data)}
+	}
 	if os.Getenv("MOBIUS_FAKE_REFUSE") == "1" {
 		return acp.NewSessionResponse{}, fmt.Errorf("refused %s", servers)
 	}
@@ -1027,6 +1034,10 @@ func (a *fakeAgent) CloseSession(context.Context, acp.CloseSessionRequest) (acp.
 	return acp.CloseSessionResponse{}, errFake
 }
 
+func (a *fakeAgent) DeleteSession(context.Context, acp.DeleteSessionRequest) (acp.DeleteSessionResponse, error) {
+	return acp.DeleteSessionResponse{}, errFake
+}
+
 func (a *fakeAgent) ListSessions(context.Context, acp.ListSessionsRequest) (acp.ListSessionsResponse, error) {
 	return acp.ListSessionsResponse{}, errFake
 }
@@ -1086,6 +1097,24 @@ func TestARefusedSessionNewNamesTheMCPServersAndHidesTheirSecrets(t *testing.T) 
 			}
 			if !strings.HasSuffix(err.Error(), "(MCP servers: makeadir, files)") {
 				t.Errorf("error = %v", err)
+			}
+		})
+	}
+}
+
+func TestTheErrorTextOfASessionStartHasTheDataOfTheErrorOnlyWhenTheDataIsNotNull(t *testing.T) {
+	for data, want := range map[string]string{
+		"null":                     "claude-agent-acp: Internal error",
+		`{"errorKind":"overload"}`: `claude-agent-acp: Internal error {"errorKind":"overload"}`,
+	} {
+		t.Run(data, func(t *testing.T) {
+			dir := fakeAgentDir(t)
+			t.Setenv("MOBIUS_FAKE_ERROR_DATA", data)
+
+			_, err := Start(context.Background(), config.ClaudeCode, 0, false, false, dir, dir, dir, "", nil, "", "", "", func(json.RawMessage, bool) {})
+
+			if err == nil || err.Error() != want {
+				t.Errorf("error = %v, want %s", err, want)
 			}
 		})
 	}

@@ -54,14 +54,10 @@ type limitData struct {
 func detect(harness config.Harness, err *acp.RequestError, hint, now time.Time) (time.Time, bool) {
 	text := err.Message
 	var data limitData
-	if err.Data != nil {
-		raw, marshalErr := json.Marshal(err.Data)
-		if marshalErr != nil {
-			return time.Time{}, false
-		}
-		text += " " + string(raw)
+	if len(err.Data) > 0 && string(err.Data) != "null" {
+		text += " " + string(err.Data)
 		// Data that is not a JSON object has no fields of a usage limit.
-		_ = json.Unmarshal(raw, &data)
+		_ = json.Unmarshal(err.Data, &data)
 	}
 	var reset time.Time
 	switch harness {

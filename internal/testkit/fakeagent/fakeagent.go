@@ -300,7 +300,9 @@ func (a *agent) handle(ctx context.Context, method string, params json.RawMessag
 			AgentCapabilities: acp.AgentCapabilities{PromptCapabilities: acp.PromptCapabilities{Image: a.script.ImageSupport}},
 		}
 		if a.script.SteeringOutcome != "" || a.script.SteeringHang {
-			response.Meta = map[string]any{"steering": map[string]any{"supported": true}}
+			if err := response.Meta.Set("steering", map[string]any{"supported": true}); err != nil {
+				return nil, acp.NewInternalError(err.Error())
+			}
 		}
 		return response, nil
 	case acp.AgentMethodAuthenticate:
@@ -904,7 +906,7 @@ func (a *agent) play(ctx context.Context, sessionID string, turn prompt, mcpURL 
 		}
 	}
 	if turn.Error != nil {
-		return "", &acp.RequestError{Code: turn.Error.Code, Message: turn.Error.Message, Data: turn.Error.Data}
+		return "", acp.NewRequestError(turn.Error.Code, turn.Error.Message, turn.Error.Data)
 	}
 	if turn.Linger != "" {
 		linger, err := time.ParseDuration(turn.Linger)

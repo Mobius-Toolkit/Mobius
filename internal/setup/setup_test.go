@@ -440,11 +440,7 @@ func selectOption(category acp.SessionConfigOptionCategory, values []string, cur
 
 func (h *fakeHarness) Authenticate(context.Context, acp.AuthenticateRequest) (acp.AuthenticateResponse, error) {
 	if !h.script.LoginWorks {
-		return acp.AuthenticateResponse{}, &acp.RequestError{
-			Code:    -32603,
-			Message: "Internal error",
-			Data:    "Onboarding failed: Timed out waiting for the authentication flow to complete.",
-		}
+		return acp.AuthenticateResponse{}, acp.NewInternalError("Onboarding failed: Timed out waiting for the authentication flow to complete.")
 	}
 	return acp.AuthenticateResponse{}, os.WriteFile(loginFile, nil, 0o600)
 }
@@ -489,6 +485,10 @@ func (h *fakeHarness) Cancel(context.Context, acp.CancelNotification) error {
 
 func (h *fakeHarness) CloseSession(context.Context, acp.CloseSessionRequest) (acp.CloseSessionResponse, error) {
 	return acp.CloseSessionResponse{}, errFakeHarness
+}
+
+func (h *fakeHarness) DeleteSession(context.Context, acp.DeleteSessionRequest) (acp.DeleteSessionResponse, error) {
+	return acp.DeleteSessionResponse{}, errFakeHarness
 }
 
 func (h *fakeHarness) ListSessions(context.Context, acp.ListSessionsRequest) (acp.ListSessionsResponse, error) {
