@@ -181,7 +181,7 @@ func TestDismissOfAnOptionalTodoPublishesTheReadyItemWithOneIDLess(t *testing.T)
 	waitForBlocking(t, server, []int64{todos[0].ID, todos[1].ID})
 	items := readyItemStream(t, server)
 
-	if status, body := dismissItem(t, server, todos[1].ID); status != http.StatusNoContent {
+	if status, body := dismissItem(t, server, todos[1].ID); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 

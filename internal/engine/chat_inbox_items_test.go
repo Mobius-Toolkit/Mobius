@@ -175,7 +175,7 @@ func TestSendAgainKeepsTheInboxItemsOfTheMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if status, body := send(t, server, http.MethodPost, fmt.Sprintf("/api/inbox/%d/send", failed.ID), ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, fmt.Sprintf("/api/inbox/%d/send", failed.ID), ""); status != http.StatusOK {
 		t.Fatalf("send: status %d: %s", status, body)
 	}
 

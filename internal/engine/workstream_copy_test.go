@@ -603,7 +603,7 @@ func TestAClosedWorkstreamGetsTheStateClosedAndKeepsItsSettingsAndItsTreeGoes(t 
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
 	server := startWithTasks(t, fake)
-	if status, body := send(t, server, http.MethodPut, "/api/workstreams/owner/shop/12/evergreen", `{"on":true}`); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPut, "/api/workstreams/owner/shop/12/evergreen", `{"on":true}`); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 	testkit.WaitFor(t, func() bool {
@@ -899,7 +899,7 @@ func TestAFullCopyAgainKeepsTheRowsOfWorkstreamsAndTheirSettings(t *testing.T) {
 	fake := testkit.NewFakeGitHub(t)
 	server := startWithTasks(t, fake)
 	setWorkstreamAutopilot(t, server, "start")
-	if status, body := send(t, server, http.MethodPut, "/api/workstreams/owner/shop/12/evergreen", `{"on":true}`); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPut, "/api/workstreams/owner/shop/12/evergreen", `{"on":true}`); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 	testkit.WaitFor(t, func() bool {

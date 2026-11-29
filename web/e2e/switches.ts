@@ -19,7 +19,7 @@ async function put(page: Page, kind: string, on: boolean) {
       }).then((response) => response.status),
     [`/api/switches/${kind}`, JSON.stringify({ on })],
   );
-  expect(status).toBe(204);
+  expect(status).toBe(200);
 }
 
 export async function getSwitches(page: Page) {

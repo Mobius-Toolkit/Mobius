@@ -110,7 +110,7 @@ func TestAnOffSwitchKeepsItsFirstTimeAndTheOnDeletesIt(t *testing.T) {
 	t.Parallel()
 	server := startWithTasks(t, testkit.NewFakeGitHub(t))
 	for _, kind := range []string{"start", "merge", "repairs"} {
-		if status := putSwitch(t, server, kind, false); status != http.StatusNoContent {
+		if status := putSwitch(t, server, kind, false); status != http.StatusOK {
 			t.Fatalf("%s off: status %d", kind, status)
 		}
 		first := pausedAt(t, server, kind)
@@ -123,14 +123,14 @@ func TestAnOffSwitchKeepsItsFirstTimeAndTheOnDeletesIt(t *testing.T) {
 			t.Errorf("%s off: switches = %+v, want only %s off", kind, got, kind)
 		}
 
-		if status := putSwitch(t, server, kind, false); status != http.StatusNoContent {
+		if status := putSwitch(t, server, kind, false); status != http.StatusOK {
 			t.Fatalf("%s off again: status %d", kind, status)
 		}
 		if second := pausedAt(t, server, kind); !slices.Equal(first, second) {
 			t.Errorf("%s: paused_at = %v after the second off, want %v", kind, second, first)
 		}
 
-		if status := putSwitch(t, server, kind, true); status != http.StatusNoContent {
+		if status := putSwitch(t, server, kind, true); status != http.StatusOK {
 			t.Fatalf("%s on: status %d", kind, status)
 		}
 		if rows := pausedAt(t, server, kind); len(rows) != 0 {

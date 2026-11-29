@@ -99,7 +99,7 @@ func TestAWontDoCloseWritesToATaskIssueAndAPullRequestOfAnotherRepositoryAndNotT
 	server.WaitForFirstPoll(t, shop)
 	server.WaitForFirstPoll(t, garden)
 
-	if status, body := closeWontDo(t, server, 12); status != http.StatusNoContent {
+	if status, body := closeWontDo(t, server, 12); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 

@@ -3,7 +3,7 @@ import { Command } from "foldkit";
 import { getCheckup, setIssueRepository } from "@/api/api.gen";
 import { request, store } from "@/lib/effects";
 import { pushUrl } from "@/lib/navigation";
-import { showNotice } from "@/lib/notice";
+import { showRecord } from "@/lib/notice";
 import { addCoordinatorMessage } from "@/lib/outbox";
 import { Message } from "./message";
 
@@ -39,7 +39,7 @@ export const SaveIssueRepository = Command.define("SaveIssueRepository", {
         if (res.status !== 200) {
           return Message.SaveFailed({ error: res.data.error });
         }
-        showNotice(`Set the issue repository of ${organization} to ${repository}`);
+        showRecord(res.data.record);
         return Message.Saved();
       }),
       Effect.catchTag("RequestFailed", (error) =>

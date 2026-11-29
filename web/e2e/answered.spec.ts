@@ -239,7 +239,9 @@ test("a read of the lists while the record exists does not show the answered ite
     () => [45],
   );
   await page.route("**/api/inbox/301/answer", (route) =>
-    route.fulfill({ json: { data: { url: `${link}/issues/45#issuecomment-1` } } }),
+    route.fulfill({
+      json: { data: { url: `${link}/issues/45#issuecomment-1` }, record: "" },
+    }),
   );
   await page.goto("/inbox");
   await send(page, "Ten seats.");
@@ -263,7 +265,9 @@ test("the item and the mark come back two minutes after the answer when the serv
     () => [45],
   );
   await page.route("**/api/inbox/301/answer", (route) =>
-    route.fulfill({ json: { data: { url: `${link}/issues/45#issuecomment-1` } } }),
+    route.fulfill({
+      json: { data: { url: `${link}/issues/45#issuecomment-1` }, record: "" },
+    }),
   );
   await page.goto("/inbox");
   await send(page, "Ten seats.");

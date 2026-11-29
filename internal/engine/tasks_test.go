@@ -366,7 +366,7 @@ func TestResumeRemovesMobiusNeedsHumanAsTheAppAndRequestsAStartWithNoOwnerToken(
 	fake.AddLabel(shop, 41, "mobius:needs-human", testkit.AppSlug+"[bot]")
 	server := startCopied(t, fake)
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/resume", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/resume", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -387,7 +387,7 @@ func TestStartRequestsAStartWithNoOwnerToken(t *testing.T) {
 	fake.AddIssue(shop, 41, "Add plan model")
 	server := startCopied(t, fake)
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/start", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/start", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -408,7 +408,7 @@ func TestStartClearsTheTriageStateAsTheAppAndRequestsAStartAndTheNextPollDispatc
 	fake.AddLabel(shop, 41, "mobius:triage", testkit.AppSlug+"[bot]")
 	waitForPoll(t, server, fake)
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/start", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/start", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -432,12 +432,12 @@ func TestStopClearsAWaitingStartWithoutSettingTriageAndTheNextPollsStartNoTask(t
 	fake.AddIssue(shop, 41, "Add plan model")
 	fake.AddSubIssue(shop, 12, 41)
 	fake.AddBlockedBy(shop, 41, 40)
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/start", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/start", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 	testkit.WaitFor(t, func() bool { return stateOfTask(t, server) == "start waits" })
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -464,7 +464,7 @@ func TestStopStopsARunningTaskAndItsWorkerAndTheTasksTabShowsOpenAtOnce(t *testi
 	fake.AddLabel(shop, 41, "mobius:ready", "owner")
 	testkit.WaitFor(t, func() bool { return taskState(t, server) == "working" })
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -500,7 +500,7 @@ func TestStopSendsTheOlderPendingChangeOfTheStateLabelsOfTheIssueBeforeItAnswers
 		t.Fatal("no pending change of the state labels before the Stop")
 	}
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -515,11 +515,11 @@ func TestStopOfARunningTaskWithAWaitingStartClearsTheStartAndTheNextPollsDoNotCo
 	server, _ := connectTask(t, fake, leadStarts, "[[prompts]]\nwhen = \"Plans have a price.\"\nhang = true\n", noChange)
 	fake.AddLabel(shop, 41, "mobius:ready", "owner")
 	testkit.WaitFor(t, func() bool { return taskState(t, server) == "working" })
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/start", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/start", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -547,10 +547,10 @@ func TestAStopDuringDispatchDoesNotLetThePollEndTheStoppedTaskAndDispatchTheIssu
 	fake.AddLabel(shop, 41, "mobius:ready", "owner")
 	testkit.WaitFor(t, func() bool { return taskState(t, server) == "working" })
 	release := fake.HoldNext("GET /repos/{owner}/{repo}/issues/43")
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/43/start", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/43/start", ""); status != http.StatusOK {
 		t.Fatalf("start #43 status = %d: %s", status, body)
 	}
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusOK {
 		t.Fatalf("stop #41 status = %d: %s", status, body)
 	}
 	release()
@@ -578,7 +578,7 @@ func TestStopStopsADispatchedTask(t *testing.T) {
 	})
 	authorize(t, server)
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -638,7 +638,7 @@ func TestTheTasksTabWritesNoHeldWorkWhileTheStartSwitchIsOff(t *testing.T) {
 	fake := testkit.NewFakeGitHub(t)
 	server, _ := startLabeled(t, fake, false, "")
 	turnStartOff(t, server)
-	if status, body := postIssue(t, server, "start"); status != http.StatusNoContent {
+	if status, body := postIssue(t, server, "start"); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 	testkit.WaitFor(t, func() bool { return len(getSwitches(t, server).Held) == 1 })
@@ -664,7 +664,7 @@ func TestTheTasksTabKeepsTheWaitForTheOwnerActionOfALiveTaskWithAStart(t *testin
 	waitForPolls(t, fake)
 	startDrain(t, server)
 	testkit.WaitFor(t, func() bool { return server.Engine.Draining().On })
-	if status, body := postIssue(t, server, "start"); status != http.StatusNoContent {
+	if status, body := postIssue(t, server, "start"); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 	testkit.WaitFor(t, func() bool { return hasStart(t, server, 41) })
@@ -682,11 +682,11 @@ func TestTheTasksTabGivesTheReasonOfAWaitingStartOfAStoppedTaskWithNoPullRequest
 	server, _ := connectTask(t, fake, leadStarts, "[[prompts]]\nwhen = \"Plans have a price.\"\nhang = true\n", noChange)
 	fake.AddLabel(shop, 41, "mobius:ready", "owner")
 	testkit.WaitFor(t, func() bool { return taskState(t, server) == "working" })
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusOK {
 		t.Fatalf("stop status = %d: %s", status, body)
 	}
 	turnStartOff(t, server)
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/start", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/start", ""); status != http.StatusOK {
 		t.Fatalf("start status = %d: %s", status, body)
 	}
 	testkit.WaitFor(t, func() bool { return hasStart(t, server, 41) })

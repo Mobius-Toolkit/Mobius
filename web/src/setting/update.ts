@@ -67,7 +67,6 @@ export function update(model: Model, message: Message): UpdateReturn {
       commands: [
         SaveSetting({
           target: model.target,
-          title: model.title,
           setting: {
             harness: model.harness,
             model: model.model,
@@ -78,7 +77,7 @@ export function update(model: Model, message: Message): UpdateReturn {
     }),
     ClickedUseDefault: () => ({
       model: { ...model, saving: true, error: "" },
-      commands: [ClearSetting({ target: model.target, title: model.title })],
+      commands: [ClearSetting({ target: model.target })],
     }),
     Saved: ({ setting }) => ({
       model,

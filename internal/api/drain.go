@@ -34,7 +34,7 @@ type Upgrade struct {
 // GetDrainRequest is the request of GetDrain.
 type GetDrainRequest struct{}
 
-// DrainResponse is the response of StartDrain and of GetDrain.
+// DrainResponse is the response of GetDrain.
 type DrainResponse struct {
 	Body Envelope[Drain]
 }
@@ -49,9 +49,9 @@ type StartDrainRequest struct{}
 
 // StartDrain holds each new Worker in the queue and returns the state of the drain. It does not wait for the end of
 // the drain.
-func (h *handlers) StartDrain(_ context.Context, _ StartDrainRequest) (*DrainResponse, engine.Record, error) {
+func (h *handlers) StartDrain(_ context.Context, _ StartDrainRequest) (Drain, engine.Record, error) {
 	record := h.engine.TurnOnDrain()
-	return &DrainResponse{Body: Envelope[Drain]{Data: drainOf(h.engine.Draining())}}, record, nil
+	return drainOf(h.engine.Draining()), record, nil
 }
 
 // CancelDrainRequest is the request of CancelDrain.
@@ -65,7 +65,7 @@ func (h *handlers) CancelDrain(_ context.Context, _ CancelDrainRequest) (engine.
 // StartUpgradeRequest is the request of StartUpgrade.
 type StartUpgradeRequest struct{}
 
-// UpgradeResponse is the response of StartUpgrade and of GetUpgrade.
+// UpgradeResponse is the response of GetUpgrade.
 type UpgradeResponse struct {
 	Body Envelope[Upgrade]
 }
@@ -73,15 +73,15 @@ type UpgradeResponse struct {
 // StartUpgrade starts the upgrade in the background and returns its state. The upgrade reads the newest release,
 // downloads it, drains the agents, and restarts Mobius with the new release. It tries again after an error that can
 // pass, until it is done or the Owner cancels it.
-func (h *handlers) StartUpgrade(_ context.Context, _ StartUpgradeRequest) (*UpgradeResponse, engine.Record, error) {
+func (h *handlers) StartUpgrade(_ context.Context, _ StartUpgradeRequest) (Upgrade, engine.Record, error) {
 	state, record, err := h.engine.Upgrade()
 	if engine.Refused(err) {
-		return nil, engine.Record{}, api.NewHTTPError(http.StatusConflict, err.Error())
+		return Upgrade{}, engine.Record{}, api.NewHTTPError(http.StatusConflict, err.Error())
 	}
 	if err != nil {
-		return nil, engine.Record{}, err
+		return Upgrade{}, engine.Record{}, err
 	}
-	return &UpgradeResponse{Body: Envelope[Upgrade]{Data: upgradeOf(state)}}, record, nil
+	return upgradeOf(state), record, nil
 }
 
 // CancelUpgradeRequest is the request of CancelUpgrade.

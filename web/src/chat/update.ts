@@ -29,7 +29,6 @@ import {
 } from "./commands";
 import { StopVoice } from "@/composer/commands";
 import { InboxItemKind, type ChatSelection } from "@/api/api.gen";
-import { issueRef } from "@/lib/notice";
 import { newAnswerComposer } from "./composer";
 import * as Selection from "@/ui/selection";
 import { FetchCheckup } from "@/workstreamSetup/commands";
@@ -271,44 +270,25 @@ function answerCommands(
     repository: item.repository || model.repository,
     issue: item.issue,
   };
-  if (item.todo) {
-    return [
-      DoneInboxItem({
-        ...target,
-        ...parts,
-        notice: `Marked the todo ${item.todo.name || item.title} as done`,
-        note: text,
-      }),
-    ];
-  }
-  if (item.kind === InboxItemKind.owner_action) {
-    return [
-      DoneInboxItem({ ...target, ...parts, notice: "Marked the action as done", note: text }),
-    ];
+  if (item.todo || item.kind === InboxItemKind.owner_action) {
+    return [DoneInboxItem({ ...target, ...parts, note: text })];
   }
   if (item.kind === InboxItemKind.stopped) {
-    const notice = `Resumed ${issueRef(target.repository, item.issue, item.workstreamRepository)}`;
     return [
       text.trim() || Composer.hasAttachments(composer)
-        ? AnswerInboxItem({ ...target, ...parts, answer: text, notice })
+        ? AnswerInboxItem({ ...target, ...parts, answer: text })
         : ResumeStoppedItem({
             id: target.id,
             repository: target.repository,
             issue: target.issue,
-            notice,
           }),
     ];
   }
-  const workstream = item.workstream || model.workstream;
   return [
     AnswerInboxItem({
       ...target,
       ...parts,
       answer: selectionText(selected, item, text),
-      notice:
-        workstream === 0
-          ? "Sent the answer to the Coordinator"
-          : `Sent the answer to the Lead of #${workstream}`,
     }),
   ];
 }
@@ -1059,7 +1039,6 @@ function step(model: Model, message: Message): StepReturn {
             id: item.id,
             repository: item.repository || model.repository,
             issue: item.issue,
-            workstreamRepository: item.workstreamRepository,
           }),
         ],
       };
@@ -1187,7 +1166,6 @@ function step(model: Model, message: Message): StepReturn {
         inboxItemId: item.action ? item.id : 0,
         repository: item.repository || model.repository,
         issue: item.issue,
-        title: item.title || item.reason,
         text: composer.draftText,
         ...partsOf(composer),
       };

@@ -16,6 +16,7 @@
 - Use `bun fmt` to format the frontend (`bun run format`). Do not add Prettier, Biome or oxfmt.
 - Run `make fmt` before each commit. CI only checks the format. It never writes it.
 - Put the body of each success response in `Envelope[T]` (`{"data": …}`). Error responses keep the Gork format. Server-sent events have no envelope.
+- An Owner action route (`ownerAction`, `ownerActionNoBody`) puts its body in `ActionEnvelope[T]` (`{"data": …, "record": "…"}`), or in `RecordBody` (`{"record": "…"}`, status 200) when it has no data. The web client shows `record` as the notice.
 - A new Harness records the tokens, the cost and the reported model of each turn when the Harness gives them, in `internal/engine/usage.go`, with a Go test of the read.
 - Give each `exec.CommandContext` command that reads its output a `cmd.WaitDelay`, as `git` in `internal/runner/git.go` does. A context cancel kills only the started process, and a child of that process can keep the pipe open for all time.
 - A Go timer (`time.AfterFunc`, `time.After`, `time.NewTimer`) stops while the Mac of the server sleeps. For a wait that must end at a wall-clock time, store the end time and compare it with `e.timeNow()` at each poll.

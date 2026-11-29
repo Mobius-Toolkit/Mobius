@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 import type { Reply } from "./harness";
+import { showRecord } from "./notice";
 
 export class RequestFailed extends Schema.TaggedError<RequestFailed>()("RequestFailed", {
   message: Schema.String,
@@ -46,14 +47,18 @@ export const fitted = <A>(run: () => Promise<A>) =>
       new ImageFailed({ message: cause instanceof Error ? cause.message : String(cause) }),
   });
 
-// Turns an answer with no body into a Message: 204 is done, 401 asks for the login when the screen has login, and any
-// other status has the reason.
+// Turns an answer with no data into a Message: 200 shows its Record and is done, 204 is done, 401 asks for the login
+// when the screen has login, and any other status has the reason.
 export const answer = <Done, Failed, Login = never>(
   run: () => Promise<Reply>,
   messages: { done: () => Done; login?: () => Login; failed: (error: string) => Failed },
 ) =>
   request(run).pipe(
     Effect.map((res) => {
+      if (res.status === 200) {
+        showRecord(res.data.record);
+        return messages.done();
+      }
       if (res.status === 204) {
         return messages.done();
       }

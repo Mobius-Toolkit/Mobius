@@ -74,7 +74,7 @@ func setWorkstreamAutopilot(t *testing.T, server *testserver.Server, level strin
 func setLevelOf(t *testing.T, server *testserver.Server, number int, level string) {
 	t.Helper()
 	path := fmt.Sprintf("/api/workstreams/owner/shop/%d/autopilot", number)
-	if status, body := send(t, server, http.MethodPut, path, `{"level":"`+level+`"}`); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPut, path, `{"level":"`+level+`"}`); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 }
@@ -133,7 +133,7 @@ func TestTheFirstPromptTellsTheLeadEachGlobalSwitchThatIsOff(t *testing.T) {
 			fake := testkit.NewFakeGitHub(t)
 			server, _ := connect(t, fake, "")
 			if off != "" {
-				if status := putSwitch(t, server, off, false); status != http.StatusNoContent {
+				if status := putSwitch(t, server, off, false); status != http.StatusOK {
 					t.Fatalf("%s off: status %d", off, status)
 				}
 			}

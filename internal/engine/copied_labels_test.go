@@ -112,7 +112,7 @@ func TestResumeOfALiveTaskChangesTheCopyBeforeTheNextPoll(t *testing.T) {
 	}
 	checkTasks(t, server, "needs-human")
 
-	if status, body := postIssue(t, server, "resume"); status != http.StatusNoContent {
+	if status, body := postIssue(t, server, "resume"); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -133,7 +133,7 @@ func TestResumeOfAnIssueWithNoTaskChangesTheCopyBeforeTheNextPoll(t *testing.T) 
 	server, changes := startLabeled(t, fake, true, "")
 	turnStartOff(t, server)
 
-	if status, body := postIssue(t, server, "resume"); status != http.StatusNoContent {
+	if status, body := postIssue(t, server, "resume"); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -151,7 +151,7 @@ func TestStartChangesTheCopyBeforeTheNextPoll(t *testing.T) {
 	checkTasks(t, server, "open")
 	turnStartOff(t, server)
 
-	if status, body := postIssue(t, server, "start"); status != http.StatusNoContent {
+	if status, body := postIssue(t, server, "start"); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -165,7 +165,7 @@ func TestAFailedLabelWriteOfResumeKeepsTheCopyAndTheWriteWaitsForThePoll(t *test
 	server, _ := startLabeled(t, fake, true, taskInNeedsHuman)
 	fake.FailRemoveLabels(shop, 41, true)
 
-	if status, body := postIssue(t, server, "resume"); status != http.StatusNoContent {
+	if status, body := postIssue(t, server, "resume"); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 

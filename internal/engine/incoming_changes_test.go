@@ -200,7 +200,7 @@ func setEvergreenOf(t *testing.T, server *testserver.Server, on bool) {
 	if on {
 		body = `{"on":true}`
 	}
-	if status, text := send(t, server, http.MethodPut, "/api/workstreams/owner/shop/12/evergreen", body); status != http.StatusNoContent {
+	if status, text := send(t, server, http.MethodPut, "/api/workstreams/owner/shop/12/evergreen", body); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, text)
 	}
 }

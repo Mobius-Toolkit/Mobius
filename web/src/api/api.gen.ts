@@ -36,14 +36,90 @@ export interface ActionBrief {
 }
 
 /**
- * ActionRecurring is the current recurring task of an update_recurring_task or delete_recurring_task action.
+ * AnsweredComment is the comment that AnswerInboxItem posted.
  */
-export interface ActionRecurring {
-  /** Cron is the cron expression of the recurring task now */
-  cron: string;
-  /** Text is the text of the recurring task now */
-  text: string;
+export interface AnsweredComment {
+  /** URL is the GitHub URL of the comment */
+  url: string;
 }
+
+/**
+ * ActionEnvelope is the body of the success response of an action route that has data.
+ */
+export interface ActionEnvelopeAnsweredComment {
+  /** Data is the payload of the response */
+  data: AnsweredComment;
+  /** Record is the text of the Record line that the action added to the chats. It is empty when the action added no line */
+  record: string;
+}
+
+/**
+ * ToolCheck is the path and the version of a program that Mobius runs.
+ */
+export interface ToolCheck {
+  /** AutoUpgrade tells that Mobius installs the newest version of Package by itself */
+  autoUpgrade: boolean;
+  /** Harness is the name of the Harness that runs the program. It is empty for the Claude Code CLI and for git */
+  harness: string;
+  /** Name is the name of the program */
+  name: string;
+  /** Newest is the newest version of the npm package of a critical tool. It is empty when the registry gave none, and for a tool that is not critical */
+  newest: string;
+  /** Outdated tells that the version of a critical tool is older than Newest */
+  outdated: boolean;
+  /** Package is the npm package of the row. It is empty for a program that Mobius does not upgrade */
+  package: string;
+  /** Path is the file that Mobius runs. It is empty when Mobius cannot find the program, and for the Claude Code CLI that is built in the adapter */
+  path: string;
+  /** Required tells that a role uses the Harness of the row, or that the program is git */
+  required: boolean;
+  /** Status is not-found for a program that Mobius cannot find, and no-version for a program that gives no version. It is empty for a program with a version */
+  status: string;
+  /** Version is the first line of the version output. It is empty when Status is not empty */
+  version: string;
+}
+
+/**
+ * ActionEnvelope is the body of the success response of an action route that has data.
+ */
+export interface ActionEnvelopeArrayToolCheck {
+  /** Data is the payload of the response */
+  data: ToolCheck[];
+  /** Record is the text of the Record line that the action added to the chats. It is empty when the action added no line */
+  record: string;
+}
+
+/**
+ * Drain is the state of the drain before an upgrade.
+ */
+export interface Drain {
+  /** On is true while the drain holds the new Workers. A completed drain stays on until a cancel or the restart */
+  on: boolean;
+  /** Waiting is the number of agents and npm upgrades that the drain waits for */
+  waiting: number;
+}
+
+/**
+ * ActionEnvelope is the body of the success response of an action route that has data.
+ */
+export interface ActionEnvelopeDrain {
+  /** Data is the payload of the response */
+  data: Drain;
+  /** Record is the text of the Record line that the action added to the chats. It is empty when the action added no line */
+  record: string;
+}
+
+/**
+ * Role is the Role of the agent that called the tool
+ */
+export type PendingActionRole = typeof PendingActionRole[keyof typeof PendingActionRole];
+
+
+export const PendingActionRole = {
+  coordinator: 'coordinator',
+  lead: 'lead',
+  triager: 'triager',
+} as const;
 
 /**
  * ActionSender is the Workstream of the Lead that made an action.
@@ -55,6 +131,479 @@ export interface ActionSender {
   repository: string;
   /** Title is the title of the Workstream issue in the local copy, or empty when the copy has no such Workstream */
   title: string;
+}
+
+/**
+ * State is pending for an action that waits for the approval, done for an action that ran, rejected for an action that the Owner rejected, replaced for an action that a later call of the same tool replaced, and withdrawn for an action that the agent took back
+ */
+export type PendingActionState = typeof PendingActionState[keyof typeof PendingActionState];
+
+
+export const PendingActionState = {
+  pending: 'pending',
+  done: 'done',
+  rejected: 'rejected',
+  replaced: 'replaced',
+  withdrawn: 'withdrawn',
+} as const;
+
+/**
+ * PendingAction is a tool call of an agent that waits for the approval of the Owner.
+ */
+export interface PendingAction {
+  /** Arguments are the arguments of the call in the order of the tool input. A value that is not a string is its JSON text */
+  arguments: ActionArgument[];
+  /**
+     * DecidedAt is the time when the action was done, rejected, replaced or withdrawn, or null
+     * @nullable
+     */
+  decidedAt: string | null;
+  /** Error is the error of the last failed run, or empty. A pending action with an error is a failed action */
+  error: string;
+  /** ID increases with each new action */
+  id: number;
+  /** Message is the message of the Owner with the decision, or empty */
+  message: string;
+  /** OldBrief is the Brief that the approval of edit_brief overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release */
+  oldBrief: string;
+  /** OldRecurringCron is the cron expression of that recurring task, with the same empty cases */
+  oldRecurringCron: string;
+  /** OldRecurringText is the text of the recurring task that the approval of update_recurring_task or delete_recurring_task changed or deleted. It is empty for the other tools and for a pending action */
+  oldRecurringText: string;
+  /** Result is the result text of the tool after the run, or empty */
+  result: string;
+  /** Role is the Role of the agent that called the tool */
+  role: PendingActionRole;
+  /** Sender is the Workstream of the Lead that made the action. It is null for the other roles */
+  sender: ActionSender | null;
+  /** State is pending for an action that waits for the approval, done for an action that ran, rejected for an action that the Owner rejected, replaced for an action that a later call of the same tool replaced, and withdrawn for an action that the agent took back */
+  state: PendingActionState;
+  /** Time is the time of the call */
+  time: string;
+  /** Tool is the name of the tool */
+  tool: string;
+}
+
+/**
+ * Kind tells what the item is about: question for a question of the Lead on an issue, Lead failed for a message that the Lead did not take, ready for review for a pull request of a task, stopped for a task that a person must continue (a stale pull request or a session that Mobius stopped after its hangs), lost for a task that Mobius lost, and full disk for a local check that waits for free disk space, and approval for a tool call of an agent that waits for the approval of the Owner, and todo for a deployment need of a pull request, and access check for a Harness that has no access to the model of a Role, and tool upgrade for an automatic upgrade of an npm package of a Harness that failed, and missing maintenance for an organization with no Maintenance Workstream, and missing skills for an organization with no Skills Workstream
+ */
+export type InboxItemKind = typeof InboxItemKind[keyof typeof InboxItemKind];
+
+
+export const InboxItemKind = {
+  question: 'question',
+  Lead_failed: 'Lead failed',
+  ready_for_review: 'ready for review',
+  stopped: 'stopped',
+  lost: 'lost',
+  full_disk: 'full disk',
+  approval: 'approval',
+  todo: 'todo',
+  access_check: 'access check',
+  tool_upgrade: 'tool upgrade',
+  owner_action: 'owner action',
+  missing_maintenance: 'missing maintenance',
+  missing_skills: 'missing skills',
+} as const;
+
+/**
+ * QuestionOption is an option of a Question.
+ */
+export interface QuestionOption {
+  /** Details is the explanation of the option, or empty */
+  details: string;
+  /** Title is the short answer */
+  title: string;
+}
+
+/**
+ * Question is a question of the Lead with its options.
+ */
+export interface Question {
+  /** Multiple is true when the Owner can select more than one option */
+  multiple: boolean;
+  /** Options are the options of the question */
+  options: QuestionOption[];
+  /** Text is the question */
+  text: string;
+}
+
+/**
+ * Todo is the deployment need of a todo Inbox item.
+ */
+export interface Todo {
+  /** AfterMerge is true when a person can do the step only after the merge, so the todo does not block the merge */
+  afterMerge: boolean;
+  /** Dismissable is true when the Owner can dismiss the todo: it is open and its need is optional */
+  dismissable: boolean;
+  /** Kind is the kind of the need: env_var, config, secret or manual_step */
+  kind: string;
+  /** Line is the line of the file that adds the need */
+  line: number;
+  /** Mandatory is true when the deployment fails or the application does not start without it */
+  mandatory: boolean;
+  /** Name is the name of the need, for example the name of the env var */
+  name: string;
+  /** Note is the note of the Owner when the todo is done, or empty */
+  note: string;
+  /** Path is the file that adds the need */
+  path: string;
+  /** Reason tells why the deployment needs it */
+  reason: string;
+}
+
+/**
+ * InboxItem is an item of the Inbox of the Owner.
+ */
+export interface InboxItem {
+  /** Action is the action of an approval item, or null for another item */
+  action: PendingAction | null;
+  /** Answer is the answer of the Owner to a question item, or empty */
+  answer: string;
+  /** BlockingTodos are the IDs of the open todo Inbox items whose todo blocks the merge of the pull request of a ready for review item, oldest first. It is an empty list for another item */
+  blockingTodos: number[];
+  /**
+     * DismissedAt is the time when the Owner dismissed the item, or null
+     * @nullable
+     */
+  dismissedAt: string | null;
+  /** ID increases with each new item */
+  id: number;
+  /** Issue is the number of the issue of the item */
+  issue: number;
+  /** Kind tells what the item is about: question for a question of the Lead on an issue, Lead failed for a message that the Lead did not take, ready for review for a pull request of a task, stopped for a task that a person must continue (a stale pull request or a session that Mobius stopped after its hangs), lost for a task that Mobius lost, and full disk for a local check that waits for free disk space, and approval for a tool call of an agent that waits for the approval of the Owner, and todo for a deployment need of a pull request, and access check for a Harness that has no access to the model of a Role, and tool upgrade for an automatic upgrade of an npm package of a Harness that failed, and missing maintenance for an organization with no Maintenance Workstream, and missing skills for an organization with no Skills Workstream */
+  kind: InboxItemKind;
+  /** Link is the GitHub URL of the issue, or empty */
+  link: string;
+  /**
+     * MergeQueuePlace is the place of the task in the merge queue of its repository, from 1, or null when the task is not in the queue. It is null for each kind other than ready for review
+     * @nullable
+     */
+  mergeQueuePlace: number | null;
+  /** MergeQueueSize is the number of tasks in the merge queue of that repository, or 0 when mergeQueuePlace is null */
+  mergeQueueSize: number;
+  /** MergeRefusal is the reason of the last refusal of GitHub to merge the pull request, or empty */
+  mergeRefusal: string;
+  /** Merging is true after the Owner sent the approval of the pull request, until GitHub refuses the merge */
+  merging: boolean;
+  /** Organization is the owner of the repository */
+  organization: string;
+  /** PullRequest is the number of the pull request of the item, or 0 */
+  pullRequest: number;
+  /** PullRequestURL is the GitHub URL of the pull request, or empty */
+  pullRequestUrl: string;
+  /** Questions are the questions with options of a question item, or an empty list */
+  questions: Question[];
+  /** Reason is the short reason of the item */
+  reason: string;
+  /** ReportURL is the GitHub URL of the approval report, or empty */
+  reportUrl: string;
+  /** Repository is the repository as "owner/name" */
+  repository: string;
+  /** Text is the full text of the item */
+  text: string;
+  /** Time is the time of the item */
+  time: string;
+  /** Title is the title of the issue, or empty */
+  title: string;
+  /** Todo is the deployment need of a todo item, or null for another item */
+  todo: Todo | null;
+  /** Withdrawn is true when the agent withdrew the question item */
+  withdrawn: boolean;
+  /** Workstream is the number of the Workstream issue, or 0 for an issue with no Workstream */
+  workstream: number;
+  /** WorkstreamRepository is the repository of the Workstream issue as "owner/name". It differs from Repository for a task whose Workstream is in another repository */
+  workstreamRepository: string;
+}
+
+/**
+ * ActionEnvelope is the body of the success response of an action route that has data.
+ */
+export interface ActionEnvelopeInboxItem {
+  /** Data is the payload of the response */
+  data: InboxItem;
+  /** Record is the text of the Record line that the action added to the chats. It is empty when the action added no line */
+  record: string;
+}
+
+/**
+ * IssueRepositoryChoice is the choice of the issue repository of an organization.
+ */
+export interface IssueRepositoryChoice {
+  /** Organization is the owner of the repositories */
+  organization: string;
+  /** Repository is the issue repository as "owner/name" */
+  repository: string;
+}
+
+/**
+ * ActionEnvelope is the body of the success response of an action route that has data.
+ */
+export interface ActionEnvelopeIssueRepositoryChoice {
+  /** Data is the payload of the response */
+  data: IssueRepositoryChoice;
+  /** Record is the text of the Record line that the action added to the chats. It is empty when the action added no line */
+  record: string;
+}
+
+/**
+ * McpPairName is the name of a header or of an environment variable of an MCP server. The API never gives its value.
+ */
+export interface McpPairName {
+  /** Name is the name of the header or of the environment variable */
+  name: string;
+}
+
+/**
+ * Kind is http or stdio
+ */
+export type McpServerKind = typeof McpServerKind[keyof typeof McpServerKind];
+
+
+export const McpServerKind = {
+  http: 'http',
+  stdio: 'stdio',
+} as const;
+
+/**
+ * OAuth is none (no token), connected (a token) or reconnect (the server needs a new connect)
+ */
+export type McpServerOauth = typeof McpServerOauth[keyof typeof McpServerOauth];
+
+
+export const McpServerOauth = {
+  none: 'none',
+  connected: 'connected',
+  reconnect: 'reconnect',
+} as const;
+
+/**
+ * McpServer is an MCP server of an organization.
+ */
+export interface McpServer {
+  /** Args are the arguments of the command of a stdio server */
+  args: string[];
+  /** Command is the command of a stdio server, and empty for an http server */
+  command: string;
+  /** Env are the environment variables of a stdio server */
+  env: McpPairName[];
+  /** Headers are the headers of an http server */
+  headers: McpPairName[];
+  /** ID is the id of the server */
+  id: number;
+  /** Kind is http or stdio */
+  kind: McpServerKind;
+  /** Name is the name of the server, unique in the organization */
+  name: string;
+  /** OAuth is none (no token), connected (a token) or reconnect (the server needs a new connect) */
+  oauth: McpServerOauth;
+  /** OAuthReason is the reason that the server needs a new connect, and empty when OAuth is not reconnect */
+  oauthReason: string;
+  /** URL is the address of an http server, and empty for a stdio server */
+  url: string;
+}
+
+/**
+ * ActionEnvelope is the body of the success response of an action route that has data.
+ */
+export interface ActionEnvelopeMcpServer {
+  /** Data is the payload of the response */
+  data: McpServer;
+  /** Record is the text of the Record line that the action added to the chats. It is empty when the action added no line */
+  record: string;
+}
+
+/**
+ * ActionEnvelope is the body of the success response of an action route that has data.
+ */
+export interface ActionEnvelopePendingAction {
+  /** Data is the payload of the response */
+  data: PendingAction;
+  /** Record is the text of the Record line that the action added to the chats. It is empty when the action added no line */
+  record: string;
+}
+
+/**
+ * Result is event when the Lead got an event, manual when the Owner ran the task now, or skipped
+ */
+export type RecurringTaskRunResult = typeof RecurringTaskRunResult[keyof typeof RecurringTaskRunResult];
+
+
+export const RecurringTaskRunResult = {
+  event: 'event',
+  skipped: 'skipped',
+  manual: 'manual',
+} as const;
+
+/**
+ * RecurringTaskRun is a time of a recurring task that gave an event or was skipped.
+ */
+export interface RecurringTaskRun {
+  /** Reason is the reason of a skipped time, or empty */
+  reason: string;
+  /** Result is event when the Lead got an event, manual when the Owner ran the task now, or skipped */
+  result: RecurringTaskRunResult;
+  /** Time is the time of the run */
+  time: string;
+}
+
+/**
+ * RecurringTask is a recurring task of a Workstream.
+ */
+export interface RecurringTask {
+  /** Cron is the cron expression with five fields, in the local time zone of the Mobius server */
+  cron: string;
+  /** ID is the id of the recurring task */
+  id: number;
+  /**
+     * Next is the next time of the task, or null for a paused task
+     * @nullable
+     */
+  next: string | null;
+  /** Paused is true when the task gives no event */
+  paused: boolean;
+  /**
+     * Project is the number of the Project of the task, or null for a task with no Project
+     * @nullable
+     */
+  project: number | null;
+  /**
+     * ProjectTitle is the title of the Project of the task, or null for a task with no Project
+     * @nullable
+     */
+  projectTitle: string | null;
+  /** Runs are the last 20 times of the task, newest first */
+  runs: RecurringTaskRun[];
+  /** Text is the text that the Lead gets at each time */
+  text: string;
+}
+
+/**
+ * ActionEnvelope is the body of the success response of an action route that has data.
+ */
+export interface ActionEnvelopeRecurringTask {
+  /** Data is the payload of the response */
+  data: RecurringTask;
+  /** Record is the text of the Record line that the action added to the chats. It is empty when the action added no line */
+  record: string;
+}
+
+/**
+ * MoreBinding is an Implementer binding after the first binding.
+ */
+export interface MoreBinding {
+  /** Context is the largest context of a session in tokens, or 0 for no limit */
+  context: number;
+  /** Effort is the effort level of the binding, or empty when the Harness uses its own default or the model has no effort levels */
+  effort: string;
+  /** Harness is the agent program of the binding */
+  harness: string;
+  /** ID is the id of the binding */
+  id: number;
+  /** Max is the number of sessions of the binding that run at the same time */
+  max: number;
+  /** Model is the model of the binding */
+  model: string;
+}
+
+/**
+ * RoleFields tells for each field of a Role if the UI gives it. false means config.toml.
+ */
+export interface RoleFields {
+  /** Context is true when the UI gives the context limit */
+  context: boolean;
+  /** Effort is true when the UI gives the effort level */
+  effort: boolean;
+  /** Harness is true when the UI gives the Harness */
+  harness: boolean;
+  /** Max is true when the UI gives the session limit */
+  max: boolean;
+  /** Model is true when the UI gives the model */
+  model: boolean;
+}
+
+/**
+ * Role is the binding of a Role to a Harness, with the source of each value.
+ */
+export interface Role {
+  /** Context is the largest context of a session in tokens, or 0 for no limit */
+  context: number;
+  /** Effort is the effort level of the Role, or empty when the Harness uses its own default or the model has no effort levels */
+  effort: string;
+  /** Harness is the agent program of the Role */
+  harness: string;
+  /** Max is the number of sessions of the Role that run at the same time */
+  max: number;
+  /** Model is the model of the Role */
+  model: string;
+  /** MoreBindings are the Implementer bindings after the first binding, in the order of the list. It is empty for each other Role. */
+  moreBindings: MoreBinding[];
+  /** Role is the name of the Role */
+  role: string;
+  /** UI tells which values come from the UI */
+  ui: RoleFields;
+}
+
+/**
+ * ActionEnvelope is the body of the success response of an action route that has data.
+ */
+export interface ActionEnvelopeRole {
+  /** Data is the payload of the response */
+  data: Role;
+  /** Record is the text of the Record line that the action added to the chats. It is empty when the action added no line */
+  record: string;
+}
+
+/**
+ * Step is idle when no upgrade runs, and else the step of the upgrade: release, download, retry (the wait before the next try), drain or restart
+ */
+export type UpgradeStep = typeof UpgradeStep[keyof typeof UpgradeStep];
+
+
+export const UpgradeStep = {
+  idle: 'idle',
+  release: 'release',
+  download: 'download',
+  retry: 'retry',
+  drain: 'drain',
+  restart: 'restart',
+} as const;
+
+/**
+ * Upgrade is the state of the upgrade.
+ */
+export interface Upgrade {
+  /** Failure is the text of the last error. It is empty when the upgrade has no error */
+  failure: string;
+  /**
+     * NextTry is the time of the next try in the step retry, or null
+     * @nullable
+     */
+  nextTry: string | null;
+  /** Step is idle when no upgrade runs, and else the step of the upgrade: release, download, retry (the wait before the next try), drain or restart */
+  step: UpgradeStep;
+  /** Tries is the number of failed tries since the start of the upgrade */
+  tries: number;
+}
+
+/**
+ * ActionEnvelope is the body of the success response of an action route that has data.
+ */
+export interface ActionEnvelopeUpgrade {
+  /** Data is the payload of the response */
+  data: Upgrade;
+  /** Record is the text of the Record line that the action added to the chats. It is empty when the action added no line */
+  record: string;
+}
+
+/**
+ * ActionRecurring is the current recurring task of an update_recurring_task or delete_recurring_task action.
+ */
+export interface ActionRecurring {
+  /** Cron is the cron expression of the recurring task now */
+  cron: string;
+  /** Text is the text of the recurring task now */
+  text: string;
 }
 
 /**
@@ -262,14 +811,6 @@ export interface AnswerInboxItemBody {
   voiceSeconds?: number;
 }
 
-/**
- * AnsweredComment is the comment that AnswerInboxItem posted.
- */
-export interface AnsweredComment {
-  /** URL is the GitHub URL of the comment */
-  url: string;
-}
-
 export interface ApproveActionBody {
   /** Images are the images of the message, PNG, JPEG, GIF or WebP, each at most 5 MB */
   images?: (Blob | File)[];
@@ -448,69 +989,6 @@ export interface CIStop {
 }
 
 /**
- * Role is the Role of the agent that called the tool
- */
-export type PendingActionRole = typeof PendingActionRole[keyof typeof PendingActionRole];
-
-
-export const PendingActionRole = {
-  coordinator: 'coordinator',
-  lead: 'lead',
-  triager: 'triager',
-} as const;
-
-/**
- * State is pending for an action that waits for the approval, done for an action that ran, rejected for an action that the Owner rejected, replaced for an action that a later call of the same tool replaced, and withdrawn for an action that the agent took back
- */
-export type PendingActionState = typeof PendingActionState[keyof typeof PendingActionState];
-
-
-export const PendingActionState = {
-  pending: 'pending',
-  done: 'done',
-  rejected: 'rejected',
-  replaced: 'replaced',
-  withdrawn: 'withdrawn',
-} as const;
-
-/**
- * PendingAction is a tool call of an agent that waits for the approval of the Owner.
- */
-export interface PendingAction {
-  /** Arguments are the arguments of the call in the order of the tool input. A value that is not a string is its JSON text */
-  arguments: ActionArgument[];
-  /**
-     * DecidedAt is the time when the action was done, rejected, replaced or withdrawn, or null
-     * @nullable
-     */
-  decidedAt: string | null;
-  /** Error is the error of the last failed run, or empty. A pending action with an error is a failed action */
-  error: string;
-  /** ID increases with each new action */
-  id: number;
-  /** Message is the message of the Owner with the decision, or empty */
-  message: string;
-  /** OldBrief is the Brief that the approval of edit_brief overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release */
-  oldBrief: string;
-  /** OldRecurringCron is the cron expression of that recurring task, with the same empty cases */
-  oldRecurringCron: string;
-  /** OldRecurringText is the text of the recurring task that the approval of update_recurring_task or delete_recurring_task changed or deleted. It is empty for the other tools and for a pending action */
-  oldRecurringText: string;
-  /** Result is the result text of the tool after the run, or empty */
-  result: string;
-  /** Role is the Role of the agent that called the tool */
-  role: PendingActionRole;
-  /** Sender is the Workstream of the Lead that made the action. It is null for the other roles */
-  sender: ActionSender | null;
-  /** State is pending for an action that waits for the approval, done for an action that ran, rejected for an action that the Owner rejected, replaced for an action that a later call of the same tool replaced, and withdrawn for an action that the agent took back */
-  state: PendingActionState;
-  /** Time is the time of the call */
-  time: string;
-  /** Tool is the name of the tool */
-  tool: string;
-}
-
-/**
  * Author is Owner, Lead, Coordinator, tell_owner for a message of the Lead or of the Coordinator to the Owner, Mobius for a message of Mobius, Event for a Lead event, which the chat shows as a muted entry, Action for the card of a pending action, or Record for the line about an action of the Owner, or Question for the card of a question
  */
 export type ChatMessageAuthor = typeof ChatMessageAuthor[keyof typeof ChatMessageAuthor];
@@ -527,138 +1005,6 @@ export const ChatMessageAuthor = {
   Record: 'Record',
   Question: 'Question',
 } as const;
-
-/**
- * Kind tells what the item is about: question for a question of the Lead on an issue, Lead failed for a message that the Lead did not take, ready for review for a pull request of a task, stopped for a task that a person must continue (a stale pull request or a session that Mobius stopped after its hangs), lost for a task that Mobius lost, and full disk for a local check that waits for free disk space, and approval for a tool call of an agent that waits for the approval of the Owner, and todo for a deployment need of a pull request, and access check for a Harness that has no access to the model of a Role, and tool upgrade for an automatic upgrade of an npm package of a Harness that failed, and missing maintenance for an organization with no Maintenance Workstream, and missing skills for an organization with no Skills Workstream
- */
-export type InboxItemKind = typeof InboxItemKind[keyof typeof InboxItemKind];
-
-
-export const InboxItemKind = {
-  question: 'question',
-  Lead_failed: 'Lead failed',
-  ready_for_review: 'ready for review',
-  stopped: 'stopped',
-  lost: 'lost',
-  full_disk: 'full disk',
-  approval: 'approval',
-  todo: 'todo',
-  access_check: 'access check',
-  tool_upgrade: 'tool upgrade',
-  owner_action: 'owner action',
-  missing_maintenance: 'missing maintenance',
-  missing_skills: 'missing skills',
-} as const;
-
-/**
- * QuestionOption is an option of a Question.
- */
-export interface QuestionOption {
-  /** Details is the explanation of the option, or empty */
-  details: string;
-  /** Title is the short answer */
-  title: string;
-}
-
-/**
- * Question is a question of the Lead with its options.
- */
-export interface Question {
-  /** Multiple is true when the Owner can select more than one option */
-  multiple: boolean;
-  /** Options are the options of the question */
-  options: QuestionOption[];
-  /** Text is the question */
-  text: string;
-}
-
-/**
- * Todo is the deployment need of a todo Inbox item.
- */
-export interface Todo {
-  /** AfterMerge is true when a person can do the step only after the merge, so the todo does not block the merge */
-  afterMerge: boolean;
-  /** Dismissable is true when the Owner can dismiss the todo: it is open and its need is optional */
-  dismissable: boolean;
-  /** Kind is the kind of the need: env_var, config, secret or manual_step */
-  kind: string;
-  /** Line is the line of the file that adds the need */
-  line: number;
-  /** Mandatory is true when the deployment fails or the application does not start without it */
-  mandatory: boolean;
-  /** Name is the name of the need, for example the name of the env var */
-  name: string;
-  /** Note is the note of the Owner when the todo is done, or empty */
-  note: string;
-  /** Path is the file that adds the need */
-  path: string;
-  /** Reason tells why the deployment needs it */
-  reason: string;
-}
-
-/**
- * InboxItem is an item of the Inbox of the Owner.
- */
-export interface InboxItem {
-  /** Action is the action of an approval item, or null for another item */
-  action: PendingAction | null;
-  /** Answer is the answer of the Owner to a question item, or empty */
-  answer: string;
-  /** BlockingTodos are the IDs of the open todo Inbox items whose todo blocks the merge of the pull request of a ready for review item, oldest first. It is an empty list for another item */
-  blockingTodos: number[];
-  /**
-     * DismissedAt is the time when the Owner dismissed the item, or null
-     * @nullable
-     */
-  dismissedAt: string | null;
-  /** ID increases with each new item */
-  id: number;
-  /** Issue is the number of the issue of the item */
-  issue: number;
-  /** Kind tells what the item is about: question for a question of the Lead on an issue, Lead failed for a message that the Lead did not take, ready for review for a pull request of a task, stopped for a task that a person must continue (a stale pull request or a session that Mobius stopped after its hangs), lost for a task that Mobius lost, and full disk for a local check that waits for free disk space, and approval for a tool call of an agent that waits for the approval of the Owner, and todo for a deployment need of a pull request, and access check for a Harness that has no access to the model of a Role, and tool upgrade for an automatic upgrade of an npm package of a Harness that failed, and missing maintenance for an organization with no Maintenance Workstream, and missing skills for an organization with no Skills Workstream */
-  kind: InboxItemKind;
-  /** Link is the GitHub URL of the issue, or empty */
-  link: string;
-  /**
-     * MergeQueuePlace is the place of the task in the merge queue of its repository, from 1, or null when the task is not in the queue. It is null for each kind other than ready for review
-     * @nullable
-     */
-  mergeQueuePlace: number | null;
-  /** MergeQueueSize is the number of tasks in the merge queue of that repository, or 0 when mergeQueuePlace is null */
-  mergeQueueSize: number;
-  /** MergeRefusal is the reason of the last refusal of GitHub to merge the pull request, or empty */
-  mergeRefusal: string;
-  /** Merging is true after the Owner sent the approval of the pull request, until GitHub refuses the merge */
-  merging: boolean;
-  /** Organization is the owner of the repository */
-  organization: string;
-  /** PullRequest is the number of the pull request of the item, or 0 */
-  pullRequest: number;
-  /** PullRequestURL is the GitHub URL of the pull request, or empty */
-  pullRequestUrl: string;
-  /** Questions are the questions with options of a question item, or an empty list */
-  questions: Question[];
-  /** Reason is the short reason of the item */
-  reason: string;
-  /** ReportURL is the GitHub URL of the approval report, or empty */
-  reportUrl: string;
-  /** Repository is the repository as "owner/name" */
-  repository: string;
-  /** Text is the full text of the item */
-  text: string;
-  /** Time is the time of the item */
-  time: string;
-  /** Title is the title of the issue, or empty */
-  title: string;
-  /** Todo is the deployment need of a todo item, or null for another item */
-  todo: Todo | null;
-  /** Withdrawn is true when the agent withdrew the question item */
-  withdrawn: boolean;
-  /** Workstream is the number of the Workstream issue, or 0 for an issue with no Workstream */
-  workstream: number;
-  /** WorkstreamRepository is the repository of the Workstream issue as "owner/name". It differs from Repository for a task whose Workstream is in another repository */
-  workstreamRepository: string;
-}
 
 /**
  * ChatMessage is a message of a Lead chat or of the Coordinator chat.
@@ -981,16 +1327,6 @@ export interface DoneInboxItemBody {
 }
 
 /**
- * Drain is the state of the drain before an upgrade.
- */
-export interface Drain {
-  /** On is true while the drain holds the new Workers. A completed drain stays on until a cancel or the restart */
-  on: boolean;
-  /** Waiting is the number of agents and npm upgrades that the drain waits for */
-  waiting: number;
-}
-
-/**
  * Envelope is the body of each success response.
  */
 export interface EnvelopeActionBrief {
@@ -1012,14 +1348,6 @@ export interface EnvelopeActionRecurring {
 export interface EnvelopeActiveAgents {
   /** Data is the payload of the response */
   data: ActiveAgents;
-}
-
-/**
- * Envelope is the body of each success response.
- */
-export interface EnvelopeAnsweredComment {
-  /** Data is the payload of the response */
-  data: AnsweredComment;
 }
 
 /**
@@ -1110,63 +1438,6 @@ export interface EnvelopeArrayHarnessChoices {
 export interface EnvelopeArrayInboxItem {
   /** Data is the payload of the response */
   data: InboxItem[];
-}
-
-/**
- * McpPairName is the name of a header or of an environment variable of an MCP server. The API never gives its value.
- */
-export interface McpPairName {
-  /** Name is the name of the header or of the environment variable */
-  name: string;
-}
-
-/**
- * Kind is http or stdio
- */
-export type McpServerKind = typeof McpServerKind[keyof typeof McpServerKind];
-
-
-export const McpServerKind = {
-  http: 'http',
-  stdio: 'stdio',
-} as const;
-
-/**
- * OAuth is none (no token), connected (a token) or reconnect (the server needs a new connect)
- */
-export type McpServerOauth = typeof McpServerOauth[keyof typeof McpServerOauth];
-
-
-export const McpServerOauth = {
-  none: 'none',
-  connected: 'connected',
-  reconnect: 'reconnect',
-} as const;
-
-/**
- * McpServer is an MCP server of an organization.
- */
-export interface McpServer {
-  /** Args are the arguments of the command of a stdio server */
-  args: string[];
-  /** Command is the command of a stdio server, and empty for an http server */
-  command: string;
-  /** Env are the environment variables of a stdio server */
-  env: McpPairName[];
-  /** Headers are the headers of an http server */
-  headers: McpPairName[];
-  /** ID is the id of the server */
-  id: number;
-  /** Kind is http or stdio */
-  kind: McpServerKind;
-  /** Name is the name of the server, unique in the organization */
-  name: string;
-  /** OAuth is none (no token), connected (a token) or reconnect (the server needs a new connect) */
-  oauth: McpServerOauth;
-  /** OAuthReason is the reason that the server needs a new connect, and empty when OAuth is not reconnect */
-  oauthReason: string;
-  /** URL is the address of an http server, and empty for a stdio server */
-  url: string;
 }
 
 /**
@@ -1312,62 +1583,6 @@ export interface EnvelopeArrayPause {
 }
 
 /**
- * MoreBinding is an Implementer binding after the first binding.
- */
-export interface MoreBinding {
-  /** Context is the largest context of a session in tokens, or 0 for no limit */
-  context: number;
-  /** Effort is the effort level of the binding, or empty when the Harness uses its own default or the model has no effort levels */
-  effort: string;
-  /** Harness is the agent program of the binding */
-  harness: string;
-  /** ID is the id of the binding */
-  id: number;
-  /** Max is the number of sessions of the binding that run at the same time */
-  max: number;
-  /** Model is the model of the binding */
-  model: string;
-}
-
-/**
- * RoleFields tells for each field of a Role if the UI gives it. false means config.toml.
- */
-export interface RoleFields {
-  /** Context is true when the UI gives the context limit */
-  context: boolean;
-  /** Effort is true when the UI gives the effort level */
-  effort: boolean;
-  /** Harness is true when the UI gives the Harness */
-  harness: boolean;
-  /** Max is true when the UI gives the session limit */
-  max: boolean;
-  /** Model is true when the UI gives the model */
-  model: boolean;
-}
-
-/**
- * Role is the binding of a Role to a Harness, with the source of each value.
- */
-export interface Role {
-  /** Context is the largest context of a session in tokens, or 0 for no limit */
-  context: number;
-  /** Effort is the effort level of the Role, or empty when the Harness uses its own default or the model has no effort levels */
-  effort: string;
-  /** Harness is the agent program of the Role */
-  harness: string;
-  /** Max is the number of sessions of the Role that run at the same time */
-  max: number;
-  /** Model is the model of the Role */
-  model: string;
-  /** MoreBindings are the Implementer bindings after the first binding, in the order of the list. It is empty for each other Role. */
-  moreBindings: MoreBinding[];
-  /** Role is the name of the Role */
-  role: string;
-  /** UI tells which values come from the UI */
-  ui: RoleFields;
-}
-
-/**
  * Envelope is the body of each success response.
  */
 export interface EnvelopeArrayRole {
@@ -1468,32 +1683,6 @@ export interface TaskLine {
 export interface EnvelopeArrayTaskLine {
   /** Data is the payload of the response */
   data: TaskLine[];
-}
-
-/**
- * ToolCheck is the path and the version of a program that Mobius runs.
- */
-export interface ToolCheck {
-  /** AutoUpgrade tells that Mobius installs the newest version of Package by itself */
-  autoUpgrade: boolean;
-  /** Harness is the name of the Harness that runs the program. It is empty for the Claude Code CLI and for git */
-  harness: string;
-  /** Name is the name of the program */
-  name: string;
-  /** Newest is the newest version of the npm package of a critical tool. It is empty when the registry gave none, and for a tool that is not critical */
-  newest: string;
-  /** Outdated tells that the version of a critical tool is older than Newest */
-  outdated: boolean;
-  /** Package is the npm package of the row. It is empty for a program that Mobius does not upgrade */
-  package: string;
-  /** Path is the file that Mobius runs. It is empty when Mobius cannot find the program, and for the Claude Code CLI that is built in the adapter */
-  path: string;
-  /** Required tells that a role uses the Harness of the row, or that the program is git */
-  required: boolean;
-  /** Status is not-found for a program that Mobius cannot find, and no-version for a program that gives no version. It is empty for a program with a version */
-  status: string;
-  /** Version is the first line of the version output. It is empty when Status is not empty */
-  version: string;
 }
 
 /**
@@ -1662,32 +1851,6 @@ export interface EnvelopeHealth {
 }
 
 /**
- * Envelope is the body of each success response.
- */
-export interface EnvelopeInboxItem {
-  /** Data is the payload of the response */
-  data: InboxItem;
-}
-
-/**
- * IssueRepositoryChoice is the choice of the issue repository of an organization.
- */
-export interface IssueRepositoryChoice {
-  /** Organization is the owner of the repositories */
-  organization: string;
-  /** Repository is the issue repository as "owner/name" */
-  repository: string;
-}
-
-/**
- * Envelope is the body of each success response.
- */
-export interface EnvelopeIssueRepositoryChoice {
-  /** Data is the payload of the response */
-  data: IssueRepositoryChoice;
-}
-
-/**
  * LiveText is the text of a recording so far.
  */
 export interface LiveText {
@@ -1737,14 +1900,6 @@ export interface McpOAuthStart {
 export interface EnvelopeMcpOAuthStart {
   /** Data is the payload of the response */
   data: McpOAuthStart;
-}
-
-/**
- * Envelope is the body of each success response.
- */
-export interface EnvelopeMcpServer {
-  /** Data is the payload of the response */
-  data: McpServer;
 }
 
 /**
@@ -1815,14 +1970,6 @@ export interface Network {
 export interface EnvelopeNetwork {
   /** Data is the payload of the response */
   data: Network;
-}
-
-/**
- * Envelope is the body of each success response.
- */
-export interface EnvelopePendingAction {
-  /** Data is the payload of the response */
-  data: PendingAction;
 }
 
 /**
@@ -1946,69 +2093,6 @@ export interface EnvelopeRecording {
 }
 
 /**
- * Result is event when the Lead got an event, manual when the Owner ran the task now, or skipped
- */
-export type RecurringTaskRunResult = typeof RecurringTaskRunResult[keyof typeof RecurringTaskRunResult];
-
-
-export const RecurringTaskRunResult = {
-  event: 'event',
-  skipped: 'skipped',
-  manual: 'manual',
-} as const;
-
-/**
- * RecurringTaskRun is a time of a recurring task that gave an event or was skipped.
- */
-export interface RecurringTaskRun {
-  /** Reason is the reason of a skipped time, or empty */
-  reason: string;
-  /** Result is event when the Lead got an event, manual when the Owner ran the task now, or skipped */
-  result: RecurringTaskRunResult;
-  /** Time is the time of the run */
-  time: string;
-}
-
-/**
- * RecurringTask is a recurring task of a Workstream.
- */
-export interface RecurringTask {
-  /** Cron is the cron expression with five fields, in the local time zone of the Mobius server */
-  cron: string;
-  /** ID is the id of the recurring task */
-  id: number;
-  /**
-     * Next is the next time of the task, or null for a paused task
-     * @nullable
-     */
-  next: string | null;
-  /** Paused is true when the task gives no event */
-  paused: boolean;
-  /**
-     * Project is the number of the Project of the task, or null for a task with no Project
-     * @nullable
-     */
-  project: number | null;
-  /**
-     * ProjectTitle is the title of the Project of the task, or null for a task with no Project
-     * @nullable
-     */
-  projectTitle: string | null;
-  /** Runs are the last 20 times of the task, newest first */
-  runs: RecurringTaskRun[];
-  /** Text is the text that the Lead gets at each time */
-  text: string;
-}
-
-/**
- * Envelope is the body of each success response.
- */
-export interface EnvelopeRecurringTask {
-  /** Data is the payload of the response */
-  data: RecurringTask;
-}
-
-/**
  * RecurringTasksList is the tasks of a Workstream.
  */
 export interface RecurringTasksList {
@@ -2038,14 +2122,6 @@ export interface Release {
 export interface EnvelopeRelease {
   /** Data is the payload of the response */
   data: Release;
-}
-
-/**
- * Envelope is the body of each success response.
- */
-export interface EnvelopeRole {
-  /** Data is the payload of the response */
-  data: Role;
 }
 
 /**
@@ -2260,38 +2336,6 @@ export interface TranscriptPage {
 export interface EnvelopeTranscriptPage {
   /** Data is the payload of the response */
   data: TranscriptPage;
-}
-
-/**
- * Step is idle when no upgrade runs, and else the step of the upgrade: release, download, retry (the wait before the next try), drain or restart
- */
-export type UpgradeStep = typeof UpgradeStep[keyof typeof UpgradeStep];
-
-
-export const UpgradeStep = {
-  idle: 'idle',
-  release: 'release',
-  download: 'download',
-  retry: 'retry',
-  drain: 'drain',
-  restart: 'restart',
-} as const;
-
-/**
- * Upgrade is the state of the upgrade.
- */
-export interface Upgrade {
-  /** Failure is the text of the last error. It is empty when the upgrade has no error */
-  failure: string;
-  /**
-     * NextTry is the time of the next try in the step retry, or null
-     * @nullable
-     */
-  nextTry: string | null;
-  /** Step is idle when no upgrade runs, and else the step of the upgrade: release, download, retry (the wait before the next try), drain or restart */
-  step: UpgradeStep;
-  /** Tries is the number of failed tries since the start of the upgrade */
-  tries: number;
 }
 
 /**
@@ -2759,6 +2803,14 @@ export interface McpServerBodyBody {
   url?: string;
 }
 
+/**
+ * RecordBody is the body of the success response of an action route that has no data.
+ */
+export interface RecordBody {
+  /** Record is the text of the Record line that the action added to the chats. It is empty when the action added no line */
+  record: string;
+}
+
 export interface RejectActionBody {
   /** Images are the images of the message, PNG, JPEG, GIF or WebP, each at most 5 MB */
   images?: (Blob | File)[];
@@ -3136,7 +3188,7 @@ export type SendChunkParams = {
 };
 
 export type approveActionResponse200 = {
-  data: EnvelopePendingAction
+  data: ActionEnvelopePendingAction
   status: 200
 }
 
@@ -3360,7 +3412,7 @@ export const getActionRecurring = async (id: number, ): Promise<getActionRecurri
 
 
 export type rejectActionResponse200 = {
-  data: EnvelopePendingAction
+  data: ActionEnvelopePendingAction
   status: 200
 }
 
@@ -3505,9 +3557,9 @@ export const listActiveAgents = async ( ): Promise<listActiveAgentsResponse> => 
 
 
 
-export type startCheckResponse204 = {
-  data: void
-  status: 204
+export type startCheckResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type startCheckResponse400 = {
@@ -3535,7 +3587,7 @@ export type startCheckResponse500 = {
   status: 500
 }
 
-export type startCheckResponseSuccess = (startCheckResponse204) & {
+export type startCheckResponseSuccess = (startCheckResponse200) & {
   headers: Headers;
 };
 export type startCheckResponseError = (startCheckResponse400 | startCheckResponse401 | startCheckResponse409 | startCheckResponse422 | startCheckResponse500) & {
@@ -4051,9 +4103,9 @@ export const getCheckup = async (params: GetCheckupParams, ): Promise<getCheckup
 
 
 
-export type fixLabelsResponse204 = {
-  data: void
-  status: 204
+export type fixLabelsResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type fixLabelsResponse400 = {
@@ -4076,7 +4128,7 @@ export type fixLabelsResponse500 = {
   status: 500
 }
 
-export type fixLabelsResponseSuccess = (fixLabelsResponse204) & {
+export type fixLabelsResponseSuccess = (fixLabelsResponse200) & {
   headers: Headers;
 };
 export type fixLabelsResponseError = (fixLabelsResponse400 | fixLabelsResponse401 | fixLabelsResponse422 | fixLabelsResponse500) & {
@@ -4110,7 +4162,7 @@ export const fixLabels = async (fixLabelsBody: FixLabelsBody, ): Promise<fixLabe
 
 
 export type setIssueRepositoryResponse200 = {
-  data: EnvelopeIssueRepositoryChoice
+  data: ActionEnvelopeIssueRepositoryChoice
   status: 200
 }
 
@@ -4231,7 +4283,7 @@ export const getCheckupTools = async ( ): Promise<getCheckupToolsResponse> => {
 
 
 export type setToolAutoUpgradeResponse200 = {
-  data: EnvelopeArrayToolCheck
+  data: ActionEnvelopeArrayToolCheck
   status: 200
 }
 
@@ -4294,7 +4346,7 @@ export const setToolAutoUpgrade = async (setToolAutoUpgradeBody: SetToolAutoUpgr
 
 
 export type upgradeCheckupToolResponse200 = {
-  data: EnvelopeArrayToolCheck
+  data: ActionEnvelopeArrayToolCheck
   status: 200
 }
 
@@ -4589,7 +4641,7 @@ export const getDrain = async ( ): Promise<getDrainResponse> => {
 
 
 export type startDrainResponse200 = {
-  data: EnvelopeDrain
+  data: ActionEnvelopeDrain
   status: 200
 }
 
@@ -4646,9 +4698,9 @@ export const startDrain = async ( ): Promise<startDrainResponse> => {
 
 
 
-export type cancelDrainResponse204 = {
-  data: void
-  status: 204
+export type cancelDrainResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type cancelDrainResponse400 = {
@@ -4671,7 +4723,7 @@ export type cancelDrainResponse500 = {
   status: 500
 }
 
-export type cancelDrainResponseSuccess = (cancelDrainResponse204) & {
+export type cancelDrainResponseSuccess = (cancelDrainResponse200) & {
   headers: Headers;
 };
 export type cancelDrainResponseError = (cancelDrainResponse400 | cancelDrainResponse401 | cancelDrainResponse422 | cancelDrainResponse500) & {
@@ -5131,7 +5183,7 @@ export const listInbox = async ( ): Promise<listInboxResponse> => {
 
 
 export type answerInboxItemResponse200 = {
-  data: EnvelopeAnsweredComment
+  data: ActionEnvelopeAnsweredComment
   status: 200
 }
 
@@ -5218,9 +5270,9 @@ if(answerInboxItemBody.voiceSeconds !== undefined) {
 
 
 
-export type dismissResponse204 = {
-  data: void
-  status: 204
+export type dismissResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type dismissResponse400 = {
@@ -5248,7 +5300,7 @@ export type dismissResponse500 = {
   status: 500
 }
 
-export type dismissResponseSuccess = (dismissResponse204) & {
+export type dismissResponseSuccess = (dismissResponse200) & {
   headers: Headers;
 };
 export type dismissResponseError = (dismissResponse400 | dismissResponse401 | dismissResponse409 | dismissResponse422 | dismissResponse500) & {
@@ -5282,7 +5334,7 @@ export const dismiss = async (id: number, ): Promise<dismissResponse> => {
 
 
 export type doneInboxItemResponse200 = {
-  data: EnvelopeInboxItem
+  data: ActionEnvelopeInboxItem
   status: 200
 }
 
@@ -5370,7 +5422,7 @@ if(doneInboxItemBody.voiceSeconds !== undefined) {
 
 
 export type mergeInboxItemResponse200 = {
-  data: EnvelopeInboxItem
+  data: ActionEnvelopeInboxItem
   status: 200
 }
 
@@ -5437,9 +5489,9 @@ export const mergeInboxItem = async (id: number, ): Promise<mergeInboxItemRespon
 
 
 
-export type sendAgainResponse204 = {
-  data: void
-  status: 204
+export type sendAgainResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type sendAgainResponse400 = {
@@ -5462,7 +5514,7 @@ export type sendAgainResponse500 = {
   status: 500
 }
 
-export type sendAgainResponseSuccess = (sendAgainResponse204) & {
+export type sendAgainResponseSuccess = (sendAgainResponse200) & {
   headers: Headers;
 };
 export type sendAgainResponseError = (sendAgainResponse400 | sendAgainResponse401 | sendAgainResponse422 | sendAgainResponse500) & {
@@ -5912,7 +5964,7 @@ export const listMcpServers = async (organization: string, ): Promise<listMcpSer
 
 
 export type addMcpServerResponse201 = {
-  data: EnvelopeMcpServer
+  data: ActionEnvelopeMcpServer
   status: 201
 }
 
@@ -5976,7 +6028,7 @@ export const addMcpServer = async (organization: string,
 
 
 export type changeMcpServerResponse200 = {
-  data: EnvelopeMcpServer
+  data: ActionEnvelopeMcpServer
   status: 200
 }
 
@@ -6046,9 +6098,9 @@ export const changeMcpServer = async (organization: string,
 
 
 
-export type deleteMcpServerResponse204 = {
-  data: void
-  status: 204
+export type deleteMcpServerResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type deleteMcpServerResponse400 = {
@@ -6076,7 +6128,7 @@ export type deleteMcpServerResponse500 = {
   status: 500
 }
 
-export type deleteMcpServerResponseSuccess = (deleteMcpServerResponse204) & {
+export type deleteMcpServerResponseSuccess = (deleteMcpServerResponse200) & {
   headers: Headers;
 };
 export type deleteMcpServerResponseError = (deleteMcpServerResponse400 | deleteMcpServerResponse401 | deleteMcpServerResponse404 | deleteMcpServerResponse422 | deleteMcpServerResponse500) & {
@@ -6177,9 +6229,9 @@ export const startMcpOAuth = async (organization: string,
 
 
 
-export type disconnectMcpOAuthResponse204 = {
-  data: void
-  status: 204
+export type disconnectMcpOAuthResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type disconnectMcpOAuthResponse400 = {
@@ -6207,7 +6259,7 @@ export type disconnectMcpOAuthResponse500 = {
   status: 500
 }
 
-export type disconnectMcpOAuthResponseSuccess = (disconnectMcpOAuthResponse204) & {
+export type disconnectMcpOAuthResponseSuccess = (disconnectMcpOAuthResponse200) & {
   headers: Headers;
 };
 export type disconnectMcpOAuthResponseError = (disconnectMcpOAuthResponse400 | disconnectMcpOAuthResponse401 | disconnectMcpOAuthResponse404 | disconnectMcpOAuthResponse422 | disconnectMcpOAuthResponse500) & {
@@ -6300,9 +6352,9 @@ export const listPauses = async ( ): Promise<listPausesResponse> => {
 
 
 
-export type resumeResponse204 = {
-  data: void
-  status: 204
+export type resumeResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type resumeResponse400 = {
@@ -6325,7 +6377,7 @@ export type resumeResponse500 = {
   status: 500
 }
 
-export type resumeResponseSuccess = (resumeResponse204) & {
+export type resumeResponseSuccess = (resumeResponse200) & {
   headers: Headers;
 };
 export type resumeResponseError = (resumeResponse400 | resumeResponse401 | resumeResponse422 | resumeResponse500) & {
@@ -6479,9 +6531,9 @@ export const listReleaseChanges = async ( ): Promise<listReleaseChangesResponse>
 
 
 
-export type setTaskImplementerResponse204 = {
-  data: void
-  status: 204
+export type setTaskImplementerResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type setTaskImplementerResponse400 = {
@@ -6504,7 +6556,7 @@ export type setTaskImplementerResponse500 = {
   status: 500
 }
 
-export type setTaskImplementerResponseSuccess = (setTaskImplementerResponse204) & {
+export type setTaskImplementerResponseSuccess = (setTaskImplementerResponse200) & {
   headers: Headers;
 };
 export type setTaskImplementerResponseError = (setTaskImplementerResponse400 | setTaskImplementerResponse401 | setTaskImplementerResponse422 | setTaskImplementerResponse500) & {
@@ -6542,9 +6594,9 @@ export const setTaskImplementer = async (owner: string,
 
 
 
-export type clearTaskImplementerResponse204 = {
-  data: void
-  status: 204
+export type clearTaskImplementerResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type clearTaskImplementerResponse400 = {
@@ -6567,7 +6619,7 @@ export type clearTaskImplementerResponse500 = {
   status: 500
 }
 
-export type clearTaskImplementerResponseSuccess = (clearTaskImplementerResponse204) & {
+export type clearTaskImplementerResponseSuccess = (clearTaskImplementerResponse200) & {
   headers: Headers;
 };
 export type clearTaskImplementerResponseError = (clearTaskImplementerResponse400 | clearTaskImplementerResponse401 | clearTaskImplementerResponse422 | clearTaskImplementerResponse500) & {
@@ -6604,9 +6656,9 @@ export const clearTaskImplementer = async (owner: string,
 
 
 
-export type resumeIssueResponse204 = {
-  data: void
-  status: 204
+export type resumeIssueResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type resumeIssueResponse400 = {
@@ -6634,7 +6686,7 @@ export type resumeIssueResponse500 = {
   status: 500
 }
 
-export type resumeIssueResponseSuccess = (resumeIssueResponse204) & {
+export type resumeIssueResponseSuccess = (resumeIssueResponse200) & {
   headers: Headers;
 };
 export type resumeIssueResponseError = (resumeIssueResponse400 | resumeIssueResponse401 | resumeIssueResponse409 | resumeIssueResponse422 | resumeIssueResponse500) & {
@@ -6671,9 +6723,9 @@ export const resumeIssue = async (owner: string,
 
 
 
-export type startIssueResponse204 = {
-  data: void
-  status: 204
+export type startIssueResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type startIssueResponse400 = {
@@ -6701,7 +6753,7 @@ export type startIssueResponse500 = {
   status: 500
 }
 
-export type startIssueResponseSuccess = (startIssueResponse204) & {
+export type startIssueResponseSuccess = (startIssueResponse200) & {
   headers: Headers;
 };
 export type startIssueResponseError = (startIssueResponse400 | startIssueResponse401 | startIssueResponse409 | startIssueResponse422 | startIssueResponse500) & {
@@ -6738,9 +6790,9 @@ export const startIssue = async (owner: string,
 
 
 
-export type stopIssueResponse204 = {
-  data: void
-  status: 204
+export type stopIssueResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type stopIssueResponse400 = {
@@ -6768,7 +6820,7 @@ export type stopIssueResponse500 = {
   status: 500
 }
 
-export type stopIssueResponseSuccess = (stopIssueResponse204) & {
+export type stopIssueResponseSuccess = (stopIssueResponse200) & {
   headers: Headers;
 };
 export type stopIssueResponseError = (stopIssueResponse400 | stopIssueResponse401 | stopIssueResponse409 | stopIssueResponse422 | stopIssueResponse500) & {
@@ -6946,9 +6998,9 @@ export const listMemoryVersions = async (owner: string,
 
 
 
-export type saveMemoryResponse204 = {
-  data: void
-  status: 204
+export type saveMemoryResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type saveMemoryResponse400 = {
@@ -6981,7 +7033,7 @@ export type saveMemoryResponse500 = {
   status: 500
 }
 
-export type saveMemoryResponseSuccess = (saveMemoryResponse204) & {
+export type saveMemoryResponseSuccess = (saveMemoryResponse200) & {
   headers: Headers;
 };
 export type saveMemoryResponseError = (saveMemoryResponse400 | saveMemoryResponse401 | saveMemoryResponse404 | saveMemoryResponse409 | saveMemoryResponse422 | saveMemoryResponse500) & {
@@ -7019,9 +7071,9 @@ export const saveMemory = async (owner: string,
 
 
 
-export type revertMemoryResponse204 = {
-  data: void
-  status: 204
+export type revertMemoryResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type revertMemoryResponse400 = {
@@ -7054,7 +7106,7 @@ export type revertMemoryResponse500 = {
   status: 500
 }
 
-export type revertMemoryResponseSuccess = (revertMemoryResponse204) & {
+export type revertMemoryResponseSuccess = (revertMemoryResponse200) & {
   headers: Headers;
 };
 export type revertMemoryResponseError = (revertMemoryResponse400 | revertMemoryResponse401 | revertMemoryResponse404 | revertMemoryResponse409 | revertMemoryResponse422 | revertMemoryResponse500) & {
@@ -7152,7 +7204,7 @@ export const listRoles = async ( ): Promise<listRolesResponse> => {
 
 
 export type addImplementerBindingResponse200 = {
-  data: EnvelopeRole
+  data: ActionEnvelopeRole
   status: 200
 }
 
@@ -7210,7 +7262,7 @@ export const addImplementerBinding = async (bindingBodyBody: BindingBodyBody, ):
 
 
 export type setImplementerBindingResponse200 = {
-  data: EnvelopeRole
+  data: ActionEnvelopeRole
   status: 200
 }
 
@@ -7274,7 +7326,7 @@ export const setImplementerBinding = async (id: number,
 
 
 export type removeImplementerBindingResponse200 = {
-  data: EnvelopeRole
+  data: ActionEnvelopeRole
   status: 200
 }
 
@@ -7337,7 +7389,7 @@ export const removeImplementerBinding = async (id: number, ): Promise<removeImpl
 
 
 export type setRoleResponse200 = {
-  data: EnvelopeRole
+  data: ActionEnvelopeRole
   status: 200
 }
 
@@ -7396,7 +7448,7 @@ export const setRole = async (role: 'lead' | 'coordinator' | 'triager' | 'implem
 
 
 export type resetRoleResponse200 = {
-  data: EnvelopeRole
+  data: ActionEnvelopeRole
   status: 200
 }
 
@@ -7511,9 +7563,9 @@ export const getSwitches = async ( ): Promise<getSwitchesResponse> => {
 
 
 
-export type setSwitchResponse204 = {
-  data: void
-  status: 204
+export type setSwitchResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type setSwitchResponse400 = {
@@ -7536,7 +7588,7 @@ export type setSwitchResponse500 = {
   status: 500
 }
 
-export type setSwitchResponseSuccess = (setSwitchResponse204) & {
+export type setSwitchResponseSuccess = (setSwitchResponse200) & {
   headers: Headers;
 };
 export type setSwitchResponseError = (setSwitchResponse400 | setSwitchResponse401 | setSwitchResponse422 | setSwitchResponse500) & {
@@ -7745,7 +7797,7 @@ export const getUpgrade = async ( ): Promise<getUpgradeResponse> => {
 
 
 export type startUpgradeResponse200 = {
-  data: EnvelopeUpgrade
+  data: ActionEnvelopeUpgrade
   status: 200
 }
 
@@ -7807,9 +7859,9 @@ export const startUpgrade = async ( ): Promise<startUpgradeResponse> => {
 
 
 
-export type cancelUpgradeResponse204 = {
-  data: void
-  status: 204
+export type cancelUpgradeResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type cancelUpgradeResponse400 = {
@@ -7832,7 +7884,7 @@ export type cancelUpgradeResponse500 = {
   status: 500
 }
 
-export type cancelUpgradeResponseSuccess = (cancelUpgradeResponse204) & {
+export type cancelUpgradeResponseSuccess = (cancelUpgradeResponse200) & {
   headers: Headers;
 };
 export type cancelUpgradeResponseError = (cancelUpgradeResponse400 | cancelUpgradeResponse401 | cancelUpgradeResponse422 | cancelUpgradeResponse500) & {
@@ -8839,9 +8891,9 @@ export const listAgents = async (owner: string,
 
 
 
-export type setAutopilotResponse204 = {
-  data: void
-  status: 204
+export type setAutopilotResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type setAutopilotResponse400 = {
@@ -8869,7 +8921,7 @@ export type setAutopilotResponse500 = {
   status: 500
 }
 
-export type setAutopilotResponseSuccess = (setAutopilotResponse204) & {
+export type setAutopilotResponseSuccess = (setAutopilotResponse200) & {
   headers: Headers;
 };
 export type setAutopilotResponseError = (setAutopilotResponse400 | setAutopilotResponse401 | setAutopilotResponse409 | setAutopilotResponse422 | setAutopilotResponse500) & {
@@ -8907,9 +8959,9 @@ export const setAutopilot = async (owner: string,
 
 
 
-export type closeWorkstreamResponse204 = {
-  data: void
-  status: 204
+export type closeWorkstreamResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type closeWorkstreamResponse400 = {
@@ -8937,7 +8989,7 @@ export type closeWorkstreamResponse500 = {
   status: 500
 }
 
-export type closeWorkstreamResponseSuccess = (closeWorkstreamResponse204) & {
+export type closeWorkstreamResponseSuccess = (closeWorkstreamResponse200) & {
   headers: Headers;
 };
 export type closeWorkstreamResponseError = (closeWorkstreamResponse400 | closeWorkstreamResponse401 | closeWorkstreamResponse409 | closeWorkstreamResponse422 | closeWorkstreamResponse500) & {
@@ -9041,9 +9093,9 @@ export const workstreamClosure = async (owner: string,
 
 
 
-export type completeWorkstreamResponse204 = {
-  data: void
-  status: 204
+export type completeWorkstreamResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type completeWorkstreamResponse400 = {
@@ -9071,7 +9123,7 @@ export type completeWorkstreamResponse500 = {
   status: 500
 }
 
-export type completeWorkstreamResponseSuccess = (completeWorkstreamResponse204) & {
+export type completeWorkstreamResponseSuccess = (completeWorkstreamResponse200) & {
   headers: Headers;
 };
 export type completeWorkstreamResponseError = (completeWorkstreamResponse400 | completeWorkstreamResponse401 | completeWorkstreamResponse409 | completeWorkstreamResponse422 | completeWorkstreamResponse500) & {
@@ -9175,9 +9227,9 @@ export const getWorkstreamDetails = async (owner: string,
 
 
 
-export type setEvergreenResponse204 = {
-  data: void
-  status: 204
+export type setEvergreenResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type setEvergreenResponse400 = {
@@ -9205,7 +9257,7 @@ export type setEvergreenResponse500 = {
   status: 500
 }
 
-export type setEvergreenResponseSuccess = (setEvergreenResponse204) & {
+export type setEvergreenResponseSuccess = (setEvergreenResponse200) & {
   headers: Headers;
 };
 export type setEvergreenResponseError = (setEvergreenResponse400 | setEvergreenResponse401 | setEvergreenResponse409 | setEvergreenResponse422 | setEvergreenResponse500) & {
@@ -9243,9 +9295,9 @@ export const setEvergreen = async (owner: string,
 
 
 
-export type setWorkstreamImplementerResponse204 = {
-  data: void
-  status: 204
+export type setWorkstreamImplementerResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type setWorkstreamImplementerResponse400 = {
@@ -9273,7 +9325,7 @@ export type setWorkstreamImplementerResponse500 = {
   status: 500
 }
 
-export type setWorkstreamImplementerResponseSuccess = (setWorkstreamImplementerResponse204) & {
+export type setWorkstreamImplementerResponseSuccess = (setWorkstreamImplementerResponse200) & {
   headers: Headers;
 };
 export type setWorkstreamImplementerResponseError = (setWorkstreamImplementerResponse400 | setWorkstreamImplementerResponse401 | setWorkstreamImplementerResponse409 | setWorkstreamImplementerResponse422 | setWorkstreamImplementerResponse500) & {
@@ -9311,9 +9363,9 @@ export const setWorkstreamImplementer = async (owner: string,
 
 
 
-export type clearWorkstreamImplementerResponse204 = {
-  data: void
-  status: 204
+export type clearWorkstreamImplementerResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type clearWorkstreamImplementerResponse400 = {
@@ -9341,7 +9393,7 @@ export type clearWorkstreamImplementerResponse500 = {
   status: 500
 }
 
-export type clearWorkstreamImplementerResponseSuccess = (clearWorkstreamImplementerResponse204) & {
+export type clearWorkstreamImplementerResponseSuccess = (clearWorkstreamImplementerResponse200) & {
   headers: Headers;
 };
 export type clearWorkstreamImplementerResponseError = (clearWorkstreamImplementerResponse400 | clearWorkstreamImplementerResponse401 | clearWorkstreamImplementerResponse409 | clearWorkstreamImplementerResponse422 | clearWorkstreamImplementerResponse500) & {
@@ -9378,9 +9430,9 @@ export const clearWorkstreamImplementer = async (owner: string,
 
 
 
-export type setWorkstreamLeadResponse204 = {
-  data: void
-  status: 204
+export type setWorkstreamLeadResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type setWorkstreamLeadResponse400 = {
@@ -9408,7 +9460,7 @@ export type setWorkstreamLeadResponse500 = {
   status: 500
 }
 
-export type setWorkstreamLeadResponseSuccess = (setWorkstreamLeadResponse204) & {
+export type setWorkstreamLeadResponseSuccess = (setWorkstreamLeadResponse200) & {
   headers: Headers;
 };
 export type setWorkstreamLeadResponseError = (setWorkstreamLeadResponse400 | setWorkstreamLeadResponse401 | setWorkstreamLeadResponse409 | setWorkstreamLeadResponse422 | setWorkstreamLeadResponse500) & {
@@ -9446,9 +9498,9 @@ export const setWorkstreamLead = async (owner: string,
 
 
 
-export type clearWorkstreamLeadResponse204 = {
-  data: void
-  status: 204
+export type clearWorkstreamLeadResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type clearWorkstreamLeadResponse400 = {
@@ -9476,7 +9528,7 @@ export type clearWorkstreamLeadResponse500 = {
   status: 500
 }
 
-export type clearWorkstreamLeadResponseSuccess = (clearWorkstreamLeadResponse204) & {
+export type clearWorkstreamLeadResponseSuccess = (clearWorkstreamLeadResponse200) & {
   headers: Headers;
 };
 export type clearWorkstreamLeadResponseError = (clearWorkstreamLeadResponse400 | clearWorkstreamLeadResponse401 | clearWorkstreamLeadResponse409 | clearWorkstreamLeadResponse422 | clearWorkstreamLeadResponse500) & {
@@ -9513,9 +9565,9 @@ export const clearWorkstreamLead = async (owner: string,
 
 
 
-export type setWorkstreamMcpServersResponse204 = {
-  data: void
-  status: 204
+export type setWorkstreamMcpServersResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type setWorkstreamMcpServersResponse400 = {
@@ -9543,7 +9595,7 @@ export type setWorkstreamMcpServersResponse500 = {
   status: 500
 }
 
-export type setWorkstreamMcpServersResponseSuccess = (setWorkstreamMcpServersResponse204) & {
+export type setWorkstreamMcpServersResponseSuccess = (setWorkstreamMcpServersResponse200) & {
   headers: Headers;
 };
 export type setWorkstreamMcpServersResponseError = (setWorkstreamMcpServersResponse400 | setWorkstreamMcpServersResponse401 | setWorkstreamMcpServersResponse404 | setWorkstreamMcpServersResponse422 | setWorkstreamMcpServersResponse500) & {
@@ -9581,9 +9633,9 @@ export const setWorkstreamMcpServers = async (owner: string,
 
 
 
-export type setWorkstreamOperatorResponse204 = {
-  data: void
-  status: 204
+export type setWorkstreamOperatorResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type setWorkstreamOperatorResponse400 = {
@@ -9611,7 +9663,7 @@ export type setWorkstreamOperatorResponse500 = {
   status: 500
 }
 
-export type setWorkstreamOperatorResponseSuccess = (setWorkstreamOperatorResponse204) & {
+export type setWorkstreamOperatorResponseSuccess = (setWorkstreamOperatorResponse200) & {
   headers: Headers;
 };
 export type setWorkstreamOperatorResponseError = (setWorkstreamOperatorResponse400 | setWorkstreamOperatorResponse401 | setWorkstreamOperatorResponse409 | setWorkstreamOperatorResponse422 | setWorkstreamOperatorResponse500) & {
@@ -9649,9 +9701,9 @@ export const setWorkstreamOperator = async (owner: string,
 
 
 
-export type clearWorkstreamOperatorResponse204 = {
-  data: void
-  status: 204
+export type clearWorkstreamOperatorResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type clearWorkstreamOperatorResponse400 = {
@@ -9679,7 +9731,7 @@ export type clearWorkstreamOperatorResponse500 = {
   status: 500
 }
 
-export type clearWorkstreamOperatorResponseSuccess = (clearWorkstreamOperatorResponse204) & {
+export type clearWorkstreamOperatorResponseSuccess = (clearWorkstreamOperatorResponse200) & {
   headers: Headers;
 };
 export type clearWorkstreamOperatorResponseError = (clearWorkstreamOperatorResponse400 | clearWorkstreamOperatorResponse401 | clearWorkstreamOperatorResponse409 | clearWorkstreamOperatorResponse422 | clearWorkstreamOperatorResponse500) & {
@@ -9778,9 +9830,9 @@ export const listRecurringTasks = async (owner: string,
 
 
 
-export type deleteRecurringTaskResponse204 = {
-  data: void
-  status: 204
+export type deleteRecurringTaskResponse200 = {
+  data: RecordBody
+  status: 200
 }
 
 export type deleteRecurringTaskResponse400 = {
@@ -9808,7 +9860,7 @@ export type deleteRecurringTaskResponse500 = {
   status: 500
 }
 
-export type deleteRecurringTaskResponseSuccess = (deleteRecurringTaskResponse204) & {
+export type deleteRecurringTaskResponseSuccess = (deleteRecurringTaskResponse200) & {
   headers: Headers;
 };
 export type deleteRecurringTaskResponseError = (deleteRecurringTaskResponse400 | deleteRecurringTaskResponse401 | deleteRecurringTaskResponse404 | deleteRecurringTaskResponse422 | deleteRecurringTaskResponse500) & {
@@ -9848,7 +9900,7 @@ export const deleteRecurringTask = async (owner: string,
 
 
 export type setRecurringTaskPausedResponse200 = {
-  data: EnvelopeRecurringTask
+  data: ActionEnvelopeRecurringTask
   status: 200
 }
 
@@ -9918,7 +9970,7 @@ export const setRecurringTaskPaused = async (owner: string,
 
 
 export type runRecurringTaskResponse200 = {
-  data: EnvelopeRecurringTask
+  data: ActionEnvelopeRecurringTask
   status: 200
 }
 

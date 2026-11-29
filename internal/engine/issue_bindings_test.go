@@ -149,8 +149,8 @@ func TestATaskSettingWithTheHarnessAndTheModelOfTheReviewerRoleIsAcceptedAndTheR
 		t.Fatal(err)
 	}
 	_ = response.Body.Close()
-	if response.StatusCode != http.StatusNoContent {
-		t.Fatalf("PUT: status %d, want 204", response.StatusCode)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("PUT: status %d, want 200", response.StatusCode)
 	}
 
 	implementer := firstRound(t, server, fake)

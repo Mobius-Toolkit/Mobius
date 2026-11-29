@@ -60,7 +60,7 @@ func TestAResumeWithATaskThatAResumeContinuedBeforeContinuesNothing(t *testing.T
 	fake := testkit.NewFakeGitHub(t)
 	server := needsHumanWithLabels(t, fake, false)
 	read := liveTask(t, server, 41)
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/resume", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/resume", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 	testkit.WaitFor(t, func() bool { return implementerRounds(t, server) == 1 })
@@ -151,7 +151,7 @@ func TestResumeContinuesTheTaskWithNoOwnerTokenAndTheSendRemovesNeedsHumanFromTh
 	server := needsHumanWithLabels(t, fake, false)
 	setFixRounds(t, server, 2)
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/resume", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/resume", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 

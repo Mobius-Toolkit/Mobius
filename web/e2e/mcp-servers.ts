@@ -38,7 +38,7 @@ export const selectMcpServers = async (page: Page, workstream: string, ids: numb
       }).then((response) => response.status),
     { workstream, ids },
   );
-  expect(status).toBe(204);
+  expect(status).toBe(200);
 };
 
 export const deleteMcpServers = async (page: Page, organization: string, ids: number[]) => {
@@ -50,6 +50,6 @@ export const deleteMcpServers = async (page: Page, organization: string, ids: nu
         }).then((response) => response.status),
       { organization, id },
     );
-    expect(status).toBe(204);
+    expect(status).toBe(200);
   }
 };

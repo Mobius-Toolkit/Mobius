@@ -27,7 +27,7 @@ func TestSetEvergreenOnAddsTheLabelAndShowsItAtOnce(t *testing.T) {
 	server := startWithBilling(t, fake)
 	changes := listen(t, server)
 
-	if status, body := setEvergreen(t, server, 20, true); status != http.StatusNoContent {
+	if status, body := setEvergreen(t, server, 20, true); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -54,7 +54,7 @@ func TestSetEvergreenOffRemovesTheLabelAndShowsItAtOnce(t *testing.T) {
 		t.Fatal("billing is not evergreen")
 	}
 
-	if status, body := setEvergreen(t, server, 20, false); status != http.StatusNoContent {
+	if status, body := setEvergreen(t, server, 20, false); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 

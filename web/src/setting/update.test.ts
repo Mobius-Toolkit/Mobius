@@ -135,7 +135,7 @@ describe("the setting sheet", () => {
       model((m) => {
         expect(m.saving).toBe(true);
       }),
-      StoryCommand.expectExact(SaveSetting({ target, title: "Implementer of #39", setting })),
+      StoryCommand.expectExact(SaveSetting({ target, setting })),
       StoryCommand.resolve(SaveSetting, Message.Saved({ setting })),
       expectOutMessage(OutMessage.Changed({ setting: Option.some(setting) })),
     );
@@ -149,7 +149,6 @@ describe("the setting sheet", () => {
       StoryCommand.expectExact(
         SaveSetting({
           target,
-          title: "Implementer of #39",
           setting: { harness: "plain", model: "one", effort: "" },
         }),
       ),
@@ -173,7 +172,7 @@ describe("the setting sheet", () => {
         }),
       ),
       message(Message.ClickedUseDefault()),
-      StoryCommand.expectExact(ClearSetting({ target, title: "Implementer of #39" })),
+      StoryCommand.expectExact(ClearSetting({ target })),
       StoryCommand.resolve(ClearSetting, Message.Cleared()),
       expectOutMessage(OutMessage.Changed({ setting: Option.none() })),
     );

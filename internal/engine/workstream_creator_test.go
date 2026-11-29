@@ -78,7 +78,7 @@ func TestACompletionOfACreatedWorkstreamGivesTheCreatorLeadOneEventWithTheReason
 	fake := testkit.NewFakeGitHub(t)
 	server := startCreated(t, fake, leadSpec(t))
 
-	if status, body := complete(t, server, 13); status != http.StatusNoContent {
+	if status, body := complete(t, server, 13); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 

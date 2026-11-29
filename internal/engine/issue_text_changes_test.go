@@ -339,8 +339,8 @@ func TestAPollDuringCloseWorkstreamWontDoMakesNoWriteBackForClosedTreeIssues(t *
 	}
 
 	release()
-	if status := <-statuses; status != http.StatusNoContent {
-		t.Fatalf("status = %d, want %d", status, http.StatusNoContent)
+	if status := <-statuses; status != http.StatusOK {
+		t.Fatalf("status = %d, want %d", status, http.StatusOK)
 	}
 	testkit.WaitFor(t, func() bool { return ownWrites(t, server) == 0 })
 	waitForPolls(t, fake)

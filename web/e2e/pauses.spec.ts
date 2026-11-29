@@ -65,7 +65,7 @@ test("each pause shows as one closed line with no Used by text, opens on tap, cl
   const resumed: string[] = [];
   await page.route("**/api/pauses/*/resume", (route) => {
     resumed.push(new URL(route.request().url()).pathname);
-    return route.fulfill({ status: 204 });
+    return route.fulfill({ json: { record: "" } });
   });
   await resumeButton(page, "dsh").click();
   await expect.poll(() => resumed).toEqual(["/api/pauses/dsh/resume"]);

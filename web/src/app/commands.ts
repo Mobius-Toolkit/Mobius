@@ -21,10 +21,9 @@ import {
   setSwitch,
   startUpgrade,
 } from "@/api/api.gen";
-import { levelName } from "@/lib/autopilot";
 import { startLimit } from "@/lib/events";
 import { request } from "@/lib/effects";
-import { showNotice } from "@/lib/notice";
+import { showRecord } from "@/lib/notice";
 import { loadWorkstreams } from "@/lib/workstreams";
 import { SwitchKind } from "@/settings/schemas";
 import { Message } from "./message";
@@ -192,7 +191,8 @@ export const ResumePause = Command.define("ResumePause", {
   execute: ({ harness }) =>
     request(() => resume(harness)).pipe(
       Effect.map((res) => {
-        if (res.status === 204) {
+        if (res.status === 200) {
+          showRecord(res.data.record);
           return Message.ResumePauseSucceeded({ harness });
         }
         if (res.status === 401) {
@@ -212,10 +212,8 @@ export const ToggleSwitch = Command.define("ToggleSwitch", {
   execute: ({ kind, on }) =>
     request(() => setSwitch(kind, { on })).pipe(
       Effect.map((res) => {
-        if (res.status === 204) {
-          showNotice(
-            `${kind === "start" ? "Start" : kind === "merge" ? "Merge" : "Repairs"} is ${on ? "on" : "off"}`,
-          );
+        if (res.status === 200) {
+          showRecord(res.data.record);
           return Message.ToggleSwitchSucceeded({ kind, on });
         }
         if (res.status === 401) {
@@ -241,8 +239,8 @@ export const SelectAutopilot = Command.define("SelectAutopilot", {
   execute: ({ owner, name, number, from, to }) =>
     request(() => setAutopilot(owner, name, number, { level: to })).pipe(
       Effect.map((res) => {
-        if (res.status === 204) {
-          showNotice(`Autopilot of #${number}: ${levelName(to)}`);
+        if (res.status === 200) {
+          showRecord(res.data.record);
           return Message.SelectAutopilotSucceeded({
             repository: `${owner}/${name}`,
             from,
@@ -275,8 +273,8 @@ export const CloseWorkstream = Command.define("CloseWorkstream", {
   execute: ({ owner, name, number }) =>
     request(() => completeWorkstream(owner, name, number)).pipe(
       Effect.map((res) => {
-        if (res.status === 204) {
-          showNotice(`Closed the Workstream #${number}`);
+        if (res.status === 200) {
+          showRecord(res.data.record);
           return Message.CloseWorkstreamSucceeded({ repository: `${owner}/${name}`, number });
         }
         return Message.CloseWorkstreamFailed({
@@ -342,6 +340,7 @@ export const StartUpgrade = Command.define("StartUpgrade", {
       if (res.status !== 200) {
         return Message.StartUpgradeFailed({ error: res.data.error });
       }
+      showRecord(res.data.record);
       return Message.StartUpgradeSucceeded({ upgrade: res.data.data });
     }),
     Effect.catchTag("RequestFailed", (error) =>
@@ -354,7 +353,8 @@ export const CancelUpgrade = Command.define("CancelUpgrade", {
   messages: [Message.CancelUpgradeSucceeded, Message.CancelUpgradeFailed],
   execute: request(() => cancelUpgrade()).pipe(
     Effect.map((res) => {
-      if (res.status === 204) {
+      if (res.status === 200) {
+        showRecord(res.data.record);
         return Message.CancelUpgradeSucceeded();
       }
       return Message.CancelUpgradeFailed({ error: res.data.error });

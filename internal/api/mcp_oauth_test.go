@@ -466,7 +466,7 @@ func TestTheDeleteOfTheOAuthRemovesTheTokensAndTheServerGivesNone(t *testing.T) 
 		t.Fatalf("oauth before the delete = %q, want connected", state.OAuth)
 	}
 
-	if status, text := mcpRequest(t, server, http.MethodDelete, oauthPath(added.ID), ""); status != http.StatusNoContent {
+	if status, text := mcpRequest(t, server, http.MethodDelete, oauthPath(added.ID), ""); status != http.StatusOK {
 		t.Fatalf("DELETE oauth: status %d: %s", status, text)
 	}
 

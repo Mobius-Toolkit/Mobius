@@ -318,9 +318,7 @@ function change(
       stopping: action === "stop",
       error: "",
     }),
-    commands: [
-      ChangeIssue({ key, action, owner, name, number: line.number, reference: reference(line) }),
-    ],
+    commands: [ChangeIssue({ key, action, owner, name, number: line.number })],
   };
 }
 

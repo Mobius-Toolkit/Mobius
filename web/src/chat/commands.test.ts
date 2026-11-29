@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   rejectAction: vi.fn(),
   hideInboxItem: vi.fn(),
   restoreInboxItem: vi.fn(),
-  showNotice: vi.fn(),
+  showRecord: vi.fn(),
   updates: [] as Array<(draft: Draft) => Draft>,
 }));
 
@@ -32,10 +32,7 @@ vi.mock("@/lib/inbox", () => ({
   hideInboxItem: mocks.hideInboxItem,
   restoreInboxItem: mocks.restoreInboxItem,
 }));
-vi.mock("@/lib/notice", () => ({
-  issueRef: () => "",
-  showNotice: mocks.showNotice,
-}));
+vi.mock("@/lib/notice", () => ({ showRecord: mocks.showRecord }));
 // The voice library reads the document of the browser when it loads.
 vi.mock("@/lib/voice", () => ({ resend: vi.fn(), stopVoice: vi.fn(), toggleVoice: vi.fn() }));
 
@@ -77,7 +74,7 @@ const body = {
   voice: true,
   voiceSeconds: 12,
 };
-const target = { id: 7, repository: "owner/shop", issue: 45, notice: "Done" };
+const target = { id: 7, repository: "owner/shop", issue: 45 };
 const refused = { status: 500, data: { error: "The server failed." } };
 
 const run = (command: { effect: Effect.Effect<unknown> }) => Effect.runPromise(command.effect);
@@ -89,15 +86,34 @@ beforeEach(() => {
 
 describe("the requests of the answer panel", () => {
   it("gives the images, the Inbox items, the selections and the voice mark to the answer", async () => {
-    mocks.answerInboxItem.mockResolvedValue({ status: 200, data: {} });
+    mocks.answerInboxItem.mockResolvedValue({ status: 200, data: { record: "" } });
 
     await run(AnswerInboxItem({ ...target, answer: "Yes", ...parts }));
 
     expect(mocks.answerInboxItem).toHaveBeenCalledWith(7, { text: "Yes", ...body });
   });
 
+  it("shows the Record text of an answer that succeeded as the notice", async () => {
+    mocks.answerInboxItem.mockResolvedValue({
+      status: 200,
+      data: { data: { url: "" }, record: "You answered the Lead." },
+    });
+
+    await run(AnswerInboxItem({ ...target, answer: "Yes", ...parts }));
+
+    expect(mocks.showRecord).toHaveBeenCalledWith("You answered the Lead.");
+  });
+
+  it("shows no notice for an answer that the server refuses", async () => {
+    mocks.answerInboxItem.mockResolvedValue(refused);
+
+    await run(AnswerInboxItem({ ...target, answer: "Yes", ...parts }));
+
+    expect(mocks.showRecord).not.toHaveBeenCalled();
+  });
+
   it("gives the same parts to the note of a done item", async () => {
-    mocks.doneInboxItem.mockResolvedValue({ status: 200, data: {} });
+    mocks.doneInboxItem.mockResolvedValue({ status: 200, data: { record: "" } });
 
     await run(DoneInboxItem({ ...target, note: "Done it", ...parts }));
 
@@ -110,7 +126,6 @@ describe("the requests of the answer panel", () => {
       inboxItemId: 7,
       repository: "owner/shop",
       issue: 45,
-      title: "Approve it",
       text: "Go",
       ...parts,
     };
@@ -164,7 +179,6 @@ describe("the requests of the answer panel", () => {
         inboxItemId: 7,
         repository: "owner/shop",
         issue: 45,
-        title: "Approve it",
         text: "Go",
         ...parts,
       }),

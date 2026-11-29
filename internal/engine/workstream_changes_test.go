@@ -436,7 +436,7 @@ func TestTheSendOfTheUICloseAddsNoIncomingChange(t *testing.T) {
 	fake.AddIssue(shop, 99, "Fix the footer")
 	server := startCopied(t, fake)
 
-	if status, text := complete(t, server, 12); status != http.StatusNoContent {
+	if status, text := complete(t, server, 12); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, text)
 	}
 

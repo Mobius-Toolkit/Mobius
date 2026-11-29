@@ -83,7 +83,7 @@ func TestCompleteAndDismissChangeTheLineOfTheTodoToCheckedWithItsState(t *testin
 		t.Errorf("body = %q", pullBody(fake))
 	}
 
-	if status, body := dismissItem(t, server, todos[1].ID); status != http.StatusNoContent {
+	if status, body := dismissItem(t, server, todos[1].ID); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 

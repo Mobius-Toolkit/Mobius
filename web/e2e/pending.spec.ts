@@ -109,7 +109,7 @@ test("the status line shows each pause, and Resume now ends the pause of its Har
   const resumed: string[] = [];
   await page.route("**/api/pauses/*/resume", (route) => {
     resumed.push(new URL(route.request().url()).pathname);
-    return route.fulfill({ status: 204 });
+    return route.fulfill({ json: { record: "" } });
   });
   await page.goto("/workstreams");
   const antigravity = page.getByText(/^antigravity paused until Sep 28, 12:00\sPM$/);

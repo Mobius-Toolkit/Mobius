@@ -68,7 +68,7 @@ test("the Owner adds an HTTP server with a header and a stdio server with an arg
     url: "https://mcp.example.com/mcp",
     headers: [{ name: "Authorization", value: "Bearer secret-token" }],
   });
-  await expect(notice(page, "Added e2e-http")).toBeVisible();
+  await expect(notice(page, "You added the MCP server e2e-http.")).toBeVisible();
   await expect(adding).toBeHidden();
 
   await page.getByRole("button", { name: "Add a server" }).click();
@@ -130,7 +130,7 @@ test("an edit that leaves a secret field empty sends an empty value for that ite
     url: "https://mcp.example.com/v2",
     headers: [{ name: "Authorization", value: "" }],
   });
-  await expect(notice(page, "Changed e2e-http")).toBeVisible();
+  await expect(notice(page, "You changed the MCP server e2e-http.")).toBeVisible();
   await expect(row(page, "e2e-http")).toContainText("https://mcp.example.com/v2");
   await expect(row(page, "e2e-http")).toContainText("Authorization ••••••");
 });
@@ -180,8 +180,8 @@ test("the Owner deletes a server after the confirmation, and the list no longer 
     (res) => res.url().includes(listPath) && res.request().method() === "DELETE",
   );
   await confirmation.getByRole("button", { name: "Delete" }).click();
-  expect((await deleted).status()).toBe(204);
-  await expect(notice(page, "Deleted e2e-http")).toBeVisible();
+  expect((await deleted).status()).toBe(200);
+  await expect(notice(page, "You deleted the MCP server e2e-http.")).toBeVisible();
   await expect(row(page, "e2e-http")).toHaveCount(0);
   await expect(page.getByText("No MCP servers.")).toBeVisible();
 });

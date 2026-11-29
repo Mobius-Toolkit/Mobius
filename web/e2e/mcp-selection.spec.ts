@@ -56,7 +56,7 @@ const save = async (page: Page) => {
   );
   await sheet(page).getByRole("button", { name: "Save" }).click();
   const response = await saved;
-  expect(response.status()).toBe(204);
+  expect(response.status()).toBe(200);
   return response.request().postDataJSON() as { ids: number[] };
 };
 
@@ -79,7 +79,9 @@ test("a Save of one checked server shows its name on the line, and the name stay
   await expect(line(page)).toContainText("search");
   await expect(line(page)).not.toContainText("makeadir");
   await expect(
-    page.getByRole("status").filter({ hasText: "Changed the MCP servers of #18" }),
+    page
+      .getByRole("status")
+      .filter({ hasText: "You set the MCP servers of the Workstream to search." }),
   ).toBeVisible();
 
   await page.reload();

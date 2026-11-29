@@ -207,7 +207,9 @@ test("Run now gives the Lead one event, adds a manual run, and keeps a paused ta
   await expect(rows).toHaveCount(2);
 
   await rows.filter({ hasText: second.text }).getByRole("button", { name: "Run now" }).click();
-  await expect(notice.filter({ hasText: "The Lead got the event." })).toBeVisible();
+  await expect(
+    notice.filter({ hasText: `You started the recurring task ${second.id}.` }),
+  ).toBeVisible();
   await expect(rows.filter({ hasText: second.text })).toContainText("manual");
   await expect(rows.filter({ hasText: second.text })).toContainText("Paused");
   await expect(
@@ -233,7 +235,7 @@ test("Run now gives the Lead one event, adds a manual run, and keeps a paused ta
 
   for (const task of [first, second]) {
     const deleted = await call(page, `${api}/30/recurring-tasks/${task.id}`, { method: "DELETE" });
-    expect(deleted.status).toBe(204);
+    expect(deleted.status).toBe(200);
   }
 });
 
@@ -262,7 +264,7 @@ test("Delete asks first, and the confirmation removes the task", async ({ page }
       /\/recurring-tasks\/\d+$/.test(response.url()) && response.request().method() === "DELETE",
   );
   await dialog.getByRole("button", { name: "Delete", exact: true }).click();
-  expect((await deleted).status()).toBe(204);
+  expect((await deleted).status()).toBe(200);
   await expect(dialog).toBeHidden();
   await expect(panel.getByRole("listitem")).toHaveCount(0);
   await expect(

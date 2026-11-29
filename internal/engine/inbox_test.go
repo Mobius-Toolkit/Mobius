@@ -332,7 +332,7 @@ func TestDismissRemovesTheItemFromTheInbox(t *testing.T) {
 	})
 	changes := listen(t, server)
 
-	if status, body := send(t, server, http.MethodPost, "/api/inbox/"+itoa(item.ID)+"/dismiss", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/inbox/"+itoa(item.ID)+"/dismiss", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -364,7 +364,7 @@ func TestSendAgainAddsTheOwnerMessageWithItsImagesToTheChatAndClosesTheItem(t *t
 
 	status, text := send(t, server, http.MethodPost, fmt.Sprintf("/api/inbox/%d/send", failed.ID), "")
 
-	if status != http.StatusNoContent {
+	if status != http.StatusOK {
 		t.Fatalf("send: status %d: %s", status, text)
 	}
 	if got := inbox(t, server); len(got) != 0 {

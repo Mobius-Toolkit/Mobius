@@ -181,7 +181,7 @@ func TestAHeldEventStaysHeldWhileTheQuestionItemIsOpenAndFreesAtTheDismissOfTheI
 		t.Fatalf("prompts = %q", got)
 	}
 
-	if status, body := dismissItem(t, server, item.ID); status != http.StatusNoContent {
+	if status, body := dismissItem(t, server, item.ID); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 

@@ -70,7 +70,7 @@ func TestTheFirstPromptOfALeadSessionListsTheOpenTodosOfTheWorkstreamAndNotTheDo
 	if status, body := doneTodo(t, server, todos["PLAN_API_KEY"].ID, ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
-	if status, body := dismissItem(t, server, todos["plan.currency"].ID); status != http.StatusNoContent {
+	if status, body := dismissItem(t, server, todos["plan.currency"].ID); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 	testkit.WaitFor(t, func() bool {
@@ -141,7 +141,7 @@ func TestTheCloseOfTheLastTodoOfAWorkstreamWithAllTasksClosedAddsOneTodosClosedE
 	if events := todosClosedEvents(t, server); len(events) != 0 {
 		t.Fatalf("events after the first todo = %q", events)
 	}
-	if status, body := dismissItem(t, server, todos["plan.currency"].ID); status != http.StatusNoContent {
+	if status, body := dismissItem(t, server, todos["plan.currency"].ID); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 	if events := todosClosedEvents(t, server); len(events) != 1 || events[0] != todosClosedText {
@@ -159,7 +159,7 @@ func TestTheCloseOfTheLastTodoOfAWorkstreamWithAnOpenSubIssueAddsNoTodosClosedEv
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
-	if status, body := dismissItem(t, server, todos["plan.currency"].ID); status != http.StatusNoContent {
+	if status, body := dismissItem(t, server, todos["plan.currency"].ID); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 

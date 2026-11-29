@@ -211,11 +211,6 @@ func (r *AnswerInboxItemRequest) Validate() error {
 	return validateImages(r.Body.Images)
 }
 
-// AnswerInboxItemResponse is the response of AnswerInboxItem.
-type AnswerInboxItemResponse struct {
-	Body Envelope[AnsweredComment]
-}
-
 // AnsweredComment is the comment that AnswerInboxItem posted.
 type AnsweredComment struct {
 	// URL is the GitHub URL of the comment
@@ -230,27 +225,27 @@ type AnsweredComment struct {
 // message of the Owner, and the URL is empty. It returns 404 for an unknown item, 400 for an item with no issue, for an
 // empty text with no image, no Inbox item and no selection, and for a request that has more than 4 images or an image
 // that is not PNG, JPEG, GIF or WebP, and 409 with the steps when the Owner did not authorize the App.
-func (h *handlers) AnswerInboxItem(ctx context.Context, req AnswerInboxItemRequest) (*AnswerInboxItemResponse, engine.Record, error) {
+func (h *handlers) AnswerInboxItem(ctx context.Context, req AnswerInboxItemRequest) (AnsweredComment, engine.Record, error) {
 	body := req.Body
 	text := unixLines(body.Text)
 	attachments := attachmentsOf(body.Images, body.InboxItems, body.Selections, body.Voice, body.VoiceSeconds)
 	if strings.TrimSpace(text) == "" && attachments.Empty() {
-		return nil, engine.Record{}, api.NewHTTPError(http.StatusBadRequest, "The text must not be empty.")
+		return AnsweredComment{}, engine.Record{}, api.NewHTTPError(http.StatusBadRequest, "The text must not be empty.")
 	}
 	url, record, err := h.engine.AnswerInboxItem(ctx, req.Path.ID, text, attachments)
 	if errors.Is(err, engine.ErrNoInboxItem) {
-		return nil, engine.Record{}, api.NewHTTPError(http.StatusNotFound, "The Inbox has no such item.")
+		return AnsweredComment{}, engine.Record{}, api.NewHTTPError(http.StatusNotFound, "The Inbox has no such item.")
 	}
 	if errors.Is(err, engine.ErrNoInboxIssue) {
-		return nil, engine.Record{}, api.NewHTTPError(http.StatusBadRequest, "The Inbox item has no issue.")
+		return AnsweredComment{}, engine.Record{}, api.NewHTTPError(http.StatusBadRequest, "The Inbox item has no issue.")
 	}
 	if engine.Refused(err) {
-		return nil, engine.Record{}, api.NewHTTPError(http.StatusConflict, err.Error())
+		return AnsweredComment{}, engine.Record{}, api.NewHTTPError(http.StatusConflict, err.Error())
 	}
 	if err != nil {
-		return nil, engine.Record{}, err
+		return AnsweredComment{}, engine.Record{}, err
 	}
-	return &AnswerInboxItemResponse{Body: Envelope[AnsweredComment]{Data: AnsweredComment{URL: url}}}, record, nil
+	return AnsweredComment{URL: url}, record, nil
 }
 
 // MergeInboxItemRequest is the request of MergeInboxItem.
@@ -261,32 +256,27 @@ type MergeInboxItemRequest struct {
 	}
 }
 
-// MergeInboxItemResponse is the response of MergeInboxItem.
-type MergeInboxItemResponse struct {
-	Body Envelope[InboxItem]
-}
-
 // MergeInboxItem approves the pull request of a ready for review Inbox item with the user token of the Owner, so the
 // Owner must authorize the Mobius App first. Mobius then merges the pull request with the checks of an approval on
 // GitHub. It returns the item in the merging state. It returns 404 for an unknown item, and 409 with the reason for an
 // item that is not open, for a task that is not ready for review, for a pull request that is not open, and when the
 // Owner did not authorize the App.
-func (h *handlers) MergeInboxItem(ctx context.Context, req MergeInboxItemRequest) (*MergeInboxItemResponse, engine.Record, error) {
+func (h *handlers) MergeInboxItem(ctx context.Context, req MergeInboxItemRequest) (InboxItem, engine.Record, error) {
 	item, record, err := h.engine.MergeInboxItem(ctx, req.Path.ID)
 	if errors.Is(err, engine.ErrNoInboxItem) {
-		return nil, engine.Record{}, api.NewHTTPError(http.StatusNotFound, "The Inbox has no such item.")
+		return InboxItem{}, engine.Record{}, api.NewHTTPError(http.StatusNotFound, "The Inbox has no such item.")
 	}
 	if engine.Refused(err) {
-		return nil, engine.Record{}, api.NewHTTPError(http.StatusConflict, err.Error())
+		return InboxItem{}, engine.Record{}, api.NewHTTPError(http.StatusConflict, err.Error())
 	}
 	if err != nil {
-		return nil, engine.Record{}, err
+		return InboxItem{}, engine.Record{}, err
 	}
 	found, err := h.inboxItemOf(ctx, item)
 	if err != nil {
-		return nil, engine.Record{}, err
+		return InboxItem{}, engine.Record{}, err
 	}
-	return &MergeInboxItemResponse{Body: Envelope[InboxItem]{Data: found}}, record, nil
+	return found, record, nil
 }
 
 // DoneInboxItemRequest is the request of DoneInboxItem.
@@ -318,11 +308,6 @@ func (r *DoneInboxItemRequest) Validate() error {
 	return validateImages(r.Body.Images)
 }
 
-// DoneInboxItemResponse is the response of DoneInboxItem.
-type DoneInboxItemResponse struct {
-	Body Envelope[InboxItem]
-}
-
 // DoneInboxItem marks the todo of an open todo Inbox item as done, with the note, and removes the item from the Inbox.
 // When the todo was the last blocking todo of a task, Mobius makes the pull request ready for review, and with a merge
 // level of Autopilot it approves the pull request for the merge. For an open owner action item, it marks the action of
@@ -331,23 +316,23 @@ type DoneInboxItemResponse struct {
 // owner action item whose task does not wait for the action, and 400 for a request that has more than 4 images or an
 // image that is not PNG, JPEG, GIF or WebP. A note with an image, an Inbox item or a selection goes to the chat of the
 // item in a message of the Owner that the agent gets.
-func (h *handlers) DoneInboxItem(ctx context.Context, req DoneInboxItemRequest) (*DoneInboxItemResponse, engine.Record, error) {
+func (h *handlers) DoneInboxItem(ctx context.Context, req DoneInboxItemRequest) (InboxItem, engine.Record, error) {
 	body := req.Body
 	item, record, err := h.engine.DoneInboxItem(ctx, req.Path.ID, unixLines(body.Note), attachmentsOf(body.Images, body.InboxItems, body.Selections, body.Voice, body.VoiceSeconds))
 	if errors.Is(err, engine.ErrNoInboxItem) {
-		return nil, engine.Record{}, api.NewHTTPError(http.StatusNotFound, "The Inbox has no such item.")
+		return InboxItem{}, engine.Record{}, api.NewHTTPError(http.StatusNotFound, "The Inbox has no such item.")
 	}
 	if engine.Refused(err) {
-		return nil, engine.Record{}, api.NewHTTPError(http.StatusConflict, err.Error())
+		return InboxItem{}, engine.Record{}, api.NewHTTPError(http.StatusConflict, err.Error())
 	}
 	if err != nil {
-		return nil, engine.Record{}, err
+		return InboxItem{}, engine.Record{}, err
 	}
 	found, err := h.inboxItemOf(ctx, item)
 	if err != nil {
-		return nil, engine.Record{}, err
+		return InboxItem{}, engine.Record{}, err
 	}
-	return &DoneInboxItemResponse{Body: Envelope[InboxItem]{Data: found}}, record, nil
+	return found, record, nil
 }
 
 func (h *handlers) inboxItemOf(ctx context.Context, item store.InboxItem) (InboxItem, error) {

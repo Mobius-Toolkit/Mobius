@@ -65,7 +65,7 @@ func TestTheStartOfTheOwnerAddsOneRecordToTheLeadChat(t *testing.T) {
 	server := startCopiedWithLead(t, fake)
 	authorize(t, server)
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/start", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/start", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -80,7 +80,7 @@ func TestTheStartOfAnIssueOfAnotherRepositoryNamesTheRepositoryInTheRecord(t *te
 	fake.AddLabel(garden, 7, "mobius:triage", testkit.AppSlug+"[bot]")
 	authorize(t, server)
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/garden/issues/7/start", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/garden/issues/7/start", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -96,7 +96,7 @@ func TestTheStartOfAnIssueInNoWorkstreamAddsOneRecordToTheCoordinatorChat(t *tes
 	server := startCopiedWithLead(t, fake)
 	authorize(t, server)
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/50/start", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/50/start", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -177,7 +177,7 @@ func TestTheStopOfAReadyIssueAddsOneRecordToTheLeadChat(t *testing.T) {
 	testkit.WaitFor(t, func() bool { return stateOfTask(t, server) == "start waits" })
 	authorize(t, server)
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -193,7 +193,7 @@ func TestTheStopOfARunningTaskAddsOneRecordToTheLeadChat(t *testing.T) {
 	testkit.WaitFor(t, func() bool { return taskState(t, server) == "working" })
 	authorize(t, server)
 
-	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/stop", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -233,7 +233,7 @@ reply = ["Asked"]
 	testkit.WaitFor(t, func() bool { return len(coordinatorItems(t, server)) == 1 })
 	item := coordinatorItems(t, server)[0]
 
-	if status, body := send(t, server, http.MethodPost, "/api/inbox/"+itoa(item.ID)+"/dismiss", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/inbox/"+itoa(item.ID)+"/dismiss", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -255,7 +255,7 @@ func dismissFailedMessage(t *testing.T, server *testserver.Server, key engine.Ch
 		return inboxItem{}, false
 	})
 
-	if status, body := send(t, server, http.MethodPost, "/api/inbox/"+itoa(failed.ID)+"/dismiss", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/inbox/"+itoa(failed.ID)+"/dismiss", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 }
@@ -307,7 +307,7 @@ reply = ["Asked"]
 	waitForRecords(t, server, coordinatorChat, `You answered "Which unit?".`)
 	sendChat(t, server, coordinatorChat, "Ask the Owner again")
 	testkit.WaitFor(t, func() bool { return len(coordinatorItems(t, server)) == 1 })
-	if status, body := send(t, server, http.MethodPost, "/api/inbox/"+itoa(coordinatorItems(t, server)[0].ID)+"/dismiss", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/inbox/"+itoa(coordinatorItems(t, server)[0].ID)+"/dismiss", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 	waitForRecords(t, server, coordinatorChat, `You answered "Which unit?".`, `You dismissed "Which unit?".`)
@@ -340,7 +340,7 @@ func TestTheSendAgainOfAFailedMessageAddsOneRecordToTheChatOfTheItem(t *testing.
 		return inboxItem{}, false
 	})
 
-	if status, body := send(t, server, http.MethodPost, "/api/inbox/"+itoa(failed.ID)+"/send", ""); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPost, "/api/inbox/"+itoa(failed.ID)+"/send", ""); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -415,7 +415,7 @@ func TestTheEvergreenSwitchOfTheOwnerAddsOneRecordThatIsNotUnreadAndNotInTheProm
 	}
 	changes := listen(t, server)
 
-	if status, body := send(t, server, http.MethodPut, "/api/workstreams/owner/shop/12/evergreen", `{"on":true}`); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPut, "/api/workstreams/owner/shop/12/evergreen", `{"on":true}`); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
@@ -430,7 +430,7 @@ func TestTheEvergreenSwitchOfTheOwnerAddsOneRecordThatIsNotUnreadAndNotInTheProm
 		t.Errorf("unread = %+v, %v, want %+v", got, err, unread)
 	}
 
-	if status, body := send(t, server, http.MethodPut, "/api/workstreams/owner/shop/12/evergreen", `{"on":false}`); status != http.StatusNoContent {
+	if status, body := send(t, server, http.MethodPut, "/api/workstreams/owner/shop/12/evergreen", `{"on":false}`); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 	waitForRecords(t, server, leadChat, "You turned Evergreen on.", "You turned Evergreen off.")
@@ -471,7 +471,7 @@ func TestTheCloseOfAWorkstreamAddsOneRecordToTheLeadChat(t *testing.T) {
 			authorize(t, server)
 			test.close(fake)
 
-			if status, body := send(t, server, http.MethodPost, "/api/workstreams/owner/shop/12/"+test.path, ""); status != http.StatusNoContent {
+			if status, body := send(t, server, http.MethodPost, "/api/workstreams/owner/shop/12/"+test.path, ""); status != http.StatusOK {
 				t.Fatalf("status = %d: %s", status, body)
 			}
 
@@ -490,7 +490,7 @@ func TestEachSwitchChangeOfTheOwnerAddsOneRecordToTheCoordinatorChatThatIsNotUnr
 	var want []string
 	for _, kind := range []string{"Start", "Merge", "Repairs"} {
 		for _, state := range []string{"off", "on"} {
-			if status := putSwitch(t, server, strings.ToLower(kind), state == "on"); status != http.StatusNoContent {
+			if status := putSwitch(t, server, strings.ToLower(kind), state == "on"); status != http.StatusOK {
 				t.Fatalf("%s %s: status %d", kind, state, status)
 			}
 			want = append(want, "You turned "+kind+" "+state+".")

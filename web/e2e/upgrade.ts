@@ -21,7 +21,7 @@ export async function routeUpgrade(page: Page, upgrade: typeof retryUpgrade | ty
   await page.route(upgradeRoute, async (route) => {
     if (route.request().method() === "DELETE") {
       current = idle;
-      await route.fulfill({ status: 204 });
+      await route.fulfill({ json: { record: "You cancelled the upgrade." } });
       return;
     }
     await route.fulfill({ json: { data: current } });
@@ -34,5 +34,5 @@ export async function cancelDrain(page: Page) {
   const status = await page.evaluate(() =>
     fetch("/api/drain", { method: "DELETE" }).then((response) => response.status),
   );
-  expect(status).toBe(204);
+  expect(status).toBe(200);
 }

@@ -147,8 +147,8 @@ func TestTheTaskImplementerEndpointsSetAndClearTheSettingOfOneTask(t *testing.T)
 	server := startWithSettings(t)
 	url := server.URL + "/api/repositories/owner/shop/issues/41/implementer"
 
-	if reply := call(t, server.Client, http.MethodPut, url, `{"harness":"devin","model":"opus","effort":"low"}`, nil); reply.StatusCode != http.StatusNoContent {
-		t.Fatalf("PUT: status %d", reply.StatusCode)
+	if reply := call(t, server.Client, http.MethodPut, url, `{"harness":"devin","model":"opus","effort":"low"}`, nil); reply.StatusCode != http.StatusOK {
+		t.Fatalf("PUT:status %d", reply.StatusCode)
 	}
 
 	if got, want := implementerOf(t, server, 41), (&issueSetting{"devin", "opus", "low"}); got == nil || *got != *want {
@@ -161,7 +161,7 @@ func TestTheTaskImplementerEndpointsSetAndClearTheSettingOfOneTask(t *testing.T)
 		t.Errorf("records = %q, want %q", got, want)
 	}
 
-	if reply := call(t, server.Client, http.MethodDelete, url, "", nil); reply.StatusCode != http.StatusNoContent {
+	if reply := call(t, server.Client, http.MethodDelete, url, "", nil); reply.StatusCode != http.StatusOK {
 		t.Fatalf("DELETE: status %d", reply.StatusCode)
 	}
 
@@ -196,14 +196,14 @@ func TestTheTaskImplementerEndpointRefusesAnInvalidSettingWith422AndStoresNoRow(
 	}
 }
 
-func TestTheTaskImplementerClearGives204ForATaskThatIsInNoWorkstream(t *testing.T) {
+func TestTheTaskImplementerClearGives200ForATaskThatIsInNoWorkstream(t *testing.T) {
 	server := startWithSettings(t)
 	if _, err := server.DB.Exec("INSERT INTO issue_bindings (repository, issue, role, harness, model, effort, updated_at) VALUES (?, 99, 'implementer', 'devin', 'opus', 'low', ?)", shop, "2026-11-08T00:00:00Z"); err != nil {
 		t.Fatal(err)
 	}
 
-	if reply := call(t, server.Client, http.MethodDelete, server.URL+"/api/repositories/owner/shop/issues/99/implementer", "", nil); reply.StatusCode != http.StatusNoContent {
-		t.Fatalf("DELETE: status %d, want 204", reply.StatusCode)
+	if reply := call(t, server.Client, http.MethodDelete, server.URL+"/api/repositories/owner/shop/issues/99/implementer", "", nil); reply.StatusCode != http.StatusOK {
+		t.Fatalf("DELETE: status %d, want 200", reply.StatusCode)
 	}
 
 	if rows := bindingRows(t, server); rows != 0 {
@@ -231,7 +231,7 @@ func TestTheWorkstreamEndpointsSetAndClearTheLeadSettingAndTheImplementerSetting
 		{"lead", `{"harness":"claude-code","model":"sonnet","effort":"low"}`},
 		{"implementer", `{"harness":"devin","model":"opus","effort":"medium"}`},
 	} {
-		if reply := call(t, server.Client, http.MethodPut, server.URL+"/api/workstreams/owner/shop/12/"+put[0], put[1], nil); reply.StatusCode != http.StatusNoContent {
+		if reply := call(t, server.Client, http.MethodPut, server.URL+"/api/workstreams/owner/shop/12/"+put[0], put[1], nil); reply.StatusCode != http.StatusOK {
 			t.Fatalf("PUT %s: status %d", put[0], reply.StatusCode)
 		}
 	}
@@ -255,7 +255,7 @@ func TestTheWorkstreamEndpointsSetAndClearTheLeadSettingAndTheImplementerSetting
 	}
 
 	for _, path := range []string{"lead", "implementer"} {
-		if reply := call(t, server.Client, http.MethodDelete, server.URL+"/api/workstreams/owner/shop/12/"+path, "", nil); reply.StatusCode != http.StatusNoContent {
+		if reply := call(t, server.Client, http.MethodDelete, server.URL+"/api/workstreams/owner/shop/12/"+path, "", nil); reply.StatusCode != http.StatusOK {
 			t.Fatalf("DELETE %s: status %d", path, reply.StatusCode)
 		}
 	}
@@ -280,7 +280,7 @@ func TestTheWorkstreamEndpointsSetAndClearTheOperatorSetting(t *testing.T) {
 		t.Errorf("operator = %+v, want %+v", operator, want)
 	}
 
-	if reply := call(t, server.Client, http.MethodPut, server.URL+"/api/workstreams/owner/shop/12/operator", `{"harness":"claude-code","model":"haiku","effort":"low"}`, nil); reply.StatusCode != http.StatusNoContent {
+	if reply := call(t, server.Client, http.MethodPut, server.URL+"/api/workstreams/owner/shop/12/operator", `{"harness":"claude-code","model":"haiku","effort":"low"}`, nil); reply.StatusCode != http.StatusOK {
 		t.Fatalf("PUT operator: status %d", reply.StatusCode)
 	}
 
@@ -296,7 +296,7 @@ func TestTheWorkstreamEndpointsSetAndClearTheOperatorSetting(t *testing.T) {
 		t.Errorf("records = %q, want %q", got, wantRecords)
 	}
 
-	if reply := call(t, server.Client, http.MethodDelete, server.URL+"/api/workstreams/owner/shop/12/operator", "", nil); reply.StatusCode != http.StatusNoContent {
+	if reply := call(t, server.Client, http.MethodDelete, server.URL+"/api/workstreams/owner/shop/12/operator", "", nil); reply.StatusCode != http.StatusOK {
 		t.Fatalf("DELETE operator: status %d", reply.StatusCode)
 	}
 

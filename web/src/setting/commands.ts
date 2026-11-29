@@ -1,4 +1,4 @@
-import { Effect, Match, Schema } from "effect";
+import { Effect, Match } from "effect";
 import { Command } from "foldkit";
 import {
   clearTaskImplementer,
@@ -12,8 +12,6 @@ import {
   setWorkstreamOperator,
 } from "@/api/api.gen";
 import { answer, request } from "@/lib/effects";
-import { bindingText } from "@/lib/harness";
-import { showNotice } from "@/lib/notice";
 import { Message } from "./message";
 import { IssueSetting, Target } from "./schemas";
 
@@ -36,9 +34,9 @@ export const FetchHarnesses = Command.define("FetchHarnesses", {
 });
 
 export const SaveSetting = Command.define("SaveSetting", {
-  args: { target: Target, title: Schema.String, setting: IssueSetting },
+  args: { target: Target, setting: IssueSetting },
   messages: [Message.Saved, Message.LoginRequired, Message.Failed],
-  execute: ({ target, title, setting }) =>
+  execute: ({ target, setting }) =>
     answer(
       () =>
         Match.value(target).pipe(
@@ -57,10 +55,7 @@ export const SaveSetting = Command.define("SaveSetting", {
           Match.exhaustive,
         ),
       {
-        done: () => {
-          showNotice(`Set the ${title} to ${bindingText(setting)}`);
-          return Message.Saved({ setting });
-        },
+        done: () => Message.Saved({ setting }),
         login: Message.LoginRequired,
         failed: (error) => Message.Failed({ error }),
       },
@@ -68,9 +63,9 @@ export const SaveSetting = Command.define("SaveSetting", {
 });
 
 export const ClearSetting = Command.define("ClearSetting", {
-  args: { target: Target, title: Schema.String },
+  args: { target: Target },
   messages: [Message.Cleared, Message.LoginRequired, Message.Failed],
-  execute: ({ target, title }) =>
+  execute: ({ target }) =>
     answer(
       () =>
         Match.value(target).pipe(
@@ -85,10 +80,7 @@ export const ClearSetting = Command.define("ClearSetting", {
           Match.exhaustive,
         ),
       {
-        done: () => {
-          showNotice(`Cleared the setting of the ${title}`);
-          return Message.Cleared();
-        },
+        done: () => Message.Cleared(),
         login: Message.LoginRequired,
         failed: (error) => Message.Failed({ error }),
       },
