@@ -10,7 +10,7 @@
     "format": "bun fmt",
     "format:check": "bun fmt --check",
     "typecheck": "tsc -b",
-    "test": "vitest run",
+    "test": "bun test --isolate",
     "cpd": "jscpd -c ../.jscpd.json",
     "gen:api": "orval",
     "e2e": "RELEASE=v0.1.3 bun run build && bunx --bun playwright test"
@@ -31,15 +31,14 @@
   "devDependencies": {
     "@foldkit/oxlint-plugin": "0.15.4",
     "@foldkit/vite-plugin": "0.29.1",
+    "@happy-dom/global-registrator": "^21.0.4",
     "@playwright/test": "^1.65.1",
     "@types/bun": "^1.4.4",
-    "happy-dom": "^21.0.4",
     "jscpd": "5.4.3",
     "orval": "8.48.0",
     "oxlint": "^1.94.0",
     "typescript": "~6.0.2",
-    "vite": "^8.4.0",
-    "vitest": "^5.1.2"
+    "vite": "^8.4.0"
   },
   "overrides": {
     "@effect/platform-node": "4.1.4",

@@ -1,5 +1,5 @@
 import { Option } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { fromString } from "foldkit/url";
 import { AppRoute, parseRoute, routeToPath } from "./route";
 

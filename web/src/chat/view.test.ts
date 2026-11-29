@@ -1,15 +1,12 @@
 import { Mount } from "foldkit";
 import * as Scene from "foldkit/scene";
-import { describe, it, vi } from "vitest";
+import { describe, it } from "bun:test";
 import * as Selection from "@/ui/selection";
 import { Message, toGotSelectionMessage } from "./message";
 import { initialModel, type Model } from "./model";
 import type { InboxItem, PendingAction } from "./schemas";
 import { update } from "./update";
 import { PanelOpened, renderAnswerDialog } from "./view";
-
-// The voice library reads the document of the browser when it loads.
-vi.mock("@/lib/voice", () => ({ resend: vi.fn(), stopVoice: vi.fn(), toggleVoice: vi.fn() }));
 
 const action = (overrides: Partial<PendingAction>): PendingAction => ({
   id: 7,

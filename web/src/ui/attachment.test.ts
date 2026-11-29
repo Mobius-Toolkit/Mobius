@@ -1,5 +1,5 @@
 import * as Scene from "foldkit/scene";
-import { describe, it } from "vitest";
+import { describe, it } from "bun:test";
 import { renderAttachmentCard } from "./attachment";
 import { messageSquareQuoteIcon } from "./icons";
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { validateUsageSearch } from "./usage";
 
 describe("the search of the Usage page", () => {
@@ -22,7 +22,7 @@ describe("the search of the Usage page", () => {
       role: ["lead"],
       repository: ["owner/shop"],
       source: ["mobius"],
-    };
+    } as const;
     expect(validateUsageSearch(search)).toEqual(search);
   });
 

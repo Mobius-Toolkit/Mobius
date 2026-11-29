@@ -1,5 +1,5 @@
 import { Option } from "effect";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { Command as StoryCommand, given, message, model, story } from "foldkit/story";
 import { AnswerInboxItem, OpenChatWithItem, ResumeIssue, RunTrayAction } from "@/chat/commands";
 import { SaveDraftText } from "@/composer/commands";
@@ -12,9 +12,6 @@ import { CreateWorkstream, FetchCheckup, SaveIssueRepository } from "@/workstrea
 import { Message as SetupMessage } from "@/workstreamSetup/message";
 import { skillsWorkstreamRequest } from "@/workstreamSetup/requests";
 import type { Checkup } from "@/workstreamSetup/schemas";
-
-// The voice library reads the document of the browser when it loads.
-vi.mock("@/lib/voice", () => ({ resend: vi.fn(), stopVoice: vi.fn(), toggleVoice: vi.fn() }));
 
 const createItem = (overrides: Partial<InboxItem> = {}): InboxItem => ({
   id: 1,

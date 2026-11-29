@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import type { AgentWait } from "@/api/api.gen";
 import { displayState, networkText, pausedText, waitDot } from "./state";
 import { dayClock } from "./time";

@@ -1,6 +1,6 @@
 import { Option } from "effect";
 import * as Scene from "foldkit/scene";
-import { describe, it } from "vitest";
+import { describe, it } from "bun:test";
 import { Navigate } from "./commands";
 import { Message } from "./message";
 import { initialModel } from "./model";

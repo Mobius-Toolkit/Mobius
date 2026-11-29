@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "bun:test";
 import {
   Command as StoryCommand,
   expectOutMessage,
@@ -42,9 +42,6 @@ import {
 } from "./model";
 import type { ChatMessage, Draft, InboxItem, PendingAction, Queued } from "./schemas";
 import { enqueue, stopChat, update } from "./update";
-
-// The voice library reads the document of the browser when it loads.
-vi.mock("@/lib/voice", () => ({ resend: vi.fn(), stopVoice: vi.fn(), toggleVoice: vi.fn() }));
 
 type Commands = ReturnType<typeof update>["commands"];
 

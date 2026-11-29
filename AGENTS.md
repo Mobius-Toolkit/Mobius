@@ -132,6 +132,7 @@ curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b $(go env GOPATH)/b
 ## Commands
 
 - `bun run format` in `web` formats the frontend files with `bun fmt`. `bun run format:check` fails on an unformatted file.
-- `bun run test` in `web` runs the Vitest tests of the Foldkit code: the Story tests of each `update` and the tests of the Markdown view.
+- `bun run test` in `web` runs the `bun test` tests of the Foldkit code: the Story tests of each `update` and the tests of the Markdown view. The script uses `--isolate`, so a `mock.module` of one test file does not reach another file. A test file that mocks a module that its subject loads (`mock.module`) loads the subject with `await import` after the mock.
+- `bun test` has no `vi.stubGlobal`. A test that changes a global uses `stubGlobal` and `unstubAllGlobals` of `web/src/testing/globals.ts`.
 - `make generate` writes the sqlc code, the spec and the TypeScript client.
 - `make fmt` formats the Go code with golangci-lint and the frontend files with `bun fmt`.

@@ -1,40 +1,41 @@
 import { Effect } from "effect";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, mock } from "bun:test";
+import * as api from "@/api/api.gen";
+import * as draft from "@/lib/draft";
 import { emptyDraft, type Draft } from "@/lib/draft";
-import { AnswerInboxItem, ApproveAction, DoneInboxItem, RejectAction } from "./commands";
 
-const mocks = vi.hoisted(() => ({
-  answerInboxItem: vi.fn(),
-  doneInboxItem: vi.fn(),
-  approveAction: vi.fn(),
-  rejectAction: vi.fn(),
-  hideInboxItem: vi.fn(),
-  restoreInboxItem: vi.fn(),
-  showRecord: vi.fn(),
+const mocks = {
+  answerInboxItem: mock(),
+  doneInboxItem: mock(),
+  approveAction: mock(),
+  rejectAction: mock(),
+  hideInboxItem: mock(),
+  restoreInboxItem: mock(),
+  showRecord: mock(),
   updates: [] as Array<(draft: Draft) => Draft>,
-}));
+};
 
-vi.mock("@/api/api.gen", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/api/api.gen")>()),
+mock.module("@/api/api.gen", () => ({
+  ...api,
   answerInboxItem: mocks.answerInboxItem,
   doneInboxItem: mocks.doneInboxItem,
   approveAction: mocks.approveAction,
   rejectAction: mocks.rejectAction,
 }));
-vi.mock("@/lib/draft", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/draft")>()),
+mock.module("@/lib/draft", () => ({
+  ...draft,
   updateDraft: (_key: string, update: (draft: Draft) => Draft) => {
     mocks.updates.push(update);
     return Promise.resolve();
   },
 }));
-vi.mock("@/lib/inbox", () => ({
+mock.module("@/lib/inbox", () => ({
   hideInboxItem: mocks.hideInboxItem,
   restoreInboxItem: mocks.restoreInboxItem,
 }));
-vi.mock("@/lib/notice", () => ({ showRecord: mocks.showRecord }));
-// The voice library reads the document of the browser when it loads.
-vi.mock("@/lib/voice", () => ({ resend: vi.fn(), stopVoice: vi.fn(), toggleVoice: vi.fn() }));
+mock.module("@/lib/notice", () => ({ showRecord: mocks.showRecord }));
+
+const { AnswerInboxItem, ApproveAction, DoneInboxItem, RejectAction } = await import("./commands");
 
 const image = new File(["x"], "a.png", { type: "image/png" });
 const inboxItem = { id: 3, reference: "#3", title: "Plan", reason: "Why", link: "https://x/3" };
@@ -80,7 +81,7 @@ const refused = { status: 500, data: { error: "The server failed." } };
 const run = (command: { effect: Effect.Effect<unknown> }) => Effect.runPromise(command.effect);
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  mock.clearAllMocks();
   mocks.updates.length = 0;
 });
 

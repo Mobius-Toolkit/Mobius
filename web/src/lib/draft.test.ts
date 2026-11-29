@@ -1,13 +1,14 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "bun:test";
+import { stubGlobal, unstubAllGlobals } from "@/testing/globals";
 import { convertingDraftKeys, emptyDraft, loadDraft, readDraft } from "./draft";
 
 describe("the read of a draft", () => {
   afterEach(() => {
-    vi.unstubAllGlobals();
+    unstubAllGlobals();
   });
 
   it("gives the empty draft when the browser store fails", async () => {
-    vi.stubGlobal("indexedDB", {
+    stubGlobal("indexedDB", {
       open: () => {
         throw new Error("The store is not open.");
       },

@@ -31,3 +31,7 @@ ignorePatterns = [
   "test-results",
   "playwright-report",
 ]
+
+[test]
+root = "src"
+preload = ["./src/testing/preload.ts"]

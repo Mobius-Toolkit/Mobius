@@ -1,7 +1,15 @@
-// @vitest-environment happy-dom
-import { beforeEach, describe, expect, it } from "vitest";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import type { ChatSelection } from "@/api/api.gen";
 import { selectionContext, selectionPart, sourceLine } from "./selection";
+
+beforeAll(() => {
+  GlobalRegistrator.register();
+});
+
+afterAll(() => {
+  GlobalRegistrator.unregister();
+});
 
 function rangeOf(from: Node, fromOffset: number, to: Node, toOffset: number) {
   const range = document.createRange();
