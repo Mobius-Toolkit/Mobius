@@ -1,11 +1,12 @@
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { BunServices } from "@effect/platform-bun";
 import { assert, describe, it, layer } from "@effect/vitest";
-import { Effect, Layer, Path, Schema, Stream } from "effect";
+import { ConfigProvider, Effect, Layer, Path, Schema, Stream } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { HealthResponse } from "../src/api/Api.ts";
+import { Database } from "../src/Database.ts";
 import { FakeGitHub } from "./FakeGitHub.ts";
 import { testDatabase } from "./testDatabase.ts";
 import { TestServer } from "./testServer.ts";
@@ -66,6 +67,30 @@ describe("a write of the Bun process and a second connection", () => {
           ["holder", "waiter"],
         );
       }).pipe(Effect.provide(SqliteClient.layer({ filename: file })));
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+});
+
+describe("the Database layer", () => {
+  it.effect("turns on foreign keys", () =>
+    Effect.gen(function* () {
+      const { file } = yield* testDatabase;
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const rows = yield* SqlSchema.findAll({
+          Request: Schema.Void,
+          Result: Schema.Struct({ foreign_keys: Schema.Finite }),
+          execute: () => sql`PRAGMA foreign_keys`,
+        })();
+        assert.deepStrictEqual(rows, [{ foreign_keys: 1 }]);
+      }).pipe(
+        Effect.provide(
+          Database.layer.pipe(
+            Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ MOBIUS_DB: file }))),
+          ),
+        ),
+      );
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 });

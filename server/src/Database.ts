@@ -19,6 +19,8 @@ export class Database extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
+      yield* sql`PRAGMA foreign_keys = ON`;
+
       const selectOne = SqlSchema.findOne({
         Request: Schema.Void,
         Result: Schema.Struct({ ok: Schema.Finite }),
@@ -34,7 +36,7 @@ export class Database extends Context.Service<
       return Database.of({ ping });
     }),
   ).pipe(
-    Layer.provide(
+    Layer.provideMerge(
       SqliteClient.layerConfig({
         filename: Config.String("MOBIUS_DB"),
         busyTimeout: Config.succeed(Duration.seconds(5)),
