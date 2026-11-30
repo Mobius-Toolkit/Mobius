@@ -6569,6 +6569,81 @@ func (q *Queries) ListAllRecurringTasks(ctx context.Context) ([]RecurringTask, e
 	return items, nil
 }
 
+const listApprovedPendingActions = `-- name: ListApprovedPendingActions :many
+SELECT id, organization, repository, workstream, issue, role, tool, arguments, state, running, error, result, message, time, decided_at, chat_message, inbox_item, old_brief, created_workstream, awaits_number, old_recurring_text, old_recurring_cron FROM pending_actions
+WHERE organization = ? AND repository = ? AND workstream = ? AND issue = ? AND role = ? AND tool = ?
+  AND id <> ?7
+  AND ((state = 'pending' AND running = 1)
+    OR (state = 'done' AND julianday(decided_at) >= julianday(?8)))
+ORDER BY id
+`
+
+type ListApprovedPendingActionsParams struct {
+	Organization string
+	Repository   string
+	Workstream   int64
+	Issue        int64
+	Role         string
+	Tool         string
+	ID           int64
+	Since        interface{}
+}
+
+func (q *Queries) ListApprovedPendingActions(ctx context.Context, arg ListApprovedPendingActionsParams) ([]PendingAction, error) {
+	rows, err := q.db.QueryContext(ctx, listApprovedPendingActions,
+		arg.Organization,
+		arg.Repository,
+		arg.Workstream,
+		arg.Issue,
+		arg.Role,
+		arg.Tool,
+		arg.ID,
+		arg.Since,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PendingAction
+	for rows.Next() {
+		var i PendingAction
+		if err := rows.Scan(
+			&i.ID,
+			&i.Organization,
+			&i.Repository,
+			&i.Workstream,
+			&i.Issue,
+			&i.Role,
+			&i.Tool,
+			&i.Arguments,
+			&i.State,
+			&i.Running,
+			&i.Error,
+			&i.Result,
+			&i.Message,
+			&i.Time,
+			&i.DecidedAt,
+			&i.ChatMessage,
+			&i.InboxItem,
+			&i.OldBrief,
+			&i.CreatedWorkstream,
+			&i.AwaitsNumber,
+			&i.OldRecurringText,
+			&i.OldRecurringCron,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAutopilotWorkstreams = `-- name: ListAutopilotWorkstreams :many
 SELECT CAST(number AS INTEGER) AS number FROM workstreams
 WHERE repository = ? AND state = 'open' AND number IS NOT NULL AND autopilot

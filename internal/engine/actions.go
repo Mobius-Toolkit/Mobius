@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
@@ -21,6 +22,11 @@ type approvedRun struct{}
 const (
 	interruptedActionError = "Mobius stopped while the action ran. The action can have run. Check the result before you approve again"
 	unsavedActionError     = "The action ran, but Mobius could not save the result. Check the result before you approve again"
+
+	approvedActionRule = " A new call replaces only an action that still waits for the approval of the Owner. An action that the Owner approved still runs, so a new call then adds a second action."
+
+	// approvedNoteWindow is how long after its end a done action still gets a note in the result of a new call.
+	approvedNoteWindow = 10 * time.Minute
 )
 
 // ErrNoAction is the error of a pending action that does not exist.
@@ -116,9 +122,9 @@ func (e *Engine) approvedToolOf(c caller, name string) (mcp.Tool, bool) {
 }
 
 func (e *Engine) messageLeadTool(c caller) mcp.Tool {
-	description := "Send a message to the Lead of an open Workstream. Call it at once with the exact message. The tool returns at once, and Mobius sends the message only after the Owner approves it. The result arrives later as an Approval message. A new call with the same workstream replaces the waiting action for that Workstream, and the result names the replaced action."
+	description := "Send a message to the Lead of an open Workstream. Call it at once with the exact message. The tool returns at once, and Mobius sends the message only after the Owner approves it. The result arrives later as an Approval message. A new call with the same workstream replaces the waiting action for that Workstream, and the result names the replaced action." + approvedActionRule
 	if c.role == TriagerRole {
-		description = "Send a message to the Lead of an open Workstream in the issue repository of the organization. Mobius adds the link to the issue to the message. Call it at once with the target Workstream and the exact message. The tool returns at once, and Mobius sends the message only after the Owner approves it in the Inbox of Mobius. Then Mobius closes the issue with a link to the Workstream. A failed action or a rejection arrives as a comment of Mobius on the issue. A new call with the same workstream replaces the waiting action for that Workstream, and the result names the replaced action."
+		description = "Send a message to the Lead of an open Workstream in the issue repository of the organization. Mobius adds the link to the issue to the message. Call it at once with the target Workstream and the exact message. The tool returns at once, and Mobius sends the message only after the Owner approves it in the Inbox of Mobius. Then Mobius closes the issue with a link to the Workstream. A failed action or a rejection arrives as a comment of Mobius on the issue. A new call with the same workstream replaces the waiting action for that Workstream, and the result names the replaced action." + approvedActionRule
 	}
 	resolve := e.callerRepository
 	if c.role == TriagerRole {
@@ -139,7 +145,7 @@ func (e *Engine) messageLeadTool(c caller) mcp.Tool {
 }
 
 func (e *Engine) createWorkstreamTool(c caller) mcp.Tool {
-	description := "Create a Workstream: an issue with mobius:workstream. Call it at once with the exact title and Brief. The tool returns at once, and Mobius creates the Workstream only after the Owner approves it. The result arrives later as an Approval message. A new call replaces the waiting action of this tool, and the result names the replaced action."
+	description := "Create a Workstream: an issue with mobius:workstream. Call it at once with the exact title and Brief. The tool returns at once, and Mobius creates the Workstream only after the Owner approves it. The result arrives later as an Approval message. A new call replaces the waiting action of this tool, and the result names the replaced action." + approvedActionRule
 	properties := workstreamProperties
 	var optional []string
 	switch c.role {
@@ -148,7 +154,7 @@ func (e *Engine) createWorkstreamTool(c caller) mcp.Tool {
 		properties = coordinatorWorkstreamProperties
 		optional = []string{"labels"}
 	case TriagerRole:
-		description = "Create a Workstream in the issue repository of the organization: an issue with mobius:workstream. Call it at once with the exact title and Brief. The tool returns at once, and Mobius creates the Workstream only after the Owner approves it in the Inbox of Mobius. Then Mobius closes the issue with a link to the Workstream. A failed action or a rejection arrives as a comment of Mobius on the issue. A new call replaces the waiting action of this tool, and the result names the replaced action."
+		description = "Create a Workstream in the issue repository of the organization: an issue with mobius:workstream. Call it at once with the exact title and Brief. The tool returns at once, and Mobius creates the Workstream only after the Owner approves it in the Inbox of Mobius. Then Mobius closes the issue with a link to the Workstream. A failed action or a rejection arrives as a comment of Mobius on the issue. A new call replaces the waiting action of this tool, and the result names the replaced action." + approvedActionRule
 	}
 	resolve := e.callerRepository
 	if c.role == TriagerRole {
@@ -167,7 +173,7 @@ func (e *Engine) createWorkstreamTool(c caller) mcp.Tool {
 
 func (e *Engine) moveTaskTool(c caller) mcp.Tool {
 	return approvedTool(e, c, e.callerRepository, "move_task",
-		"Make a task of this Workstream a sub-issue of a different open Workstream in the repository of this Workstream. Call it at once. The tool returns at once, and Mobius moves the task only after the Owner approves it. The result arrives later as an Approval message. The task must not be in progress when the Owner approves. A new call with the same repository and n replaces the waiting action for that task, and the result names the replaced action.",
+		"Make a task of this Workstream a sub-issue of a different open Workstream in the repository of this Workstream. Call it at once. The tool returns at once, and Mobius moves the task only after the Owner approves it. The result arrives later as an Approval message. The task must not be in progress when the Owner approves. A new call with the same repository and n replaces the waiting action for that task, and the result names the replaced action."+approvedActionRule,
 		map[string]any{
 			"repository": repositoryProperty,
 			"n":          map[string]any{"type": "integer", "minimum": 1, "description": "The number of the task issue."},
@@ -183,7 +189,7 @@ func (e *Engine) moveTaskTool(c caller) mcp.Tool {
 
 func (e *Engine) editBriefTool(c caller) mcp.Tool {
 	return approvedTool(e, c, e.callerRepository, "edit_brief",
-		"Change the Brief of this Workstream: set the body of the Workstream issue. Call it at once with the full new Brief and the reason. The tool returns at once, and Mobius changes the Brief only after the Owner approves it. The result arrives later as an Approval message. A new call replaces the waiting action of this tool, and the result names the replaced action.",
+		"Change the Brief of this Workstream: set the body of the Workstream issue. Call it at once with the full new Brief and the reason. The tool returns at once, and Mobius changes the Brief only after the Owner approves it. The result arrives later as an Approval message. A new call replaces the waiting action of this tool, and the result names the replaced action."+approvedActionRule,
 		map[string]any{
 			"brief":  map[string]any{"type": "string", "minLength": 1, "description": "The full new Brief."},
 			"reason": map[string]any{"type": "string", "minLength": 1, "description": "Why the Brief must change."},
@@ -223,7 +229,7 @@ func (e *Engine) createRecurringTaskTool(c caller) mcp.Tool {
 
 func (e *Engine) updateRecurringTaskTool(c caller) mcp.Tool {
 	return withOptional(approvedTool(e, c, e.callerRepository, "update_recurring_task",
-		"Change the cron expression, the text and the Project of a recurring task of this Workstream. A call with no project gives the task no Project. "+recurringToolRules+" A new call with the same id replaces the waiting action for that task, and the result names the replaced action.",
+		"Change the cron expression, the text and the Project of a recurring task of this Workstream. A call with no project gives the task no Project. "+recurringToolRules+" A new call with the same id replaces the waiting action for that task, and the result names the replaced action."+approvedActionRule,
 		map[string]any{"id": recurringIDProperty, "cron": cronProperty, "text": recurringTextProperty, "project": recurringProjectProperty},
 		func(ctx context.Context, _ github.Repository, input updateRecurringInput) (string, error) {
 			times, err := e.recurringTimes(input.Cron)
@@ -239,7 +245,7 @@ func (e *Engine) updateRecurringTaskTool(c caller) mcp.Tool {
 
 func (e *Engine) deleteRecurringTaskTool(c caller) mcp.Tool {
 	return approvedTool(e, c, e.callerRepository, "delete_recurring_task",
-		"Delete a recurring task of this Workstream with its history. "+recurringToolRules+" A new call with the same id replaces the waiting action for that task, and the result names the replaced action.",
+		"Delete a recurring task of this Workstream with its history. "+recurringToolRules+" A new call with the same id replaces the waiting action for that task, and the result names the replaced action."+approvedActionRule,
 		map[string]any{"id": recurringIDProperty},
 		func(_ context.Context, _ github.Repository, input deleteRecurringInput) (string, error) {
 			return fmt.Sprintf("Delete the recurring task %d", input.ID), nil
@@ -250,7 +256,7 @@ func (e *Engine) deleteRecurringTaskTool(c caller) mcp.Tool {
 
 func (e *Engine) tellCuratorTool(c caller) mcp.Tool {
 	return approvedTool(e, c, noRepository, "tell_curator",
-		"Send a request to the Curator of a repository. The Curator changes the memory file of the repository. Call it at once with the exact request. The tool returns at once, and Mobius sends the request only after the Owner approves it. The result arrives later as an Approval message. A new call with the same repository replaces the waiting action for that repository, and the result names the replaced action.",
+		"Send a request to the Curator of a repository. The Curator changes the memory file of the repository. Call it at once with the exact request. The tool returns at once, and Mobius sends the request only after the Owner approves it. The result arrives later as an Approval message. A new call with the same repository replaces the waiting action for that repository, and the result names the replaced action."+approvedActionRule,
 		map[string]any{
 			"repository": map[string]any{"type": "string", "minLength": 1, "description": "The full name of the repository (owner/name) in the organization of the chat."},
 			"text":       map[string]any{"type": "string", "minLength": 1, "description": "The request for the Curator."},
@@ -337,6 +343,10 @@ func (e *Engine) holdAction(ctx context.Context, c caller, tool, title string, a
 	if err != nil {
 		return "", err
 	}
+	approved, err := e.approvedActions(ctx, action)
+	if err != nil {
+		return "", err
+	}
 	var message store.ChatMessage
 	if c.role != TriagerRole {
 		if message, err = e.addChatMessage(ctx, actionChat(action), actionAuthor, title, "", "", nil, nil, false, 0); err != nil {
@@ -386,6 +396,9 @@ func (e *Engine) holdAction(ctx context.Context, c caller, tool, title string, a
 	result := fmt.Sprintf(`The action waits for the approval of the Owner. Its tray row is "%s". In the chat, name the action by these words. Its ID is %d, only for withdraw.`, item.Title, item.ID)
 	for _, old := range replaced {
 		result += fmt.Sprintf(` It replaces the pending action "%s" (ID %d), which does not run.`, old.Title, old.InboxItem)
+	}
+	for _, title := range approved {
+		result += fmt.Sprintf(` The earlier action "%s" is already approved, so this action does not replace it.`, title)
 	}
 	return result, nil
 }
@@ -517,6 +530,48 @@ func (e *Engine) replaceActions(ctx context.Context, action store.PendingAction)
 		done = append(done, replacedAction{InboxItem: replaced.InboxItem.Int64, Title: title})
 	}
 	return done, nil
+}
+
+// approvedActions gives the titles of the tray rows of the actions that the Owner approved and that action does not
+// replace: the actions that run, and the actions that ended in the last approvedNoteWindow. A call of
+// create_recurring_task replaces no action, so it has none.
+func (e *Engine) approvedActions(ctx context.Context, action store.PendingAction) ([]string, error) {
+	if action.Tool == "create_recurring_task" {
+		return nil, nil
+	}
+	found, err := e.queries.ListApprovedPendingActions(ctx, store.ListApprovedPendingActionsParams{
+		Organization: action.Organization,
+		Repository:   action.Repository,
+		Workstream:   action.Workstream,
+		Issue:        action.Issue,
+		Role:         action.Role,
+		Tool:         action.Tool,
+		ID:           action.ID,
+		Since:        time.Now().Add(-approvedNoteWindow).UTC().Format(time.RFC3339Nano),
+	})
+	if err != nil {
+		return nil, err
+	}
+	target, err := actionTarget(action.Tool, action.Arguments)
+	if err != nil {
+		return nil, err
+	}
+	var titles []string
+	for _, earlier := range found {
+		earlierTarget, err := actionTarget(earlier.Tool, earlier.Arguments)
+		if err != nil {
+			return nil, err
+		}
+		if earlierTarget != target || !earlier.InboxItem.Valid {
+			continue
+		}
+		item, err := e.queries.GetInboxItem(ctx, earlier.InboxItem.Int64)
+		if err != nil {
+			return nil, err
+		}
+		titles = append(titles, item.Title)
+	}
+	return titles, nil
 }
 
 func (e *Engine) dismissAction(ctx context.Context, action store.PendingAction) (store.InboxItem, error) {
