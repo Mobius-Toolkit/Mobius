@@ -1915,6 +1915,14 @@ WHERE organization = ? AND repository = ? AND workstream = ? AND issue = ? AND r
   AND state = 'pending' AND running = 0 AND id <> ?
 ORDER BY id;
 
+-- name: ListApprovedPendingActions :many
+SELECT * FROM pending_actions
+WHERE organization = ? AND repository = ? AND workstream = ? AND issue = ? AND role = ? AND tool = ?
+  AND id <> sqlc.arg(id)
+  AND ((state = 'pending' AND running = 1)
+    OR (state = 'done' AND julianday(decided_at) >= julianday(sqlc.arg(since))))
+ORDER BY id;
+
 -- name: ReplacePendingAction :one
 UPDATE pending_actions SET state = 'replaced', decided_at = ?
 WHERE id = ? AND state = 'pending' AND running = 0
