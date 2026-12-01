@@ -4,7 +4,9 @@ import { HttpRouter } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { Database } from "./Database.ts";
 import { Api, HealthResponse } from "./api/Api.ts";
+import { DevicesHandlers } from "./api/DevicesHandlers.ts";
 import { QueryErrorsLayer, UsageHandlers } from "./api/UsageHandlers.ts";
+import { RequestLimitsLayer, VoiceHandlers } from "./api/VoiceHandlers.ts";
 
 const InternalHandlers = HttpApiBuilder.group(
   Api,
@@ -19,8 +21,8 @@ const InternalHandlers = HttpApiBuilder.group(
 );
 
 const Routes = HttpApiBuilder.layer(Api).pipe(
-  Layer.provide([InternalHandlers, UsageHandlers]),
-  Layer.provide(QueryErrorsLayer),
+  Layer.provide([InternalHandlers, UsageHandlers, DevicesHandlers, VoiceHandlers]),
+  Layer.provide([QueryErrorsLayer, RequestLimitsLayer]),
 );
 
 export const HttpServerLayer = HttpRouter.serve(Routes).pipe(

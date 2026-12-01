@@ -1,7 +1,9 @@
 import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { DatabaseError } from "./DatabaseError.ts";
+import { DevicesApiGroup } from "./Devices.ts";
 import { UsageApiGroup } from "./Usage.ts";
+import { VoiceApiGroup } from "./Voice.ts";
 
 export const HealthResponse = Schema.Struct({
   data: Schema.Struct({ ok: Schema.Literal(true) }),
@@ -14,4 +16,7 @@ export class InternalApiGroup extends HttpApiGroup.make("internal").add(
   }),
 ) {}
 
-export class Api extends HttpApi.make("mobius").add(InternalApiGroup).add(UsageApiGroup) {}
+export class Api extends HttpApi.make("mobius").add(InternalApiGroup)
+  .add(UsageApiGroup)
+  .add(DevicesApiGroup)
+  .add(VoiceApiGroup) {}
