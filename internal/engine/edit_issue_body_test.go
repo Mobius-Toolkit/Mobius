@@ -344,10 +344,10 @@ func TestEditIssueBodyRefusesABadCallAndChangesNothing(t *testing.T) {
 	}
 }
 
-func storedTitle(t *testing.T, server *testserver.Server, number int) string {
+func storedTitle(t *testing.T, server *testserver.Server) string {
 	t.Helper()
 	var title string
-	_ = server.DB.QueryRow("SELECT title FROM issues WHERE repository = ? AND number = ?", shop, number).Scan(&title)
+	_ = server.DB.QueryRow("SELECT title FROM issues WHERE repository = ? AND number = 41", shop).Scan(&title)
 	return title
 }
 
@@ -360,7 +360,7 @@ func TestEditIssueBodyWithOnlyATitleChangesTheTitleAndKeepsTheBody(t *testing.T)
 	if got != "Changed the title of owner/shop#41." {
 		t.Errorf("edit_issue_body = %q", got)
 	}
-	if title := storedTitle(t, server, 41); title != "Plan table v2" {
+	if title := storedTitle(t, server); title != "Plan table v2" {
 		t.Errorf("issues.title = %q", title)
 	}
 	if body := storedBody(t, server, 41); body != "Keep this body." {
@@ -385,7 +385,7 @@ func TestEditIssueBodyWithATitleAndReplacementsChangesBoth(t *testing.T) {
 	if got != "Changed the title and the body of owner/shop#41." {
 		t.Errorf("edit_issue_body = %q", got)
 	}
-	if title := storedTitle(t, server, 41); title != "Plan prices" {
+	if title := storedTitle(t, server); title != "Plan prices" {
 		t.Errorf("issues.title = %q", title)
 	}
 	want := "Price: 7\nUnit: cents"
@@ -410,7 +410,7 @@ func TestEditIssueBodyWithARefusedReplacementChangesNoTitle(t *testing.T) {
 	if got != want {
 		t.Errorf("edit_issue_body = %q, want %q", got, want)
 	}
-	if title := storedTitle(t, server, 41); title != "Plan table" {
+	if title := storedTitle(t, server); title != "Plan table" {
 		t.Errorf("issues.title = %q", title)
 	}
 	if body := storedBody(t, server, 41); body != original {
@@ -437,7 +437,7 @@ func TestEditIssueBodyKeepsTheNewTitleAcrossLaterPolls(t *testing.T) {
 	before := fake.NotModifiedCount()
 	testkit.WaitFor(t, func() bool { return fake.NotModifiedCount() > before })
 
-	if title := storedTitle(t, server, 41); title != "Plan table v2" {
+	if title := storedTitle(t, server); title != "Plan table v2" {
 		t.Errorf("issues.title = %q", title)
 	}
 	if gotTitle, _ := fake.Issue(shop, 41); gotTitle != "Plan table v2" {
