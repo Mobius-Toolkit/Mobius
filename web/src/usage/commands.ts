@@ -1,9 +1,10 @@
-import { Effect, Schema } from "effect";
+import { DateTime, Effect, Schema } from "effect";
 import { Command } from "foldkit";
+import { FetchHttpClient, type HttpClientError } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
+import { Api } from "server/api";
 import { replaceUrl } from "@/lib/navigation";
-import { getUsage, getUsageQuality, getUsageSkills, getUsageTimes } from "@/api/api.gen";
 import { usageSearchToQuery } from "@/app/route";
-import { request as send } from "@/lib/effects";
 import { groupOptions, qualityGroups, skillGroups } from "@/lib/usage";
 import { Message } from "./message";
 import { groupFieldsOf, Range, Search } from "./model";
@@ -11,13 +12,13 @@ import { groupFieldsOf, Range, Search } from "./model";
 const copy = (values: readonly string[] | undefined) =>
   values === undefined ? undefined : [...values];
 
-const isoOf = (time: number) => new Date(time).toISOString();
+const timeOf = (time: number) => DateTime.makeUnsafe(time);
 
 function usageParams(search: Search, range: Range, timeZone: string) {
   const fields = groupFieldsOf(search, groupOptions);
   return {
-    from: isoOf(range.from),
-    to: isoOf(range.to),
+    from: timeOf(range.from),
+    to: timeOf(range.to),
     tz: timeZone,
     harness: copy(search.harness),
     model: copy(search.model),
@@ -28,6 +29,47 @@ function usageParams(search: Search, range: Range, timeZone: string) {
     group: fields.length > 0 ? fields : undefined,
   };
 }
+
+type UsageClient = HttpApiClient.ForApi<typeof Api>["usage"];
+type UsageError = Effect.Error<ReturnType<UsageClient["usage"]>>;
+
+const unreadable = "The server sent an answer that Mobius cannot read.";
+
+const httpFailure = (request: number, error: HttpClientError.HttpClientError) => {
+  const { reason } = error;
+  if (reason._tag !== "DecodeError" && reason._tag !== "StatusCodeError") {
+    return Message.LoadFailed({ request, error: "No network connection." });
+  }
+  switch (reason.response.status) {
+    case 200:
+      return Message.LoadFailed({ request, error: unreadable });
+    case 401:
+      return Message.LoadLoginRequired({ request });
+    default:
+      return Message.LoadFailed({
+        request,
+        error: `The server is not available (${reason.response.status}).`,
+      });
+  }
+};
+
+const load = <A, Loaded extends Message>(
+  request: number,
+  fetch: (client: UsageClient) => Effect.Effect<A, UsageError>,
+  loaded: (data: A) => Loaded,
+) =>
+  HttpApiClient.make(Api).pipe(
+    Effect.flatMap((client) => fetch(client.usage)),
+    Effect.map(loaded),
+    Effect.catchTags({
+      BadRequest: (error) => Effect.succeed(Message.LoadFailed({ request, error: error.error })),
+      DatabaseError: () =>
+        Effect.succeed(Message.LoadFailed({ request, error: "The server cannot read the usage." })),
+      HttpClientError: (error) => Effect.succeed(httpFailure(request, error)),
+      SchemaError: () => Effect.succeed(Message.LoadFailed({ request, error: unreadable })),
+    }),
+    Effect.provide(FetchHttpClient.layer),
+  );
 
 const args = {
   request: Schema.Number,
@@ -40,19 +82,10 @@ export const FetchUsage = Command.define("FetchUsage", {
   args,
   messages: [Message.LoadedUsage, Message.LoadLoginRequired, Message.LoadFailed],
   execute: ({ request, search, range, timeZone }) =>
-    send(() => getUsage(usageParams(search, range, timeZone))).pipe(
-      Effect.map((res) => {
-        if (res.status === 401) {
-          return Message.LoadLoginRequired({ request });
-        }
-        if (res.status !== 200) {
-          return Message.LoadFailed({ request, error: res.data.error });
-        }
-        return Message.LoadedUsage({ request, usage: res.data.data, range });
-      }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(Message.LoadFailed({ request, error: error.message })),
-      ),
+    load(
+      request,
+      (client) => client.usage({ query: usageParams(search, range, timeZone) }),
+      (res) => Message.LoadedUsage({ request, usage: res.data, range }),
     ),
 });
 
@@ -60,19 +93,10 @@ export const FetchTimes = Command.define("FetchTimes", {
   args,
   messages: [Message.LoadedTimes, Message.LoadLoginRequired, Message.LoadFailed],
   execute: ({ request, search, range, timeZone }) =>
-    send(() => getUsageTimes(usageParams(search, range, timeZone))).pipe(
-      Effect.map((res) => {
-        if (res.status === 401) {
-          return Message.LoadLoginRequired({ request });
-        }
-        if (res.status !== 200) {
-          return Message.LoadFailed({ request, error: res.data.error });
-        }
-        return Message.LoadedTimes({ request, times: res.data.data, range });
-      }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(Message.LoadFailed({ request, error: error.message })),
-      ),
+    load(
+      request,
+      (client) => client.times({ query: usageParams(search, range, timeZone) }),
+      (res) => Message.LoadedTimes({ request, times: res.data, range }),
     ),
 });
 
@@ -81,29 +105,21 @@ export const FetchSkills = Command.define("FetchSkills", {
   messages: [Message.LoadedSkills, Message.LoadLoginRequired, Message.LoadFailed],
   execute: ({ request, search, range }) => {
     const fields = groupFieldsOf(search, skillGroups);
-    return send(() =>
-      getUsageSkills({
-        from: isoOf(range.from),
-        to: isoOf(range.to),
-        harness: copy(search.harness),
-        role: copy(search.role),
-        repository: copy(search.repository),
-        source: copy(search.source),
-        group: fields.length > 0 ? fields : undefined,
-      }),
-    ).pipe(
-      Effect.map((res) => {
-        if (res.status === 401) {
-          return Message.LoadLoginRequired({ request });
-        }
-        if (res.status !== 200) {
-          return Message.LoadFailed({ request, error: res.data.error });
-        }
-        return Message.LoadedSkills({ request, skills: res.data.data });
-      }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(Message.LoadFailed({ request, error: error.message })),
-      ),
+    return load(
+      request,
+      (client) =>
+        client.skills({
+          query: {
+            from: timeOf(range.from),
+            to: timeOf(range.to),
+            harness: copy(search.harness),
+            role: copy(search.role),
+            repository: copy(search.repository),
+            source: copy(search.source),
+            group: fields.length > 0 ? fields : undefined,
+          },
+        }),
+      (res) => Message.LoadedSkills({ request, skills: res.data }),
     );
   },
 });
@@ -113,30 +129,22 @@ export const FetchQuality = Command.define("FetchQuality", {
   messages: [Message.LoadedQuality, Message.LoadLoginRequired, Message.LoadFailed],
   execute: ({ request, search, range, timeZone }) => {
     const fields = groupFieldsOf(search, qualityGroups);
-    return send(() =>
-      getUsageQuality({
-        from: isoOf(range.from),
-        to: isoOf(range.to),
-        tz: timeZone,
-        harness: copy(search.harness),
-        model: copy(search.model),
-        effort: copy(search.effort),
-        repository: copy(search.repository),
-        group: fields.length > 0 ? fields : undefined,
-      }),
-    ).pipe(
-      Effect.map((res) => {
-        if (res.status === 401) {
-          return Message.LoadLoginRequired({ request });
-        }
-        if (res.status !== 200) {
-          return Message.LoadFailed({ request, error: res.data.error });
-        }
-        return Message.LoadedQuality({ request, quality: res.data.data, range });
-      }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(Message.LoadFailed({ request, error: error.message })),
-      ),
+    return load(
+      request,
+      (client) =>
+        client.quality({
+          query: {
+            from: timeOf(range.from),
+            to: timeOf(range.to),
+            tz: timeZone,
+            harness: copy(search.harness),
+            model: copy(search.model),
+            effort: copy(search.effort),
+            repository: copy(search.repository),
+            group: fields.length > 0 ? fields : undefined,
+          },
+        }),
+      (res) => Message.LoadedQuality({ request, quality: res.data, range }),
     );
   },
 });

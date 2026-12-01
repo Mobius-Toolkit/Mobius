@@ -66,7 +66,7 @@ func routesWithoutRecord(routes []*api.RouteInfo, exempt []string) []string {
 }
 
 func TestEachRouteThatChangesStateGivesARecordOrIsExempt(t *testing.T) {
-	routes := Routes(http.NewServeMux(), nil, nil, nil, nil, nil).GetRegistry().GetRoutes()
+	routes := Routes(http.NewServeMux(), nil, nil, nil, nil, nil, "").GetRegistry().GetRoutes()
 
 	if missing := routesWithoutRecord(routes, recordExempt); len(missing) != 0 {
 		t.Errorf("routes that change state and give no Record: %q", missing)

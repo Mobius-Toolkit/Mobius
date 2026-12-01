@@ -20,7 +20,8 @@ const maxMessageBody = 4*5*1024*1024 + 1024*1024
 
 // Routes registers the API routes below /api/ on mux.
 // Each route but POST /api/login and GET /api/mcp-oauth/client needs the cookie of a device login.
-func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github.GitHub, e *engine.Engine, recordings *voice.Recordings) *stdlib.Router {
+// The routes below /api/usage are routes of the Bun server program on the Unix socket bunSocket.
+func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github.GitHub, e *engine.Engine, recordings *voice.Recordings, bunSocket string) *stdlib.Router {
 	h := &handlers{queries: queries, auth: a, github: gh, engine: e, recordings: recordings}
 	routes := http.NewServeMux()
 	r := stdlib.NewRouter(routes)
@@ -119,10 +120,6 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	ownerAction(e, r.Put, "/api/checkup/tools/auto-upgrade", h.SetToolAutoUpgrade, append(loggedIn("checkup"), api.WithErrorResponses(http.StatusConflict))...)
 	ownerAction(e, r.Put, "/api/checkup/issue-repository", h.SetIssueRepository, append(loggedIn("checkup"), api.WithErrorResponses(http.StatusConflict, http.StatusUnprocessableEntity))...)
 	ownerActionNoBody(e, r.Post, "/api/checkup/fix", h.FixLabels, loggedIn("checkup")...)
-	r.Get("/api/usage", h.GetUsage, append(loggedIn("usage"), api.WithErrorResponses(http.StatusBadRequest))...)
-	r.Get("/api/usage/times", h.GetUsageTimes, append(loggedIn("usage"), api.WithErrorResponses(http.StatusBadRequest))...)
-	r.Get("/api/usage/skills", h.GetUsageSkills, append(loggedIn("usage"), api.WithErrorResponses(http.StatusBadRequest))...)
-	r.Get("/api/usage/quality", h.GetUsageQuality, append(loggedIn("usage"), api.WithErrorResponses(http.StatusBadRequest))...)
 	r.Post("/api/voice/transcriptions", h.Transcribe, append(loggedIn("voice"), api.WithRequestContentTypes("audio/wav"))...)
 	r.Get("/api/voice/language", h.GetVoiceLanguage, loggedIn("voice")...)
 	r.Put("/api/voice/language", h.SetVoiceLanguage, append(loggedIn("voice"), api.WithErrorResponses(http.StatusUnprocessableEntity))...)
@@ -134,6 +131,9 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	r.Get("/api/mcp-oauth/client", h.McpOAuthClient, api.WithTags("mcp-servers"), api.WithErrorResponses(http.StatusNotFound))
 	r.Get("/api/github/manifest-callback", h.ManifestCallback, redirect("github")...)
 	r.Get("/api/github/user-callback", h.UserCallback, redirect("github")...)
+	usage := h.guard(bunProxy(bunSocket))
+	mux.Handle("/api/usage", usage)
+	mux.Handle("/api/usage/", usage)
 	mux.Handle("/api/", h.guard(limitBodies(routes)))
 	return r
 }

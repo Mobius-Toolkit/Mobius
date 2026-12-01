@@ -58,6 +58,25 @@ The web client is one Foldkit application (`Runtime.makeApplication` in `web/src
 - To listen to `/api/events`, the application uses `liveEvents` and `liveListener` of `web/src/live/events.ts` with a Schema for the data of each event. Submodels do not open an `EventSource`. The only exception is the stream of the lines of one agent (`web/src/transcript/stream.ts`), because `/api/events` does not carry the lines.
 - Write each Foldkit screen with the rules of the Brief of the move: real Schemas from `web/src/api/schemas.gen.ts`, no type cast, no `unknown` and no `any`, `Effect.tryPromise` with a `Schema.TaggedError` for each Promise that can fail (`web/src/lib/effects.ts`).
 
+## Server parts
+
+The server moves from Go to Bun with Effect, part by part. Two processes run: the Go program `mobius` is the host, and the Bun program `mobius-bun` serves the moved routes. Go starts the Bun program on the Unix socket `<data_dir>/bun.sock`, and it sends the requests of the moved routes to that socket after the device login check.
+
+| Part | Where | Process |
+|---|---|---|
+| Usage routes (`/api/usage`, `/api/usage/times`, `/api/usage/skills`, `/api/usage/quality`) | `server/src/Usage.ts`, `server/src/api/Usage.ts` | Bun |
+| HTTP host, device login check, proxy to Bun | `internal/api`, `internal/auth`, `cmd/mobius` | Go |
+| Each other API route | `internal/api` | Go |
+| Engine (poll, tasks, agents, roles, chat, Inbox) | `internal/engine` | Go |
+| GitHub client, runner, MCP server, voice | `internal/github`, `internal/runner`, `internal/mcp`, `internal/voice` | Go |
+| Store, migrations, config, setup | `internal/store`, `internal/config`, `internal/setup` | Go |
+
+- A task issue of another Workstream names the owner process of the code that it changes.
+- A part moves in one pull request that adds the Bun code and removes the Go code. No rule exists in two copies. A client or a pure helper is no rule.
+- A part moves with its tests. The tests move to TypeScript, and the fake area that they need moves to the TypeScript test kit (`server/test/`) in the same pull request. The Go tests keep the Go fakes for the parts that stay in Go.
+- Each moved route has an Effect `HttpApi` definition in `server/src/api/` that the server and the web client share. The definition imports no server code, because `web` imports it (`server/api`, `server/api/usage`). The web client calls the route with `HttpApiClient`.
+- Only Go runs the migrations until the host swap. The Bun program opens `mobius.db` and does not take `mobius.lock`.
+
 ## Effect rules of the server
 
 These rules come from the agent guide of the pinned `effect` version (`node_modules/effect/AGENTS.md`) and its examples in `node_modules/effect/ai-docs/src/`. They apply to each file of `server/`. The Reviewer checks each rule.
@@ -78,7 +97,7 @@ These rules come from the agent guide of the pinned `effect` version (`node_modu
 14. Log with `Effect.logInfo`, `Effect.logWarning` and `Effect.logError`, with annotations. Do not use `console`.
 15. Use the `Predicate` module for a type guard. Do not write your own guard.
 16. Write each test with `@effect/vitest`: `it.effect` for a test of an Effect, `it.layer` for a Layer that many tests share, and `TestClock` for each wait, with no real sleep. vitest runs the tests on the Bun runtime (`bunx --bun vitest run`). Do not use `bun test`.
-17. Fix each finding of the Effect diagnostics (`effect-language-service diagnostics` or `effect-tsgo diagnostics`) in the code. Do not disable a diagnostic, and do not lower its severity. The only exception: the tsconfig of `server` sets `unstableApiUsage` to off, because rules 10, 12 and 13 require the modules `effect/process`, `effect/sql` and `effect/http` (Decision 19).
+17. Fix each finding of the Effect diagnostics (`effect-language-service diagnostics` or `effect-tsgo diagnostics`) in the code. Do not disable a diagnostic, and do not lower its severity. The only exception: the tsconfig of `server` and the `tsconfig.app.json` of `web` set `unstableApiUsage` to off, because rules 10, 12 and 13 require the modules `effect/process`, `effect/sql` and `effect/http`, and `web` calls the moved routes with `HttpApiClient` of `effect/http-api` (Decision 19).
 
 ## Migrations
 
@@ -123,7 +142,7 @@ These rules come from the agent guide of the pinned `effect` version (`node_modu
 - Wait for a condition with `testkit.WaitFor`. Do not sleep for a fixed time. Before a test changes an issue, wait for the first poll of its repository (`WaitForFirstPoll`).
 - A test server runs only fake agents: it takes no directory with a Harness command from the PATH of the test. To check that something does not happen, wait for more polls (`waitForPolls` in `internal/engine`).
 - Reach the start state and each change that the Done list names through the engine and the fake GitHub. Do not set them with SQL, because a test that sets the result with SQL passes also when the engine path is wrong. When a test must insert a row with SQL, give the row each field and each fake GitHub item of the cause of its state, and give a `lead_events` row the kind and the payload that the engine writes. For a held Lead event, let the fake agent call `hold_event` (the script entry `holdEvent` in `internal/engine/lead_chat_test.go`).
-- The Playwright tests in `web/e2e` test the UI. The command `bun run e2e` builds the UI, and Playwright starts `TestServer` of `web/e2e` with a fake GitHub, on a free port or on the port in `MOBIUS_E2E_PORT`. The tests write a desktop and a phone screenshot of each screen to `web/screenshots`.
+- The Playwright tests in `web/e2e` test the UI. The command `bun run e2e` builds the UI and `bin/mobius-bun`, and it sets `MOBIUS_BUN` to that file. `TestServer` starts the Bun program with `testserver.StartBun`. Playwright starts `TestServer` of `web/e2e` with a fake GitHub, on a free port or on the port in `MOBIUS_E2E_PORT`. The tests write a desktop and a phone screenshot of each screen to `web/screenshots`.
 - With no `MOBIUS_E2E_GROUP`, `bun run e2e` starts four servers. With `MOBIUS_E2E_GROUP` set to `screenshots`, `a`, `b` or `c`, it runs only the projects of that group and starts only the server of that group. The project `screenshots` uses the server that has no GitHub Apps, because that test creates the Apps in the UI. Each group `a`, `b` and `c` has its own server. It runs with `MOBIUS_E2E_APPS=1`, so it has both Apps from its start, on a free port or on the port in `MOBIUS_E2E_PORT_A`, `MOBIUS_E2E_PORT_B` or `MOBIUS_E2E_PORT_C`. Playwright waits for `GET /e2e/ready` of each of these servers, which answers 200 only after the full fixture exists. Two groups do not share a server, because a spec changes the global state of its server (the Start switch, the role limits, the Lead sessions that wait).
 - The projects form four groups: `screenshots`, `a`, `b` and `c`. `web/playwright.config.ts` gives the group of each spec. Each group runs alone: `MOBIUS_E2E_GROUP=<group> bun run e2e`. A link between two groups is not allowed, and the group of a spec gives its server.
 - Put a new spec in one group. It must not need data that another group or the test `screenshots` changes. A link (`dependencies`) between two projects of one group has a comment with its data order.

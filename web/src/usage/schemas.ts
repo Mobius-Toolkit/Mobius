@@ -1,17 +1,20 @@
 import {
-  GetUsageQualityResponse,
-  GetUsageResponse,
-  GetUsageSkillsResponse,
-  GetUsageTimesResponse,
-} from "@/api/schemas.gen";
+  Quality as QualitySchema,
+  QualityValues as QualityValuesSchema,
+  SkillUsage as SkillUsageSchema,
+  TimeStat as TimeStatSchema,
+  Usage as UsageSchema,
+  UsageTimes as UsageTimesSchema,
+  UsageValues as UsageValuesSchema,
+} from "server/api/usage";
 
-export const Usage = GetUsageResponse.fields.data;
-export const UsageTimes = GetUsageTimesResponse.fields.data;
-export const SkillUsage = GetUsageSkillsResponse.fields.data;
-export const Quality = GetUsageQualityResponse.fields.data;
-export const UsageValues = Usage.fields.totals;
-export const QualityValues = Quality.fields.totals;
-export const TimeStat = UsageTimes.fields.totals.value;
+export const Usage = UsageSchema;
+export const UsageTimes = UsageTimesSchema;
+export const SkillUsage = SkillUsageSchema;
+export const Quality = QualitySchema;
+export const UsageValues = UsageValuesSchema;
+export const QualityValues = QualityValuesSchema;
+export const TimeStat = TimeStatSchema;
 export const SkillUsageRow = SkillUsage.fields.rows.value;
 
 export type Usage = typeof Usage.Type;

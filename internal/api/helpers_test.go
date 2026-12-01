@@ -53,6 +53,12 @@ func newMuxWith(t *testing.T, recordings *voice.Recordings) (*http.ServeMux, *sq
 // newMuxConfig gives newMuxWith with the config.
 func newMuxConfig(t *testing.T, recordings *voice.Recordings, cfg *config.Config) (*http.ServeMux, *sql.DB, *auth.Auth) {
 	t.Helper()
+	return newMuxBun(t, recordings, cfg, "")
+}
+
+// newMuxBun gives newMuxConfig with the Bun server program on the Unix socket bunSocket.
+func newMuxBun(t *testing.T, recordings *voice.Recordings, cfg *config.Config, bunSocket string) (*http.ServeMux, *sql.DB, *auth.Auth) {
+	t.Helper()
 	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "mobius.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +70,7 @@ func newMuxConfig(t *testing.T, recordings *voice.Recordings, cfg *config.Config
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	Routes(mux, queries, a, nil, engine.New(db, nil, cfg, engine.Agents{}), recordings)
+	Routes(mux, queries, a, nil, engine.New(db, nil, cfg, engine.Agents{}), recordings, bunSocket)
 	return mux, db, a
 }
 
