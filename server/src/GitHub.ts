@@ -129,14 +129,20 @@ export class GitHub extends Context.Service<
 
       const send = Effect.fn("GitHub.send")(
         function* (url: string, init: RequestInit) {
-          return yield* attempt(async (): Promise<Reply> => {
-            const answer = await fetch(url, init);
-            return {
-              status: answer.status,
-              statusText: answer.statusText,
-              headers: answer.headers,
-              body: await answer.arrayBuffer(),
-            };
+          return yield* Effect.tryPromise({
+            try: async (signal): Promise<Reply> => {
+              const answer = await fetch(url, {
+                ...init,
+                signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal,
+              });
+              return {
+                status: answer.status,
+                statusText: answer.statusText,
+                headers: answer.headers,
+                body: await answer.arrayBuffer(),
+              };
+            },
+            catch: (cause) => new GitHubError({ cause }),
           });
         },
         Effect.timeoutOrElse({
@@ -357,17 +363,13 @@ export class GitHub extends Context.Service<
       });
 
       const repositories = Effect.fn("GitHub.repositories")(function* () {
-        return yield* refreshLock.withPermits(1)(
-          Effect.gen(function* () {
-            const now = yield* Clock.currentTimeMillis;
-            const { readAt } = yield* Ref.get(state);
-            if (Option.isNone(readAt) || now - readAt.value >= Duration.toMillis(pollInterval)) {
-              yield* refresh();
-            }
-            return (yield* Ref.get(state)).repositories;
-          }),
-        );
-      });
+        const now = yield* Clock.currentTimeMillis;
+        const { readAt } = yield* Ref.get(state);
+        if (Option.isNone(readAt) || now - readAt.value >= Duration.toMillis(pollInterval)) {
+          yield* refresh();
+        }
+        return (yield* Ref.get(state)).repositories;
+      }, refreshLock.withPermits(1));
 
       const repository = Effect.fn("GitHub.repository")(function* (fullName: string) {
         const found = (yield* repositories()).find((candidate) => candidate.fullName === fullName);
