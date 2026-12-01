@@ -194,7 +194,7 @@ type Engine struct {
 	memoryMu sync.Mutex
 	// gitMu makes the git commands of the bare clones run one after the other. Two git commands that write the refs of
 	// a clone at the same time can fail on a ref lock.
-	gitMu sync.Mutex
+	gitMu ctxMutex
 	// stopNoticeMu makes the delivery of the stop notices run one after the other.
 	stopNoticeMu sync.Mutex
 	// checks holds one value for each local check that runs, at most max_checks.
@@ -559,5 +559,40 @@ func (s *signal) notify() {
 	if s.ch != nil {
 		close(s.ch)
 		s.ch = nil
+	}
+}
+
+// ctxMutex is a mutual exclusion lock whose wait stops when a context ends.
+type ctxMutex struct {
+	once sync.Once
+	ch   chan struct{}
+}
+
+func (m *ctxMutex) slot() chan struct{} {
+	m.once.Do(func() { m.ch = make(chan struct{}, 1) })
+	return m.ch
+}
+
+func (m *ctxMutex) Lock() {
+	m.slot() <- struct{}{}
+}
+
+func (m *ctxMutex) LockContext(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case m.slot() <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (m *ctxMutex) Unlock() {
+	select {
+	case <-m.slot():
+	default:
+		panic("sync: unlock of unlocked mutex")
 	}
 }

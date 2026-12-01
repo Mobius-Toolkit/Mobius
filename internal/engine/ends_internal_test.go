@@ -101,7 +101,7 @@ func TestAReplyOfAnUntrustedAuthorDoesNotCount(t *testing.T) {
 
 func TestTheReportIsTheTextAfterTheLastToolCall(t *testing.T) {
 	t.Parallel()
-	a := &Agent{}
+	a := &Agent{acpPrompted: true}
 	for _, update := range [][2]string{
 		{"agent_message_chunk", "I read the code."},
 		{"tool_call", ""},

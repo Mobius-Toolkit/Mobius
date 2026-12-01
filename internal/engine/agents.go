@@ -111,6 +111,8 @@ type Agent struct {
 
 	mu       sync.Mutex
 	prompted bool
+	// acpPrompted tells that the ACP session got at least one prompt, across continued rounds too.
+	acpPrompted bool
 	// turn tells that a turn runs: Prompt sent its text and the agent did not end the turn.
 	turn bool
 	// activity is the time of the last activity of the agent, or of the last prompt.
@@ -579,6 +581,9 @@ func (a *Agent) closeHarness() {
 // continueSession takes the Harness process and the MCP key of a kept session, so that the tools and the
 // session/update notifications act for the row of a.
 func (a *Agent) continueSession(ctx context.Context, k *keptSession) error {
+	a.mu.Lock()
+	a.acpPrompted = k.acpPrompted
+	a.mu.Unlock()
 	a.session = k.session
 	a.key = k.key
 	a.binding = k.binding
@@ -667,6 +672,7 @@ func (a *Agent) Prompt(ctx context.Context, text string, images []Image) error {
 		}
 		err = a.engine.addRow(ctx, a.id, "prompt", row, !a.prompted)
 		a.prompted = true
+		a.acpPrompted = true
 		a.chunk = nil
 		a.message = 0
 		a.reply.Reset()
@@ -1152,6 +1158,9 @@ func storedUpdate(params json.RawMessage, notification map[string]any, kind stri
 // A tool call starts a new reply text and a new chat message. The first thought or tool call of a turn delivers the
 // message of the Owner, and an agent message chunk does not. The caller holds a.mu.
 func (a *Agent) addReply(ctx context.Context, kind, content string) error {
+	if !a.acpPrompted {
+		return nil
+	}
 	switch kind {
 	case "tool_call":
 		a.message = 0

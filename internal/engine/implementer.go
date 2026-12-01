@@ -1079,6 +1079,9 @@ func (e *Engine) implementer(ctx context.Context, j *job) error {
 			if err := a.continueSession(ctx, kept); err != nil {
 				return a.Fail(context.WithoutCancel(ctx), err)
 			}
+			if afterContinue != nil {
+				afterContinue(a)
+			}
 			j.reused = true
 			j.first = shortPrompt(*j, kept)
 			if j.report != "" {
@@ -1195,6 +1198,7 @@ func (e *Engine) keepImplementer(ctx context.Context, a *Agent, task store.Task,
 	k := &keptSession{row: a.id, binding: a.binding, level: a.level, keptAt: e.timeNow(), brief: j.brief, project: j.project, issue: j.issueBody, comments: j.comments}
 	err := a.end(ctx, string(done), func() {
 		a.mu.Lock()
+		k.acpPrompted = a.acpPrompted
 		k.costTotal, k.costBase = a.costTotal, a.costBase
 		k.dshRecords = a.dshRecords
 		k.antigravityIdx = a.antigravityIdx

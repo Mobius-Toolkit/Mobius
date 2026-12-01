@@ -257,14 +257,30 @@ type chat struct {
 	closing bool
 	// backgroundTurn tells that the wait turn of waitChatBackground runs.
 	backgroundTurn bool
-	writing        bool
+	// prompted tells that the first turn of the session started a prompt.
+	prompted bool
+	writing  bool
 }
+
+var (
+	// firstPromptTimeout bounds the preparation between session start and the first prompt of a chat session.
+	firstPromptTimeout = 2 * time.Minute
+	beforeFirstPrompt  func(context.Context) error
+)
+
+type chatStepError struct {
+	step string
+	err  error
+}
+
+func (e *chatStepError) Error() string { return e.err.Error() }
+func (e *chatStepError) Unwrap() error { return e.err }
 
 // state gives the state of the chat. The caller holds e.chatsMu.
 func (c *chat) state() ChatState {
-	waitingMessage := c.stopWait != nil && c.first.message != nil
+	waitingFirst := !c.prompted && c.writing && (c.stopWait == nil || c.first.message != nil)
 	queuedOwner := slices.ContainsFunc(c.queue, isOwnerMessage)
-	return ChatState{Key: c.key, Writing: c.writing, Stoppable: waitingMessage || c.stoppable || queuedOwner}
+	return ChatState{Key: c.key, Writing: c.writing, Stoppable: waitingFirst || c.stoppable || queuedOwner}
 }
 
 func (c *chat) notify() {
@@ -788,7 +804,8 @@ func (e *Engine) forgetChatMessage(key ChatKey, id int64) {
 
 // StopChat stops the turn of the chat that answers a message of the Owner. A turn for an event goes on, and a stop
 // drops each queued message of the Owner. A chat whose session waits for its slot drops its first message, and it
-// ends when no later item waits.
+// ends when no later item waits. A chat whose session has not started its first prompt yet ends, stops any waiting
+// messages of the Owner and leaves any event for a later session.
 func (e *Engine) StopChat(ctx context.Context, key ChatKey) error {
 	e.chatsMu.Lock()
 	c, ok := e.chats[key]
@@ -798,7 +815,7 @@ func (e *Engine) StopChat(ctx context.Context, key ChatKey) error {
 	}
 	var err error
 	switch {
-	case c.stopWait != nil && c.first.event != nil, c.stopWait == nil && !c.stoppable:
+	case c.stopWait != nil && c.first.event != nil:
 		err = e.dropQueuedOwnerMessages(ctx, c)
 	case c.stopWait != nil && len(c.queue) > 0:
 		dropped := c.first
@@ -808,6 +825,17 @@ func (e *Engine) StopChat(ctx context.Context, key ChatKey) error {
 		delete(e.chats, key)
 		c.stopWait()
 		err = e.stopMessage(ctx, c.first.message)
+	case !c.prompted:
+		delete(e.chats, key)
+		c.halt()
+		var errs []error
+		if c.first.message != nil {
+			errs = append(errs, e.stopMessage(ctx, c.first.message))
+		}
+		errs = append(errs, e.dropQueuedOwnerMessages(ctx, c))
+		err = errors.Join(errs...)
+	case !c.stoppable:
+		err = e.dropQueuedOwnerMessages(ctx, c)
 	default:
 		err = c.agent.stop(ctx)
 	}
@@ -1042,6 +1070,7 @@ func (e *Engine) runChat(c *chat) {
 		c.stopWait = nil
 		c.agent = a
 		first := c.first
+		started := c.state()
 		e.chatsMu.Unlock()
 		stopped := wait.Err() != nil
 		stopWait()
@@ -1074,6 +1103,7 @@ func (e *Engine) runChat(c *chat) {
 			e.failChat(c, err.Error(), false)
 			return
 		}
+		e.publish(Change{Chat: &started})
 		err = e.chat(c, a, first)
 		if err == nil || c.ctx.Err() != nil {
 			reason := "idle"
@@ -1095,6 +1125,10 @@ func (e *Engine) runChat(c *chat) {
 			}
 			return
 		}
+		var stepErr *chatStepError
+		if errors.As(err, &stepErr) {
+			log.Printf("prepare the first prompt of the chat %v in session %d at step %s: %v", c.key, a.ID(), stepErr.step, stepErr.err)
+		}
 		var failure error
 		if errors.Is(err, errHung) {
 			failure = errors.Join(err, a.endHung(background))
@@ -1114,6 +1148,7 @@ func (e *Engine) runChat(c *chat) {
 		c.current = nil
 		if current != nil {
 			c.first = *current
+			c.prompted = false
 			if crashes <= maxCrashes {
 				c.wait, c.stopWait = context.WithCancel(c.ctx)
 			}
@@ -1137,7 +1172,7 @@ func (e *Engine) moveChat(c *chat) bool {
 	e.chatsMu.Lock()
 	defer e.chatsMu.Unlock()
 	current := c.current
-	c.current, c.held, c.closing = nil, false, false
+	c.current, c.held, c.closing, c.prompted = nil, false, false, false
 	switch {
 	case current != nil:
 		c.first = *current
@@ -1309,19 +1344,29 @@ func (e *Engine) leadFailed(ctx context.Context, failed item) error {
 // lead_idle_timeout or the drain asks it to close, the Lead saves its memory and the session ends.
 func (e *Engine) chat(c *chat, a *Agent, first item) error {
 	ctx := c.ctx
-	quiet, err := e.quietEvents(ctx, c.key)
+	prepCtx, stopPrep := context.WithTimeout(ctx, firstPromptTimeout)
+	defer stopPrep()
+	quiet, err := e.quietEvents(prepCtx, c.key)
 	if err != nil {
-		return err
+		return &chatStepError{step: "quiet events", err: err}
 	}
-	first, closed, err := e.firstItem(c, first)
-	if err != nil || closed {
-		return err
-	}
-	prompt, images, err := e.firstPrompt(ctx, c.key, a.binding.Harness, first, quiet)
+	first, closed, err := e.firstItem(prepCtx, c, first)
 	if err != nil {
-		return err
+		return &chatStepError{step: "first item", err: err}
 	}
-	if err := e.itemTurn(c, a, first, prompt, images, quiet); err != nil {
+	if closed {
+		return nil
+	}
+	if beforeFirstPrompt != nil {
+		if err := beforeFirstPrompt(prepCtx); err != nil {
+			return &chatStepError{step: "first prompt", err: err}
+		}
+	}
+	prompt, images, step, err := e.firstPrompt(prepCtx, c.key, a.binding.Harness, first, quiet)
+	if err != nil {
+		return &chatStepError{step: step, err: err}
+	}
+	if err := e.itemTurn(prepCtx, stopPrep, c, a, first, prompt, images, quiet); err != nil {
 		return err
 	}
 	var backgroundStart time.Time
@@ -1356,7 +1401,7 @@ func (e *Engine) chat(c *chat, a *Agent, first item) error {
 				return err
 			}
 			prompt = quietEventsText(quiet) + e.leadTurnLines(ctx, c.key, next) + prompt
-			if err := e.itemTurn(c, a, next, prompt, images, quiet); err != nil {
+			if err := e.itemTurn(ctx, nil, c, a, next, prompt, images, quiet); err != nil {
 				return err
 			}
 			continue
@@ -1479,9 +1524,9 @@ func (e *Engine) deliverStaleReminder(ctx context.Context, event *store.LeadEven
 
 // firstItem gives the first item of a new session that needs a turn, and delivers each stale reminder before it.
 // With no such item, the chat ends like an idle chat, and firstItem gives true.
-func (e *Engine) firstItem(c *chat, first item) (item, bool, error) {
+func (e *Engine) firstItem(ctx context.Context, c *chat, first item) (item, bool, error) {
 	for {
-		stale, err := e.deliverStaleReminder(c.ctx, first.event)
+		stale, err := e.deliverStaleReminder(ctx, first.event)
 		if err != nil || !stale {
 			return first, false, err
 		}
@@ -1530,15 +1575,24 @@ func quietEventsText(events []store.LeadEvent) string {
 // cannot see it. The Lead uses tell_owner to write to the Owner. The Coordinator uses it only in a turn for a Changelog
 // message. After a tell_owner call, the reply text of a turn for a message goes only to the Transcript. quiet holds the
 // quiet events of the prompt.
-func (e *Engine) itemTurn(c *chat, a *Agent, current item, prompt string, images []Image, quiet []store.LeadEvent) error {
+func (e *Engine) itemTurn(ctx context.Context, stopPrep context.CancelFunc, c *chat, a *Agent, current item, prompt string, images []Image, quiet []store.LeadEvent) error {
 	if current.message != nil {
-		cancelled, err := e.messageCancelled(c.ctx, current.message.ID)
+		cancelled, err := e.messageCancelled(ctx, current.message.ID)
 		if err != nil {
+			if stopPrep != nil {
+				return &chatStepError{step: "first item", err: err}
+			}
 			return err
 		}
 		if cancelled {
+			if stopPrep != nil {
+				stopPrep()
+			}
 			return nil
 		}
+	}
+	if stopPrep != nil {
+		stopPrep()
 	}
 	e.chatsMu.Lock()
 	c.current = &current
@@ -1619,6 +1673,11 @@ func (e *Engine) deliverMessage(ctx context.Context, id int64) error {
 // turn sends prompt and images to the agent and holds until the turn ends. A stop cancels a stoppable turn.
 func (e *Engine) turn(c *chat, a *Agent, prompt string, images []Image, stoppable bool) error {
 	e.chatsMu.Lock()
+	if c.ctx.Err() != nil {
+		e.chatsMu.Unlock()
+		return c.ctx.Err()
+	}
+	c.prompted = true
 	c.stoppable = stoppable
 	started := c.state()
 	e.chatsMu.Unlock()
@@ -2036,8 +2095,8 @@ func (e *Engine) changelogTurn(c caller) bool {
 
 // firstPrompt gives the first prompt of a session with the item first: the Role prompt, the context and the chat
 // history before the item. quiet holds the quiet events, which the prompt shows once in their own section. It also
-// gives the images of the item.
-func (e *Engine) firstPrompt(ctx context.Context, key ChatKey, harness config.Harness, first item, quiet []store.LeadEvent) (string, []Image, error) {
+// gives the images of the item, and names the failed step when an error occurs.
+func (e *Engine) firstPrompt(ctx context.Context, key ChatKey, harness config.Harness, first item, quiet []store.LeadEvent) (string, []Image, string, error) {
 	var images []Image
 	browser := ""
 	if harness == config.ClaudeCode {
@@ -2046,49 +2105,49 @@ func (e *Engine) firstPrompt(ctx context.Context, key ChatKey, harness config.Ha
 	if first.message != nil {
 		var err error
 		if images, err = e.messageImages(first.message.ID); err != nil {
-			return "", nil, err
+			return "", nil, "first prompt", err
 		}
 	}
 	if key.Workstream == 0 {
 		history, err := e.history(ctx, key, first.message.ID, nil)
 		if err != nil {
-			return "", nil, err
+			return "", nil, "chat history", err
 		}
 		workstreams, err := e.openWorkstreams(ctx, e.organizationRepositories(key.Organization))
 		if err != nil {
-			return "", nil, err
+			return "", nil, "open workstreams", err
 		}
 		memory, err := readMemory(coordinatorDir(e.config.DataDir, key.Organization))
 		if err != nil {
-			return "", nil, err
+			return "", nil, "coordinator memory", err
 		}
 		requests, err := e.openRequests(ctx, key)
 		if err != nil {
-			return "", nil, err
+			return "", nil, "open requests", err
 		}
 		text, err := promptText(*first.message)
 		if err != nil {
-			return "", nil, err
+			return "", nil, "first prompt", err
 		}
-		return fmt.Sprintf("%s\n%s%s%s\n# MEMORY.md\n\n%s\n\n%s%s# %s message\n\n%s", coordinatorPrompt, browser, serverSection(), workstreams, memory, requests, history, first.message.Author, text), images, nil
+		return fmt.Sprintf("%s\n%s%s%s\n# MEMORY.md\n\n%s\n\n%s%s# %s message\n\n%s", coordinatorPrompt, browser, serverSection(), workstreams, memory, requests, history, first.message.Author, text), images, "", nil
 	}
 	repository, err := e.repository(key.Repository)
 	if err != nil {
-		return "", nil, err
+		return "", nil, "repository", err
 	}
 	lead, maintenance, skills, err := e.leadContext(ctx, repository, key.Workstream)
 	if err != nil {
-		return "", nil, err
+		return "", nil, "lead context", err
 	}
 	sections, fetched, err := e.repositorySections(ctx, repository, "lead")
 	if err != nil {
-		return "", nil, err
+		return "", nil, "repository sections", err
 	}
 	before, heading, text := int64(math.MaxInt64), "Event", ""
 	if first.message != nil {
 		before, heading = first.message.ID, first.message.Author+" message"
 		if text, err = promptText(*first.message); err != nil {
-			return "", nil, err
+			return "", nil, "first prompt", err
 		}
 	} else {
 		text = first.event.Payload
@@ -2098,7 +2157,7 @@ func (e *Engine) firstPrompt(ctx context.Context, key ChatKey, harness config.Ha
 	}
 	requests, err := e.openRequests(ctx, key)
 	if err != nil {
-		return "", nil, err
+		return "", nil, "open requests", err
 	}
 	skip := make(map[int64]bool, len(quiet))
 	for _, event := range quiet {
@@ -2108,7 +2167,7 @@ func (e *Engine) firstPrompt(ctx context.Context, key ChatKey, harness config.Ha
 	}
 	history, err := e.history(ctx, key, before, skip)
 	if err != nil {
-		return "", nil, err
+		return "", nil, "chat history", err
 	}
 	rules := browser
 	if skills {
@@ -2120,16 +2179,22 @@ func (e *Engine) firstPrompt(ctx context.Context, key ChatKey, harness config.Ha
 	var fetchLine string
 	if fetched && (first.event != nil || (first.message != nil && first.message.Author == ownerAuthor)) {
 		fetchLine = e.leadFetchLine(ctx, repository)
+		if ctx.Err() != nil {
+			return "", nil, "lead fetch", ctx.Err()
+		}
 		if fetchLine != "" {
 			fetchLine += "\n\n"
 		}
 	}
-	return fmt.Sprintf("%s\n%s%s%s%s%s%s%s# %s\n\n%s", leadPrompt, rules, sections, lead, requests, history, quietEventsText(quiet), fetchLine, heading, text), images, nil
+	return fmt.Sprintf("%s\n%s%s%s%s%s%s%s# %s\n\n%s", leadPrompt, rules, sections, lead, requests, history, quietEventsText(quiet), fetchLine, heading, text), images, "", nil
 }
 
 // leadFetchLine gives the prompt line that names the commit of origin/defaultBranch of repository.
 func (e *Engine) leadFetchLine(ctx context.Context, repository github.Repository) string {
-	e.gitMu.Lock()
+	if err := e.gitMu.LockContext(ctx); err != nil {
+		log.Printf("rev-parse of %s for the Lead failed: %v", repository.FullName, err)
+		return ""
+	}
 	defer e.gitMu.Unlock()
 	commit, err := runner.BareRevParse(ctx, e.config.DataDir, repository.FullName, "origin/"+repository.DefaultBranch)
 	if err != nil {

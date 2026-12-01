@@ -18,6 +18,8 @@ const keepTime = 60 * time.Minute
 // to stop the task in the window between the end of the round and the keep.
 var beforeKeep = func(int64, *runner.Session) {}
 
+var afterContinue func(*Agent)
+
 // keptSession is the open Harness process of an Implementer round that a later round of the same task continues. The
 // row of the earlier round is ended, so a kept session holds no Worker slot.
 type keptSession struct {
@@ -30,9 +32,10 @@ type keptSession struct {
 	// level is the level of binding: LevelTask, LevelWorkstream or LevelRole.
 	level string
 	// keptAt is the time of the keep, from e.timeNow.
-	keptAt    time.Time
-	costTotal float64
-	costBase  float64
+	keptAt      time.Time
+	acpPrompted bool
+	costTotal   float64
+	costBase    float64
 	// dshRecords is the number of assistant/message records of the dsh session log that the earlier rows counted. The
 	// log belongs to the ACP session, so a continued row reads only the later records.
 	dshRecords int
