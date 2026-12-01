@@ -69,6 +69,7 @@ var (
 	FirstPromptTimeout       = &firstPromptTimeout
 	BeforeFirstPrompt        = &beforeFirstPrompt
 	AfterContinue            = &afterContinue
+	OnWaitQuiet              = &onWaitQuiet
 	Cores                    = cores
 	FailedRetry              = failedRetry
 )

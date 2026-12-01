@@ -25,6 +25,9 @@ var backgroundCheckInterval = 5 * time.Minute
 // backgroundTimeout is the total time after which waitBackground stops to wait for the background tasks.
 var backgroundTimeout = time.Hour
 
+// onWaitQuiet runs when waitQuiet waits for an autonomous turn, for the tests.
+var onWaitQuiet func(*Agent)
+
 // backgroundPrompt is the prompt of waitBackground.
 const backgroundPrompt = "Before your final report, check each background task that you started. If a task still runs, call `background_state` with `running` and end the turn. Mobius asks again later. If each task ended, call `background_state` with `done` and give your full final report."
 
@@ -231,6 +234,9 @@ func (a *Agent) waitQuiet(ctx context.Context) error {
 		}
 		if !busy {
 			return nil
+		}
+		if onWaitQuiet != nil {
+			onWaitQuiet(a)
 		}
 		select {
 		case <-ctx.Done():

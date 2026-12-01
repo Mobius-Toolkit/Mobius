@@ -832,7 +832,7 @@ func TestAContinuedDSHRoundCountsOnlyTheNewLogRecords(t *testing.T) {
 	}
 }
 
-// Serial: the test changes AfterContinue.
+// Serial: the test changes AfterContinue and OnWaitQuiet.
 func TestAContinuedImplementerSessionWithAWorkUpdateBeforeItsShortPromptWaitsForTheAutonomousEnd(t *testing.T) {
 	fake := testkit.NewFakeGitHub(t)
 	fixCommit := "[[prompts]]\nwhen = \"Remove the lines out of scope.\"\n" +
@@ -850,20 +850,34 @@ func TestAContinuedImplementerSessionWithAWorkUpdateBeforeItsShortPromptWaitsFor
 	}
 	t.Cleanup(func() { *engine.AfterContinue = beforeContinue })
 
+	beforeWaitQuiet := *engine.OnWaitQuiet
+	waiting := make(chan *engine.Agent, 1)
+	var waitOnce sync.Once
+	*engine.OnWaitQuiet = func(agent *engine.Agent) {
+		waitOnce.Do(func() { waiting <- agent })
+	}
+	t.Cleanup(func() { *engine.OnWaitQuiet = beforeWaitQuiet })
+
 	changes, stop := server.Engine.Listen()
 	defer stop()
 
 	startFixRound(t, server)
 
 	agent := <-continued
+	var waited *engine.Agent
 	testkit.WaitFor(t, func() bool {
-		var count int
-		if err := server.DB.QueryRow("SELECT count(*) FROM step_times WHERE session = ? AND kind = 'prepare'", agent.ID()).Scan(&count); err != nil {
-			t.Fatal(err)
+		if lineID(t, server, agent.ID(), "prompt", "# Open items") != 0 {
+			return true
 		}
-		return count == 1 && lineID(t, server, agent.ID(), "update", "The task ended.") != 0
+		select {
+		case waited = <-waiting:
+		default:
+		}
+		return waited != nil && lineID(t, server, agent.ID(), "update", "The task ended.") != 0
 	})
-	time.Sleep(100 * time.Millisecond)
+	if waited != agent {
+		t.Fatalf("waited agent = %v, want continued agent %v", waited, agent)
+	}
 	if line := lineID(t, server, agent.ID(), "prompt", "# Open items"); line != 0 {
 		t.Fatalf("the short prompt is line %d while the autonomous turn runs", line)
 	}
