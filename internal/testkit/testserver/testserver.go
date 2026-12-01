@@ -25,7 +25,6 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
-	"github.com/Mobius-Toolkit/Mobius/internal/voice"
 )
 
 // Password is the access password of each server under test.
@@ -42,13 +41,7 @@ type Server struct {
 	Client *http.Client
 	Engine *engine.Engine
 	// Mux has the API routes. The server serves it.
-	Mux *http.ServeMux
-	// Whisper and Draft are the converters of the server. They look for whisper-server only in the directory harnesses
-	// of the data directory, and they download their models from Model.
-	Whisper *voice.Whisper
-	Draft   *voice.Whisper
-	Model   *testkit.FakeModel
-
+	Mux  *http.ServeMux
 	stop func()
 }
 
@@ -108,9 +101,6 @@ func Start(t testing.TB, dataDir, githubURL string) *Server {
 
 // StartWith starts a Mobius server with cfg and the GitHub at githubURL (the API and the web pages), and logs in.
 // The server stops at the end of the test.
-//
-// The converters of voice recordings get a fake model server and a free address, and they find whisper-server only in
-// the directory harnesses, so a test never downloads a real model or starts a real whisper-server.
 //
 // The agents run with the Harness commands in the directory harnesses of the data directory and then on the PATH
 // of the test with no directory that has a Harness command, so a test never starts a real agent. The agents reach
@@ -183,18 +173,7 @@ func start(t testing.TB, cfg *config.Config, githubURL string, dismissMissing bo
 	}
 	t.Cleanup(stop)
 	mux := http.NewServeMux()
-	model := testkit.NewFakeModel(t)
-	whisper := voice.New(dataDir, filepath.Join(dataDir, "harnesses"))
-	whisper.ModelURL = model.URL
-	whisper.VADModelURL = model.URL
-	whisper.Address = testkit.FreeAddress(t)
-	draft := voice.NewDraft(dataDir, filepath.Join(dataDir, "harnesses"))
-	draft.ModelURL = model.URL
-	draft.VADModelURL = model.URL
-	draft.Address = testkit.FreeAddress(t)
-	recordings := voice.NewRecordings(whisper, draft)
-	t.Cleanup(recordings.Stop)
-	api.Routes(mux, queries, a, gh, e, recordings, bunSocket(dataDir))
+	api.Routes(mux, queries, a, gh, e, bunSocket(dataDir))
 	// The session cookie is Secure, and a cookie jar sends a Secure cookie only over HTTPS.
 	server := httptest.NewTLSServer(mux)
 	t.Cleanup(server.Close)
@@ -211,7 +190,7 @@ func start(t testing.TB, cfg *config.Config, githubURL string, dismissMissing bo
 	if response.StatusCode != http.StatusNoContent {
 		t.Fatalf("login: status %d", response.StatusCode)
 	}
-	return &Server{URL: server.URL, DB: db, Client: client, Engine: e, Mux: mux, Whisper: whisper, Draft: draft, Model: model, stop: stop}
+	return &Server{URL: server.URL, DB: db, Client: client, Engine: e, Mux: mux, stop: stop}
 }
 
 func bunSocket(dataDir string) string {
@@ -220,7 +199,10 @@ func bunSocket(dataDir string) string {
 
 // StartBun starts the Bun server program that MOBIUS_BUN names, with the database and the socket that the routes of the
 // server use, the GitHub API at githubURL and the poll interval of cfg, and waits until it answers. A server of Start
-// has no Bun server program, so its routes below /api/usage answer 502. The program stops at the end of the test.
+// has no Bun server program, so its routes below /api/usage, /api/devices and /api/voice answer 502. The program finds
+// whisper-server only in the directory harnesses of the data directory and listens for it on free addresses, so a test
+// never starts a real whisper-server or reads the addresses of the running Mobius. The program stops at the end of the
+// test.
 func StartBun(t testing.TB, cfg *config.Config, githubURL string) {
 	t.Helper()
 	dataDir := cfg.DataDir
@@ -228,7 +210,8 @@ func StartBun(t testing.TB, cfg *config.Config, githubURL string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	program, err := bun.Start(path, filepath.Join(dataDir, "mobius.db"), bunSocket(dataDir), githubURL, cfg.PollInterval)
+	program, err := bun.Start(path, filepath.Join(dataDir, "mobius.db"), bunSocket(dataDir), githubURL, filepath.Join(dataDir, "harnesses"),
+		cfg.PollInterval, "MOBIUS_WHISPER_ADDRESS="+testkit.FreeAddress(t), "MOBIUS_WHISPER_DRAFT_ADDRESS="+testkit.FreeAddress(t))
 	if err != nil {
 		t.Fatal(err)
 	}

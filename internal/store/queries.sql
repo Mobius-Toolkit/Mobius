@@ -31,12 +31,6 @@ VALUES (?, ?, ?, ?);
 -- name: FindDeviceLogin :one
 SELECT id FROM device_logins WHERE token_hash = ?;
 
--- name: ListDeviceLogins :many
-SELECT id, user_agent, created_at FROM device_logins ORDER BY id DESC;
-
--- name: DeleteDeviceLogin :exec
-DELETE FROM device_logins WHERE id = ?;
-
 -- name: DeleteOtherPasswordLogins :exec
 DELETE FROM device_logins WHERE password_fingerprint != ?;
 
@@ -2238,13 +2232,6 @@ INSERT INTO blocker_cycles (cycle, repository, workstream) VALUES (?, ?, ?);
 
 -- name: DeleteBlockerCycle :exec
 DELETE FROM blocker_cycles WHERE cycle = ?;
-
--- name: GetVoiceLanguage :one
-SELECT * FROM voice_language WHERE id = 1;
-
--- name: UpsertVoiceLanguage :exec
-INSERT INTO voice_language (id, language, updated_at) VALUES (1, ?, ?)
-ON CONFLICT (id) DO UPDATE SET language = excluded.language, updated_at = excluded.updated_at;
 
 -- name: AddSkillRejection :exec
 INSERT INTO skill_rejections (organization, name, reason, rejected_at) VALUES (?, ?, ?, ?)

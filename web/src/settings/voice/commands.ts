@@ -1,24 +1,29 @@
 import { Effect, Schema } from "effect";
 import { Command } from "foldkit";
-import { getVoiceLanguage, setVoiceLanguage } from "@/api/api.gen";
-import { request } from "@/lib/effects";
+import { FetchHttpClient } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
+import { Api } from "server/api";
+import { failureOf, unavailable, unreadable } from "@/lib/apiFailure";
 import { Message } from "./message";
 
 export const FetchVoice = Command.define("FetchVoice", {
   messages: [Message.VoiceLoaded, Message.LoginRequired, Message.LoadFailed],
-  execute: request(() => getVoiceLanguage()).pipe(
-    Effect.map((res) => {
-      if (res.status === 401) {
-        return Message.LoginRequired();
-      }
-      if (res.status !== 200) {
-        return Message.LoadFailed({ error: res.data.error });
-      }
-      return Message.VoiceLoaded({ voice: res.data.data });
+  execute: HttpApiClient.make(Api).pipe(
+    Effect.flatMap((client) => client.voice.getLanguage()),
+    Effect.map((res) => Message.VoiceLoaded({ voice: res.data })),
+    Effect.catchTags({
+      BadRequest: (error) => Effect.succeed(Message.LoadFailed({ error: error.error })),
+      HttpClientError: (error) =>
+        failureOf(error).pipe(
+          Effect.map(({ status, error: text }) =>
+            status === 401
+              ? Message.LoginRequired()
+              : Message.LoadFailed({ error: text || unavailable(status) }),
+          ),
+        ),
+      SchemaError: () => Effect.succeed(Message.LoadFailed({ error: unreadable })),
     }),
-    Effect.catchTag("RequestFailed", (error) =>
-      Effect.succeed(Message.LoadFailed({ error: error.message })),
-    ),
+    Effect.provide(FetchHttpClient.layer),
   ),
 });
 
@@ -26,19 +31,25 @@ export const SaveLanguage = Command.define("SaveLanguage", {
   args: { code: Schema.String },
   messages: [Message.LanguageSaved, Message.LoginRequired, Message.SaveFailed],
   execute: ({ code }) =>
-    request(() => setVoiceLanguage({ language: code })).pipe(
-      Effect.map((res) => {
-        if (res.status === 401) {
-          return Message.LoginRequired();
-        }
-        if (res.status !== 200) {
-          return Message.SaveFailed({ error: res.data.error });
-        }
-        return Message.LanguageSaved({ voice: res.data.data });
+    HttpApiClient.make(Api).pipe(
+      Effect.flatMap((client) => client.voice.setLanguage({ payload: { language: code } })),
+      Effect.map((res) => Message.LanguageSaved({ voice: res.data })),
+      Effect.catchTags({
+        BadRequest: (error) => Effect.succeed(Message.SaveFailed({ error: error.error })),
+        UnknownLanguage: (error) => Effect.succeed(Message.SaveFailed({ error: error.error })),
+        DatabaseError: () =>
+          Effect.succeed(Message.SaveFailed({ error: "The server cannot save the language." })),
+        HttpClientError: (error) =>
+          failureOf(error).pipe(
+            Effect.map(({ status, error: text }) =>
+              status === 401
+                ? Message.LoginRequired()
+                : Message.SaveFailed({ error: text || unavailable(status) }),
+            ),
+          ),
+        SchemaError: () => Effect.succeed(Message.SaveFailed({ error: unreadable })),
       }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(Message.SaveFailed({ error: error.message })),
-      ),
+      Effect.provide(FetchHttpClient.layer),
     ),
 });
 

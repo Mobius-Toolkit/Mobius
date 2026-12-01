@@ -1,17 +1,9 @@
-import { Effect, Option, Schema } from "effect";
-import {
-  getCreateRecordingUrl,
-  getFinishRecordingUrl,
-  getGetConversionUrl,
-  getSendChunkUrl,
-  getTranscribeUrl,
-  type createRecordingResponse200,
-  type finishRecordingResponse200,
-  type getConversionResponse200,
-  type LiveText,
-  type sendChunkResponse200,
-  type transcribeResponse200,
-} from "@/api/api.gen";
+import { Duration, Effect, Option, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
+import { Api } from "server/api";
+import type { LiveText } from "server/api/voice";
+import { failureOf, unreadable } from "./apiFailure";
 import {
   convertingDraftKeys,
   currentDraft,
@@ -19,7 +11,7 @@ import {
   updateDraft,
   type DraftVoice,
 } from "./draft";
-import { request as attempt } from "./effects";
+import { RequestFailed, request as attempt } from "./effects";
 import workletUrl from "./recorder-worklet.ts?worker&url";
 
 const sampleRate = 16000;
@@ -162,35 +154,61 @@ const wav = (chunks: Int16Array<ArrayBuffer>[]) => {
   return new Blob([header, ...chunks], { type: "audio/wav" });
 };
 
-type Answer<T> = { status: number; data?: T & { error?: string } };
+type Answer<T> = { status: number; data: T | undefined; error: string };
 
-// The request fails with a TimeoutError when it does not end within limit. data is undefined when the answer is not
-// JSON.
-const send = async <T>(url: string, limit: number, init: RequestInit = {}): Promise<Answer<T>> => {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(new DOMException("", "TimeoutError")), limit);
-  try {
-    const res = await fetch(url, { ...init, signal: controller.signal });
-    const data = await Effect.runPromise(
-      attempt((): Promise<Answer<T>["data"]> => res.json()).pipe(
-        Effect.orElseSucceed(() => undefined),
-      ),
-    );
-    return { status: res.status, data };
-  } finally {
-    clearTimeout(timer);
+type VoiceClient = HttpApiClient.ForApi<typeof Api>["voice"];
+type VoiceError = Effect.Error<ReturnType<VoiceClient[keyof VoiceClient]>>;
+
+const statusOf = {
+  BadRequest: 400,
+  UnknownRecording: 404,
+  ChunkOutOfOrder: 409,
+  UnknownLanguage: 422,
+  ConverterFailed: 502,
+  ConverterUnavailable: 503,
+} as const;
+
+const refused = (error: VoiceError | { _tag: "TimeoutError" }) => {
+  switch (error._tag) {
+    case "TimeoutError":
+      return Effect.fail(new RequestFailed({ message: "The request did not finish." }));
+    case "HttpClientError":
+      return failureOf(error).pipe(
+        Effect.flatMap(({ status, error: text }) =>
+          status === 0
+            ? Effect.fail(new RequestFailed({ message: text }))
+            : Effect.succeed({ status, data: undefined, error: text }),
+        ),
+      );
+    case "SchemaError":
+      return Effect.succeed({ status: 200, data: undefined, error: unreadable });
+    case "DatabaseError":
+      return Effect.succeed({ status: 500, data: undefined, error: "" });
+    default:
+      return Effect.succeed({ status: statusOf[error._tag], data: undefined, error: error.error });
   }
 };
 
-const post = <T>(url: string, limit: number, init: RequestInit = {}) =>
-  send<T>(url, limit, { ...init, method: "POST" });
+// The request fails with RequestFailed when no answer comes or it does not end within limit. A status that is not 200
+// gives an Answer with no data.
+const call = <A>(limit: number, execute: (voice: VoiceClient) => Effect.Effect<A, VoiceError>) =>
+  HttpApiClient.make(Api).pipe(
+    Effect.flatMap((client) => execute(client.voice)),
+    Effect.timeout(Duration.millis(limit)),
+    Effect.map((data): Answer<A> => ({ status: 200, data, error: "" })),
+    Effect.catch(refused),
+    Effect.provide(FetchHttpClient.layer),
+  );
+
+const bytesOf = (blob: Blob) =>
+  attempt(() => blob.arrayBuffer()).pipe(Effect.map((buffer) => new Uint8Array(buffer)));
 
 // Gives undefined when the request fails or does not end within the limit.
-const tryRequest = <T>(task: () => Promise<Answer<T>>) =>
-  Effect.runPromise(attempt(task).pipe(Effect.orElseSucceed(() => undefined)));
+const tryRequest = <T>(task: Effect.Effect<Answer<T>, RequestFailed>) =>
+  Effect.runPromise(task.pipe(Effect.orElseSucceed(() => undefined)));
 
-const failure = (answer: { status: number; data?: { error?: string } }) =>
-  answer.data?.error ?? `The server answered ${answer.status}.`;
+const failure = (answer: { status: number; error: string }) =>
+  answer.error || `The server answered ${answer.status}.`;
 
 const pause = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
 
@@ -205,8 +223,8 @@ const awaitConversion = async (key: string, id: string, audio: Blob): Promise<Re
   let last = unreachableMessage;
   while (Date.now() < end) {
     await pause(conversionInterval);
-    const answer = await tryRequest(() =>
-      send<getConversionResponse200["data"]>(getGetConversionUrl(id), quickLimit),
+    const answer = await tryRequest(
+      call(quickLimit, (voice) => voice.getConversion({ params: { id } })),
     );
     if (answer?.status === 404) {
       return convert(key, audio);
@@ -219,7 +237,7 @@ const awaitConversion = async (key: string, id: string, audio: Blob): Promise<Re
       : answer.status === 200
         ? unconvertedMessage
         : failure(answer);
-    const conversion = answer?.status === 200 ? answer.data?.data : undefined;
+    const conversion = answer?.data?.data;
     if (conversion?.state === "done") {
       return { text: conversion.text.trim(), error: "" };
     }
@@ -232,11 +250,15 @@ const awaitConversion = async (key: string, id: string, audio: Blob): Promise<Re
 
 const convert = async (key: string, audio: Blob): Promise<Result> => {
   try {
-    const answer = await post<transcribeResponse200["data"]>(getTranscribeUrl(), uploadLimit, {
-      headers: { "Content-Type": "audio/wav" },
-      body: audio,
-    });
-    if (answer.status === 200 && answer.data) {
+    const answer = await tryRequest(
+      bytesOf(audio).pipe(
+        Effect.flatMap((payload) => call(uploadLimit, (voice) => voice.transcribe({ payload }))),
+      ),
+    );
+    if (!answer) {
+      return { text: "", error: unreachableMessage };
+    }
+    if (answer.data) {
       const { id } = answer.data.data;
       await setVoice(key, (voice) => ({ ...voice, conversion: id }));
       return await awaitConversion(key, id, audio);
@@ -255,17 +277,15 @@ const runLive = (live: Live, task: Promise<void>) => {
 };
 
 const openLive = async (live: Live) => {
-  const response = await tryRequest(() =>
-    post<createRecordingResponse200["data"]>(getCreateRecordingUrl(), quickLimit),
-  );
-  if (response?.status === 200 && response.data) {
+  const response = await tryRequest(call(quickLimit, (voice) => voice.createRecording()));
+  if (response?.data) {
     live.id = response.data.data.id;
   } else {
     live.failed = true;
   }
 };
 
-const showLive = (recording: Recording, data: LiveText) => {
+const showLive = (recording: Recording, data: typeof LiveText.Type) => {
   if (current === recording) {
     publish({ live: [data.committed, data.draft].filter(Boolean).join(" ") });
   }
@@ -278,14 +298,17 @@ const sendNew = async (recording: Recording) => {
     return;
   }
   live.sent = recording.chunks.length;
-  const response = await tryRequest(() =>
-    post<sendChunkResponse200["data"]>(
-      getSendChunkUrl(live.id, { sequence: live.sequence++ }),
-      quickLimit,
-      { headers: { "Content-Type": "application/octet-stream" }, body: new Blob(part) },
+  const sequence = live.sequence++;
+  const response = await tryRequest(
+    bytesOf(new Blob(part)).pipe(
+      Effect.flatMap((payload) =>
+        call(quickLimit, (voice) =>
+          voice.sendChunk({ params: { id: live.id }, query: { sequence }, payload }),
+        ),
+      ),
     ),
   );
-  if (response?.status !== 200 || !response.data) {
+  if (!response?.data) {
     live.failed = true;
   } else {
     showLive(recording, response.data.data);
@@ -309,10 +332,10 @@ const finishLive = async (recording: Recording) => {
   if (live.failed) {
     return undefined;
   }
-  const answer = await tryRequest(() =>
-    post<finishRecordingResponse200["data"]>(getFinishRecordingUrl(live.id), quickLimit),
+  const answer = await tryRequest(
+    call(quickLimit, (voice) => voice.finishRecording({ params: { id: live.id } })),
   );
-  if (answer?.status !== 200 || !answer.data) {
+  if (!answer?.data) {
     return undefined;
   }
   return answer.data.data.id;

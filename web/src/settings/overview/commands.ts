@@ -1,7 +1,11 @@
 import { Effect, Schema } from "effect";
 import { Command } from "foldkit";
+import { FetchHttpClient } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
+import { Api } from "server/api";
 import { pushUrl } from "@/lib/navigation";
-import { getVersion, getVoiceLanguage } from "@/api/api.gen";
+import { getVersion } from "@/api/api.gen";
+import { failureOf } from "@/lib/apiFailure";
 import { request } from "@/lib/effects";
 import { Message } from "./message";
 
@@ -23,17 +27,20 @@ export const FetchVersion = Command.define("FetchVersion", {
 
 export const FetchVoice = Command.define("FetchVoice", {
   messages: [Message.VoiceLoaded, Message.LoginRequired, Message.ReadFailed],
-  execute: request(() => getVoiceLanguage()).pipe(
-    Effect.map((res) => {
-      if (res.status === 401) {
-        return Message.LoginRequired();
-      }
-      if (res.status !== 200) {
-        return Message.ReadFailed();
-      }
-      return Message.VoiceLoaded({ voice: res.data.data });
+  execute: HttpApiClient.make(Api).pipe(
+    Effect.flatMap((client) => client.voice.getLanguage()),
+    Effect.map((res) => Message.VoiceLoaded({ voice: res.data })),
+    Effect.catchTags({
+      BadRequest: () => Effect.succeed(Message.ReadFailed()),
+      HttpClientError: (error) =>
+        failureOf(error).pipe(
+          Effect.map(({ status }) =>
+            status === 401 ? Message.LoginRequired() : Message.ReadFailed(),
+          ),
+        ),
+      SchemaError: () => Effect.succeed(Message.ReadFailed()),
     }),
-    Effect.catchTag("RequestFailed", () => Effect.succeed(Message.ReadFailed())),
+    Effect.provide(FetchHttpClient.layer),
   ),
 });
 

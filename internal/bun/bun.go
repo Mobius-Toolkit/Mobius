@@ -45,10 +45,11 @@ type Server struct {
 	done   chan struct{}
 }
 
-// Start starts the program at path with the database db, the socket socket, the GitHub API URL githubAPIURL and the poll
-// interval of the engine. It starts the program again after each exit, until Stop. The program gets the poll interval in
-// whole seconds.
-func Start(path, db, socket, githubAPIURL string, pollInterval time.Duration) (*Server, error) {
+// Start starts the program at path with the database db, the socket socket, the GitHub API URL githubAPIURL, the PATH
+// agentPath of the agent environment and the poll interval of the engine. extraEnv holds more environment entries
+// "NAME=value" for the program. It starts the program again after each exit, until Stop. The program gets the poll
+// interval in whole seconds.
+func Start(path, db, socket, githubAPIURL, agentPath string, pollInterval time.Duration, extraEnv ...string) (*Server, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("the Bun server program: %w", err)
 	}
@@ -56,8 +57,10 @@ func Start(path, db, socket, githubAPIURL string, pollInterval time.Duration) (*
 		"MOBIUS_DB="+db,
 		"MOBIUS_SOCKET="+socket,
 		"MOBIUS_GITHUB_API_URL="+githubAPIURL,
+		"MOBIUS_AGENT_PATH="+agentPath,
 		"MOBIUS_POLL_SECONDS="+strconv.FormatInt(int64(pollInterval/time.Second), 10),
 	)
+	env = append(env, extraEnv...)
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{cancel: cancel, done: make(chan struct{})}
 	go func() {

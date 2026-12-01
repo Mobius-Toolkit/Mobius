@@ -1,23 +1,48 @@
 import { BunHttpClient } from "@effect/platform-bun";
-import { Context, Effect, Layer, Path, Schedule, Schema } from "effect";
+import { Context, Effect, FileSystem, Layer, Path, Schedule, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { makeFakeModel } from "./FakeModel.ts";
 import { testDatabase } from "./testDatabase.ts";
+import { freeAddress, installFakeWhisper } from "./whisperKit.ts";
 
 export class TestServerError extends Schema.TaggedError<TestServerError>()("TestServerError", {
   cause: Schema.Defect(),
 }) {}
 
-export const testServer = Effect.gen(function* () {
+export interface TestServerSettings {
+  // The directory bin of the server has the program whisper-server of the tests.
+  readonly whisper?: boolean;
+}
+
+// The server finds whisper-server only in the directory bin, and it downloads its models from the fake model servers
+// and listens on free addresses, so a test never starts a real whisper-server or reads the real addresses.
+export const makeTestServer = Effect.fn("makeTestServer")(function* (settings: TestServerSettings) {
+  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const { directory, file } = yield* testDatabase;
   const socket = path.join(directory, "bun.sock");
+  const bin = path.join(directory, "bin");
+  yield* fs.makeDirectory(bin);
+  const program = settings.whisper === true ? yield* installFakeWhisper(bin) : undefined;
+  const model = yield* makeFakeModel;
+  const vad = yield* makeFakeModel;
+  const address = yield* freeAddress;
+  const draftAddress = yield* freeAddress;
 
-  yield* spawner
+  const process = yield* spawner
     .spawn(
       ChildProcess.make("bun", [path.resolve(import.meta.dirname, "../src/main.ts")], {
-        env: { MOBIUS_DB: file, MOBIUS_SOCKET: socket },
+        env: {
+          MOBIUS_DB: file,
+          MOBIUS_SOCKET: socket,
+          MOBIUS_AGENT_PATH: bin,
+          MOBIUS_WHISPER_MODELS_URL: model.url,
+          MOBIUS_WHISPER_VAD_URL: `${vad.url}vad`,
+          MOBIUS_WHISPER_ADDRESS: address,
+          MOBIUS_WHISPER_DRAFT_ADDRESS: draftAddress,
+        },
         extendEnv: true,
         stdout: "ignore",
         stderr: "inherit",
@@ -36,8 +61,25 @@ export const testServer = Effect.gen(function* () {
     Effect.mapError((cause) => new TestServerError({ cause })),
   );
 
-  return { directory, file, socket, client };
+  return {
+    directory,
+    file,
+    socket,
+    client,
+    process,
+    whisper: {
+      program,
+      bin,
+      dir: path.join(directory, "whisper"),
+      model,
+      vad,
+      address,
+      draftAddress,
+    },
+  };
 });
+
+export const testServer = makeTestServer({});
 
 export class TestServer extends Context.Service<TestServer, Effect.Success<typeof testServer>>()(
   "mobius/server/test/TestServer",

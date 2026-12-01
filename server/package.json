@@ -5,7 +5,9 @@
   "type": "module",
   "exports": {
     "./api": "./src/api/Api.ts",
-    "./api/usage": "./src/api/Usage.ts"
+    "./api/usage": "./src/api/Usage.ts",
+    "./api/devices": "./src/api/Devices.ts",
+    "./api/voice": "./src/api/Voice.ts"
   },
   "scripts": {
     "dev": "bun --watch src/main.ts",

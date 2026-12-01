@@ -1,7 +1,7 @@
 import { Schema } from "effect";
+import { Devices as DevicesSchema } from "server/api/devices";
+import { VoiceLanguage as VoiceLanguageSchema } from "server/api/voice";
 import {
-  GetVoiceLanguageResponse,
-  ListDevicesResponse,
   ListGitHubAppsResponse,
   ListHarnessesResponse,
   ListMemoryFilesResponse,
@@ -10,8 +10,8 @@ import {
 } from "@/api/schemas.gen";
 
 export const GitHubApp = ListGitHubAppsResponse.fields.data.value;
-export const Devices = ListDevicesResponse.fields.data;
-export const VoiceLanguage = GetVoiceLanguageResponse.fields.data;
+export const Devices = DevicesSchema;
+export const VoiceLanguage = VoiceLanguageSchema;
 export const MemoryFile = ListMemoryFilesResponse.fields.data.value;
 export const MemoryVersion = ListMemoryVersionsResponse.fields.data.fields.versions.value;
 export const HarnessChoices = ListHarnessesResponse.fields.data.value;

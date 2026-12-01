@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
-	"time"
 
 	"github.com/gork-labs/gork/pkg/api"
 )
@@ -94,61 +93,4 @@ func (h *handlers) Login(ctx context.Context, req LoginRequest) (*LoginResponse,
 		SameSite: http.SameSiteLaxMode,
 	}
 	return resp, nil
-}
-
-// ListDevicesRequest is the request of ListDevices.
-type ListDevicesRequest struct{}
-
-// DeviceLogin is the login of a device with the access password.
-type DeviceLogin struct {
-	// ID is the id of the device login
-	ID int64 `gork:"id"`
-	// UserAgent names the browser of the device
-	UserAgent string `gork:"userAgent"`
-	// CreatedAt is the time of the login
-	CreatedAt time.Time `gork:"createdAt"`
-}
-
-// Devices are the device logins.
-type Devices struct {
-	// ThisDevice is the id of the device login of the request
-	ThisDevice int64 `gork:"thisDevice"`
-	// Logins are the device logins, the newest first
-	Logins []DeviceLogin `gork:"logins"`
-}
-
-// ListDevicesResponse is the response of ListDevices.
-type ListDevicesResponse struct {
-	Body Envelope[Devices]
-}
-
-// ListDevices returns the device logins.
-func (h *handlers) ListDevices(ctx context.Context, _ ListDevicesRequest) (*ListDevicesResponse, error) {
-	rows, err := h.queries.ListDeviceLogins(ctx)
-	if err != nil {
-		return nil, err
-	}
-	logins := make([]DeviceLogin, 0, len(rows))
-	for _, row := range rows {
-		createdAt, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
-		if err != nil {
-			return nil, err
-		}
-		logins = append(logins, DeviceLogin{ID: row.ID, UserAgent: row.UserAgent, CreatedAt: createdAt})
-	}
-	devices := Devices{ThisDevice: ctx.Value(deviceKey{}).(int64), Logins: logins}
-	return &ListDevicesResponse{Body: Envelope[Devices]{Data: devices}}, nil
-}
-
-// LogoutRequest is the request of Logout.
-type LogoutRequest struct {
-	Path struct {
-		// ID is the id of the device login
-		ID int64 `gork:"id"`
-	}
-}
-
-// Logout deletes a device login.
-func (h *handlers) Logout(ctx context.Context, req LogoutRequest) error {
-	return h.auth.Logout(ctx, req.Path.ID)
 }

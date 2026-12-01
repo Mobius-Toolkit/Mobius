@@ -13,7 +13,6 @@ var rustTimes = []string{"2026-10-04T10:00:00Z", "2026-10-04T10:00:01.5Z", "2026
 
 func TestTheAPIReadsTheTimesThatTheRustVersionWrote(t *testing.T) {
 	mux, db := testMux(t)
-	exec(t, db, "UPDATE device_logins SET created_at = '"+rustTimes[1]+"'")
 	exec(t, db, `INSERT INTO sessions (id, role, harness, model, organization, repository, workstream_repository, workstream, started_at, ended_at, end_reason)
 		VALUES (1, 'lead_chat', 'claude-code', 'opus', 'owner', 'owner/shop', 'owner/shop', 12, '`+rustTimes[0]+`', '`+rustTimes[2]+`', 'idle')`)
 	for _, at := range rustTimes {
@@ -23,9 +22,8 @@ func TestTheAPIReadsTheTimesThatTheRustVersionWrote(t *testing.T) {
 	}
 
 	for path, times := range map[string][]string{
-		"/api/devices":                          {rustTimes[1]},
-		"/api/workstreams/owner/shop/12/agents": {rustTimes[0], rustTimes[2]},
-		"/api/agents/1/transcript":              rustTimes,
+		"/api/workstreams/owner/shop/12/agents":                            {rustTimes[0], rustTimes[2]},
+		"/api/agents/1/transcript":                                         rustTimes,
 		"/api/chat?organization=owner&repository=owner/shop&workstream=12": rustTimes,
 		"/api/inbox": rustTimes,
 	} {

@@ -79,8 +79,3 @@ func (a *Auth) Check(ctx context.Context, token string) (int64, bool, error) {
 	}
 	return id, err == nil, err
 }
-
-// Logout deletes the device login with id.
-func (a *Auth) Logout(ctx context.Context, id int64) error {
-	return a.queries.DeleteDeviceLogin(ctx, id)
-}

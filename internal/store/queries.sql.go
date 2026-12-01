@@ -2381,15 +2381,6 @@ func (q *Queries) DeleteDeploymentNeeds(ctx context.Context, task int64) error {
 	return err
 }
 
-const deleteDeviceLogin = `-- name: DeleteDeviceLogin :exec
-DELETE FROM device_logins WHERE id = ?
-`
-
-func (q *Queries) DeleteDeviceLogin(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, deleteDeviceLogin, id)
-	return err
-}
-
 const deleteDoneIncomingChanges = `-- name: DeleteDoneIncomingChanges :exec
 DELETE FROM incoming_changes WHERE status = 'done' AND julianday(created_at) < julianday(?)
 `
@@ -5629,17 +5620,6 @@ func (q *Queries) GetTreeIssue(ctx context.Context, arg GetTreeIssueParams) (Get
 	return i, err
 }
 
-const getVoiceLanguage = `-- name: GetVoiceLanguage :one
-SELECT id, language, updated_at FROM voice_language WHERE id = 1
-`
-
-func (q *Queries) GetVoiceLanguage(ctx context.Context) (VoiceLanguage, error) {
-	row := q.db.QueryRowContext(ctx, getVoiceLanguage)
-	var i VoiceLanguage
-	err := row.Scan(&i.ID, &i.Language, &i.UpdatedAt)
-	return i, err
-}
-
 const getWorkstream = `-- name: GetWorkstream :one
 SELECT title, body, state, created_at FROM workstreams WHERE repository = ? AND number = CAST(?2 AS INTEGER)
 `
@@ -7855,39 +7835,6 @@ func (q *Queries) ListDeploymentTodos(ctx context.Context, task int64) ([]Deploy
 			&i.DismissedAt,
 			&i.AfterMerge,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listDeviceLogins = `-- name: ListDeviceLogins :many
-SELECT id, user_agent, created_at FROM device_logins ORDER BY id DESC
-`
-
-type ListDeviceLoginsRow struct {
-	ID        int64
-	UserAgent string
-	CreatedAt string
-}
-
-func (q *Queries) ListDeviceLogins(ctx context.Context) ([]ListDeviceLoginsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listDeviceLogins)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListDeviceLoginsRow
-	for rows.Next() {
-		var i ListDeviceLoginsRow
-		if err := rows.Scan(&i.ID, &i.UserAgent, &i.CreatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -14555,21 +14502,6 @@ func (q *Queries) UpsertRoleSetting(ctx context.Context, arg UpsertRoleSettingPa
 		arg.Context,
 		arg.UpdatedAt,
 	)
-	return err
-}
-
-const upsertVoiceLanguage = `-- name: UpsertVoiceLanguage :exec
-INSERT INTO voice_language (id, language, updated_at) VALUES (1, ?, ?)
-ON CONFLICT (id) DO UPDATE SET language = excluded.language, updated_at = excluded.updated_at
-`
-
-type UpsertVoiceLanguageParams struct {
-	Language  string
-	UpdatedAt string
-}
-
-func (q *Queries) UpsertVoiceLanguage(ctx context.Context, arg UpsertVoiceLanguageParams) error {
-	_, err := q.db.ExecContext(ctx, upsertVoiceLanguage, arg.Language, arg.UpdatedAt)
 	return err
 }
 

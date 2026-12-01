@@ -109,24 +109,6 @@ func TestALoginThatWaitsForTheDatabaseLockDoesNotHoldBackAnotherLogin(t *testing
 	}
 }
 
-func TestLogoutMakesCheckRefuseTheToken(t *testing.T) {
-	a := start(t, filepath.Join(t.TempDir(), "mobius.db"), "correct horse")
-	token := login(t, a)
-	other := login(t, a)
-	id, _ := check(t, a, token)
-
-	if err := a.Logout(context.Background(), id); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, ok := check(t, a, token); ok {
-		t.Error("check accepts the token after the logout")
-	}
-	if _, ok := check(t, a, other); !ok {
-		t.Error("check refuses the token of the other device")
-	}
-}
-
 func TestStartKeepsTheLoginsUntilTheAccessPasswordChanges(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mobius.db")
 	token := login(t, start(t, path, "correct horse"))

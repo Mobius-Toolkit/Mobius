@@ -6,6 +6,7 @@ import { HttpApiTest } from "effect/http-api";
 import { SqlClient } from "effect/sql";
 import { Api } from "../src/api/Api.ts";
 import { QueryErrorsLayer, UsageHandlers } from "../src/api/UsageHandlers.ts";
+import { RequestLimitsLayer } from "../src/api/VoiceHandlers.ts";
 import { Usage } from "../src/Usage.ts";
 import { testDatabase } from "./testDatabase.ts";
 
@@ -31,6 +32,9 @@ const seeded = (statements: ReadonlyArray<string>) =>
 // The layer of a test suite: the Usage routes over a migrated database that holds the rows of statements.
 export const usageApi = (statements: ReadonlyArray<string>) =>
   Layer.mergeAll(
-    UsageHandlers.pipe(Layer.provide(Usage.layer), Layer.provideMerge(QueryErrorsLayer)),
+    UsageHandlers.pipe(
+      Layer.provide(Usage.layer),
+      Layer.provideMerge(Layer.merge(QueryErrorsLayer, RequestLimitsLayer)),
+    ),
     HttpServer.layerServices,
   ).pipe(Layer.provideMerge(seeded(statements)), Layer.provide(BunServices.layer));

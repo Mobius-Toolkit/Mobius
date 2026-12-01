@@ -60,22 +60,24 @@ The web client is one Foldkit application (`Runtime.makeApplication` in `web/src
 
 ## Server parts
 
-The server moves from Go to Bun with Effect, part by part. Two processes run: the Go program `mobius` is the host, and the Bun program `mobius-bun` serves the moved routes. Go starts the Bun program on the Unix socket `<data_dir>/bun.sock`, and it sends the requests of the moved routes to that socket after the device login check.
+The server moves from Go to Bun with Effect, part by part. Two processes run: the Go program `mobius` is the host, and the Bun program `mobius-bun` serves the moved routes. Go starts the Bun program on the Unix socket `<data_dir>/bun.sock`, and it sends the requests of the moved routes to that socket after the device login check. The proxy drops an incoming `X-Mobius-Device` header, and it sets that header to the id of the device login. Go gives the Bun program the PATH of the agent environment in `MOBIUS_AGENT_PATH`.
 
 | Part | Where | Process |
 |---|---|---|
 | Usage routes (`/api/usage`, `/api/usage/times`, `/api/usage/skills`, `/api/usage/quality`) | `server/src/Usage.ts`, `server/src/api/Usage.ts` | Bun |
+| Device list and logout (`/api/devices`) | `server/src/Devices.ts`, `server/src/api/Devices.ts` | Bun |
+| Voice (`/api/voice`, the two whisper-server processes) | `server/src/Voice.ts`, `server/src/voice/`, `server/src/api/Voice.ts` | Bun |
 | GitHub client of the Bun server (Apps, installation tokens, repository list, ETag cache) | `server/src/GitHub.ts` | Bun |
-| HTTP host, device login check, proxy to Bun | `internal/api`, `internal/auth`, `cmd/mobius` | Go |
+| HTTP host, device login check (`POST /api/login`, `guard`), proxy to Bun | `internal/api`, `internal/auth`, `cmd/mobius` | Go |
 | Each other API route | `internal/api` | Go |
 | Engine (poll, tasks, agents, roles, chat, Inbox) | `internal/engine` | Go |
-| GitHub client, runner, MCP server, voice | `internal/github`, `internal/runner`, `internal/mcp`, `internal/voice` | Go |
+| GitHub client, runner, MCP server | `internal/github`, `internal/runner`, `internal/mcp` | Go |
 | Store, migrations, config, setup | `internal/store`, `internal/config`, `internal/setup` | Go |
 
 - A task issue of another Workstream names the owner process of the code that it changes.
 - A part moves in one pull request that adds the Bun code and removes the Go code. No rule exists in two copies. A client or a pure helper is no rule.
 - A part moves with its tests. The tests move to TypeScript, and the fake area that they need moves to the TypeScript test kit (`server/test/`) in the same pull request. The Go tests keep the Go fakes for the parts that stay in Go.
-- Each moved route has an Effect `HttpApi` definition in `server/src/api/` that the server and the web client share. The definition imports no server code, because `web` imports it (`server/api`, `server/api/usage`). The web client calls the route with `HttpApiClient`.
+- Each moved route has an Effect `HttpApi` definition in `server/src/api/` that the server and the web client share. The definition imports no server code, because `web` imports it (`server/api`, `server/api/usage`, `server/api/devices`, `server/api/voice`). The web client calls the route with `HttpApiClient`.
 - Only Go runs the migrations until the host swap. The Bun program opens `mobius.db` and does not take `mobius.lock`.
 
 ## Effect rules of the server
@@ -153,7 +155,7 @@ These rules come from the agent guide of the pinned `effect` version (`node_modu
 - Each run must give the same screenshots, so a pull request with no UI change shows no changed screen. `TestServer` gives a fixed time to each time that the UI shows (`fixTimes`). Before each screenshot, `web/e2e/screenshots.spec.ts` waits for the data that the page loads (`frame` and `ready`). When the UI shows a new time or new data, add it there.
 - `TestServer` of `web/e2e` has fixtures with fixed past dates, so a new step that compares a stored time with `e.timeNow()` also acts on them. Fix the time with `SetClock`, as `web/e2e/server_test.go` does.
 - A fake program of a test (for example the `gh` of the agent environment) is a shell script that runs the system program by its full path, as `stubGH` in `internal/engine/lead_writes_test.go` does. Do not make it a link to the system program. The coreutils of the CI runner are multi-call binaries that refuse to run under another name. To change a fake program, write a new file and move it with `mv`, because a write in place can fail with `ETXTBSY`.
-- A test does not read the real network or a port of the running Mobius (whisper-server on `6365` and `6366`). When a change adds a call to an external service, give each test that reaches the call a fake server or an address of `testkit.FreeAddress`. This includes the existing tests of the package and `TestServer` of `web/e2e`.
+- A test does not read the real network or a port of the running Mobius (whisper-server on `6365` and `6366`). When a change adds a call to an external service, give each test that reaches the call a fake server or a free address (`testkit.FreeAddress` in Go tests, the Bun tests of voice use a free address). This includes the existing tests of the package and `TestServer` of `web/e2e`.
 - Before an e2e test types into the chat composer, wait for `toBeEditable()`. The composer (`web/src/chat/composer.ts`) is read-only until it loads the draft (`draftLoaded`).
 
 ## Before a push
