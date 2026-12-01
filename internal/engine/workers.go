@@ -137,11 +137,12 @@ func (p slotPin) keptBinding() *config.RoleBinding {
 
 // slotWait is the Role and the slot claim of a queued session. held tells that the last slotReason of the session gave
 // the drain, the Start switch, the access hold or the pause as its reason, so the session cannot start now and a later
-// session does not wait for it.
+// session does not wait for it. blocked tells that held comes from the pause or the access hold of the binding.
 type slotWait struct {
-	role string
-	pin  slotPin
-	held bool
+	role    string
+	pin     slotPin
+	held    bool
+	blocked bool
 }
 
 // waiter is a queued session with no task. ci tells that its issue is a CI fix issue, or that it is the Lead session
@@ -644,7 +645,8 @@ func (e *Engine) slotReason(a *Agent, place waiter, queue []queuedTask, worker b
 		reason, held = queueWait{waitDrain, drainReason}, true
 	}
 	if !reason.none() {
-		if w.setHeld(task, place, held) {
+		blocked := held && (reason.kind == waitPaused || reason.kind == waitNoAccess)
+		if w.setHeld(task, place, held, blocked) {
 			w.changed.notify()
 		}
 		return reason, true
@@ -679,25 +681,47 @@ func fullWait(reason string) queueWait {
 func (w *workers) setPin(task int64, place waiter, pin slotPin) bool {
 	if task != 0 {
 		wait := w.queued[task]
-		w.queued[task] = slotWait{wait.role, pin, wait.held}
+		w.queued[task] = slotWait{wait.role, pin, wait.held, wait.blocked}
 		return wait.pin != pin
 	}
 	wait := w.waiting[place]
-	w.waiting[place] = slotWait{wait.role, pin, wait.held}
+	w.waiting[place] = slotWait{wait.role, pin, wait.held, wait.blocked}
 	return wait.pin != pin
 }
 
-// setHeld sets if the queued session of task, or of place with no task, is held. It tells if the value changed. The
-// caller holds mu.
-func (w *workers) setHeld(task int64, place waiter, held bool) bool {
+// setHeld sets if the queued session of task, or of place with no task, is held, and if the hold is blocked. It tells if
+// held changed. The caller holds mu.
+func (w *workers) setHeld(task int64, place waiter, held, blocked bool) bool {
 	if task != 0 {
 		wait := w.queued[task]
-		w.queued[task] = slotWait{wait.role, wait.pin, held}
+		w.queued[task] = slotWait{wait.role, wait.pin, held, blocked}
 		return wait.held != held
 	}
 	wait := w.waiting[place]
-	w.waiting[place] = slotWait{wait.role, wait.pin, held}
+	w.waiting[place] = slotWait{wait.role, wait.pin, held, blocked}
 	return wait.held != held
+}
+
+// countedTasks gives the number of the tasks that count for the cap of Autopilot: each task in dispatched, queued or
+// working, except the queued task whose Implementer session waits for a binding with a pause or an access hold.
+func (e *Engine) countedTasks(ctx context.Context) (int64, error) {
+	active, err := e.queries.CountActiveTasks(ctx)
+	if err != nil {
+		return 0, err
+	}
+	queue, err := e.queries.ListQueuedTasks(ctx)
+	if err != nil {
+		return 0, err
+	}
+	w := &e.workers
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, queued := range queue {
+		if wait, ok := w.queued[queued.ID]; ok && wait.role == ImplementerRole && wait.blocked {
+			active--
+		}
+	}
+	return active, nil
 }
 
 // releaseSlot frees a slot of role. count is the counter of the Implementer binding of the slot.
