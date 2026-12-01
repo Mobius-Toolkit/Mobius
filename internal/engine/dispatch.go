@@ -226,11 +226,7 @@ func (e *Engine) dispatchIssue(ctx context.Context, repository github.Repository
 	}
 	if issue.GetState() != "open" {
 		e.copyWrite.Lock()
-		changed, err := e.queries.SetIssueStateByRepoNumber(ctx, store.SetIssueStateByRepoNumberParams{
-			State:      issue.GetState(),
-			Repository: repository.FullName,
-			Number:     number,
-		})
+		changed, err := e.setCopiedIssueState(ctx, repository.FullName, number, issue.GetState())
 		e.copyWrite.Unlock()
 		if err != nil {
 			return nil, false, err

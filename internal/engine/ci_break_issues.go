@@ -187,11 +187,7 @@ func (e *Engine) closeCIBreakIssue(ctx context.Context, repository github.Reposi
 		}
 	}
 	if err == nil {
-		if changed, stateErr := e.queries.SetIssueStateByRepoNumber(ctx, store.SetIssueStateByRepoNumberParams{
-			State:      "closed",
-			Repository: repository.FullName,
-			Number:     number,
-		}); stateErr != nil {
+		if changed, stateErr := e.setCopiedIssueState(ctx, repository.FullName, number, "closed"); stateErr != nil {
 			return false, stateErr
 		} else if changed > 0 {
 			e.publish(Change{Workstreams: true})

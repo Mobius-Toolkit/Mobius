@@ -1282,6 +1282,20 @@ UPDATE issues SET state = sqlc.arg(state),
     start_requested_by = CASE WHEN sqlc.arg(state) = 'open' THEN start_requested_by ELSE '' END
 WHERE repository = sqlc.arg(repository) AND number = CAST(sqlc.arg(number) AS INTEGER) AND state != sqlc.arg(state);
 
+-- The open Project of an open Workstream that has the closed issue as a sub-issue, when it has no open sub-issue, no
+-- recurring task, and no evergreen mark.
+-- name: GetFinishedProject :one
+SELECT p.repository, CAST(p.number AS INTEGER) AS number, p.title, c.title AS issue_title,
+       w.repository AS workstream_repository, CAST(w.number AS INTEGER) AS workstream
+FROM issues c
+JOIN issues p ON p.id = c.parent
+JOIN workstreams w ON w.id = p.workstream
+WHERE c.repository = ? AND c.number = CAST(sqlc.arg(number) AS INTEGER)
+  AND p.kind = 'project' AND p.state = 'open' AND NOT p.evergreen
+  AND w.state = 'open' AND w.number IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM issues s WHERE s.parent = p.id AND s.state = 'open')
+  AND NOT EXISTS (SELECT 1 FROM recurring_tasks r WHERE r.repository = w.repository AND r.workstream = w.number AND r.project = p.number);
+
 -- name: GetIssueTriage :one
 SELECT CAST(triage AS BOOLEAN) FROM issues WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER);
 

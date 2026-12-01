@@ -3884,6 +3884,49 @@ func (q *Queries) GetEndedTaskWithPullRequest(ctx context.Context, arg GetEndedT
 	return i, err
 }
 
+const getFinishedProject = `-- name: GetFinishedProject :one
+SELECT p.repository, CAST(p.number AS INTEGER) AS number, p.title, c.title AS issue_title,
+       w.repository AS workstream_repository, CAST(w.number AS INTEGER) AS workstream
+FROM issues c
+JOIN issues p ON p.id = c.parent
+JOIN workstreams w ON w.id = p.workstream
+WHERE c.repository = ? AND c.number = CAST(?2 AS INTEGER)
+  AND p.kind = 'project' AND p.state = 'open' AND NOT p.evergreen
+  AND w.state = 'open' AND w.number IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM issues s WHERE s.parent = p.id AND s.state = 'open')
+  AND NOT EXISTS (SELECT 1 FROM recurring_tasks r WHERE r.repository = w.repository AND r.workstream = w.number AND r.project = p.number)
+`
+
+type GetFinishedProjectParams struct {
+	Repository string
+	Number     int64
+}
+
+type GetFinishedProjectRow struct {
+	Repository           string
+	Number               int64
+	Title                string
+	IssueTitle           string
+	WorkstreamRepository string
+	Workstream           int64
+}
+
+// The open Project of an open Workstream that has the closed issue as a sub-issue, when it has no open sub-issue, no
+// recurring task, and no evergreen mark.
+func (q *Queries) GetFinishedProject(ctx context.Context, arg GetFinishedProjectParams) (GetFinishedProjectRow, error) {
+	row := q.db.QueryRowContext(ctx, getFinishedProject, arg.Repository, arg.Number)
+	var i GetFinishedProjectRow
+	err := row.Scan(
+		&i.Repository,
+		&i.Number,
+		&i.Title,
+		&i.IssueTitle,
+		&i.WorkstreamRepository,
+		&i.Workstream,
+	)
+	return i, err
+}
+
 const getFirstTranscriptPrompt = `-- name: GetFirstTranscriptPrompt :one
 SELECT CAST(COALESCE(MIN(id), 0) AS INTEGER) FROM transcript WHERE session = ? AND kind = 'prompt'
 `

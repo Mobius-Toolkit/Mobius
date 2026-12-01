@@ -506,7 +506,7 @@ func (e *Engine) applyTreeIssueRowChange(ctx context.Context, repository github.
 		}
 		e.copyWrite.Lock()
 		var err error
-		changed, err = e.queries.SetIssueState(ctx, store.SetIssueStateParams{State: state, ID: row.ID})
+		changed, err = e.setCopiedIssueState(ctx, change.Repository, change.Number, state)
 		e.copyWrite.Unlock()
 		if err != nil {
 			return err

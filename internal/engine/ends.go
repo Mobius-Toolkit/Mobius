@@ -386,11 +386,7 @@ func (e *Engine) endPullRequestWith(ctx context.Context, repository github.Repos
 				return err
 			}
 		}
-		if _, err := e.queries.SetIssueStateByRepoNumber(ctx, store.SetIssueStateByRepoNumberParams{
-			State:      "closed",
-			Repository: task.Repository,
-			Number:     task.Issue,
-		}); err != nil {
+		if _, err := e.setCopiedIssueState(ctx, task.Repository, task.Issue, "closed"); err != nil {
 			return err
 		}
 	}
@@ -763,11 +759,7 @@ func (e *Engine) closeTask(ctx context.Context, c caller, repository github.Repo
 		}
 		return "", err
 	}
-	if _, err := e.queries.SetIssueStateByRepoNumber(ctx, store.SetIssueStateByRepoNumberParams{
-		State:      "closed",
-		Repository: repository.FullName,
-		Number:     input.N,
-	}); err != nil {
+	if _, err := e.setCopiedIssueState(ctx, repository.FullName, input.N, "closed"); err != nil {
 		return "", err
 	}
 	if _, err := e.updateCopy(ctx, repository, closed, e.labelChangeCount(repository.FullName)); err != nil {
