@@ -1,0 +1,382 @@
+import { App } from "@octokit/app";
+import { Octokit } from "@octokit/core";
+import {
+  Clock,
+  Config,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Ref,
+  Schema,
+  Semaphore,
+} from "effect";
+import { SqlClient, type SqlError, SqlSchema } from "effect/sql";
+import { DatabaseError } from "./api/DatabaseError.ts";
+
+export class GitHubError extends Schema.TaggedError<GitHubError>()("GitHubError", {
+  cause: Schema.Defect(),
+}) {}
+
+export class UnknownRepository extends Schema.TaggedError<UnknownRepository>()(
+  "UnknownRepository",
+  { fullName: Schema.String },
+) {}
+
+export interface Repository {
+  // The name is "owner/name".
+  readonly fullName: string;
+  readonly defaultBranch: string;
+  readonly cloneUrl: string;
+  readonly appId: number;
+  readonly appSlug: string;
+  // Each request carries the installation token and gets a new token before the token expires.
+  readonly octokit: Octokit;
+  // The token is valid for one more minute or longer.
+  token(): Effect.Effect<string, GitHubError>;
+  // The token can only read: contents, issues, pull requests, checks, actions and metadata.
+  readToken(): Effect.Effect<string, GitHubError>;
+}
+
+interface Entry {
+  readonly etag: string;
+  readonly headers: Headers;
+  readonly body: ArrayBuffer;
+  readonly usedAt: number;
+}
+
+interface Token {
+  readonly token: string;
+  readonly expiresAt: number;
+}
+
+interface State {
+  readonly repositories: ReadonlyArray<Repository>;
+  readonly readAt: Option.Option<number>;
+  // The key of a token is the installation id and "write" or "read".
+  readonly tokens: ReadonlyMap<string, Token>;
+  // The key of an entry is the installation id, the URL and the Accept header, because one URL can give different
+  // bodies.
+  readonly entries: ReadonlyMap<string, Entry>;
+}
+
+interface Reply {
+  readonly status: number;
+  readonly statusText: string;
+  readonly headers: Headers;
+  readonly body: ArrayBuffer;
+}
+
+const AppRow = Schema.Struct({
+  appId: Schema.Number,
+  slug: Schema.String,
+  privateKey: Schema.String,
+});
+
+const callLimit = Duration.minutes(5);
+const entryLife = Duration.hours(1);
+const tokenMargin = Duration.minutes(1);
+const pageSize = 100;
+
+const databaseError = (cause: SqlError.SqlError | Schema.SchemaError) =>
+  Effect.fail(new DatabaseError({ cause }));
+
+const attempt = <A>(run: () => Promise<A>) =>
+  Effect.tryPromise({ try: run, catch: (cause) => new GitHubError({ cause }) });
+
+const toResponse = (reply: Reply) =>
+  new Response(reply.body.byteLength === 0 ? null : reply.body, {
+    status: reply.status,
+    statusText: reply.statusText,
+    headers: reply.headers,
+  });
+
+export class GitHub extends Context.Service<
+  GitHub,
+  {
+    repositories(): Effect.Effect<ReadonlyArray<Repository>, DatabaseError>;
+    repository(fullName: string): Effect.Effect<Repository, DatabaseError | UnknownRepository>;
+  }
+>()("mobius/server/GitHub") {
+  static readonly layer = Layer.effect(
+    GitHub,
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const apiUrl = yield* Config.String("MOBIUS_GITHUB_API_URL");
+      const pollInterval = yield* Config.Int("MOBIUS_POLL_SECONDS").pipe(
+        Config.map(Duration.seconds),
+      );
+      const context = yield* Effect.context();
+      const run = Effect.runPromiseWith(context);
+
+      const state = yield* Ref.make<State>({
+        repositories: [],
+        readAt: Option.none(),
+        tokens: new Map(),
+        entries: new Map(),
+      });
+      const refreshLock = yield* Semaphore.make(1);
+      const tokenLock = yield* Semaphore.make(1);
+
+      const listApps = SqlSchema.findAll({
+        Request: Schema.Void,
+        Result: AppRow,
+        execute: () =>
+          sql`SELECT app_id AS appId, slug, private_key AS privateKey FROM github_apps ORDER BY app_id`,
+      });
+
+      const send = Effect.fn("GitHub.send")(
+        function* (url: string, init: RequestInit) {
+          return yield* Effect.tryPromise({
+            try: async (signal): Promise<Reply> => {
+              const answer = await fetch(url, {
+                ...init,
+                signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal,
+              });
+              return {
+                status: answer.status,
+                statusText: answer.statusText,
+                headers: answer.headers,
+                body: await answer.arrayBuffer(),
+              };
+            },
+            catch: (cause) => new GitHubError({ cause }),
+          });
+        },
+        Effect.timeoutOrElse({
+          duration: callLimit,
+          orElse: () =>
+            Effect.fail(new GitHubError({ cause: "The call took more than 5 minutes." })),
+        }),
+      );
+
+      const conditional = Effect.fn("GitHub.conditional")(function* (
+        installation: number,
+        url: string,
+        init: RequestInit,
+      ) {
+        const headers = new Headers(init.headers);
+        if (init.method !== "GET" || headers.has("if-none-match")) {
+          return yield* send(url, init);
+        }
+        const key = `${installation}\n${url}\n${headers.get("accept")}`;
+        const now = yield* Clock.currentTimeMillis;
+        const entry = yield* Ref.modify(state, (current) => {
+          const entries = new Map(
+            [...current.entries].filter(
+              ([, kept]) => now - kept.usedAt < Duration.toMillis(entryLife),
+            ),
+          );
+          const found = entries.get(key);
+          if (found !== undefined) {
+            entries.set(key, { ...found, usedAt: now });
+          }
+          return [found, { ...current, entries }];
+        });
+        if (entry !== undefined) {
+          headers.set("if-none-match", entry.etag);
+        }
+        const reply = yield* send(url, { ...init, headers });
+        const etag = reply.headers.get("etag");
+        if (reply.status === 304 && entry !== undefined) {
+          const kept = new Headers(entry.headers);
+          for (const [name, value] of reply.headers) {
+            if (name.startsWith("x-ratelimit-")) {
+              kept.set(name, value);
+            }
+          }
+          return { status: 200, statusText: "OK", headers: kept, body: entry.body };
+        }
+        if (reply.status === 200 && etag !== null) {
+          yield* Ref.update(state, (current) => ({
+            ...current,
+            entries: new Map(current.entries).set(key, {
+              etag,
+              headers: new Headers(reply.headers),
+              body: reply.body,
+              usedAt: now,
+            }),
+          }));
+        }
+        return reply;
+      });
+
+      const cachedToken = Effect.fn("GitHub.cachedToken")(function* (key: string) {
+        const now = yield* Clock.currentTimeMillis;
+        const { tokens } = yield* Ref.get(state);
+        const found = tokens.get(key);
+        return found !== undefined && found.expiresAt - now > Duration.toMillis(tokenMargin)
+          ? found.token
+          : undefined;
+      });
+
+      const installationToken = Effect.fn("GitHub.installationToken")(function* (
+        app: App,
+        installation: number,
+        read: boolean,
+      ) {
+        const key = `${installation}:${read ? "read" : "write"}`;
+        const cached = yield* cachedToken(key);
+        if (cached !== undefined) {
+          return cached;
+        }
+        return yield* tokenLock.withPermits(1)(
+          Effect.gen(function* () {
+            const again = yield* cachedToken(key);
+            if (again !== undefined) {
+              return again;
+            }
+            const created = yield* attempt(() =>
+              app.octokit.request("POST /app/installations/{installation_id}/access_tokens", {
+                installation_id: installation,
+                permissions: read
+                  ? {
+                      contents: "read",
+                      issues: "read",
+                      pull_requests: "read",
+                      checks: "read",
+                      actions: "read",
+                      metadata: "read",
+                    }
+                  : undefined,
+              }),
+            );
+            const expiresAt = yield* Schema.decodeEffect(Schema.DateTimeUtcFromString)(
+              created.data.expires_at,
+            ).pipe(Effect.mapError((cause) => new GitHubError({ cause })));
+            yield* Ref.update(state, (current) => ({
+              ...current,
+              tokens: new Map(current.tokens).set(key, {
+                token: created.data.token,
+                expiresAt: DateTime.toEpochMillis(expiresAt),
+              }),
+            }));
+            return created.data.token;
+          }),
+        );
+      });
+
+      const pages = Effect.fn("GitHub.pages")(function* <A>(
+        read: (page: number) => Effect.Effect<ReadonlyArray<A>, GitHubError>,
+      ) {
+        const all: Array<A> = [];
+        for (let page = 1; ; page++) {
+          const items = yield* read(page);
+          all.push(...items);
+          if (items.length < pageSize) {
+            return all;
+          }
+        }
+      });
+
+      const readApp = Effect.fn("GitHub.readApp")(function* (row: typeof AppRow.Type) {
+        const application = yield* Effect.try({
+          try: () =>
+            new App({
+              appId: row.appId,
+              privateKey: row.privateKey,
+              Octokit: Octokit.defaults({
+                baseUrl: apiUrl,
+                request: {
+                  fetch: (url: string, init: RequestInit) =>
+                    run(send(url, init).pipe(Effect.map(toResponse)), {
+                      signal: init.signal ?? undefined,
+                    }),
+                },
+              }),
+            }),
+          catch: (cause) => new GitHubError({ cause }),
+        });
+        const installations = yield* pages((page) =>
+          attempt(() =>
+            application.octokit.request("GET /app/installations", { per_page: pageSize, page }),
+          ).pipe(Effect.map((response) => response.data)),
+        );
+        const found: Array<Repository> = [];
+        for (const installation of installations) {
+          const octokit = new Octokit({
+            baseUrl: apiUrl,
+            request: {
+              fetch: (url: string, init: RequestInit) =>
+                run(
+                  Effect.gen(function* () {
+                    const headers = new Headers(init.headers);
+                    headers.set(
+                      "authorization",
+                      `token ${yield* installationToken(application, installation.id, false)}`,
+                    );
+                    return toResponse(
+                      yield* conditional(installation.id, url, { ...init, headers }),
+                    );
+                  }),
+                  { signal: init.signal ?? undefined },
+                ),
+            },
+          });
+          const repositories = yield* pages((page) =>
+            attempt(() =>
+              octokit.request("GET /installation/repositories", { per_page: pageSize, page }),
+            ).pipe(Effect.map((response) => response.data.repositories)),
+          );
+          for (const repository of repositories) {
+            found.push({
+              fullName: repository.full_name,
+              defaultBranch: repository.default_branch,
+              cloneUrl: repository.clone_url,
+              appId: row.appId,
+              appSlug: row.slug,
+              octokit,
+              token: () => installationToken(application, installation.id, false),
+              readToken: () => installationToken(application, installation.id, true),
+            });
+          }
+        }
+        return found;
+      });
+
+      const refresh = Effect.fn("GitHub.refresh")(function* () {
+        const apps = yield* listApps().pipe(
+          Effect.catchTags({
+            SqlError: databaseError,
+            SchemaError: databaseError,
+          }),
+        );
+        const { repositories: last } = yield* Ref.get(state);
+        const read = yield* Effect.forEach(apps, (app) =>
+          readApp(app).pipe(
+            Effect.catchTag("GitHubError", (error) =>
+              Effect.logWarning("The read of the repositories of a GitHub App failed.").pipe(
+                Effect.annotateLogs({ app: app.slug, error: String(error.cause) }),
+                Effect.as(last.filter((repository) => repository.appId === app.appId)),
+              ),
+            ),
+          ),
+        );
+        const now = yield* Clock.currentTimeMillis;
+        yield* Ref.update(state, (current) => ({
+          ...current,
+          repositories: read.flat(),
+          readAt: Option.some(now),
+        }));
+      });
+
+      const repositories = Effect.fn("GitHub.repositories")(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        const { readAt } = yield* Ref.get(state);
+        if (Option.isNone(readAt) || now - readAt.value >= Duration.toMillis(pollInterval)) {
+          yield* refresh();
+        }
+        return (yield* Ref.get(state)).repositories;
+      }, refreshLock.withPermits(1));
+
+      const repository = Effect.fn("GitHub.repository")(function* (fullName: string) {
+        const found = (yield* repositories()).find((candidate) => candidate.fullName === fullName);
+        return found ?? (yield* new UnknownRepository({ fullName }));
+      });
+
+      return GitHub.of({ repositories, repository });
+    }),
+  );
+}

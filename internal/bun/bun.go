@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -44,17 +45,24 @@ type Server struct {
 	done   chan struct{}
 }
 
-// Start starts the program at path with the database db and the socket socket. It starts the program again after each
-// exit, until Stop.
-func Start(path, db, socket string) (*Server, error) {
+// Start starts the program at path with the database db, the socket socket, the GitHub API URL githubAPIURL and the poll
+// interval of the engine. It starts the program again after each exit, until Stop. The program gets the poll interval in
+// whole seconds.
+func Start(path, db, socket, githubAPIURL string, pollInterval time.Duration) (*Server, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("the Bun server program: %w", err)
 	}
+	env := append(os.Environ(),
+		"MOBIUS_DB="+db,
+		"MOBIUS_SOCKET="+socket,
+		"MOBIUS_GITHUB_API_URL="+githubAPIURL,
+		"MOBIUS_POLL_SECONDS="+strconv.FormatInt(int64(pollInterval/time.Second), 10),
+	)
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(s.done)
-		restart(ctx, path, db, socket)
+		restart(ctx, path, socket, env)
 	}()
 	return s, nil
 }
@@ -66,9 +74,9 @@ func (s *Server) Stop() {
 }
 
 // restart runs the program until ctx ends, and starts it again one second after each exit.
-func restart(ctx context.Context, path, db, socket string) {
+func restart(ctx context.Context, path, socket string, env []string) {
 	for {
-		err := run(ctx, path, db, socket)
+		err := run(ctx, path, socket, env)
 		if ctx.Err() != nil {
 			return
 		}
@@ -81,12 +89,12 @@ func restart(ctx context.Context, path, db, socket string) {
 	}
 }
 
-func run(ctx context.Context, path, db, socket string) error {
+func run(ctx context.Context, path, socket string, env []string) error {
 	if err := os.Remove(socket); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	cmd := exec.CommandContext(ctx, path)
-	cmd.Env = append(os.Environ(), "MOBIUS_DB="+db, "MOBIUS_SOCKET="+socket)
+	cmd.Env = env
 	output := &lineLog{}
 	cmd.Stdout, cmd.Stderr = output, output
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }

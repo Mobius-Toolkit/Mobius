@@ -65,6 +65,7 @@ The server moves from Go to Bun with Effect, part by part. Two processes run: th
 | Part | Where | Process |
 |---|---|---|
 | Usage routes (`/api/usage`, `/api/usage/times`, `/api/usage/skills`, `/api/usage/quality`) | `server/src/Usage.ts`, `server/src/api/Usage.ts` | Bun |
+| GitHub client of the Bun server (Apps, installation tokens, repository list, ETag cache) | `server/src/GitHub.ts` | Bun |
 | HTTP host, device login check, proxy to Bun | `internal/api`, `internal/auth`, `cmd/mobius` | Go |
 | Each other API route | `internal/api` | Go |
 | Engine (poll, tasks, agents, roles, chat, Inbox) | `internal/engine` | Go |

@@ -219,15 +219,16 @@ func bunSocket(dataDir string) string {
 }
 
 // StartBun starts the Bun server program that MOBIUS_BUN names, with the database and the socket that the routes of the
-// server use, and waits until it answers. A server of Start has no Bun server program, so its routes below /api/usage
-// answer 502. The program stops at the end of the test.
-func StartBun(t testing.TB, dataDir string) {
+// server use, the GitHub API at githubURL and the poll interval of cfg, and waits until it answers. A server of Start
+// has no Bun server program, so its routes below /api/usage answer 502. The program stops at the end of the test.
+func StartBun(t testing.TB, cfg *config.Config, githubURL string) {
 	t.Helper()
+	dataDir := cfg.DataDir
 	path, err := bun.Path()
 	if err != nil {
 		t.Fatal(err)
 	}
-	program, err := bun.Start(path, filepath.Join(dataDir, "mobius.db"), bunSocket(dataDir))
+	program, err := bun.Start(path, filepath.Join(dataDir, "mobius.db"), bunSocket(dataDir), githubURL, cfg.PollInterval)
 	if err != nil {
 		t.Fatal(err)
 	}
