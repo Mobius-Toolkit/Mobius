@@ -148,6 +148,10 @@ func logChatSessions(t *testing.T, server *testserver.Server) {
 	for _, session := range sessions {
 		t.Logf("session %d: started %s, ended %s, reason %q, queue reason %q", session.ID, session.StartedAt, session.EndedAt.String, session.EndReason.String, session.QueueReason.String)
 	}
+	for _, message := range chatView(t, server, leadChat).Messages {
+		t.Logf("message %d of %s: delivered %q, stopped %q, failed %q, cancelled %q", message.ID, message.Author, message.DeliveredAt.String, message.StoppedAt.String, message.FailedAt.String, message.CancelledAt.String)
+	}
+	t.Logf("the running chat: %s", server.Engine.ChatQueue(leadChat))
 	if len(sessions) == 0 {
 		return
 	}
@@ -1590,10 +1594,13 @@ func TestTheLeadGetsTheImagesOfAnOwnerMessageAndTheTranscriptHasOnlyTheirMetadat
 
 func TestAQueuedOwnerMessageKeepsItsImages(t *testing.T) {
 	fake := testkit.NewFakeGitHub(t)
-	server, _ := connectScript(t, fake, imageReading+options+"[[prompts]]\nhang = true\n\n[[prompts]]\nreply = [\"After the stop\"]\n", func(*config.Config) {})
+	server, _ := connectScript(t, fake, imageReading+options+"[[prompts]]\nupdates = ['{\"sessionUpdate\": \"plan\", \"entries\": []}']\nhang = true\n\n[[prompts]]\nreply = [\"After the stop\"]\n", func(*config.Config) {})
 	sendChat(t, server, leadChat, "Plan the loyalty API")
+	// A cancel that the agent reads before the prompt request does not end the turn, so the stop waits for the plan update of the agent.
 	waitForChatSession(t, server, leadChat, engine.LeadRole, func(session store.Session) bool {
-		return len(promptTexts(t, server, session.ID)) == 1
+		return len(promptTexts(t, server, session.ID)) == 1 && slices.ContainsFunc(rows(t, server, session.ID, "update"), func(row map[string]any) bool {
+			return row["update"].(map[string]any)["sessionUpdate"] == "plan"
+		})
 	})
 	sendChatImages(t, server, leadChat, "", []engine.Image{pngImage})
 
