@@ -412,9 +412,16 @@ func (s *Session) open(ctx context.Context, cwd, mcpURL string, more []MCPServer
 		servers = append(servers, acpServer(server))
 	}
 	request := acp.NewSessionRequest{Cwd: cwd, McpServers: servers}
-	if chrome {
-		// The adapter gives extraArgs to the SDK, which turns a null value into a flag with no value.
-		meta, err := acp.NewMeta(map[string]any{"claudeCode": map[string]any{"options": map[string]any{"extraArgs": map[string]any{"chrome": nil}}}})
+	if s.harness == config.ClaudeCode {
+		// The flag settings tier replaces remoteControlAtStartup in the user settings and keeps all other user settings.
+		options := map[string]any{
+			"settings": map[string]any{"remoteControlAtStartup": false},
+		}
+		if chrome {
+			// The adapter gives extraArgs to the SDK, which turns a null value into a flag with no value.
+			options["extraArgs"] = map[string]any{"chrome": nil}
+		}
+		meta, err := acp.NewMeta(map[string]any{"claudeCode": map[string]any{"options": options}})
 		if err != nil {
 			return err
 		}
