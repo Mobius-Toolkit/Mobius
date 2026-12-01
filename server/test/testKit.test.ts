@@ -95,7 +95,12 @@ describe("the Database layer", () => {
   );
 });
 
-layer(FakeGitHub.layer.pipe(Layer.provideMerge(FetchHttpClient.layer)))("FakeGitHub", (suite) => {
+layer(
+  FakeGitHub.layer.pipe(
+    Layer.provideMerge(FetchHttpClient.layer),
+    Layer.provide(BunServices.layer),
+  ),
+)("FakeGitHub", (suite) => {
   suite.effect("answers 404 with the GitHub error body", () =>
     Effect.gen(function* () {
       const github = yield* FakeGitHub;
@@ -104,7 +109,9 @@ layer(FakeGitHub.layer.pipe(Layer.provideMerge(FetchHttpClient.layer)))("FakeGit
       const body = yield* HttpClientResponse.schemaBodyJson(NotFoundBody)(response);
       assert.strictEqual(response.status, 404);
       assert.deepStrictEqual(body, { message: "Not Found" });
-      assert.deepStrictEqual(github.state.requests, [{ method: "GET", url: "/repos/owner/shop" }]);
+      assert.deepStrictEqual(github.state.requests, [
+        { method: "GET", url: "/repos/owner/shop", ifNoneMatch: undefined },
+      ]);
     }),
   );
 });

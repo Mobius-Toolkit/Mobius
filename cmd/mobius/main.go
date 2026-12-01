@@ -168,7 +168,8 @@ func serve(configPath string) error {
 		return err
 	}
 	bunSocket := filepath.Join(cfg.DataDir, "bun.sock")
-	bunServer, err := bun.Start(bunPath, dbPath, bunSocket)
+	githubAPI := "https://api.github.com"
+	bunServer, err := bun.Start(bunPath, dbPath, bunSocket, githubAPI, cfg.PollInterval)
 	if err != nil {
 		return err
 	}
@@ -179,7 +180,7 @@ func serve(configPath string) error {
 		return err
 	}
 
-	gh, err := github.New(queries, "https://api.github.com", "https://github.com", cfg.TrustedUsers)
+	gh, err := github.New(queries, githubAPI, "https://github.com", cfg.TrustedUsers)
 	if err != nil {
 		return err
 	}
