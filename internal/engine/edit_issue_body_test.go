@@ -444,3 +444,31 @@ func TestEditIssueBodyKeepsTheNewTitleAcrossLaterPolls(t *testing.T) {
 		t.Errorf("github title = %q", gotTitle)
 	}
 }
+
+func TestEditIssueBodyTellsABodyThatGitHubTookWhenItRefusesTheTitle(t *testing.T) {
+	t.Parallel()
+	server, fake, callTool := editBodyServer(t, "Old body.")
+
+	got := callTool("edit_issue_body", map[string]any{"repository": "owner/shop", "n": 41, "title": strings.Repeat("T", 257), "body": "New body."})
+
+	if want := "Changed the body of owner/shop#41. GitHub refused the title."; got != want {
+		t.Errorf("edit_issue_body = %q, want %q", got, want)
+	}
+	if body := storedBody(t, server, 41); body != "New body." {
+		t.Errorf("issues.body = %q", body)
+	}
+	if gotTitle, gotBody := fake.Issue(shop, 41); gotTitle != "Plan table" || gotBody != "New body.\n\n"+chatLink {
+		t.Errorf("github title = %q, body = %q", gotTitle, gotBody)
+	}
+}
+
+func TestEditIssueBodyRefusesACallWhoseOnlyTitleGitHubRefuses(t *testing.T) {
+	t.Parallel()
+	_, _, callTool := editBodyServer(t, "Body.")
+
+	got := callTool("edit_issue_body", map[string]any{"repository": "owner/shop", "n": 41, "title": strings.Repeat("T", 257)})
+
+	if want := "GitHub refused the title."; got != want {
+		t.Errorf("edit_issue_body = %q, want %q", got, want)
+	}
+}

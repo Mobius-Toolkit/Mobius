@@ -1582,16 +1582,19 @@ func (e *Engine) editIssueBody(ctx context.Context, c caller, repository github.
 	if err != nil {
 		return "", err
 	}
-	var sent, later []string
+	var sent, later, refused []string
 	for _, change := range changes {
-		done, err := e.sentOrLater(ctx, change.id, "sent", "")
+		row, err := e.queries.GetOutgoingChange(ctx, change.id)
 		if err != nil {
 			return "", err
 		}
-		if done == "" {
-			later = append(later, change.part)
-		} else {
+		switch row.Status {
+		case "sent":
 			sent = append(sent, change.part)
+		case "pending":
+			later = append(later, change.part)
+		default:
+			refused = append(refused, change.part)
 		}
 	}
 	var result []string
@@ -1600,6 +1603,12 @@ func (e *Engine) editIssueBody(ctx context.Context, c caller, repository github.
 	}
 	if len(later) > 0 {
 		result = append(result, fmt.Sprintf("Mobius sends the %s of %s#%d to GitHub later.", strings.Join(later, " and the "), repository.FullName, input.N))
+	}
+	if len(refused) > 0 {
+		result = append(result, fmt.Sprintf("GitHub refused the %s.", strings.Join(refused, " and the ")))
+	}
+	if len(sent) == 0 && len(later) == 0 {
+		return "", refuse("%s", strings.Join(result, " "))
 	}
 	return strings.Join(result, " "), nil
 }
