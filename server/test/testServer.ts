@@ -17,68 +17,67 @@ export interface TestServerSettings {
 
 // The server finds whisper-server only in the directory bin, and it downloads its models from the fake model servers
 // and listens on free addresses, so a test never starts a real whisper-server or reads the real addresses.
-export const makeTestServer = (settings: TestServerSettings) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const { directory, file } = yield* testDatabase;
-    const socket = path.join(directory, "bun.sock");
-    const bin = path.join(directory, "bin");
-    yield* fs.makeDirectory(bin);
-    const program = settings.whisper === true ? yield* installFakeWhisper(bin) : undefined;
-    const model = yield* makeFakeModel;
-    const vad = yield* makeFakeModel;
-    const address = yield* freeAddress;
-    const draftAddress = yield* freeAddress;
+export const makeTestServer = Effect.fn("makeTestServer")(function* (settings: TestServerSettings) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const { directory, file } = yield* testDatabase;
+  const socket = path.join(directory, "bun.sock");
+  const bin = path.join(directory, "bin");
+  yield* fs.makeDirectory(bin);
+  const program = settings.whisper === true ? yield* installFakeWhisper(bin) : undefined;
+  const model = yield* makeFakeModel;
+  const vad = yield* makeFakeModel;
+  const address = yield* freeAddress;
+  const draftAddress = yield* freeAddress;
 
-    const process = yield* spawner
-      .spawn(
-        ChildProcess.make("bun", [path.resolve(import.meta.dirname, "../src/main.ts")], {
-          env: {
-            MOBIUS_DB: file,
-            MOBIUS_SOCKET: socket,
-            MOBIUS_AGENT_PATH: bin,
-            MOBIUS_WHISPER_MODELS_URL: model.url,
-            MOBIUS_WHISPER_VAD_URL: `${vad.url}vad`,
-            MOBIUS_WHISPER_ADDRESS: address,
-            MOBIUS_WHISPER_DRAFT_ADDRESS: draftAddress,
-          },
-          extendEnv: true,
-          stdout: "ignore",
-          stderr: "inherit",
-        }),
-      )
-      .pipe(Effect.mapError((cause) => new TestServerError({ cause })));
+  const process = yield* spawner
+    .spawn(
+      ChildProcess.make("bun", [path.resolve(import.meta.dirname, "../src/main.ts")], {
+        env: {
+          MOBIUS_DB: file,
+          MOBIUS_SOCKET: socket,
+          MOBIUS_AGENT_PATH: bin,
+          MOBIUS_WHISPER_MODELS_URL: model.url,
+          MOBIUS_WHISPER_VAD_URL: `${vad.url}vad`,
+          MOBIUS_WHISPER_ADDRESS: address,
+          MOBIUS_WHISPER_DRAFT_ADDRESS: draftAddress,
+        },
+        extendEnv: true,
+        stdout: "ignore",
+        stderr: "inherit",
+      }),
+    )
+    .pipe(Effect.mapError((cause) => new TestServerError({ cause })));
 
-    const context = yield* Layer.build(BunHttpClient.layerOptions({ unix: socket }));
-    const client = Context.get(context, HttpClient.HttpClient).pipe(
-      HttpClient.mapRequest(HttpClientRequest.prependUrl("http://localhost")),
-    );
+  const context = yield* Layer.build(BunHttpClient.layerOptions({ unix: socket }));
+  const client = Context.get(context, HttpClient.HttpClient).pipe(
+    HttpClient.mapRequest(HttpClientRequest.prependUrl("http://localhost")),
+  );
 
-    yield* client.get("/internal/health").pipe(
-      Effect.flatMap(HttpClientResponse.filterStatusOk),
-      Effect.retry({ schedule: Schedule.spaced("50 millis"), times: 400 }),
-      Effect.mapError((cause) => new TestServerError({ cause })),
-    );
+  yield* client.get("/internal/health").pipe(
+    Effect.flatMap(HttpClientResponse.filterStatusOk),
+    Effect.retry({ schedule: Schedule.spaced("50 millis"), times: 400 }),
+    Effect.mapError((cause) => new TestServerError({ cause })),
+  );
 
-    return {
-      directory,
-      file,
-      socket,
-      client,
-      process,
-      whisper: {
-        program,
-        bin,
-        dir: path.join(directory, "whisper"),
-        model,
-        vad,
-        address,
-        draftAddress,
-      },
-    };
-  });
+  return {
+    directory,
+    file,
+    socket,
+    client,
+    process,
+    whisper: {
+      program,
+      bin,
+      dir: path.join(directory, "whisper"),
+      model,
+      vad,
+      address,
+      draftAddress,
+    },
+  };
+});
 
 export const testServer = makeTestServer({});
 

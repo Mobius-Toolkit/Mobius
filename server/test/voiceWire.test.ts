@@ -12,18 +12,17 @@ type Server = Effect.Success<ReturnType<typeof makeTestServer>>;
 
 const ErrorBody = Schema.Struct({ error: Schema.String });
 
-const readyServer = (whisper: boolean) =>
-  Effect.gen(function* () {
-    const server = yield* makeTestServer({ whisper });
-    if (whisper) {
-      yield* waitUntil(
-        Effect.all([answers(server.whisper.address), answers(server.whisper.draftAddress)]).pipe(
-          Effect.map((all) => all.every(Boolean)),
-        ),
-      );
-    }
-    return server;
-  });
+const readyServer = Effect.fn("readyServer")(function* (whisper: boolean) {
+  const server = yield* makeTestServer({ whisper });
+  if (whisper) {
+    yield* waitUntil(
+      Effect.all([answers(server.whisper.address), answers(server.whisper.draftAddress)]).pipe(
+        Effect.map((all) => all.every(Boolean)),
+      ),
+    );
+  }
+  return server;
+});
 
 const WhisperServer = Layer.effect(TestServer, readyServer(true)).pipe(
   Layer.provideMerge(voiceServices),
@@ -94,19 +93,17 @@ const setLanguage = (server: Server, language: string) =>
     ),
   );
 
-const lines = (server: Server, extension: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const content = yield* fs.readFileString((server.whisper.program ?? "") + extension);
-    return content.split("\n").filter((line) => line !== "");
-  });
+const lines = Effect.fn("lines")(function* (server: Server, extension: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const content = yield* fs.readFileString((server.whisper.program ?? "") + extension);
+  return content.split("\n").filter((line) => line !== "");
+});
 
-const record = (server: Server) =>
-  Effect.gen(function* () {
-    const id = yield* createRecording(server);
-    assert.strictEqual((yield* chunk(server, id, 0, riff(64004))).status, 200);
-    yield* finished(server, (yield* finish(server, id)).id);
-  });
+const record = Effect.fn("record")(function* (server: Server) {
+  const id = yield* createRecording(server);
+  assert.strictEqual((yield* chunk(server, id, 0, riff(64004))).status, 200);
+  yield* finished(server, (yield* finish(server, id)).id);
+});
 
 layer(WhisperServer, { excludeTestServices: true })(
   "the voice routes of the Bun process",

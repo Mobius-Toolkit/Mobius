@@ -1,4 +1,4 @@
-import { Clock, Duration, Effect, Fiber, Ref, Scope } from "effect";
+import { Clock, Duration, Effect, Fiber, Option, Ref, Scope } from "effect";
 import { ChunkOutOfOrder, UnknownRecording } from "../api/Voice.ts";
 import { type Converter, type Segment, failureText, WhisperFailed } from "./Whisper.ts";
 
@@ -129,20 +129,19 @@ export const makeRecordings = Effect.fn("Recordings.make")(function* (
   const conversions = new Map<string, Conversion>();
   const idleMillis = Duration.toMillis(options.idleTimeout);
 
-  const watch = (id: string, recording: Recording) =>
-    Effect.gen(function* () {
-      while (true) {
-        const now = yield* Clock.currentTimeMillis;
-        const remaining = recording.last + idleMillis - now;
-        if (remaining <= 0) {
-          if (recordings.get(id) === recording) {
-            recordings.delete(id);
-          }
-          return;
+  const watch = Effect.fn("Recordings.watch")(function* (id: string, recording: Recording) {
+    while (true) {
+      const now = yield* Clock.currentTimeMillis;
+      const remaining = recording.last + idleMillis - now;
+      if (remaining <= 0) {
+        if (recordings.get(id) === recording) {
+          recordings.delete(id);
         }
-        yield* Effect.sleep(remaining);
+        return;
       }
-    });
+      yield* Effect.sleep(remaining);
+    }
+  });
 
   const create = Effect.gen(function* () {
     const id = yield* newId;
@@ -192,7 +191,7 @@ export const makeRecordings = Effect.fn("Recordings.make")(function* (
     const segments = yield* draft.segments(wavFile(recording.window), recording.language).pipe(
       Effect.timeoutOption(options.draftTimeout),
       Effect.flatMap((result) =>
-        result._tag === "Some"
+        Option.isSome(result)
           ? Effect.succeed(result.value)
           : Effect.fail(new WhisperFailed({ error: "whisper-server: timed out" })),
       ),
@@ -206,24 +205,27 @@ export const makeRecordings = Effect.fn("Recordings.make")(function* (
     return liveText(recording);
   });
 
-  const run = (id: string, wav: Uint8Array, conversionLanguage: string) =>
-    Effect.gen(function* () {
-      const outcome = yield* final.transcribe(wav, conversionLanguage).pipe(
-        Effect.timeoutOption(options.conversionTimeout),
-        Effect.flatMap((text) =>
-          text._tag === "Some"
-            ? Effect.succeed(text.value)
-            : Effect.fail(new WhisperFailed({ error: "The conversion took too long." })),
-        ),
-        Effect.map((text): Conversion => ({ id, state: "done", text: text.trim(), error: "" })),
-        Effect.catch((error) =>
-          Effect.succeed<Conversion>({ id, state: "failed", text: "", error: failureText(error) }),
-        ),
-      );
-      conversions.set(id, outcome);
-      yield* Effect.sleep(options.conversionRetention);
-      conversions.delete(id);
-    });
+  const run = Effect.fn("Recordings.run")(function* (
+    id: string,
+    wav: Uint8Array,
+    conversionLanguage: string,
+  ) {
+    const outcome = yield* final.transcribe(wav, conversionLanguage).pipe(
+      Effect.timeoutOption(options.conversionTimeout),
+      Effect.flatMap((text) =>
+        Option.isSome(text)
+          ? Effect.succeed(text.value)
+          : Effect.fail(new WhisperFailed({ error: "The conversion took too long." })),
+      ),
+      Effect.map((text): Conversion => ({ id, state: "done", text: text.trim(), error: "" })),
+      Effect.catch((error) =>
+        Effect.succeed<Conversion>({ id, state: "failed", text: "", error: failureText(error) }),
+      ),
+    );
+    conversions.set(id, outcome);
+    yield* Effect.sleep(options.conversionRetention);
+    conversions.delete(id);
+  });
 
   const transcribe = Effect.fn("Recordings.transcribe")(function* (
     wav: Uint8Array,

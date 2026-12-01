@@ -19,26 +19,25 @@ const audio = (seconds: number) => new Uint8Array(seconds * second);
 
 // A draft converter that gives the segments of the next run of its script for each request, and the last segments
 // after the script ends. It keeps the size of the WAV file of each request. While gate is set, a run waits for it.
-const makeDraft = (script: ReadonlyArray<ReadonlyArray<Segment>>) =>
-  Effect.gen(function* () {
-    const sizes = yield* Ref.make<ReadonlyArray<number>>([]);
-    const started = yield* Queue.unbounded<void>();
-    const gate = yield* Ref.make<Deferred.Deferred<void> | undefined>(undefined);
-    const converter: Converter = {
-      transcribe: () => Effect.succeed(""),
-      segments: (wav) =>
-        Effect.gen(function* () {
-          const run = (yield* Ref.updateAndGet(sizes, (all) => [...all, wav.length])).length;
-          yield* Queue.offer(started, undefined);
-          const held = yield* Ref.get(gate);
-          if (held !== undefined) {
-            yield* Deferred.await(held);
-          }
-          return script[Math.min(run, script.length) - 1] ?? [];
-        }),
-    };
-    return { converter, sizes, started, gate };
-  });
+const makeDraft = Effect.fn("makeDraft")(function* (script: ReadonlyArray<ReadonlyArray<Segment>>) {
+  const sizes = yield* Ref.make<ReadonlyArray<number>>([]);
+  const started = yield* Queue.unbounded<void>();
+  const gate = yield* Ref.make<Deferred.Deferred<void> | undefined>(undefined);
+  const converter: Converter = {
+    transcribe: () => Effect.succeed(""),
+    segments: (wav) =>
+      Effect.gen(function* () {
+        const run = (yield* Ref.updateAndGet(sizes, (all) => [...all, wav.length])).length;
+        yield* Queue.offer(started, undefined);
+        const held = yield* Ref.get(gate);
+        if (held !== undefined) {
+          yield* Deferred.await(held);
+        }
+        return script[Math.min(run, script.length) - 1] ?? [];
+      }),
+  };
+  return { converter, sizes, started, gate };
+});
 
 const makeFinal = (transcribe: Converter["transcribe"]): Converter => ({
   transcribe,
@@ -50,16 +49,18 @@ const bytesFinal = makeFinal((wav) => Effect.succeed(` ${wav.length} bytes `));
 const recordingsOf = (draft: Converter, final: Converter = bytesFinal) =>
   makeRecordings(final, draft, "en", options);
 
-const waitConversion = (recordings: Effect.Success<ReturnType<typeof recordingsOf>>, id: string) =>
-  Effect.gen(function* () {
-    while (true) {
-      const conversion = yield* recordings.conversion(id);
-      if (conversion.state !== "converting") {
-        return conversion;
-      }
-      yield* Effect.yieldNow;
+const waitConversion = Effect.fn("waitConversion")(function* (
+  recordings: Effect.Success<ReturnType<typeof recordingsOf>>,
+  id: string,
+) {
+  while (true) {
+    const conversion = yield* recordings.conversion(id);
+    if (conversion.state !== "converting") {
+      return conversion;
     }
-  });
+    yield* Effect.yieldNow;
+  }
+});
 
 describe("the live text of a recording", () => {
   it.effect(

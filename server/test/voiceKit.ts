@@ -86,11 +86,10 @@ export const newConverter = Effect.fn("newConverter")(function* (
   return { ...kit, whisper, modelFile, vadFile, putModel, startLine };
 });
 
-export const readLines = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    return (yield* fs.readFileString(file)).split("\n").filter((line) => line !== "");
-  });
+export const readLines = Effect.fn("readLines")(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem;
+  return (yield* fs.readFileString(file)).split("\n").filter((line) => line !== "");
+});
 
 export const fileHasLines = (file: string, lines: number) =>
   readLines(file).pipe(

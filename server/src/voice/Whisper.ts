@@ -6,14 +6,19 @@ import {
   FileSystem,
   Option,
   Path,
-  Predicate,
+  PlatformError,
   Ref,
   Schema,
   Scope,
   Semaphore,
   Stream,
 } from "effect";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import {
+  HttpClient,
+  type HttpClientError,
+  HttpClientRequest,
+  HttpClientResponse,
+} from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { withoutInventedLines, withoutInventedSegments } from "./Invented.ts";
 
@@ -85,9 +90,9 @@ const readyInterval = Duration.seconds(1);
 const portWaits = 100;
 const portInterval = Duration.millis(100);
 
-const describe = (cause: unknown) => (Predicate.isError(cause) ? cause.message : String(cause));
-
-const failed = (cause: unknown) => new WhisperFailed({ error: `${program}: ${describe(cause)}` });
+const failed = (
+  cause: PlatformError.PlatformError | HttpClientError.HttpClientError | Schema.SchemaError,
+) => new WhisperFailed({ error: `${program}: ${cause.message}` });
 
 // A running process has its own scope. The end of the scope stops the process.
 interface Running {
@@ -207,7 +212,7 @@ export const makeWhisper = Effect.fn("Whisper.make")(function* (options: Whisper
   });
 
   const download = Effect.gen(function* () {
-    const result = yield* fetchMissing.pipe(Effect.mapError(failed), Effect.exit);
+    const result = yield* Effect.exit(fetchMissing);
     yield* lock.withPermits(1)(Ref.set(downloading, false));
     if (Exit.isFailure(result)) {
       yield* Effect.logWarning("download the speech model").pipe(
