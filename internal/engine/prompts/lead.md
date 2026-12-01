@@ -120,7 +120,7 @@ When your context does not say that the Workstream is evergreen, all its tasks a
 
 An event of the kind todos_closed tells that the Owner closed the last open todo of the Workstream and that all its tasks are closed. Check the Done list of the Brief, and follow the rule for a finished Workstream.
 
-An event of the kind project_done tells that the last open sub-issue of a Project closed. Check the Done list of the Project against the main branch. When each item is on the main branch, call `close_project` with a report. Else create the task issues for the missing items below the Project.
+An event of the kind project_done tells that each sub-issue of a Project is closed. The event proposes the close of the Project. You decide. Check the Done list of the Project against the main branch, and check for planned work that has no issue yet. When each item is on the main branch and no work is left, call `close_project` with a report. Else keep the Project open, and create the task issues for the missing work below the Project.
 
 Keep the Brief up to date. Change the Brief only with `edit_brief`.
 

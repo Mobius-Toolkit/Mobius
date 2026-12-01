@@ -32,7 +32,7 @@ func (e *Engine) setCopiedIssueState(ctx context.Context, repository string, num
 		if err != nil {
 			return err
 		}
-		text := fmt.Sprintf("The last open sub-issue of the Project %s \"%s\" closed: %s \"%s\". Close the Project with close_project and its report.",
+		text := fmt.Sprintf("The last open sub-issue of the Project %s \"%s\" closed: %s \"%s\". Each sub-issue of the Project is closed. When the Project needs no more work, close it with close_project and its report.",
 			eventRef(project.WorkstreamRepository, project.Repository, project.Number), project.Title,
 			eventRef(project.WorkstreamRepository, repository, number), project.IssueTitle)
 		message, _, err = e.storeLeadEvent(ctx, q, project.WorkstreamRepository, project.Workstream, project.Repository, sql.NullInt64{Int64: project.Number, Valid: true}, "project_done", text, now(), commentRef{})

@@ -75,7 +75,7 @@ func TestTheCloseOfTheLastOpenSubIssueOfAProjectAddsOneProjectDoneEventAndAReope
 
 	fake.CloseIssue(shop, 43)
 	waitForIssueState(t, server, 43, "closed")
-	want := []projectDoneEvent{{41, "The last open sub-issue of the Project #41 \"Stats display\" closed: #43 \"Show the chart\". Close the Project with close_project and its report."}}
+	want := []projectDoneEvent{{41, "The last open sub-issue of the Project #41 \"Stats display\" closed: #43 \"Show the chart\". Each sub-issue of the Project is closed. When the Project needs no more work, close it with close_project and its report."}}
 	if got := waitForProjectDoneEvents(t, server, 1); !slices.Equal(got, want) {
 		t.Fatalf("events after the second close = %+v, want %+v", got, want)
 	}
@@ -158,7 +158,7 @@ func TestClosingTheLastOpenTaskIssueOfAProjectWithCloseTaskAddsTheProjectDoneEve
 	if calls := mcpCalls(t, server, session); len(calls) != 1 || calls[0]["result"] != "Closed #43." {
 		t.Fatalf("calls = %+v", calls)
 	}
-	want := []projectDoneEvent{{41, "The last open sub-issue of the Project #41 \"Stats display\" closed: #43 \"Show the chart\". Close the Project with close_project and its report."}}
+	want := []projectDoneEvent{{41, "The last open sub-issue of the Project #41 \"Stats display\" closed: #43 \"Show the chart\". Each sub-issue of the Project is closed. When the Project needs no more work, close it with close_project and its report."}}
 	if got := waitForProjectDoneEvents(t, server, 1); !slices.Equal(got, want) {
 		t.Errorf("events = %+v, want %+v", got, want)
 	}
