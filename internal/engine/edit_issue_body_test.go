@@ -319,9 +319,11 @@ func TestEditIssueBodyRefusesABadCallAndChangesNothing(t *testing.T) {
 		{"old is empty", map[string]any{"replacements": []map[string]string{{"old": "", "new": "x"}}},
 			"The old text of replacement 1 is empty."},
 		{"body and replacements", map[string]any{"body": "New", "replacements": []map[string]string{{"old": "alpha", "new": "x"}}},
-			"Give exactly one of body and replacements."},
+			"Give no body with replacements."},
 		{"none", map[string]any{"body": "", "replacements": []map[string]string{}},
-			"Give exactly one of body and replacements."},
+			"Give at least one of title, body and replacements."},
+		{"empty title only", map[string]any{"title": ""},
+			"Give at least one of title, body and replacements."},
 		{"refusal after a valid replacement", map[string]any{"replacements": []map[string]string{{"old": "alpha", "new": "beta"}, {"old": "beta", "new": "x"}}},
 			"The old text \"beta\" of replacement 2 occurs 3 times in the body of owner/shop#41. It must occur one time."},
 	} {
@@ -339,5 +341,106 @@ func TestEditIssueBodyRefusesABadCallAndChangesNothing(t *testing.T) {
 		if got := bodyChanges(t, server); got != changes {
 			t.Errorf("%s: outgoing body changes = %d, want %d", c.name, got, changes)
 		}
+	}
+}
+
+func storedTitle(t *testing.T, server *testserver.Server, number int) string {
+	t.Helper()
+	var title string
+	_ = server.DB.QueryRow("SELECT title FROM issues WHERE repository = ? AND number = ?", shop, number).Scan(&title)
+	return title
+}
+
+func TestEditIssueBodyWithOnlyATitleChangesTheTitleAndKeepsTheBody(t *testing.T) {
+	t.Parallel()
+	server, fake, callTool := editBodyServer(t, "Keep this body.")
+
+	got := callTool("edit_issue_body", map[string]any{"repository": "owner/shop", "n": 41, "title": "Plan table v2"})
+
+	if got != "Changed the title of owner/shop#41." {
+		t.Errorf("edit_issue_body = %q", got)
+	}
+	if title := storedTitle(t, server, 41); title != "Plan table v2" {
+		t.Errorf("issues.title = %q", title)
+	}
+	if body := storedBody(t, server, 41); body != "Keep this body." {
+		t.Errorf("issues.body = %q", body)
+	}
+	if gotTitle, gotBody := fake.Issue(shop, 41); gotTitle != "Plan table v2" || gotBody != "Keep this body." {
+		t.Errorf("github title = %q, body = %q", gotTitle, gotBody)
+	}
+	if got := bodyChanges(t, server); got != 0 {
+		t.Errorf("outgoing body changes = %d", got)
+	}
+}
+
+func TestEditIssueBodyWithATitleAndReplacementsChangesBoth(t *testing.T) {
+	t.Parallel()
+	server, fake, callTool := editBodyServer(t, "Price: 5\nUnit: cents")
+
+	got := callTool("edit_issue_body", map[string]any{"repository": "owner/shop", "n": 41, "title": "Plan prices", "replacements": []map[string]string{
+		{"old": "Price: 5", "new": "Price: 7"},
+	}})
+
+	if got != "Changed the title and the body of owner/shop#41." {
+		t.Errorf("edit_issue_body = %q", got)
+	}
+	if title := storedTitle(t, server, 41); title != "Plan prices" {
+		t.Errorf("issues.title = %q", title)
+	}
+	want := "Price: 7\nUnit: cents"
+	if body := storedBody(t, server, 41); body != want {
+		t.Errorf("issues.body = %q", body)
+	}
+	if gotTitle, gotBody := fake.Issue(shop, 41); gotTitle != "Plan prices" || gotBody != want+"\n\n"+chatLink {
+		t.Errorf("github title = %q, body = %q", gotTitle, gotBody)
+	}
+}
+
+func TestEditIssueBodyWithARefusedReplacementChangesNoTitle(t *testing.T) {
+	t.Parallel()
+	const original = "Price: 5"
+	server, fake, callTool := editBodyServer(t, original)
+
+	got := callTool("edit_issue_body", map[string]any{"repository": "owner/shop", "n": 41, "title": "Plan prices", "replacements": []map[string]string{
+		{"old": "delta", "new": "x"},
+	}})
+
+	want := "The old text \"delta\" of replacement 1 occurs 0 times in the body of owner/shop#41. It must occur one time."
+	if got != want {
+		t.Errorf("edit_issue_body = %q, want %q", got, want)
+	}
+	if title := storedTitle(t, server, 41); title != "Plan table" {
+		t.Errorf("issues.title = %q", title)
+	}
+	if body := storedBody(t, server, 41); body != original {
+		t.Errorf("issues.body = %q", body)
+	}
+	if gotTitle, gotBody := fake.Issue(shop, 41); gotTitle != "Plan table" || gotBody != original {
+		t.Errorf("github title = %q, body = %q", gotTitle, gotBody)
+	}
+	var changes int
+	if err := server.DB.QueryRow("SELECT count(*) FROM outgoing_changes WHERE field = 'title'").Scan(&changes); err != nil {
+		t.Fatal(err)
+	}
+	if changes != 0 {
+		t.Errorf("outgoing title changes = %d", changes)
+	}
+}
+
+func TestEditIssueBodyKeepsTheNewTitleAcrossLaterPolls(t *testing.T) {
+	t.Parallel()
+	server, fake, callTool := editBodyServer(t, "Body.")
+
+	callTool("edit_issue_body", map[string]any{"repository": "owner/shop", "n": 41, "title": "Plan table v2"})
+	waitForPolls(t, fake)
+	before := fake.NotModifiedCount()
+	testkit.WaitFor(t, func() bool { return fake.NotModifiedCount() > before })
+
+	if title := storedTitle(t, server, 41); title != "Plan table v2" {
+		t.Errorf("issues.title = %q", title)
+	}
+	if gotTitle, _ := fake.Issue(shop, 41); gotTitle != "Plan table v2" {
+		t.Errorf("github title = %q", gotTitle)
 	}
 }
