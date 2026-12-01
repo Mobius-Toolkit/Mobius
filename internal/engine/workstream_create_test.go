@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/engine"
@@ -13,7 +14,10 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit/testserver"
 )
 
-const createLater = "Mobius creates the Workstream on GitHub later. The number comes after the send."
+const (
+	createLater   = "Mobius creates the Workstream on GitHub later. The number comes after the send."
+	createdNumber = "Created the Workstream #13."
+)
 
 func chatLinkOf(number int64) string {
 	return strings.Replace(chatLink, "/12)", fmt.Sprintf("/%d)", number), 1)
@@ -242,7 +246,8 @@ func TestACreateThatGitHubMadeButAnsweredWith500IsFoundByItsMarkerAndGitHubHasOn
 
 	done := decided(t, server, action, "approve", "")
 
-	if done.State != "done" || done.Result != createLater {
+	// A poll can send the create before the approval does. It then takes the lost answer, and the approval finds the issue by its marker.
+	if done.State != "done" || done.Result != createLater && done.Result != createdNumber {
 		t.Errorf("action = %+v", done)
 	}
 	if !fake.HasIssue(shop, 13) {
@@ -256,6 +261,46 @@ func TestACreateThatGitHubMadeButAnsweredWith500IsFoundByItsMarkerAndGitHubHasOn
 	}
 	if got := creationEvents(t, server); got != 1 {
 		t.Errorf("creation events = %d", got)
+	}
+}
+
+// Serial: the test changes the hook beforeSendNowLock.
+func TestACreateThatAPollSentAndGitHubMadeButAnsweredWith500IsFoundByTheApprovalAndGivesTheNumber(t *testing.T) {
+	fake := testkit.NewFakeGitHub(t)
+	server, action := startCreate(t, fake)
+	fake.LoseIssueCreateAnswers(1)
+	var once sync.Once
+	t.Cleanup(func() { *engine.BeforeSendNowLock = nil })
+	*engine.BeforeSendNowLock = func(e *engine.Engine, id int64) {
+		if countRows(t, server, "SELECT count(*) FROM outgoing_changes WHERE id = ? AND field = 'create'", id) == 0 {
+			return
+		}
+		once.Do(func() {
+			if err := e.SendOutgoingChanges(t.Context(), shop); err != nil {
+				t.Error(err)
+			}
+			if !fake.HasIssue(shop, 13) {
+				t.Error("the poll send made no issue")
+			}
+		})
+	}
+
+	done := decided(t, server, action, "approve", "")
+
+	if done.State != "done" || done.Result != createdNumber {
+		t.Errorf("action = %+v", done)
+	}
+	testkit.WaitFor(t, func() bool { return upkeepRows(t, server, "number = 13") == 1 })
+	testkit.WaitFor(t, func() bool { return slices.Contains(fake.Labels(shop, 13), "mobius:workstream") })
+	waitForPolls(t, fake)
+	if fake.HasIssue(shop, 14) {
+		t.Error("GitHub has two issues")
+	}
+	if got := creationEvents(t, server); got != 1 {
+		t.Errorf("creation events = %d", got)
+	}
+	if got := approvalMessages(t, server, "Created the Workstream #13."); got != 1 {
+		t.Errorf("messages with the number = %d", got)
 	}
 }
 
