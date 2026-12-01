@@ -10,7 +10,7 @@ To install Mobius, to write the config file and to start the server, read [docs/
 
 - `make dev-api` starts the Go server. Caution: with no `MOBIUS_CONFIG`, the server uses `~/.mobius`. For development, set `MOBIUS_CONFIG` to a config file with another `data_dir`.
 - `make dev-web` starts the Vite dev server. Vite sends `/api` to the Go server.
-- `make build` builds the UI and then `bin/mobius`.
+- `make build` builds the UI, and then `bin/mobius` and `bin/mobius-bun`.
 - `bun run dev` in `server` starts the Bun server. Set `MOBIUS_DB` to the path of `mobius.db` and `MOBIUS_SOCKET` to the path of a Unix socket.
 
 ## Layout

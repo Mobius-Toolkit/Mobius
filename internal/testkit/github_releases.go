@@ -21,7 +21,8 @@ type releaseJSON struct {
 }
 
 // SetLatestRelease makes tag with the files assets the latest release of Mobius-Toolkit/Mobius. Each file is a
-// tar.gz archive with the program mobius, and the program is the text "<tag>/<file name>". Each file has its own ID.
+// tar.gz archive with the programs mobius and mobius-bun. The program mobius is the text "<tag>/<file name>", and
+// mobius-bun is the text "<tag>/<file name>/bun". Each file has its own ID.
 // With no SetLatestRelease, Mobius-Toolkit/Mobius has no release.
 func (g *FakeGitHub) SetLatestRelease(tag string, assets ...string) {
 	g.mu.Lock()
@@ -62,6 +63,13 @@ func (g *FakeGitHub) SetReleaseHasNoProgram(on bool) {
 	g.releaseHasNoProgram = on
 }
 
+// SetReleaseHasNoBun makes each archive of the storage route have no program mobius-bun.
+func (g *FakeGitHub) SetReleaseHasNoBun(on bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.releaseHasNoBun = on
+}
+
 // releaseAsset needs no token, as on GitHub for a public repository. With the media type application/octet-stream it
 // redirects to the storage route, as GitHub does.
 func (g *FakeGitHub) releaseAsset(w http.ResponseWriter, r *http.Request) {
@@ -90,15 +98,20 @@ func (g *FakeGitHub) releaseStorage(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
-	program := []byte(g.latestRelease.TagName + "/" + asset.Name)
-	name := "mobius"
+	program := g.latestRelease.TagName + "/" + asset.Name
+	name, bunName := "mobius", "mobius-bun"
 	if g.releaseHasNoProgram {
 		name = "README"
 	}
+	if g.releaseHasNoBun {
+		bunName = "README-bun"
+	}
 	zipped := gzip.NewWriter(w)
 	archive := tar.NewWriter(zipped)
-	_ = archive.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(program))})
-	_, _ = archive.Write(program)
+	for file, content := range map[string]string{name: program, bunName: program + "/bun"} {
+		_ = archive.WriteHeader(&tar.Header{Name: file, Mode: 0o755, Size: int64(len(content))})
+		_, _ = archive.Write([]byte(content))
+	}
 	_ = archive.Close()
 	_ = zipped.Close()
 }

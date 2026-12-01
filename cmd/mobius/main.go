@@ -23,6 +23,7 @@ import (
 
 	"github.com/Mobius-Toolkit/Mobius/internal/api"
 	"github.com/Mobius-Toolkit/Mobius/internal/auth"
+	"github.com/Mobius-Toolkit/Mobius/internal/bun"
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
@@ -162,6 +163,15 @@ func serve(configPath string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", dbPath, err)
 	}
+	bunPath, err := bun.Path()
+	if err != nil {
+		return err
+	}
+	bunServer, err := bun.Start(bunPath, dbPath, filepath.Join(cfg.DataDir, "bun.sock"))
+	if err != nil {
+		return err
+	}
+	defer bunServer.Stop()
 	queries := store.New(db)
 	a, err := auth.Start(ctx, queries, cfg.AccessPassword)
 	if err != nil {
@@ -181,6 +191,7 @@ func serve(configPath string) error {
 		Addr: net.JoinHostPort("127.0.0.1", strconv.FormatUint(port, 10)),
 		Path: path,
 	})
+	e.SetBun(bunServer)
 	e.ReadHarnessChoices(ctx)
 	if err := e.Recover(ctx); err != nil {
 		return err
@@ -204,6 +215,7 @@ func serve(configPath string) error {
 	go func() {
 		<-signals
 		recordings.Stop()
+		bunServer.Stop()
 		os.Exit(0)
 	}()
 

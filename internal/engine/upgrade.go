@@ -18,6 +18,7 @@ import (
 	gh "github.com/google/go-github/v93/github"
 	"golang.org/x/sys/unix"
 
+	"github.com/Mobius-Toolkit/Mobius/internal/bun"
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 )
 
@@ -308,6 +309,9 @@ func (e *Engine) upgrade(ctx context.Context) (DrainEnd, error) {
 	}
 	e.closePaused()
 	e.closeKeptSessions()
+	if e.bun != nil {
+		e.bun.Stop()
+	}
 	// The exec keeps the environment, the working directory and the terminal. A child process goes on after the
 	// exec, and the new program does not know it, so the drain must be complete.
 	time.AfterFunc(execDelay, func() {
@@ -370,8 +374,10 @@ func download(ctx context.Context, source *github.GitHub, tag string, asset *gh.
 	if err := run(tar); err != nil {
 		return "", errors.Join(err, os.RemoveAll(staging))
 	}
-	if info, err := os.Stat(filepath.Join(staging, "mobius")); err != nil || !info.Mode().IsRegular() {
-		return "", errors.Join(refuse("The archive %s of release %s has no mobius program.", asset.GetName(), tag), os.RemoveAll(staging))
+	for _, program := range []string{"mobius", bun.Program} {
+		if info, err := os.Stat(filepath.Join(staging, program)); err != nil || !info.Mode().IsRegular() {
+			return "", errors.Join(refuse("The archive %s of release %s has no %s program.", asset.GetName(), tag, program), os.RemoveAll(staging))
+		}
 	}
 	return staging, nil
 }
@@ -385,15 +391,32 @@ func run(cmd *exec.Cmd) error {
 	return nil
 }
 
-// swap moves the program exe aside and moves the new program of staging to its place. A failed swap moves the
-// program back.
+// replacement is the swap of one program: the program at path goes to previous, and next goes to path.
+type replacement struct{ path, previous, next string }
+
+// swap moves the programs exe and mobius-bun in the directory of exe aside, and moves the new programs of staging to
+// their places. A failed swap moves both programs back.
 func swap(staging, exe string) error {
-	previous := filepath.Join(staging, "previous")
-	if err := os.Rename(exe, previous); err != nil {
-		return err
+	replacements := []replacement{
+		{exe, filepath.Join(staging, "previous"), filepath.Join(staging, "mobius")},
+		{filepath.Join(filepath.Dir(exe), bun.Program), filepath.Join(staging, "previous-"+bun.Program), filepath.Join(staging, bun.Program)},
 	}
-	if err := os.Rename(filepath.Join(staging, "mobius"), exe); err != nil {
-		return errors.Join(err, os.Rename(previous, exe))
+	for i, r := range replacements {
+		if err := os.Rename(r.path, r.previous); err != nil {
+			return errors.Join(err, restore(replacements[:i]))
+		}
+		if err := os.Rename(r.next, r.path); err != nil {
+			return errors.Join(err, restore(replacements[:i+1]))
+		}
 	}
 	return nil
+}
+
+// restore moves the previous program of each of replacements back to its path.
+func restore(replacements []replacement) error {
+	var err error
+	for _, r := range replacements {
+		err = errors.Join(err, os.Rename(r.previous, r.path))
+	}
+	return err
 }

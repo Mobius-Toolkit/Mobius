@@ -65,10 +65,11 @@ jobs:
           build() {
             mkdir "$1"
             GOOS=$2 GOARCH=$3 go build -ldflags "-X github.com/Mobius-Toolkit/Mobius/internal/engine.Release=$TAG" -o "$1/mobius" ./cmd/mobius
-            tar -czf "mobius-$1.tar.gz" -C "$1" mobius
+            bun build --compile --minify --target "$4" --outfile "$1/mobius-bun" server/src/main.ts
+            tar -czf "mobius-$1.tar.gz" -C "$1" mobius mobius-bun
           }
-          build aarch64-apple-darwin darwin arm64
-          build x86_64-unknown-linux-gnu linux amd64
+          build aarch64-apple-darwin darwin arm64 bun-darwin-arm64
+          build x86_64-unknown-linux-gnu linux amd64 bun-linux-x64
         env:
           CGO_ENABLED: 0
           TAG: ${{ steps.tag.outputs.tag }}
@@ -77,6 +78,7 @@ jobs:
           mkdir unpacked
           tar -xzf mobius-x86_64-unknown-linux-gnu.tar.gz -C unpacked
           unpacked/mobius --help
+          test -f unpacked/mobius-bun -a -x unpacked/mobius-bun
           test ! -e ~/.mobius
 
       - uses: actions/upload-artifact@v7
