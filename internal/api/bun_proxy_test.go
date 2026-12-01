@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 )
 
 // socketPath gives the path of a Unix socket in a new directory. The path of a Unix socket has at most 104 bytes on
@@ -208,5 +210,65 @@ func TestUsageRoutesAnswer502WhenTheBunProgramDoesNotAnswer(t *testing.T) {
 	}
 	if got := rec.Header().Get("Content-Type"); got != "application/json" {
 		t.Errorf("content type = %q, want application/json", got)
+	}
+}
+
+func TestTheProxyAnswers503ForAnotherReleaseAndPassesForTheSameRelease(t *testing.T) {
+	previous := engine.Release
+	t.Cleanup(func() { engine.Release = previous })
+
+	reached := make(chan string, 2)
+	socket := serveBun(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached <- r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTeapot)
+		_, _ = io.WriteString(w, `{"data":"from bun"}`)
+	}))
+
+	_, _, a := newMuxBun(t, socket)
+	token, _, err := a.Login(t.Context(), password, "Go test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &handlers{auth: a}
+	bunRel := "v0.1.1"
+	mux := http.NewServeMux()
+	mux.Handle("/api/usage", h.guard(bunProxy(socket, func() (string, bool) { return bunRel, true })))
+
+	engine.Release = "v0.1.2"
+	rec := get(t, mux, "/api/usage", sessionCookie+"="+token)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("mismatch status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
+	}
+	wantErr := `{"error":"mobius-bun has release v0.1.1, and mobius has release v0.1.2. Upgrade Mobius again, or install both programs of one release."}` + "\n"
+	if got := rec.Body.String(); got != wantErr {
+		t.Errorf("mismatch body = %q, want %q", got, wantErr)
+	}
+	if got := rec.Header().Get("Content-Type"); got != "application/json" {
+		t.Errorf("mismatch content type = %q, want application/json", got)
+	}
+	select {
+	case path := <-reached:
+		t.Errorf("the Bun program got %s on release mismatch", path)
+	default:
+	}
+
+	bunRel = "v0.1.2"
+	rec = get(t, mux, "/api/usage", sessionCookie+"="+token)
+	if rec.Code != http.StatusTeapot || rec.Body.String() != `{"data":"from bun"}` {
+		t.Errorf("same release: status = %d, body = %q", rec.Code, rec.Body.String())
+	}
+	if got := <-reached; got != "/api/usage" {
+		t.Errorf("same release: Bun got %q", got)
+	}
+
+	engine.Release = ""
+	bunRel = "v0.1.1"
+	rec = get(t, mux, "/api/usage", sessionCookie+"="+token)
+	if rec.Code != http.StatusTeapot || rec.Body.String() != `{"data":"from bun"}` {
+		t.Errorf("empty engine release: status = %d, body = %q", rec.Code, rec.Body.String())
+	}
+	if got := <-reached; got != "/api/usage" {
+		t.Errorf("empty engine release: Bun got %q", got)
 	}
 }

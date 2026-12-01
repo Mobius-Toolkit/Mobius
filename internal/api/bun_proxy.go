@@ -2,20 +2,24 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"strconv"
+
+	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 )
 
 // deviceHeader holds the id of the device login of the request. bunProxy sets it, and the Bun server program trusts it.
 const deviceHeader = "X-Mobius-Device"
 
 // bunProxy sends each request to the Bun server program on the Unix socket. It drops the header deviceHeader of the
-// request and sets it to the device login that guard found. It answers 502 when the program does not answer.
-func bunProxy(socket string) http.Handler {
-	return &httputil.ReverseProxy{
+// request and sets it to the device login that guard found. It answers 503 when engine.Release is set and the Bun
+// program reported another release, and 502 when the program does not answer.
+func bunProxy(socket string, bunRelease func() (string, bool)) http.Handler {
+	proxy := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Scheme = "http"
 			r.Out.URL.Host = "bun"
@@ -34,4 +38,16 @@ func bunProxy(socket string) http.Handler {
 			writeError(w, http.StatusBadGateway, "The Bun server program does not answer.")
 		},
 	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if engine.Release != "" && bunRelease != nil {
+			if release, ok := bunRelease(); ok && release != engine.Release {
+				writeError(w, http.StatusServiceUnavailable, fmt.Sprintf(
+					"mobius-bun has release %s, and mobius has release %s. Upgrade Mobius again, or install both programs of one release.",
+					release, engine.Release,
+				))
+				return
+			}
+		}
+		proxy.ServeHTTP(w, r)
+	})
 }

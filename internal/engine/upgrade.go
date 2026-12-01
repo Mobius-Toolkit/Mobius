@@ -391,19 +391,29 @@ func run(cmd *exec.Cmd) error {
 	return nil
 }
 
-// replacement is the swap of one program: the program at path goes to previous, and next goes to path.
-type replacement struct{ path, previous, next string }
+// replacement is the swap of one program: the program at path goes to previous, and next goes to path. When
+// optional is true, a missing file at path is skipped during the swap and removed on restore.
+type replacement struct {
+	path, previous, next string
+	optional             bool
+	movedAside           bool
+}
 
 // swap moves the programs exe and mobius-bun in the directory of exe aside, and moves the new programs of staging to
 // their places. A failed swap moves both programs back.
 func swap(staging, exe string) error {
 	replacements := []replacement{
-		{exe, filepath.Join(staging, "previous"), filepath.Join(staging, "mobius")},
-		{filepath.Join(filepath.Dir(exe), bun.Program), filepath.Join(staging, "previous-"+bun.Program), filepath.Join(staging, bun.Program)},
+		{path: exe, previous: filepath.Join(staging, "previous"), next: filepath.Join(staging, "mobius")},
+		{path: filepath.Join(filepath.Dir(exe), bun.Program), previous: filepath.Join(staging, "previous-"+bun.Program), next: filepath.Join(staging, bun.Program), optional: true},
 	}
-	for i, r := range replacements {
+	for i := range replacements {
+		r := &replacements[i]
 		if err := os.Rename(r.path, r.previous); err != nil {
-			return errors.Join(err, restore(replacements[:i]))
+			if !r.optional || !errors.Is(err, os.ErrNotExist) {
+				return errors.Join(err, restore(replacements[:i]))
+			}
+		} else {
+			r.movedAside = true
 		}
 		if err := os.Rename(r.next, r.path); err != nil {
 			return errors.Join(err, restore(replacements[:i+1]))
@@ -412,11 +422,18 @@ func swap(staging, exe string) error {
 	return nil
 }
 
-// restore moves the previous program of each of replacements back to its path.
+// restore moves the previous program of each of replacements back to its path, or removes a newly placed optional
+// program that had no previous file.
 func restore(replacements []replacement) error {
 	var err error
 	for _, r := range replacements {
-		err = errors.Join(err, os.Rename(r.previous, r.path))
+		if r.movedAside {
+			err = errors.Join(err, os.Rename(r.previous, r.path))
+			continue
+		}
+		if removeErr := os.Remove(r.path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			err = errors.Join(err, removeErr)
+		}
 	}
 	return err
 }

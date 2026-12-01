@@ -122,7 +122,11 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	r.Get("/api/mcp-oauth/client", h.McpOAuthClient, api.WithTags("mcp-servers"), api.WithErrorResponses(http.StatusNotFound))
 	r.Get("/api/github/manifest-callback", h.ManifestCallback, redirect("github")...)
 	r.Get("/api/github/user-callback", h.UserCallback, redirect("github")...)
-	bun := h.guard(bunProxy(bunSocket))
+	var bunRelease func() (string, bool)
+	if e != nil {
+		bunRelease = e.BunRelease
+	}
+	bun := h.guard(bunProxy(bunSocket, bunRelease))
 	for _, path := range []string{"/api/usage", "/api/devices", "/api/voice"} {
 		mux.Handle(path, bun)
 		mux.Handle(path+"/", bun)

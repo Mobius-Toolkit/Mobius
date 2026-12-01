@@ -1,5 +1,5 @@
 import { BunHttpServer } from "@effect/platform-bun";
-import { Config, Effect, Layer } from "effect";
+import { Config, Context, Effect, Layer } from "effect";
 import { HttpRouter } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { Database } from "./Database.ts";
@@ -8,14 +8,21 @@ import { DevicesHandlers } from "./api/DevicesHandlers.ts";
 import { QueryErrorsLayer, UsageHandlers } from "./api/UsageHandlers.ts";
 import { RequestLimitsLayer, VoiceHandlers } from "./api/VoiceHandlers.ts";
 
-const InternalHandlers = HttpApiBuilder.group(
+declare const MOBIUS_RELEASE: string;
+
+export const Release = Context.Reference<string>("mobius/server/Release", {
+  defaultValue: () => (typeof MOBIUS_RELEASE !== "undefined" ? MOBIUS_RELEASE : ""),
+});
+
+export const InternalHandlers = HttpApiBuilder.group(
   Api,
   "internal",
   Effect.fn(function* (handlers) {
     const database = yield* Database;
+    const release = yield* Release;
 
     return handlers.handle("health", () =>
-      database.ping.pipe(Effect.as(HealthResponse.make({ data: { ok: true } }))),
+      database.ping.pipe(Effect.as(HealthResponse.make({ data: { ok: true, release } }))),
     );
   }),
 );

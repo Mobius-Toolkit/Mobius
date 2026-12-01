@@ -289,6 +289,14 @@ func (e *Engine) SetBun(server *bun.Server) {
 	e.bun = server
 }
 
+// BunRelease gives the release tag reported by the Bun server program, and tells whether it has been read.
+func (e *Engine) BunRelease() (string, bool) {
+	if e.bun == nil {
+		return "", false
+	}
+	return e.bun.Release()
+}
+
 // New gives the Engine of the database db and of the GitHub Apps of gh with the settings of cfg.
 func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engine {
 	return &Engine{

@@ -2,16 +2,22 @@ import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { BunServices } from "@effect/platform-bun";
 import { assert, describe, it, layer } from "@effect/vitest";
 import { ConfigProvider, Effect, Layer, Path, Schema, Stream } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientResponse, HttpServer } from "effect/http";
+import { HttpApiTest } from "effect/http-api";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { HealthResponse } from "../src/api/Api.ts";
+import { Api, HealthResponse } from "../src/api/Api.ts";
+import { QueryErrorsLayer } from "../src/api/UsageHandlers.ts";
+import { RequestLimitsLayer } from "../src/api/VoiceHandlers.ts";
 import { Database } from "../src/Database.ts";
+import { InternalHandlers, Release } from "../src/Http.ts";
 import { FakeGitHub } from "./FakeGitHub.ts";
 import { testDatabase } from "./testDatabase.ts";
 import { TestServer } from "./testServer.ts";
 
 const NotFoundBody = Schema.Struct({ message: Schema.String });
+const healthClient = HttpApiTest.groups(Api, ["internal"]);
+const fakeDatabase = Layer.succeed(Database, Database.of({ ping: Effect.void }));
 
 // The layer waits for a real process, so it runs with the real clock.
 layer(TestServer.layer.pipe(Layer.provide(BunServices.layer)), { excludeTestServices: true })(
@@ -23,11 +29,33 @@ layer(TestServer.layer.pipe(Layer.provide(BunServices.layer)), { excludeTestServ
         const response = yield* server.client.get("/internal/health");
         const body = yield* HttpClientResponse.schemaBodyJson(HealthResponse)(response);
         assert.strictEqual(response.status, 200);
-        assert.deepStrictEqual(body, { data: { ok: true } });
+        assert.deepStrictEqual(body, { data: { ok: true, release: "" } });
       }),
     );
   },
 );
+
+describe("the internal health route", () => {
+  it.effect("reports the configured release tag", () =>
+    Effect.gen(function* () {
+      const client = yield* healthClient;
+      const body = yield* client.internal.health();
+      assert.deepStrictEqual(body, { data: { ok: true, release: "v0.1.640" } });
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          InternalHandlers.pipe(
+            Layer.provide(fakeDatabase),
+            Layer.provide(Layer.succeed(Release, "v0.1.640")),
+          ),
+          QueryErrorsLayer,
+          RequestLimitsLayer,
+          HttpServer.layerServices,
+        ),
+      ),
+    ),
+  );
+});
 
 describe("a write of the Bun process and a second connection", () => {
   it.effect("a write transaction waits for an open BEGIN IMMEDIATE transaction", () =>
