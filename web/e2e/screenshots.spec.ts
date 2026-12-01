@@ -49,6 +49,7 @@ import { countSamples, fakeMicrophone } from "./microphone.js";
 import { lines, turnAllOn, turnOff } from "./switches.js";
 import {
   boardTasks,
+  closedProjectTitle,
   mergeQueueHeadTask,
   mergeQueueTask,
   mergeQueueThirdTask,
@@ -56,6 +57,7 @@ import {
   ownerActionTask,
   pausedTask,
   refusedTask,
+  routeClosedProject,
   routeTasks,
   tasksRoute,
 } from "./tasks.js";
@@ -1756,6 +1758,31 @@ test("screenshots", async ({ page }) => {
       await page.getByLabel("Show closed tasks").filter({ visible: true }).click();
     },
   );
+  await routeClosedProject(page, tasksUrl);
+  await screenshot(
+    page,
+    "chat-tasks-project-filtered",
+    "/workstreams/owner/shop/12",
+    (device) => [
+      ...frame(device, drain),
+      chatTray,
+      chatEnd,
+      page.getByRole("link", { name: closedProjectTitle }).filter({ visible: true }),
+      page.getByText("2/2", { exact: true }).filter({ visible: true }),
+      page.getByText("No tasks match the filter.", { exact: true }).filter({ visible: true }),
+    ],
+    async (device) => {
+      if (device === "phone") {
+        await page.getByRole("banner").getByRole("button", { name: "Tasks", exact: true }).click();
+      }
+      await page.getByRole("tab", { name: "Tasks" }).filter({ visible: true }).click();
+      await page
+        .getByText("No tasks match the filter.", { exact: true })
+        .filter({ visible: true })
+        .scrollIntoViewIfNeeded();
+    },
+  );
+  await page.unroute(tasksUrl);
   await routeLongTask(page);
   await screenshot(
     page,
