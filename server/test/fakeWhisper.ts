@@ -1,5 +1,5 @@
 import { BunHttpServer, BunRuntime, BunServices } from "@effect/platform-bun";
-import { Effect, FileSystem, Layer, Schema } from "effect";
+import { Effect, FileSystem, Layer, Predicate, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 // The program whisper-server of the tests. It serves GET /health and POST /inference.
@@ -19,6 +19,8 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 class InferenceError extends Schema.TaggedError<InferenceError>()("InferenceError", {
   cause: Schema.Defect(),
 }) {}
+
+const isFile = Schema.is(Schema.File);
 
 const [program = "", ...args] = process.argv.slice(2);
 const option = (name: string) => args[args.indexOf(name) + 1] ?? "";
@@ -42,16 +44,18 @@ const main = Effect.gen(function* () {
     });
     const file = form.get("file");
     const language = form.get("language");
-    const wav =
-      file instanceof Blob
-        ? new Uint8Array(yield* Effect.promise(() => file.arrayBuffer()))
-        : undefined;
-    if (wav === undefined) {
+    if (!isFile(file)) {
       return HttpServerResponse.text("file is missing", { status: 400 });
     }
+    const wav = new Uint8Array(
+      yield* Effect.tryPromise({
+        try: () => file.arrayBuffer(),
+        catch: (cause) => new InferenceError({ cause }),
+      }),
+    );
     yield* fs.writeFileString(
       `${program}.languages`,
-      `${typeof language === "string" ? language : ""}\n`,
+      `${Predicate.isString(language) ? language : ""}\n`,
       {
         flag: "a",
       },

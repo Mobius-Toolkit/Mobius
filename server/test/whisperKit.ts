@@ -1,5 +1,5 @@
 import { createServer } from "node:net";
-import { Effect, FileSystem, Path, Schema } from "effect";
+import { Effect, FileSystem, Path, Predicate, Schema } from "effect";
 
 export class WhisperKitError extends Schema.TaggedError<WhisperKitError>()("WhisperKitError", {
   cause: Schema.Defect(),
@@ -13,7 +13,7 @@ export const freeAddress = Effect.callback<string, WhisperKitError>((resume) => 
     const address = server.address();
     server.close(() =>
       resume(
-        typeof address === "object" && address !== null
+        Predicate.isObject(address)
           ? Effect.succeed(`127.0.0.1:${address.port}`)
           : Effect.fail(new WhisperKitError({ cause: "The server has no address." })),
       ),

@@ -1,5 +1,15 @@
 import { BunServices } from "@effect/platform-bun";
-import { Duration, Effect, FileSystem, Layer, Option, Path, Schedule, Schema } from "effect";
+import {
+  Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Predicate,
+  Schedule,
+  Schema,
+} from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { makeFakeModel } from "./FakeModel.ts";
 import { makeWhisper, type WhisperOptions } from "../src/voice/Whisper.ts";
@@ -20,7 +30,7 @@ export const waitForValue = <A, E, R>(attempt: Effect.Effect<Option.Option<A>, E
     Effect.retry({
       schedule: Schedule.spaced(Duration.millis(25)),
       times: 2000,
-      while: (error) => error instanceof NotYet,
+      while: (error) => Predicate.isTagged(error, "NotYet"),
     }),
   );
 
