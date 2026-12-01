@@ -11,6 +11,7 @@ import {
   Schema,
 } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
+import { DatabaseError } from "./api/DatabaseError.ts";
 import { ChunkOutOfOrder, UnknownLanguage, UnknownRecording } from "./api/Voice.ts";
 import { defaultLanguage, isLanguage, languages } from "./voice/Languages.ts";
 import {
@@ -39,7 +40,9 @@ export class Voice extends Context.Service<
     readonly finish: (id: string) => Effect.Effect<Conversion, UnknownRecording>;
     readonly conversion: (id: string) => Effect.Effect<Conversion, UnknownRecording>;
     readonly getLanguage: Effect.Effect<VoiceLanguage>;
-    readonly setLanguage: (code: string) => Effect.Effect<VoiceLanguage, UnknownLanguage>;
+    readonly setLanguage: (
+      code: string,
+    ) => Effect.Effect<VoiceLanguage, UnknownLanguage | DatabaseError>;
   }
 >()("mobius/server/Voice") {
   static readonly layer = Layer.effect(
@@ -97,7 +100,14 @@ export class Voice extends Context.Service<
         Request: Schema.Void,
         Result: Schema.Struct({ language: Schema.String }),
         execute: () => sql`SELECT language FROM voice_language WHERE id = 1`,
-      })().pipe(Effect.orDie);
+      })().pipe(Effect.mapError((cause) => new DatabaseError({ cause })));
+
+      const saveLanguage = SqlSchema.void({
+        Request: Schema.Struct({ language: Schema.String, updatedAt: Schema.String }),
+        execute: ({ language, updatedAt }) =>
+          sql`INSERT INTO voice_language (id, language, updated_at) VALUES (1, ${language}, ${updatedAt})
+            ON CONFLICT (id) DO UPDATE SET language = excluded.language, updated_at = excluded.updated_at`,
+      });
 
       const options: RecordingsOptions = {
         idleTimeout: Duration.minutes(10),
@@ -129,9 +139,8 @@ export class Voice extends Context.Service<
           return yield* new UnknownLanguage({ error: `The language ${code} does not exist.` });
         }
         const updatedAt = DateTime.formatIso(yield* DateTime.now);
-        yield* sql`INSERT INTO voice_language (id, language, updated_at) VALUES (1, ${code}, ${updatedAt})
-          ON CONFLICT (id) DO UPDATE SET language = excluded.language, updated_at = excluded.updated_at`.pipe(
-          Effect.orDie,
+        yield* saveLanguage({ language: code, updatedAt }).pipe(
+          Effect.mapError((cause) => new DatabaseError({ cause })),
         );
         yield* Ref.set(recordings.language, code);
         return yield* getLanguage;

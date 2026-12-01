@@ -416,4 +416,27 @@ describe("the voice language", () => {
       ),
     timeout,
   );
+
+  it.live(
+    "answers 500 and keeps the language when the database refuses the write",
+    () =>
+      withServer((server) =>
+        Effect.gen(function* () {
+          yield* Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* sql`DROP TABLE voice_language`;
+          }).pipe(Effect.provide(SqliteClient.layer({ filename: server.file })));
+
+          const refused = yield* setLanguage(server, "de");
+
+          assert.strictEqual(refused.status, 500);
+          const body = yield* HttpClientResponse.schemaBodyJson(
+            Schema.Struct({ _tag: Schema.String }),
+          )(refused);
+          assert.strictEqual(body._tag, "DatabaseError");
+          assert.strictEqual((yield* languageOf(server)).language, "en");
+        }),
+      ),
+    timeout,
+  );
 });

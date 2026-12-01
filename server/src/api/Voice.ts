@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSchema } from "effect/http-api";
+import { DatabaseError } from "./DatabaseError.ts";
 import { BadRequestBody, QueryErrors } from "./Usage.ts";
 import { Envelope, errorBody } from "./Wire.ts";
 
@@ -77,7 +78,7 @@ export class VoiceApiGroup extends HttpApiGroup.make("voice")
     HttpApiEndpoint.put("setLanguage", "/api/voice/language", {
       payload: Schema.Struct({ language: Schema.String }),
       success: Envelope(VoiceLanguage),
-      error: [BadRequestBody, UnknownLanguageBody],
+      error: [BadRequestBody, UnknownLanguageBody, DatabaseError],
     }),
     HttpApiEndpoint.post("createRecording", "/api/voice/recordings", {
       success: Envelope(Recording),

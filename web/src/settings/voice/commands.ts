@@ -37,6 +37,8 @@ export const SaveLanguage = Command.define("SaveLanguage", {
       Effect.catchTags({
         BadRequest: (error) => Effect.succeed(Message.SaveFailed({ error: error.error })),
         UnknownLanguage: (error) => Effect.succeed(Message.SaveFailed({ error: error.error })),
+        DatabaseError: () =>
+          Effect.succeed(Message.SaveFailed({ error: "The server cannot save the language." })),
         HttpClientError: (error) =>
           failureOf(error).pipe(
             Effect.map(({ status, error: text }) =>

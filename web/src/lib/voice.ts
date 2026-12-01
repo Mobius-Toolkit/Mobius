@@ -182,6 +182,8 @@ const refused = (error: VoiceError | { _tag: "TimeoutError" }) => {
       );
     case "SchemaError":
       return Effect.succeed({ status: 200, data: undefined, error: unreadable });
+    case "DatabaseError":
+      return Effect.succeed({ status: 500, data: undefined, error: "" });
     default:
       return Effect.succeed({ status: statusOf[error._tag], data: undefined, error: error.error });
   }
