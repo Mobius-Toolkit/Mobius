@@ -286,7 +286,7 @@ func (e *Engine) roleTools(c caller) []mcp.Tool {
 				"Reply in a review thread or to a conversation comment of the pull request of a task, for example with the link to a follow-up issue.",
 				map[string]any{
 					"repository": repositoryProperty,
-					"thread":     map[string]any{"type": "integer", "minimum": 1, "description": "The number of the thread or the comment in the event."},
+					"thread":     map[string]any{"type": "integer", "minimum": 1, "description": "The ID of the thread or the comment in the event, after item in a follow-up event (for example item 4732983507) or after Thread or Comment in the heading, not the order of the item."},
 					"text":       map[string]any{"type": "string", "minLength": 1, "description": "A follow-up link, an answer, or a reason to reject. Do not write an acknowledgement."},
 				},
 				e.replyThread),
@@ -336,7 +336,7 @@ func (e *Engine) roleTools(c caller) []mcp.Tool {
 			tool(e, c, "reply_thread",
 				"Reply in a review thread or to a conversation comment of the pull request in a fix round. Commit the fix before you reply about it. When your worktree has work that Mobius did not push, Mobius posts the reply after it pushes your commits, so the SHA of a fix commit in the text links to a pushed commit. Else Mobius posts the reply at once. Mobius resolves the thread after the reply.",
 				map[string]any{
-					"thread": map[string]any{"type": "integer", "minimum": 1, "description": "The number of the thread or the comment in the prompt. Mobius cannot resolve a conversation comment."},
+					"thread": map[string]any{"type": "integer", "minimum": 1, "description": "The ID after Thread or Comment in the heading of the open item, for example 4732983507, not the order of the item. Mobius cannot resolve a conversation comment."},
 					"text":   map[string]any{"type": "string", "minLength": 1, "description": "The SHA of the fix commit, an answer, a follow-up link, or a reason to reject. Do not write an acknowledgement."},
 				},
 				e.holdReply),
