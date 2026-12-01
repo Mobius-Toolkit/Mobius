@@ -6,10 +6,14 @@ import (
 	"log"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 )
+
+// leadFetchTimeout bounds the fetch of a Lead session before it uses the last fetch.
+var leadFetchTimeout = time.Minute
 
 // serverSection gives the operating system of the server as a prompt section.
 func serverSection() string {
@@ -28,7 +32,13 @@ func serverSection() string {
 // them for its own agents. The memory files come from the data directory.
 func (e *Engine) repositorySections(ctx context.Context, repository github.Repository, role string) (string, bool, error) {
 	fetched := true
-	if err := e.fetchRepository(ctx, repository); err != nil {
+	fetchCtx := ctx
+	if role == "lead" {
+		var stopFetch context.CancelFunc
+		fetchCtx, stopFetch = context.WithTimeout(ctx, leadFetchTimeout)
+		defer stopFetch()
+	}
+	if err := e.fetchRepository(fetchCtx, repository); err != nil {
 		if role != "lead" || ctx.Err() != nil {
 			return "", false, err
 		}
@@ -36,7 +46,9 @@ func (e *Engine) repositorySections(ctx context.Context, repository github.Repos
 		log.Printf("fetch of %s for the Lead failed, use the last fetch: %v", repository.FullName, err)
 	}
 	dataDir := e.config.DataDir
-	e.gitMu.Lock()
+	if err := e.gitMu.LockContext(ctx); err != nil {
+		return "", false, err
+	}
 	defer e.gitMu.Unlock()
 	sections := serverSection()
 	for _, file := range []struct{ heading, path string }{
@@ -102,7 +114,9 @@ func (e *Engine) fetchRepository(ctx context.Context, repository github.Reposito
 	if err != nil {
 		return err
 	}
-	e.gitMu.Lock()
+	if err := e.gitMu.LockContext(ctx); err != nil {
+		return err
+	}
 	defer e.gitMu.Unlock()
 	return e.fetch(ctx, repository, token)
 }

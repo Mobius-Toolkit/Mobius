@@ -68,11 +68,18 @@ var (
 	LoadWaitEvent            = &loadWaitEvent
 	FirstPromptTimeout       = &firstPromptTimeout
 	BeforeFirstPrompt        = &beforeFirstPrompt
+	LeadFetchTimeout         = &leadFetchTimeout
 	AfterContinue            = &afterContinue
 	OnWaitQuiet              = &onWaitQuiet
 	Cores                    = cores
 	FailedRetry              = failedRetry
 )
+
+// LockGit locks gitMu of e, for the tests.
+func (e *Engine) LockGit() { e.gitMu.Lock() }
+
+// UnlockGit unlocks gitMu of e, for the tests.
+func (e *Engine) UnlockGit() { e.gitMu.Unlock() }
 
 // ClosedIssueReply is the reply of the engine to a comment on a closed issue, for the tests.
 var ClosedIssueReply = closedIssueReply

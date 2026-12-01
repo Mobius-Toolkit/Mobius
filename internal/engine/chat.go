@@ -2191,7 +2191,10 @@ func (e *Engine) firstPrompt(ctx context.Context, key ChatKey, harness config.Ha
 
 // leadFetchLine gives the prompt line that names the commit of origin/defaultBranch of repository.
 func (e *Engine) leadFetchLine(ctx context.Context, repository github.Repository) string {
-	e.gitMu.Lock()
+	if err := e.gitMu.LockContext(ctx); err != nil {
+		log.Printf("rev-parse of %s for the Lead failed: %v", repository.FullName, err)
+		return ""
+	}
 	defer e.gitMu.Unlock()
 	commit, err := runner.BareRevParse(ctx, e.config.DataDir, repository.FullName, "origin/"+repository.DefaultBranch)
 	if err != nil {
