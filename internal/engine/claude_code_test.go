@@ -17,7 +17,23 @@ import (
 
 const replyHello = "[[prompts]]\nreply = [\"Hello\"]\n"
 
-var chromeMeta = map[string]any{"claudeCode": map[string]any{"options": map[string]any{"extraArgs": map[string]any{"chrome": nil}}}}
+var (
+	chromeMeta = map[string]any{
+		"claudeCode": map[string]any{
+			"options": map[string]any{
+				"extraArgs": map[string]any{"chrome": nil},
+				"settings":  map[string]any{"remoteControlAtStartup": false},
+			},
+		},
+	}
+	noChromeMeta = map[string]any{
+		"claudeCode": map[string]any{
+			"options": map[string]any{
+				"settings": map[string]any{"remoteControlAtStartup": false},
+			},
+		},
+	}
+)
 
 // browserText gives the text of the file claude_code.md.
 func browserText(t *testing.T) string {
@@ -40,14 +56,14 @@ func sessionMeta(t *testing.T, dataDir string) string {
 	return string(meta)
 }
 
-func assertChromeMeta(t *testing.T, dataDir string) {
+func assertSessionMeta(t *testing.T, dataDir string, want map[string]any) {
 	t.Helper()
 	var got map[string]any
 	if err := json.Unmarshal([]byte(sessionMeta(t, dataDir)), &got); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(got, chromeMeta) {
-		t.Errorf("_meta = %v", got)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("_meta = %v, want %v", got, want)
 	}
 }
 
@@ -59,7 +75,7 @@ func TestALeadSessionOnClaudeCodeGetsChromeAndTheBrowserText(t *testing.T) {
 	sendChat(t, server, leadChat, "Plan the loyalty API")
 	prompt := promptTexts(t, server, endedChatSession(t, server, 0).ID)[0]
 
-	assertChromeMeta(t, dataDir)
+	assertSessionMeta(t, dataDir, chromeMeta)
 	if !strings.Contains(prompt, browserText(t)) {
 		t.Errorf("prompt has no browser text: %s", prompt)
 	}
@@ -82,7 +98,7 @@ func TestALeadOfASkillsWorkstreamOnClaudeCodeGetsTheBrowserTextBeforeTheSkillsRu
 	})
 	prompt := promptTexts(t, server, session.ID)[0]
 
-	assertChromeMeta(t, dataDir)
+	assertSessionMeta(t, dataDir, chromeMeta)
 	browser := strings.Index(prompt, browserText(t))
 	skills := strings.Index(prompt, "read_skill_usage")
 	if browser < 0 || skills < browser {
@@ -101,7 +117,7 @@ func TestACoordinatorSessionOnClaudeCodeGetsChromeAndTheBrowserText(t *testing.T
 		return strings.Join(prompts, ""), len(prompts) > 0
 	})
 
-	assertChromeMeta(t, dataDir)
+	assertSessionMeta(t, dataDir, chromeMeta)
 	if !strings.Contains(prompt, browserText(t)) {
 		t.Errorf("prompt has no browser text: %s", prompt)
 	}
@@ -116,9 +132,7 @@ func TestAnImplementerSessionOnClaudeCodeGetsNoChrome(t *testing.T) {
 
 	session := run(t, server, implementerSpec(t, server, fake, 41), "Store plans in cents.")
 
-	if meta := sessionMeta(t, dataDir); meta != "" {
-		t.Errorf("_meta = %s", meta)
-	}
+	assertSessionMeta(t, dataDir, noChromeMeta)
 	if prompt := promptTexts(t, server, session)[0]; strings.Contains(prompt, browserText(t)) {
 		t.Errorf("prompt has the browser text: %s", prompt)
 	}
