@@ -48,7 +48,7 @@ func settingWorkstream(t *testing.T, fake *testkit.FakeGitHub, slots int, paused
 	server := startServerWith(t, fake, cfg, "")
 	testkit.WaitFor(t, server.Engine.AccessChecked)
 	if paused {
-		testkit.WaitFor(t, func() bool { _, found := harnessPause(t, server, "antigravity"); return found })
+		testkit.WaitFor(t, func() bool { return antigravityPaused(t, server) })
 	}
 	addBinding(t, server, config.Antigravity, "gemini-3-pro", "", slots)
 	waitForCopy(t, server, shop, 12)
