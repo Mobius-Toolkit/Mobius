@@ -1193,7 +1193,7 @@ func (e *Engine) autopilotTree(ctx context.Context, repository github.Repository
 		if off, err := e.holdRepairs(ctx, source.FullName, number); err != nil || off {
 			return false, err
 		}
-		active, err := e.queries.CountActiveTasks(ctx)
+		active, err := e.countedTasks(ctx)
 		if err != nil {
 			return false, err
 		}
