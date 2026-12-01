@@ -691,7 +691,7 @@ UPDATE tasks SET ci_failed_head = ? WHERE id = ?;
 UPDATE tasks SET review_rounds = review_rounds + 1, total_review_rounds = total_review_rounds + 1 WHERE id = ?;
 
 -- name: SetTaskReviewed :exec
-UPDATE tasks SET review_head = ?, review_body = ? WHERE id = ?;
+UPDATE tasks SET review_head = ?, review_body = ?, review_report = ? WHERE id = ?;
 
 -- name: GetReviewComment :one
 SELECT review_comment FROM tasks WHERE id = ?;

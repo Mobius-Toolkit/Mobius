@@ -1268,6 +1268,10 @@ func (g *FakeGitHub) closeIssue(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if request.Title != nil && utf8.RuneCountInString(*request.Title) > 256 {
+		message(w, http.StatusUnprocessableEntity, "Title is too long (maximum is 256 characters)")
+		return
+	}
 	if request.Body != nil {
 		if g.failBodyWrites {
 			message(w, http.StatusInternalServerError, "Server Error")

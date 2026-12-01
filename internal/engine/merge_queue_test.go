@@ -213,42 +213,38 @@ func TestMergeQueueUpdateAndMerge(t *testing.T) {
 
 // TestMergeQueueHeadKeepsItsPlaceWhileTheCommentOfItsApprovalAgainRuns verifies that the head of the queue stays the head
 // while the approval of its updated head runs. The fake GitHub holds the comment of that approval; if a poll sends that
-// comment, the test moves the hold to the review of the approval so the polls of the hold see the task in
-// ready_for_review. The task does not leave the queue, the next task does not get an update, and after the release the
-// head merges first.
+// comment and stops the polls, the test moves the hold to the review of the approval so the polls of the hold see the
+// task in ready_for_review. The task does not leave the queue, the next task does not get an update, and after the
+// release the head merges first.
 func TestMergeQueueHeadKeepsItsPlaceWhileTheCommentOfItsApprovalAgainRuns(t *testing.T) {
 	t.Parallel()
-	headKeepsItsPlaceWhileApprovalRuns(t, (*testkit.FakeGitHub).HoldComment)
+	headKeepsItsPlaceWhileApprovalRuns(t, (*testkit.FakeGitHub).HoldComment, true)
 }
 
 // TestMergeQueueHeadKeepsItsPlaceWhileTheReviewOfItsApprovalAgainRuns is the same test with a hold of the approval of the
 // Owner (the review that autoApprove writes), which is the last write of the approval.
 func TestMergeQueueHeadKeepsItsPlaceWhileTheReviewOfItsApprovalAgainRuns(t *testing.T) {
 	t.Parallel()
-	headKeepsItsPlaceWhileApprovalRuns(t, (*testkit.FakeGitHub).HoldReview)
+	headKeepsItsPlaceWhileApprovalRuns(t, (*testkit.FakeGitHub).HoldReview, false)
 }
 
-// pollSentComment tells whether the poll's sendOutgoingChanges sent the held approval comment. The poll reads the
-// comments of the pull request before it posts (read=true), whereas approve's sendNow does not (read=false).
-func pollSentComment(requests []testkit.Request, pr int64) bool {
-	commentsPath := fmt.Sprintf("/repos/%s/issues/%d/comments", shop, pr)
-	sawRead := false
-	for _, r := range requests {
-		if r.Path != commentsPath {
-			continue
-		}
-		if r.Method == http.MethodGet {
-			sawRead = true
-		} else if r.Method == http.MethodPost && r.Status == 0 && sawRead {
+// pollsAdvanced waits up to limit for two more polls of owner/shop with no change.
+func pollsAdvanced(fake *testkit.FakeGitHub, limit time.Duration) bool {
+	before := fake.NotModifiedCount()
+	deadline := time.Now().Add(limit)
+	for time.Now().Before(deadline) {
+		if fake.NotModifiedCount() >= before+4 {
 			return true
 		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	return false
+	return fake.NotModifiedCount() >= before+4
 }
 
 // headKeepsItsPlaceWhileApprovalRuns runs the test of the two functions above. hold holds the next write of its kind on the
-// pull request of task 41.
-func headKeepsItsPlaceWhileApprovalRuns(t *testing.T, hold func(*testkit.FakeGitHub, string, int64) (<-chan struct{}, func())) {
+// pull request of task 41. When moveToReview is true and polls do not run during the hold, a poll sent the comment and
+// waits on the hold, so the test moves the hold to the review of the approval.
+func headKeepsItsPlaceWhileApprovalRuns(t *testing.T, hold func(*testkit.FakeGitHub, string, int64) (<-chan struct{}, func()), moveToReview bool) {
 	t.Helper()
 	fake := testkit.NewFakeGitHub(t)
 	server, _ := queueTasksWith(t, fake, approveAgain([]int{41, 43}, 41, 43)+queueLead, "merge", []int{41, 43})
@@ -259,20 +255,21 @@ func headKeepsItsPlaceWhileApprovalRuns(t *testing.T, hold func(*testkit.FakeGit
 
 	sendChat(t, server, leadChat, "Approve #41")
 	testkit.WaitFor(t, func() bool { return liveTask(t, server, 41).MergeQueuedAt.Valid })
-	beforeRequests := len(fake.Requests())
 	// The next write on the pull request is the one of the approval again, after the update of the branch.
 	reached, release := hold(fake, shop, pr41)
 	sendChat(t, server, leadChat, "Approve #43")
 	testkit.WaitFor(t, func() bool { return liveTask(t, server, 43).MergeQueuedAt.Valid })
 	<-reached
-	if pollSentComment(fake.Requests()[beforeRequests:], pr41) {
+	queuedAt := liveTask(t, server, 41).MergeQueuedAt
+	if !moveToReview {
+		waitForPolls(t, fake)
+	} else if !pollsAdvanced(fake, 2*time.Second) {
 		reachedReview, releaseReview := fake.HoldReview(shop, pr41)
 		release()
 		<-reachedReview
 		release = releaseReview
+		waitForPolls(t, fake)
 	}
-	queuedAt := liveTask(t, server, 41).MergeQueuedAt
-	waitForPolls(t, fake)
 
 	if task := liveTask(t, server, 41); task.State != "ready_for_review" || task.MergeQueuedAt != queuedAt {
 		t.Errorf("task 41 state = %s, merge_queued_at = %v, want ready_for_review and %v", task.State, task.MergeQueuedAt, queuedAt)

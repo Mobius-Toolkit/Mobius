@@ -491,6 +491,7 @@ type Task struct {
 	TotalReviewRounds    int64
 	ReviewHead           sql.NullString
 	ReviewBody           sql.NullString
+	ReviewReport         sql.NullString
 }
 
 type ToolAutoUpgrade struct {
