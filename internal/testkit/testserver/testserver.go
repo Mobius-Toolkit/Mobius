@@ -200,14 +200,16 @@ func bunSocket(dataDir string) string {
 // StartBun starts the Bun server program that MOBIUS_BUN names, with the database and the socket that the routes of the
 // server use, and waits until it answers. A server of Start has no Bun server program, so its routes below /api/usage,
 // /api/devices and /api/voice answer 502. The program finds whisper-server only in the directory harnesses of the data
-// directory, so a test never starts a real whisper-server. The program stops at the end of the test.
+// directory and listens for it on free addresses, so a test never starts a real whisper-server or reads the addresses of
+// the running Mobius. The program stops at the end of the test.
 func StartBun(t testing.TB, dataDir string) {
 	t.Helper()
 	path, err := bun.Path()
 	if err != nil {
 		t.Fatal(err)
 	}
-	program, err := bun.Start(path, filepath.Join(dataDir, "mobius.db"), bunSocket(dataDir), filepath.Join(dataDir, "harnesses"))
+	program, err := bun.Start(path, filepath.Join(dataDir, "mobius.db"), bunSocket(dataDir), filepath.Join(dataDir, "harnesses"),
+		"MOBIUS_WHISPER_ADDRESS="+testkit.FreeAddress(t), "MOBIUS_WHISPER_DRAFT_ADDRESS="+testkit.FreeAddress(t))
 	if err != nil {
 		t.Fatal(err)
 	}
