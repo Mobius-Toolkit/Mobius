@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -44,18 +45,27 @@ type Server struct {
 	done   chan struct{}
 }
 
-// Start starts the program at path with the database db, the socket socket and the PATH agentPath of the agent
-// environment. env holds more environment entries "NAME=value" for the program. It starts the program again after each
-// exit, until Stop.
-func Start(path, db, socket, agentPath string, env ...string) (*Server, error) {
+// Start starts the program at path with the database db, the socket socket, the GitHub API URL githubAPIURL, the PATH
+// agentPath of the agent environment and the poll interval of the engine. env holds more environment entries
+// "NAME=value" for the program. It starts the program again after each exit, until Stop. The program gets the poll
+// interval in whole seconds.
+func Start(path, db, socket, githubAPIURL, agentPath string, pollInterval time.Duration, extraEnv ...string) (*Server, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("the Bun server program: %w", err)
 	}
+	env := append(os.Environ(),
+		"MOBIUS_DB="+db,
+		"MOBIUS_SOCKET="+socket,
+		"MOBIUS_GITHUB_API_URL="+githubAPIURL,
+		"MOBIUS_AGENT_PATH="+agentPath,
+		"MOBIUS_POLL_SECONDS="+strconv.FormatInt(int64(pollInterval/time.Second), 10),
+	)
+	env = append(env, extraEnv...)
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(s.done)
-		restart(ctx, path, db, socket, agentPath, env)
+		restart(ctx, path, socket, env)
 	}()
 	return s, nil
 }
@@ -67,9 +77,9 @@ func (s *Server) Stop() {
 }
 
 // restart runs the program until ctx ends, and starts it again one second after each exit.
-func restart(ctx context.Context, path, db, socket, agentPath string, env []string) {
+func restart(ctx context.Context, path, socket string, env []string) {
 	for {
-		err := run(ctx, path, db, socket, agentPath, env)
+		err := run(ctx, path, socket, env)
 		if ctx.Err() != nil {
 			return
 		}
@@ -82,13 +92,12 @@ func restart(ctx context.Context, path, db, socket, agentPath string, env []stri
 	}
 }
 
-func run(ctx context.Context, path, db, socket, agentPath string, env []string) error {
+func run(ctx context.Context, path, socket string, env []string) error {
 	if err := os.Remove(socket); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	cmd := exec.CommandContext(ctx, path)
-	cmd.Env = append(os.Environ(), "MOBIUS_DB="+db, "MOBIUS_SOCKET="+socket, "MOBIUS_AGENT_PATH="+agentPath)
-	cmd.Env = append(cmd.Env, env...)
+	cmd.Env = env
 	output := &lineLog{}
 	cmd.Stdout, cmd.Stderr = output, output
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }

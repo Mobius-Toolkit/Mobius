@@ -67,6 +67,7 @@ The server moves from Go to Bun with Effect, part by part. Two processes run: th
 | Usage routes (`/api/usage`, `/api/usage/times`, `/api/usage/skills`, `/api/usage/quality`) | `server/src/Usage.ts`, `server/src/api/Usage.ts` | Bun |
 | Device list and logout (`/api/devices`) | `server/src/Devices.ts`, `server/src/api/Devices.ts` | Bun |
 | Voice (`/api/voice`, the two whisper-server processes) | `server/src/Voice.ts`, `server/src/voice/`, `server/src/api/Voice.ts` | Bun |
+| GitHub client of the Bun server (Apps, installation tokens, repository list, ETag cache) | `server/src/GitHub.ts` | Bun |
 | HTTP host, device login check (`POST /api/login`, `guard`), proxy to Bun | `internal/api`, `internal/auth`, `cmd/mobius` | Go |
 | Each other API route | `internal/api` | Go |
 | Engine (poll, tasks, agents, roles, chat, Inbox) | `internal/engine` | Go |

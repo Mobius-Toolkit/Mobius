@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { tasksUrl } from "./long-task.js";
 import {
   boardTasks,
+  closedProjectTitle,
   inboxItem,
   mergeQueueHeadTask,
   mergeQueueTask,
@@ -8,6 +10,7 @@ import {
   mergingTask,
   ownerActionTask,
   refusedTask,
+  routeClosedProject,
   routeTasks,
   tasksRoute,
 } from "./tasks.js";
@@ -350,4 +353,37 @@ test("the board changes the badge of a task to approved after an inbox event, wi
   await expect(waiting.getByText("Show the renewal date")).toHaveCount(0);
   await expect(waiting.getByRole("heading")).toHaveText("Waiting2");
   await expect(ready.getByRole("heading")).toHaveText("Ready to merge2");
+});
+
+test("the Tasks tab shows a Project with only closed tasks, and a text that names the filter", async ({
+  page,
+}) => {
+  await routeClosedProject(page, tasksUrl);
+  await page.goto("/workstreams/owner/shop/12");
+  await page.getByRole("tab", { name: "Tasks" }).filter({ visible: true }).click();
+
+  const project = page.getByRole("listitem").filter({ hasText: closedProjectTitle });
+  const filterText = page.getByText("No tasks match the filter.", { exact: true });
+  await expect(project.getByText("2/2", { exact: true })).toBeVisible();
+  await expect(filterText).toHaveCount(1);
+  await expect(page.getByText("#61 Add the search box")).toBeHidden();
+  await expect(page.getByText("No tasks.", { exact: true })).toHaveCount(0);
+  const projectPadding = await project.evaluate((element) => getComputedStyle(element).paddingLeft);
+  const textPadding = await filterText.evaluate((element) => getComputedStyle(element).paddingLeft);
+  expect(parseFloat(textPadding)).toBeGreaterThan(parseFloat(projectPadding));
+
+  await page.getByLabel("Show closed tasks").filter({ visible: true }).click();
+  await expect(page.getByText("#61 Add the search box")).toBeVisible();
+  await expect(page.getByText("#62 Show the search results")).toBeVisible();
+  await expect(filterText).toHaveCount(0);
+  await expect(project.getByText("2/2", { exact: true })).toBeVisible();
+
+  await page.getByLabel("Show closed tasks").filter({ visible: true }).click();
+  await expect(filterText).toHaveCount(1);
+
+  await page
+    .getByRole("button", { name: `Fold ${closedProjectTitle}` })
+    .filter({ visible: true })
+    .click();
+  await expect(filterText).toHaveCount(0);
 });

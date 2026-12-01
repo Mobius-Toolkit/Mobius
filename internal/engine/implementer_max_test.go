@@ -30,7 +30,7 @@ func twoBindings(t *testing.T, fake *testkit.FakeGitHub, kind string) (*testserv
 	server := startServerWith(t, fake, cfg, "")
 	testkit.WaitFor(t, server.Engine.AccessChecked)
 	if kind == "pause" {
-		testkit.WaitFor(t, func() bool { _, found := harnessPause(t, server, "antigravity"); return found })
+		testkit.WaitFor(t, func() bool { return antigravityPaused(t, server) })
 		addBinding(t, server, config.Antigravity, "gemini-3-pro", "", 4)
 		return server, func() {
 			if _, err := server.Engine.Resume(t.Context(), "antigravity"); err != nil {
@@ -61,13 +61,6 @@ when = "the word OK"
 shell = "cp '%s' '%s'"
 error = { code = -32603, message = "Usage Limit Reached" }
 `, options, cleanPath, harnessPath))
-}
-
-func harnessPause(t *testing.T, server *testserver.Server, harness string) (pause, bool) {
-	t.Helper()
-	var found pause
-	err := server.DB.QueryRow("SELECT paused_until FROM harness_pauses WHERE harness = ?", harness).Scan(&found.until)
-	return found, err == nil
 }
 
 func TestAutopilotStartsTasksOnlyUpToTheMaxOfTheBindingsWithNoHoldUntilTheHoldEnds(t *testing.T) {

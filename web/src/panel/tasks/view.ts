@@ -43,6 +43,8 @@ import {
 
 type H = HtmlBuilder<Message>;
 
+const filterText = "No tasks match the filter.";
+
 function startLabel(line: TaskLine) {
   if (resumes(line)) {
     return `Resume ${reference(line)}`;
@@ -50,9 +52,15 @@ function startLabel(line: TaskLine) {
   return `Start ${reference(line)}${line.blockedBy.length > 0 ? " when unblocked" : ""}`;
 }
 
-function renderProject(h: H, model: Model, line: TaskLine, progress: Progress): Html {
+function renderProject(
+  h: H,
+  model: Model,
+  line: TaskLine,
+  progress: Progress,
+  hidesAllTasks: boolean,
+): Html[] {
   const folded = model.folded.includes(line.url);
-  return h.keyed("li")(
+  const row = h.keyed("li")(
     line.url,
     [
       h.Class("flex items-center gap-1 pr-2"),
@@ -88,6 +96,20 @@ function renderProject(h: H, model: Model, line: TaskLine, progress: Progress): 
       ),
     ],
   );
+  if (folded || !hidesAllTasks) {
+    return [row];
+  }
+  return [
+    row,
+    h.keyed("li")(
+      `${line.url} filter`,
+      [
+        h.Class("py-2 pr-2 text-sm text-muted-foreground"),
+        h.Style({ paddingLeft: `${0.5 + (line.depth + 1) * 1.25}rem` }),
+      ],
+      [filterText],
+    ),
+  ];
 }
 
 function renderEntry(h: H, model: Model, line: TaskLine): Html {
@@ -390,15 +412,23 @@ export const view = defineView<Model, Message>((model, h) => {
         ],
       ),
       Option.exists(shown, (lines) => lines.length === 0)
-        ? h.p([h.Class("px-2 text-sm text-muted-foreground")], ["No tasks."])
+        ? h.p(
+            [h.Class("px-2 text-sm text-muted-foreground")],
+            [Option.exists(model.lines, (lines) => lines.length > 0) ? filterText : "No tasks."],
+          )
         : h.empty,
       h.ul(
         [],
-        Option.getOrElse(shown, () => []).map((line) =>
-          isProject(line)
-            ? renderProject(h, model, line, progress.get(line.url) ?? { done: 0, all: 0 })
-            : renderEntry(h, model, line),
-        ),
+        Option.getOrElse(shown, () => []).flatMap((line, index, lines) => {
+          if (!isProject(line)) {
+            return [renderEntry(h, model, line)];
+          }
+          const projectProgress = progress.get(line.url) ?? { done: 0, all: 0 };
+          const next = lines[index + 1];
+          const hidesAllTasks =
+            projectProgress.all > 0 && (next === undefined || next.depth <= line.depth);
+          return renderProject(h, model, line, projectProgress, hidesAllTasks);
+        }),
       ),
       Option.match(model.sheet, {
         onNone: () => h.empty,
