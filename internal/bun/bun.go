@@ -46,7 +46,7 @@ type Server struct {
 }
 
 // Start starts the program at path with the database db, the socket socket, the GitHub API URL githubAPIURL, the PATH
-// agentPath of the agent environment and the poll interval of the engine. env holds more environment entries
+// agentPath of the agent environment and the poll interval of the engine. extraEnv holds more environment entries
 // "NAME=value" for the program. It starts the program again after each exit, until Stop. The program gets the poll
 // interval in whole seconds.
 func Start(path, db, socket, githubAPIURL, agentPath string, pollInterval time.Duration, extraEnv ...string) (*Server, error) {
