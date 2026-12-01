@@ -59,7 +59,7 @@ func (a *Agent) track(notification map[string]any, kind string, late bool) {
 	case "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan":
 		a.activity = time.Now()
 		a.autonomousEnd = time.Time{}
-		if !running && a.prompted {
+		if !running && a.acpPrompted {
 			a.autonomous = true
 		}
 		if kind == "tool_call" || kind == "tool_call_update" {

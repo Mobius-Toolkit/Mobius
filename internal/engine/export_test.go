@@ -68,6 +68,7 @@ var (
 	LoadWaitEvent            = &loadWaitEvent
 	FirstPromptTimeout       = &firstPromptTimeout
 	BeforeFirstPrompt        = &beforeFirstPrompt
+	AfterContinue            = &afterContinue
 	Cores                    = cores
 	FailedRetry              = failedRetry
 )

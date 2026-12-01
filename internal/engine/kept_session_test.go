@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"math"
 	"os"
@@ -828,5 +829,58 @@ func TestAContinuedDSHRoundCountsOnlyTheNewLogRecords(t *testing.T) {
 	}
 	if rows[0].Input != nullInt(30) || rows[0].Output != nullInt(3) || rows[0].CacheRead != nullInt(200) {
 		t.Errorf("tokens of the continued row = %+v, want only the records after the earlier row", rows[0])
+	}
+}
+
+// Serial: the test changes AfterContinue.
+func TestAContinuedImplementerSessionWithAWorkUpdateBeforeItsShortPromptWaitsForTheAutonomousEnd(t *testing.T) {
+	fake := testkit.NewFakeGitHub(t)
+	fixCommit := "[[prompts]]\nwhen = \"Remove the lines out of scope.\"\n" +
+		"shell = \"echo more >> plan.txt && git commit -q -am 'Add more'\"\n\n"
+	server, _ := keptServer(t, fake, fixCommit+commitWithCost, noChange)
+	logRoundsOnFailure(t, server)
+	firstRound(t, server, fake)
+	waitForKept(t, server, 41)
+
+	beforeContinue := *engine.AfterContinue
+	continued := make(chan *engine.Agent, 1)
+	*engine.AfterContinue = func(agent *engine.Agent) {
+		agent.Update(fmt.Appendf(nil, agentUpdate, workUpdate))
+		continued <- agent
+	}
+	t.Cleanup(func() { *engine.AfterContinue = beforeContinue })
+
+	changes, stop := server.Engine.Listen()
+	defer stop()
+
+	startFixRound(t, server)
+
+	agent := <-continued
+	testkit.WaitFor(t, func() bool {
+		var count int
+		if err := server.DB.QueryRow("SELECT count(*) FROM step_times WHERE session = ? AND kind = 'prepare'", agent.ID()).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count == 1 && lineID(t, server, agent.ID(), "update", "The task ended.") != 0
+	})
+	time.Sleep(100 * time.Millisecond)
+	if line := lineID(t, server, agent.ID(), "prompt", "# Open items"); line != 0 {
+		t.Fatalf("the short prompt is line %d while the autonomous turn runs", line)
+	}
+
+	agent.Update(fmt.Appendf(nil, agentUpdate, endUpdate))
+
+	promptLine := waitForChange(t, changes, func(change engine.Change) bool {
+		return change.Line != nil && change.Line.Session == agent.ID() && change.Line.Kind == "prompt"
+	}).Line
+	if !promptLine.Folded {
+		t.Errorf("prompt line Folded = false, want true")
+	}
+	waitForImplementerSessions(t, server, 2)
+	testkit.WaitFor(t, func() bool { return taskState(t, server) == "approval" })
+	ended := lineID(t, server, agent.ID(), "update", "task-notification")
+	prompt := lineID(t, server, agent.ID(), "prompt", "# Open items")
+	if ended == 0 || prompt < ended {
+		t.Errorf("autonomous end is line %d, short prompt is line %d", ended, prompt)
 	}
 }
