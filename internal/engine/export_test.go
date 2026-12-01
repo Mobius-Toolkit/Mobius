@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -300,6 +302,35 @@ func (e *Engine) TurnRunsForMessage(key ChatKey) bool {
 	defer e.chatsMu.Unlock()
 	c, ok := e.chats[key]
 	return ok && c.stoppable
+}
+
+// ChatQueue describes the running chat key: its flags, its current item and its queued items, the first one first. It
+// gives "no chat" when no chat runs.
+func (e *Engine) ChatQueue(key ChatKey) string {
+	e.chatsMu.Lock()
+	defer e.chatsMu.Unlock()
+	c, ok := e.chats[key]
+	if !ok {
+		return "no chat"
+	}
+	describe := func(i item) string {
+		switch {
+		case i.message != nil:
+			return fmt.Sprintf("message %d of %s", i.message.ID, i.message.Author)
+		case i.event != nil:
+			return fmt.Sprintf("event %d of kind %s", i.event.ID, i.event.Kind)
+		}
+		return "none"
+	}
+	var queued []string
+	for _, i := range c.queue {
+		queued = append(queued, describe(i))
+	}
+	current := "none"
+	if c.current != nil {
+		current = describe(*c.current)
+	}
+	return fmt.Sprintf("stoppable %v, closing %v, waiting for the start %v, current: %s, first: %s, queue: [%s]", c.stoppable, c.closing, c.stopWait != nil, current, describe(c.first), strings.Join(queued, ", "))
 }
 
 // HoldWork records that the switch kind holds the work of the issue of repository.
