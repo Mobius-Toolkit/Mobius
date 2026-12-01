@@ -430,10 +430,10 @@ describe("the voice language", () => {
           const refused = yield* setLanguage(server, "de");
 
           assert.strictEqual(refused.status, 500);
-          const body = yield* HttpClientResponse.schemaBodyJson(
+          const failure = yield* HttpClientResponse.schemaBodyJson(
             Schema.Struct({ _tag: Schema.String }),
           )(refused);
-          assert.strictEqual(body._tag, "DatabaseError");
+          assert.strictEqual(failure._tag, "DatabaseError");
           assert.strictEqual((yield* languageOf(server)).language, "en");
         }),
       ),
