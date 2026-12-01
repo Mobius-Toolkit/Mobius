@@ -190,3 +190,42 @@ export const inboxItem = {
   mergeQueuePlace: null,
   mergeQueueSize: 0,
 };
+
+const closedProjectLine = (
+  number: number,
+  kind: string,
+  depth: number,
+  state: string,
+  title: string,
+) => ({
+  blockedBy: [],
+  startWait: "",
+  merging: false,
+  pausedUntil: null,
+  wait: "",
+  depth,
+  implementer: null,
+  kind,
+  evergreen: false,
+  number,
+  otherRepository: false,
+  repository: "owner/shop",
+  state,
+  title,
+  url: `${shop}/issues/${number}`,
+});
+
+export const closedProjectTitle = "Search page";
+
+export async function routeClosedProject(page: Page, url: (url: URL) => boolean) {
+  await page.route(url, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.data.push(
+      closedProjectLine(60, "project", 0, "open", closedProjectTitle),
+      closedProjectLine(61, "task", 1, "closed", "Add the search box"),
+      closedProjectLine(62, "task", 1, "closed", "Show the search results"),
+    );
+    await route.fulfill({ response, json: body });
+  });
+}
