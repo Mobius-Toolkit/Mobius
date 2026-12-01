@@ -1009,11 +1009,7 @@ func (e *Engine) closeTreeIssue(ctx context.Context, repository github.Repositor
 		}
 		return err
 	}
-	_, err = e.queries.SetIssueStateByRepoNumber(ctx, store.SetIssueStateByRepoNumberParams{
-		State:      "closed",
-		Repository: repository.FullName,
-		Number:     number,
-	})
+	_, err = e.setCopiedIssueState(ctx, repository.FullName, number, "closed")
 	return err
 }
 
