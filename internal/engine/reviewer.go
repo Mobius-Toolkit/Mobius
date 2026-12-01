@@ -35,6 +35,8 @@ type reviewJob struct {
 	head        string
 	// body is the issue body that the prompt of the round has. It is empty before the prompt is built.
 	body string
+	// report is the report that the prompt of the round has. It is empty before the prompt is built.
+	report string
 	// parent is the session of the Implementer that pushed the head.
 	parent sql.NullInt64
 }
@@ -90,7 +92,16 @@ func (e *Engine) review(ctx context.Context, j *job, p pushed, session int64) er
 	return nil
 }
 
-// reviewedBefore tells if the last review round of the task had the head p and the current issue body. In that case it
+// reportText gives the report of the task as the prompt of the Reviewer has it.
+func reportText(task store.Task) string {
+	if task.Report == "" {
+		return "The Implementer gave no report."
+	}
+	return task.Report
+}
+
+// reviewedBefore tells if the last review round of the task had the head p, the current issue body and the current
+// report. In that case it
 // hands the task to a human, with the review threads as links that are unresolved or that the round replied to.
 func (e *Engine) reviewedBefore(ctx context.Context, j *job, p pushed) (bool, error) {
 	task, err := e.queries.GetLiveTask(ctx, store.GetLiveTaskParams{Repository: j.task.Repository, Issue: j.task.Issue})
@@ -112,6 +123,9 @@ func (e *Engine) reviewedBefore(ctx context.Context, j *job, p pushed) (bool, er
 		return false, err
 	}
 	if !task.ReviewBody.Valid || task.ReviewBody.String != issue.GetBody() {
+		return false, nil
+	}
+	if !task.ReviewReport.Valid || task.ReviewReport.String != reportText(task) {
 		return false, nil
 	}
 	reviewThreads, err := repository.ReviewThreads(ctx, int64(p.pullRequest.GetNumber()))
@@ -353,12 +367,9 @@ func (e *Engine) reviewRound(ctx context.Context, a *Agent, j *reviewJob, task s
 		return err
 	}
 	j.body = issue.GetBody()
-	report := task.Report
-	if report == "" {
-		report = "The Implementer gave no report."
-	}
+	j.report = reportText(task)
 	prompt := fmt.Sprintf("%s\n%s# Brief\n\n%s\n\n%s# Issue\n\n#%d %s\n\n%s\n\n# Pull request\n\n#%d %s\n\n# Report\n\n%s\n\n# Commits\n\nBase commit: %s\nHead commit: %s\n\nThe changes are `git diff %s %s`.\n\n# Review threads\n%s",
-		reviewerPrompt, sections, brief, project, task.Issue, issue.GetTitle(), issue.GetBody(), j.pullRequest.GetNumber(), j.pullRequest.GetHTMLURL(), report, base, j.head, base, j.head, threads(reviewComments, trusted))
+		reviewerPrompt, sections, brief, project, task.Issue, issue.GetTitle(), issue.GetBody(), j.pullRequest.GetNumber(), j.pullRequest.GetHTMLURL(), j.report, base, j.head, base, j.head, threads(reviewComments, trusted))
 	if err := a.open(ctx); err != nil {
 		return err
 	}
@@ -568,7 +579,7 @@ func (e *Engine) endRound(ctx context.Context, repository github.Repository, j *
 		if err != nil {
 			return err
 		}
-		err = q.SetTaskReviewed(ctx, store.SetTaskReviewedParams{ReviewHead: sql.NullString{String: j.head, Valid: true}, ReviewBody: sql.NullString{String: j.body, Valid: true}, ID: task.ID})
+		err = q.SetTaskReviewed(ctx, store.SetTaskReviewedParams{ReviewHead: sql.NullString{String: j.head, Valid: true}, ReviewBody: sql.NullString{String: j.body, Valid: true}, ReviewReport: sql.NullString{String: j.report, Valid: true}, ID: task.ID})
 		if err != nil || afterConflictRound(task) {
 			return err
 		}

@@ -938,7 +938,7 @@ func TestAFixRoundThatChangesTheIssueBodyOnTheSameHeadStartsAReviewRound(t *test
 	}
 }
 
-func TestAFixRoundWithANewReportAndNoCommitOnTheSameHeadAndIssueBodyStartsNoReviewRound(t *testing.T) {
+func TestAFixRoundWithANewReportAndNoCommitOnTheSameHeadAndIssueBodyStartsAReviewRound(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
 	reportOnly := "[[prompts]]\nwhen = \"Action: fix\"\nshell = \"true\"\ncall = { tool = \"submit_report\", arguments = { report = \"Updated report text for the fix round.\" } }\n\n" + commits
@@ -947,13 +947,9 @@ func TestAFixRoundWithANewReportAndNoCommitOnTheSameHeadAndIssueBodyStartsNoRevi
 	fake.AddLabel(shop, 41, "mobius:ready", "owner")
 
 	testkit.WaitFor(t, func() bool { return taskState(t, server) == "needs_human" })
-	wantStopNotice(t, server, fake, "No change since the last review", unchangedStop(head(t, fake, "mobius/41"), 2), unchangedNext)
-	implementers := endedImplementers(t, server, 2)
-	if implementers[1].EndReason.String != "done" {
-		t.Errorf("implementer 2 end reason = %s, want done", implementers[1].EndReason.String)
-	}
+	endedReviewers(t, server, 2)
 	task := liveTask(t, server, 41)
-	if task.Report != "Updated report text for the fix round." || task.ReviewRounds != 1 {
+	if task.Report != "Updated report text for the fix round." || task.ReviewReport.String != task.Report || task.ReviewRounds != 2 {
 		t.Errorf("task = %+v", task)
 	}
 }
