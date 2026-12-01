@@ -952,6 +952,13 @@ func (a *fakeAgent) NewSession(_ context.Context, request acp.NewSessionRequest)
 	if err := os.WriteFile("servers.json", servers, 0o600); err != nil {
 		return acp.NewSessionResponse{}, err
 	}
+	meta, err := json.Marshal(request.Meta)
+	if err != nil {
+		return acp.NewSessionResponse{}, err
+	}
+	if err := os.WriteFile("meta.json", meta, 0o600); err != nil {
+		return acp.NewSessionResponse{}, err
+	}
 	var options []acp.SessionConfigOption
 	if err := json.Unmarshal([]byte(fakeOptionsText()), &options); err != nil {
 		return acp.NewSessionResponse{}, err
@@ -1115,6 +1122,93 @@ func TestTheErrorTextOfASessionStartHasTheDataOfTheErrorOnlyWhenTheDataIsNotNull
 
 			if err == nil || err.Error() != want {
 				t.Errorf("error = %v, want %s", err, want)
+			}
+		})
+	}
+}
+
+func TestAClaudeCodeSessionTurnsRemoteControlOffWithAndWithNoChrome(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		chrome bool
+		want   map[string]any
+	}{
+		{
+			name:   "no chrome",
+			chrome: false,
+			want: map[string]any{
+				"claudeCode": map[string]any{
+					"options": map[string]any{
+						"settings": map[string]any{"remoteControlAtStartup": false},
+					},
+				},
+			},
+		},
+		{
+			name:   "with chrome",
+			chrome: true,
+			want: map[string]any{
+				"claudeCode": map[string]any{
+					"options": map[string]any{
+						"extraArgs": map[string]any{"chrome": nil},
+						"settings":  map[string]any{"remoteControlAtStartup": false},
+					},
+				},
+			},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := fakeAgentDir(t)
+
+			session, err := Start(context.Background(), config.ClaudeCode, 0, false, c.chrome, dir, dir, dir, "", nil, "", "", "", func(json.RawMessage, bool) {})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(session.Close)
+
+			text, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "meta.json")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]any
+			if err := json.Unmarshal(text, &got); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, c.want) {
+				t.Errorf("_meta = %s, want %v", text, c.want)
+			}
+		})
+	}
+}
+
+func TestAnotherHarnessSessionGetsNoRemoteControlSetting(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, harness := range config.Harnesses {
+		if harness == config.ClaudeCode {
+			continue
+		}
+		t.Run(string(harness), func(t *testing.T) {
+			t.Setenv("MOBIUS_FAKE_AGENT", "1")
+			dir := t.TempDir()
+			if err := os.Symlink(exe, filepath.Join(dir, Program(harness))); err != nil {
+				t.Fatal(err)
+			}
+
+			session, err := Start(context.Background(), harness, 0, false, false, dir, dir, dir, "", nil, "", "", "", func(json.RawMessage, bool) {})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(session.Close)
+
+			text, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "meta.json")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(text) != "null" {
+				t.Errorf("%s _meta = %s, want null", harness, text)
 			}
 		})
 	}
