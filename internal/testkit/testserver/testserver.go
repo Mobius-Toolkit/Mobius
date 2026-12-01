@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/Mobius-Toolkit/Mobius/internal/api"
 	"github.com/Mobius-Toolkit/Mobius/internal/auth"
+	"github.com/Mobius-Toolkit/Mobius/internal/bun"
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
@@ -192,7 +194,7 @@ func start(t testing.TB, cfg *config.Config, githubURL string, dismissMissing bo
 	draft.Address = testkit.FreeAddress(t)
 	recordings := voice.NewRecordings(whisper, draft)
 	t.Cleanup(recordings.Stop)
-	api.Routes(mux, queries, a, gh, e, recordings)
+	api.Routes(mux, queries, a, gh, e, recordings, bunSocket(dataDir))
 	// The session cookie is Secure, and a cookie jar sends a Secure cookie only over HTTPS.
 	server := httptest.NewTLSServer(mux)
 	t.Cleanup(server.Close)
@@ -210,6 +212,39 @@ func start(t testing.TB, cfg *config.Config, githubURL string, dismissMissing bo
 		t.Fatalf("login: status %d", response.StatusCode)
 	}
 	return &Server{URL: server.URL, DB: db, Client: client, Engine: e, Mux: mux, Whisper: whisper, Draft: draft, Model: model, stop: stop}
+}
+
+func bunSocket(dataDir string) string {
+	return filepath.Join(dataDir, "bun.sock")
+}
+
+// StartBun starts the Bun server program that MOBIUS_BUN names, with the database and the socket that the routes of the
+// server use, and waits until it answers. A server of Start has no Bun server program, so its routes below /api/usage
+// answer 502. The program stops at the end of the test.
+func StartBun(t testing.TB, dataDir string) {
+	t.Helper()
+	path, err := bun.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	program, err := bun.Start(path, filepath.Join(dataDir, "mobius.db"), bunSocket(dataDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(program.Stop)
+	client := &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", bunSocket(dataDir))
+		},
+	}}
+	testkit.WaitFor(t, func() bool {
+		response, err := client.Get("http://bun/internal/health")
+		if err != nil {
+			return false
+		}
+		_ = response.Body.Close()
+		return response.StatusCode == http.StatusOK
+	})
 }
 
 // agentFreePath gives the PATH of the test with no directory that has a Harness command.

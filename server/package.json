@@ -3,6 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./api": "./src/api/Api.ts",
+    "./api/usage": "./src/api/Usage.ts"
+  },
   "scripts": {
     "dev": "bun --watch src/main.ts",
     "lint": "oxlint --deny-warnings && effect-tsgo diagnostics --project tsconfig.json --severity error,warning",

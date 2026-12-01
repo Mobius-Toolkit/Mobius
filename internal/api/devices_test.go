@@ -157,7 +157,7 @@ func TestLogoutEndsTheDeviceLogin(t *testing.T) {
 
 func TestEachAPIRouteButLoginAndTheClientDocumentNeedsTheSessionCookie(t *testing.T) {
 	mux, _, _ := newMux(t)
-	router := Routes(http.NewServeMux(), nil, nil, nil, nil, nil)
+	router := Routes(http.NewServeMux(), nil, nil, nil, nil, nil, "")
 	routes := router.GetRegistry().GetRoutes()
 	if len(routes) < 2 {
 		t.Fatalf("routes = %d", len(routes))
@@ -181,7 +181,7 @@ func TestEachAPIRouteButLoginAndTheClientDocumentNeedsTheSessionCookie(t *testin
 }
 
 func TestSpecGivesTheSessionCookieAnd401ToEachRouteButLoginAndTheClientDocument(t *testing.T) {
-	router := Routes(http.NewServeMux(), nil, nil, nil, nil, nil)
+	router := Routes(http.NewServeMux(), nil, nil, nil, nil, nil, "")
 	spec := api.GenerateOpenAPI(router.GetRegistry())
 
 	want := &api.SecurityScheme{Type: "apiKey", In: "cookie", Name: sessionCookie}

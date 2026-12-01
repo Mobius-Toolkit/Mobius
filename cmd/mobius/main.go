@@ -71,7 +71,7 @@ func main() {
 		os.Exit(runner.Port(os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
 	}
 	if os.Getenv("GORK_EXPORT") == "1" {
-		router := api.Routes(http.NewServeMux(), nil, nil, nil, nil, nil)
+		router := api.Routes(http.NewServeMux(), nil, nil, nil, nil, nil, "")
 		spec := gork.GenerateOpenAPI(router.GetRegistry(), gork.WithTitle("Mobius"), gork.WithVersion("0.1.0"))
 		if err := json.NewEncoder(os.Stdout).Encode(spec); err != nil {
 			log.Fatal(err)
@@ -167,7 +167,8 @@ func serve(configPath string) error {
 	if err != nil {
 		return err
 	}
-	bunServer, err := bun.Start(bunPath, dbPath, filepath.Join(cfg.DataDir, "bun.sock"))
+	bunSocket := filepath.Join(cfg.DataDir, "bun.sock")
+	bunServer, err := bun.Start(bunPath, dbPath, bunSocket)
 	if err != nil {
 		return err
 	}
@@ -220,7 +221,7 @@ func serve(configPath string) error {
 	}()
 
 	mux := http.NewServeMux()
-	api.Routes(mux, queries, a, gh, e, recordings)
+	api.Routes(mux, queries, a, gh, e, recordings, bunSocket)
 	mcpServer.Register(mux)
 	dist, err := fs.Sub(web.Dist, "dist")
 	if err != nil {

@@ -259,3 +259,20 @@ test("the side link resets the search to the default Cost tab", async ({ page })
   await expect(main.getByRole("tab", { name: "Tokens", selected: true })).toBeVisible();
   await expect(main.getByRole("button", { name: "Group by: Model" })).toBeVisible();
 });
+
+test("the Usage page shows the error text of a 502 answer of the host", async ({ page }) => {
+  await page.route("**/api/usage?*", (route) =>
+    route.fulfill({
+      status: 502,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "The Bun server program does not answer." }),
+    }),
+  );
+
+  await page.goto("/usage");
+
+  await expect(
+    page.getByRole("main").getByText("The Bun server program does not answer."),
+  ).toBeVisible();
+  await page.unroute("**/api/usage?*");
+});

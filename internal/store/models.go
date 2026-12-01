@@ -427,25 +427,6 @@ type SkillUse struct {
 	UsedAt       string
 }
 
-type StepTime struct {
-	ID           int64
-	Kind         string
-	Session      sql.NullInt64
-	Task         sql.NullInt64
-	Issue        sql.NullInt64
-	Workstream   int64
-	Organization string
-	Repository   string
-	Role         string
-	Harness      string
-	Model        string
-	Effort       sql.NullString
-	StartedAt    string
-	EndedAt      string
-	Attempt      sql.NullInt64
-	Result       sql.NullString
-}
-
 type StopNotice struct {
 	ID           int64
 	Task         int64
@@ -510,23 +491,6 @@ type Task struct {
 	TotalReviewRounds    int64
 	ReviewHead           sql.NullString
 	ReviewBody           sql.NullString
-}
-
-type TaskState struct {
-	ID           int64
-	Task         int64
-	State        string
-	Issue        int64
-	Workstream   int64
-	Organization string
-	Repository   string
-	Session      sql.NullInt64
-	Role         sql.NullString
-	Harness      sql.NullString
-	Model        sql.NullString
-	Effort       sql.NullString
-	StartedAt    string
-	EndedAt      string
 }
 
 type ToolAutoUpgrade struct {

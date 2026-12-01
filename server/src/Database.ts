@@ -1,12 +1,7 @@
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { Config, Context, Duration, Effect, Layer, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-
-export class DatabaseError extends Schema.TaggedError<DatabaseError>()(
-  "DatabaseError",
-  { cause: Schema.Defect() },
-  { httpApiStatus: 500 },
-) {}
+import { DatabaseError } from "./api/DatabaseError.ts";
 
 export class Database extends Context.Service<
   Database,
