@@ -14,19 +14,13 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 )
 
-// recordExempt holds the routes that change state and need no Record: the login and the logout, the messages and the
-// state of the chat of the Owner, the voice routes, and the routes that only start a GitHub or an OAuth flow.
+// recordExempt holds the routes that change state and need no Record: the login, the messages and the state of the
+// chat of the Owner, and the routes that only start a GitHub or an OAuth flow.
 var recordExempt = []string{
 	"POST /api/login",
-	"DELETE /api/devices/{id}",
 	"POST /api/chat/messages",
 	"POST /api/chat/stop",
 	"POST /api/chat/seen",
-	"POST /api/voice/transcriptions",
-	"PUT /api/voice/language",
-	"POST /api/voice/recordings",
-	"POST /api/voice/recordings/{id}/chunks",
-	"POST /api/voice/recordings/{id}/finish",
 	"POST /api/github/manifest",
 	"POST /api/organizations/{organization}/mcp-servers/{id}/oauth",
 }
@@ -66,7 +60,7 @@ func routesWithoutRecord(routes []*api.RouteInfo, exempt []string) []string {
 }
 
 func TestEachRouteThatChangesStateGivesARecordOrIsExempt(t *testing.T) {
-	routes := Routes(http.NewServeMux(), nil, nil, nil, nil, nil, "").GetRegistry().GetRoutes()
+	routes := Routes(http.NewServeMux(), nil, nil, nil, nil, "").GetRegistry().GetRoutes()
 
 	if missing := routesWithoutRecord(routes, recordExempt); len(missing) != 0 {
 		t.Errorf("routes that change state and give no Record: %q", missing)

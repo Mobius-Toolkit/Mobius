@@ -8,10 +8,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
-
-	"github.com/Mobius-Toolkit/Mobius/internal/config"
 )
 
 // socketPath gives the path of a Unix socket in a new directory. The path of a Unix socket has at most 104 bytes on
@@ -42,7 +42,15 @@ func serveBun(t *testing.T, handler http.Handler) string {
 
 func get(t *testing.T, mux http.Handler, target, cookie string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, target, nil)
+	return request(t, mux, http.MethodGet, target, cookie, nil)
+}
+
+func request(t *testing.T, mux http.Handler, method, target, cookie string, header http.Header) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, target, nil)
+	for name, values := range header {
+		req.Header[name] = values
+	}
 	if cookie != "" {
 		req.Header.Set("Cookie", cookie)
 	}
@@ -51,12 +59,89 @@ func get(t *testing.T, mux http.Handler, target, cookie string) *httptest.Respon
 	return rec
 }
 
+var bunRoutes = []struct{ method, target string }{
+	{http.MethodGet, "/api/usage"},
+	{http.MethodGet, "/api/devices"},
+	{http.MethodDelete, "/api/devices/1"},
+	{http.MethodGet, "/api/voice/language"},
+	{http.MethodPut, "/api/voice/language"},
+	{http.MethodPost, "/api/voice/transcriptions"},
+	{http.MethodPost, "/api/voice/recordings"},
+	{http.MethodPost, "/api/voice/recordings/abc/chunks?sequence=0"},
+	{http.MethodPost, "/api/voice/recordings/abc/finish"},
+	{http.MethodGet, "/api/voice/conversions/abc"},
+}
+
+func TestDeviceAndVoiceRoutesNeedADeviceLoginAndDoNotReachTheBunProgramWithout(t *testing.T) {
+	reached := make(chan string, 1)
+	socket := serveBun(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		reached <- r.URL.Path
+	}))
+	mux, _, _ := newMuxBun(t, socket)
+
+	for _, route := range bunRoutes {
+		for _, cookie := range []string{"", sessionCookie + "=" + strings.Repeat("0", 64)} {
+			rec := request(t, mux, route.method, route.target, cookie, nil)
+			if rec.Code != http.StatusUnauthorized {
+				t.Errorf("%s %s with cookie %q: status = %d, want %d", route.method, route.target, cookie, rec.Code, http.StatusUnauthorized)
+			}
+			if got, want := rec.Body.String(), `{"error":"`+noDeviceLogin+`"}`+"\n"; got != want {
+				t.Errorf("%s %s: body = %q, want %q", route.method, route.target, got, want)
+			}
+		}
+	}
+	select {
+	case path := <-reached:
+		t.Errorf("the Bun program got %s with no device login", path)
+	default:
+	}
+}
+
+func TestTheProxySetsTheDeviceHeaderToTheDeviceLoginAndDropsAnIncomingCopy(t *testing.T) {
+	type seen struct {
+		method, path string
+		devices      []string
+	}
+	reached := make(chan seen, len(bunRoutes))
+	socket := serveBun(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached <- seen{r.Method, r.URL.Path, r.Header.Values(deviceHeader)}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	mux, db, a := newMuxBun(t, socket)
+	if _, _, err := a.Login(t.Context(), password, "first"); err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := a.Login(t.Context(), password, "second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	if err := db.QueryRow("SELECT id FROM device_logins WHERE user_agent = 'second'").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, route := range bunRoutes {
+		header := http.Header{deviceHeader: {"999", "1000"}}
+		rec := request(t, mux, route.method, route.target, sessionCookie+"="+token, header)
+		if rec.Code != http.StatusNoContent {
+			t.Errorf("%s %s: status = %d", route.method, route.target, rec.Code)
+		}
+		want, err := url.Parse(route.target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := <-reached; got.method != route.method || got.path != want.Path || !slices.Equal(got.devices, []string{id}) {
+			t.Errorf("%s %s: the Bun program got %+v, want device header %q", route.method, route.target, got, id)
+		}
+	}
+}
+
 func TestUsageRoutesNeedADeviceLoginAndDoNotReachTheBunProgramWithout(t *testing.T) {
 	reached := make(chan string, 1)
 	socket := serveBun(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		reached <- r.URL.Path
 	}))
-	mux, _, _ := newMuxBun(t, newRecordings(t), &config.Config{}, socket)
+	mux, _, _ := newMuxBun(t, socket)
 
 	for _, target := range []string{"/api/usage", "/api/usage/times", "/api/usage/skills?from=x", "/api/usage/quality"} {
 		for _, cookie := range []string{"", sessionCookie + "=" + "0000000000000000000000000000000000000000000000000000000000000000"} {
@@ -85,7 +170,7 @@ func TestUsageRoutesGoToTheBunProgramWithADeviceLogin(t *testing.T) {
 		w.WriteHeader(http.StatusTeapot)
 		_, _ = io.WriteString(w, `{"data":"from bun"}`)
 	}))
-	mux, _, a := newMuxBun(t, newRecordings(t), &config.Config{}, socket)
+	mux, _, a := newMuxBun(t, socket)
 	token, _, err := a.Login(t.Context(), password, "Go test")
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +192,7 @@ func TestUsageRoutesGoToTheBunProgramWithADeviceLogin(t *testing.T) {
 }
 
 func TestUsageRoutesAnswer502WhenTheBunProgramDoesNotAnswer(t *testing.T) {
-	mux, _, a := newMuxBun(t, newRecordings(t), &config.Config{}, socketPath(t))
+	mux, _, a := newMuxBun(t, socketPath(t))
 	token, _, err := a.Login(t.Context(), password, "Go test")
 	if err != nil {
 		t.Fatal(err)

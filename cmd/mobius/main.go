@@ -31,7 +31,6 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/setup"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
-	"github.com/Mobius-Toolkit/Mobius/internal/voice"
 	"github.com/Mobius-Toolkit/Mobius/web"
 )
 
@@ -71,7 +70,7 @@ func main() {
 		os.Exit(runner.Port(os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
 	}
 	if os.Getenv("GORK_EXPORT") == "1" {
-		router := api.Routes(http.NewServeMux(), nil, nil, nil, nil, nil, "")
+		router := api.Routes(http.NewServeMux(), nil, nil, nil, nil, "")
 		spec := gork.GenerateOpenAPI(router.GetRegistry(), gork.WithTitle("Mobius"), gork.WithVersion("0.1.0"))
 		if err := json.NewEncoder(os.Stdout).Encode(spec); err != nil {
 			log.Fatal(err)
@@ -168,7 +167,7 @@ func serve(configPath string) error {
 		return err
 	}
 	bunSocket := filepath.Join(cfg.DataDir, "bun.sock")
-	bunServer, err := bun.Start(bunPath, dbPath, bunSocket)
+	bunServer, err := bun.Start(bunPath, dbPath, bunSocket, runner.AgentPath(cfg.DataDir, path))
 	if err != nil {
 		return err
 	}
@@ -199,13 +198,6 @@ func serve(configPath string) error {
 	}
 	go e.Run(ctx)
 
-	voicePath := runner.AgentPath(cfg.DataDir, path)
-	recordings := voice.NewRecordings(voice.New(cfg.DataDir, voicePath), voice.NewDraft(cfg.DataDir, voicePath))
-	if err := api.LoadVoiceLanguage(ctx, queries, recordings); err != nil {
-		return err
-	}
-	recordings.Start()
-	defer recordings.Stop()
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM)
 	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGHUP} {
@@ -215,13 +207,12 @@ func serve(configPath string) error {
 	}
 	go func() {
 		<-signals
-		recordings.Stop()
 		bunServer.Stop()
 		os.Exit(0)
 	}()
 
 	mux := http.NewServeMux()
-	api.Routes(mux, queries, a, gh, e, recordings, bunSocket)
+	api.Routes(mux, queries, a, gh, e, bunSocket)
 	mcpServer.Register(mux)
 	dist, err := fs.Sub(web.Dist, "dist")
 	if err != nil {

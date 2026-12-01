@@ -12,7 +12,6 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
-	"github.com/Mobius-Toolkit/Mobius/internal/voice"
 )
 
 // maxMessageBody is the size of 4 images of 5 MB, and 1 MB for the text and the multipart headers.
@@ -20,14 +19,13 @@ const maxMessageBody = 4*5*1024*1024 + 1024*1024
 
 // Routes registers the API routes below /api/ on mux.
 // Each route but POST /api/login and GET /api/mcp-oauth/client needs the cookie of a device login.
-// The routes below /api/usage are routes of the Bun server program on the Unix socket bunSocket.
-func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github.GitHub, e *engine.Engine, recordings *voice.Recordings, bunSocket string) *stdlib.Router {
-	h := &handlers{queries: queries, auth: a, github: gh, engine: e, recordings: recordings}
+// The routes below /api/usage, /api/devices and /api/voice are routes of the Bun server program on the Unix socket
+// bunSocket.
+func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github.GitHub, e *engine.Engine, bunSocket string) *stdlib.Router {
+	h := &handlers{queries: queries, auth: a, github: gh, engine: e}
 	routes := http.NewServeMux()
 	r := stdlib.NewRouter(routes)
 	r.Post("/api/login", h.Login, api.WithTags("devices"), api.WithErrorResponses(http.StatusUnauthorized))
-	r.Get("/api/devices", h.ListDevices, loggedIn("devices")...)
-	r.Delete("/api/devices/{id}", h.Logout, loggedIn("devices")...)
 	r.Get("/api/health", GetHealth, loggedIn("health")...)
 	r.Get("/api/workstreams", h.ListWorkstreams, loggedIn("workstreams")...)
 	r.Get("/api/workstreams/waiting", h.ListWaitingWorkstreams, loggedIn("workstreams")...)
@@ -120,27 +118,21 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	ownerAction(e, r.Put, "/api/checkup/tools/auto-upgrade", h.SetToolAutoUpgrade, append(loggedIn("checkup"), api.WithErrorResponses(http.StatusConflict))...)
 	ownerAction(e, r.Put, "/api/checkup/issue-repository", h.SetIssueRepository, append(loggedIn("checkup"), api.WithErrorResponses(http.StatusConflict, http.StatusUnprocessableEntity))...)
 	ownerActionNoBody(e, r.Post, "/api/checkup/fix", h.FixLabels, loggedIn("checkup")...)
-	r.Post("/api/voice/transcriptions", h.Transcribe, append(loggedIn("voice"), api.WithRequestContentTypes("audio/wav"))...)
-	r.Get("/api/voice/language", h.GetVoiceLanguage, loggedIn("voice")...)
-	r.Put("/api/voice/language", h.SetVoiceLanguage, append(loggedIn("voice"), api.WithErrorResponses(http.StatusUnprocessableEntity))...)
-	r.Post("/api/voice/recordings", h.CreateRecording, loggedIn("voice")...)
-	r.Post("/api/voice/recordings/{id}/chunks", h.SendChunk, append(loggedIn("voice"), api.WithRequestContentTypes("application/octet-stream"), api.WithErrorResponses(http.StatusNotFound, http.StatusConflict, http.StatusBadGateway, http.StatusServiceUnavailable))...)
-	r.Post("/api/voice/recordings/{id}/finish", h.FinishRecording, append(loggedIn("voice"), api.WithErrorResponses(http.StatusNotFound))...)
-	r.Get("/api/voice/conversions/{id}", h.GetConversion, append(loggedIn("voice"), api.WithErrorResponses(http.StatusNotFound))...)
 	r.Get("/api/mcp-oauth/callback", h.McpOAuthCallback, redirect("mcp-servers")...)
 	r.Get("/api/mcp-oauth/client", h.McpOAuthClient, api.WithTags("mcp-servers"), api.WithErrorResponses(http.StatusNotFound))
 	r.Get("/api/github/manifest-callback", h.ManifestCallback, redirect("github")...)
 	r.Get("/api/github/user-callback", h.UserCallback, redirect("github")...)
-	usage := h.guard(bunProxy(bunSocket))
-	mux.Handle("/api/usage", usage)
-	mux.Handle("/api/usage/", usage)
+	bun := h.guard(bunProxy(bunSocket))
+	for _, path := range []string{"/api/usage", "/api/devices", "/api/voice"} {
+		mux.Handle(path, bun)
+		mux.Handle(path+"/", bun)
+	}
 	mux.Handle("/api/", h.guard(limitBodies(routes)))
 	return r
 }
 
-// limitBodies makes a request to SendChat, to AnswerInboxItem, to DoneInboxItem, to ApproveAction, to RejectAction, to
-// Transcribe or to SendChunk fail when its body is larger than maxMessageBody, maxTranscriptionBody or maxChunkBody,
-// before Gork reads the body into memory.
+// limitBodies makes a request to SendChat, to AnswerInboxItem, to DoneInboxItem, to ApproveAction or to RejectAction fail
+// when its body is larger than maxMessageBody, before Gork reads the body into memory.
 func limitBodies(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
@@ -149,10 +141,6 @@ func limitBodies(next http.Handler) http.Handler {
 				strings.HasPrefix(path, "/api/inbox/") && (strings.HasSuffix(path, "/answer") || strings.HasSuffix(path, "/done")),
 				strings.HasPrefix(path, "/api/actions/") && (strings.HasSuffix(path, "/approve") || strings.HasSuffix(path, "/reject")):
 				r.Body = http.MaxBytesReader(w, r.Body, maxMessageBody)
-			case path == "/api/voice/transcriptions":
-				r.Body = http.MaxBytesReader(w, r.Body, maxTranscriptionBody)
-			case strings.HasPrefix(path, "/api/voice/recordings/") && strings.HasSuffix(path, "/chunks"):
-				r.Body = http.MaxBytesReader(w, r.Body, maxChunkBody)
 			}
 		}
 		next.ServeHTTP(w, r)
@@ -171,9 +159,8 @@ func loggedIn(tag string) []api.Option {
 }
 
 type handlers struct {
-	queries    *store.Queries
-	auth       *auth.Auth
-	github     *github.GitHub
-	engine     *engine.Engine
-	recordings *voice.Recordings
+	queries *store.Queries
+	auth    *auth.Auth
+	github  *github.GitHub
+	engine  *engine.Engine
 }

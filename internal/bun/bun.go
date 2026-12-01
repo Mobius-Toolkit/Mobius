@@ -44,9 +44,9 @@ type Server struct {
 	done   chan struct{}
 }
 
-// Start starts the program at path with the database db and the socket socket. It starts the program again after each
-// exit, until Stop.
-func Start(path, db, socket string) (*Server, error) {
+// Start starts the program at path with the database db, the socket socket and the PATH agentPath of the agent
+// environment. It starts the program again after each exit, until Stop.
+func Start(path, db, socket, agentPath string) (*Server, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("the Bun server program: %w", err)
 	}
@@ -54,7 +54,7 @@ func Start(path, db, socket string) (*Server, error) {
 	s := &Server{cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(s.done)
-		restart(ctx, path, db, socket)
+		restart(ctx, path, db, socket, agentPath)
 	}()
 	return s, nil
 }
@@ -66,9 +66,9 @@ func (s *Server) Stop() {
 }
 
 // restart runs the program until ctx ends, and starts it again one second after each exit.
-func restart(ctx context.Context, path, db, socket string) {
+func restart(ctx context.Context, path, db, socket, agentPath string) {
 	for {
-		err := run(ctx, path, db, socket)
+		err := run(ctx, path, db, socket, agentPath)
 		if ctx.Err() != nil {
 			return
 		}
@@ -81,12 +81,12 @@ func restart(ctx context.Context, path, db, socket string) {
 	}
 }
 
-func run(ctx context.Context, path, db, socket string) error {
+func run(ctx context.Context, path, db, socket, agentPath string) error {
 	if err := os.Remove(socket); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	cmd := exec.CommandContext(ctx, path)
-	cmd.Env = append(os.Environ(), "MOBIUS_DB="+db, "MOBIUS_SOCKET="+socket)
+	cmd.Env = append(os.Environ(), "MOBIUS_DB="+db, "MOBIUS_SOCKET="+socket, "MOBIUS_AGENT_PATH="+agentPath)
 	output := &lineLog{}
 	cmd.Stdout, cmd.Stderr = output, output
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }

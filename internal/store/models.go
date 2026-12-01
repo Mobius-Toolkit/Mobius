@@ -505,9 +505,3 @@ type Transcript struct {
 	Kind    string
 	Json    string
 }
-
-type VoiceLanguage struct {
-	ID        int64
-	Language  string
-	UpdatedAt string
-}
