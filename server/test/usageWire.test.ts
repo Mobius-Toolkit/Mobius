@@ -48,9 +48,10 @@ layer(SeededServer, { excludeTestServices: true })("the Usage routes of the Bun 
     Effect.gen(function* () {
       const server = yield* TestServer;
       const response = yield* server.client.get(`/api/usage?${period}&tz=Mars/Base`);
-      const body = yield* HttpClientResponse.schemaBodyJson(ErrorBody)(response);
       assert.strictEqual(response.status, 400);
-      assert.strictEqual(body.error, "The time zone Mars/Base is not an IANA name.");
+      assert.deepStrictEqual(yield* response.json, {
+        error: "The time zone Mars/Base is not an IANA name.",
+      });
     }),
   );
 
@@ -70,7 +71,9 @@ layer(SeededServer, { excludeTestServices: true })("the Usage routes of the Bun 
       Effect.gen(function* () {
         const server = yield* TestServer;
         const response = yield* server.client.get(`/api/${route}?${query}`);
+        const body = yield* HttpClientResponse.schemaBodyJson(ErrorBody)(response);
         assert.strictEqual(response.status, 400);
+        assert.notStrictEqual(body.error, "");
       }),
     );
   }

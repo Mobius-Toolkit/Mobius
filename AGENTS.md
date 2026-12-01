@@ -97,7 +97,7 @@ These rules come from the agent guide of the pinned `effect` version (`node_modu
 14. Log with `Effect.logInfo`, `Effect.logWarning` and `Effect.logError`, with annotations. Do not use `console`.
 15. Use the `Predicate` module for a type guard. Do not write your own guard.
 16. Write each test with `@effect/vitest`: `it.effect` for a test of an Effect, `it.layer` for a Layer that many tests share, and `TestClock` for each wait, with no real sleep. vitest runs the tests on the Bun runtime (`bunx --bun vitest run`). Do not use `bun test`.
-17. Fix each finding of the Effect diagnostics (`effect-language-service diagnostics` or `effect-tsgo diagnostics`) in the code. Do not disable a diagnostic, and do not lower its severity. The only exception: the tsconfig of `server` and the `tsconfig.app.json` of `web` set `unstableApiUsage` to off, because rules 10, 12 and 13 require the modules `effect/process`, `effect/sql` and `effect/http`, and `web` calls the moved routes with `HttpApiClient` of `effect/http-api` (Decision 19).
+17. Fix each finding of the Effect diagnostics (`effect-language-service diagnostics` or `effect-tsgo diagnostics`) in the code. Do not disable a diagnostic, and do not lower its severity. The only exception: the tsconfig of `server` sets `unstableApiUsage` to off, because rules 10, 12 and 13 require the modules `effect/process`, `effect/sql` and `effect/http` (Decision 19). The `tsconfig.app.json` of `web` also sets it to off, because `web` calls the moved routes with `HttpApiClient` of `effect/http-api`.
 
 ## Migrations
 

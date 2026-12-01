@@ -1,6 +1,6 @@
 import { DateTime, Effect, Schema } from "effect";
 import { Command } from "foldkit";
-import { FetchHttpClient, type HttpClientError } from "effect/http";
+import { FetchHttpClient, type HttpClientError, HttpClientResponse } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { Api } from "server/api";
 import { replaceUrl } from "@/lib/navigation";
@@ -35,21 +35,30 @@ type UsageError = Effect.Error<ReturnType<UsageClient["usage"]>>;
 
 const unreadable = "The server sent an answer that Mobius cannot read.";
 
+const ErrorBody = Schema.Struct({ error: Schema.String });
+
+// A status that the route does not declare, for example 401 and 502 of the Go host, has the body {"error": message}.
 const httpFailure = (request: number, error: HttpClientError.HttpClientError) => {
   const { reason } = error;
   if (reason._tag !== "DecodeError" && reason._tag !== "StatusCodeError") {
-    return Message.LoadFailed({ request, error: "No network connection." });
+    return Effect.succeed(Message.LoadFailed({ request, error: "No network connection." }));
   }
-  switch (reason.response.status) {
+  const { response } = reason;
+  switch (response.status) {
     case 200:
-      return Message.LoadFailed({ request, error: unreadable });
+      return Effect.succeed(Message.LoadFailed({ request, error: unreadable }));
     case 401:
-      return Message.LoadLoginRequired({ request });
+      return Effect.succeed(Message.LoadLoginRequired({ request }));
     default:
-      return Message.LoadFailed({
-        request,
-        error: `The server is not available (${reason.response.status}).`,
-      });
+      return HttpClientResponse.schemaBodyJson(ErrorBody)(response).pipe(
+        Effect.map((body) => Message.LoadFailed({ request, error: body.error })),
+        Effect.orElseSucceed(() =>
+          Message.LoadFailed({
+            request,
+            error: `The server is not available (${response.status}).`,
+          }),
+        ),
+      );
   }
 };
 
@@ -65,7 +74,7 @@ const load = <A, Loaded extends Message>(
       BadRequest: (error) => Effect.succeed(Message.LoadFailed({ request, error: error.error })),
       DatabaseError: () =>
         Effect.succeed(Message.LoadFailed({ request, error: "The server cannot read the usage." })),
-      HttpClientError: (error) => Effect.succeed(httpFailure(request, error)),
+      HttpClientError: (error) => httpFailure(request, error),
       SchemaError: () => Effect.succeed(Message.LoadFailed({ request, error: unreadable })),
     }),
     Effect.provide(FetchHttpClient.layer),

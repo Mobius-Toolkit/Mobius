@@ -1,7 +1,12 @@
 import { Effect } from "effect";
-import { HttpApiBuilder } from "effect/http-api";
+import { HttpApiBuilder, HttpApiMiddleware } from "effect/http-api";
 import { Usage } from "../Usage.ts";
 import { Api } from "./Api.ts";
+import { BadRequest, QueryErrors } from "./Usage.ts";
+
+export const QueryErrorsLayer = HttpApiMiddleware.layerSchemaErrorTransform(QueryErrors, (error) =>
+  Effect.fail(new BadRequest({ error: error.cause.message })),
+);
 
 export const UsageHandlers = HttpApiBuilder.group(
   Api,

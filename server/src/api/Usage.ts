@@ -1,11 +1,27 @@
-import { Schema } from "effect";
-import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
+import { Schema, SchemaGetter } from "effect";
+import { HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSchema } from "effect/http-api";
 import { DatabaseError } from "./DatabaseError.ts";
 
-export class BadRequest extends Schema.TaggedError<BadRequest>()(
-  "BadRequest",
-  { error: Schema.String },
-  { httpApiStatus: 400 },
+export class BadRequest extends Schema.TaggedError<BadRequest>()("BadRequest", {
+  error: Schema.String,
+}) {}
+
+// The body of a 400 is {"error": message}, as the body of each other error of the API.
+export const BadRequestBody = Schema.Struct({ error: Schema.String }).pipe(
+  Schema.decodeTo(BadRequest, {
+    decode: SchemaGetter.transform(({ error }): typeof BadRequest.Encoded => ({
+      _tag: "BadRequest",
+      error,
+    })),
+    encode: SchemaGetter.transform(({ error }) => ({ error })),
+  }),
+  HttpApiSchema.status(400),
+);
+
+// A query that fails its Schema is a BadRequest.
+export class QueryErrors extends HttpApiMiddleware.Service<QueryErrors>()(
+  "mobius/server/api/Usage/QueryErrors",
+  { error: BadRequestBody },
 ) {}
 
 const Strings = Schema.optional(Schema.Array(Schema.String));
@@ -152,27 +168,29 @@ export const Quality = Schema.Struct({
 
 const Envelope = <S extends Schema.Top>(data: S) => Schema.Struct({ data });
 
-const errors = [BadRequest, DatabaseError];
+const errors = [BadRequestBody, DatabaseError];
 
-export class UsageApiGroup extends HttpApiGroup.make("usage").add(
-  HttpApiEndpoint.get("usage", "/api/usage", {
-    query: UsageQuery,
-    success: Envelope(Usage),
-    error: errors,
-  }),
-  HttpApiEndpoint.get("times", "/api/usage/times", {
-    query: UsageQuery,
-    success: Envelope(UsageTimes),
-    error: errors,
-  }),
-  HttpApiEndpoint.get("skills", "/api/usage/skills", {
-    query: SkillQuery,
-    success: Envelope(SkillUsage),
-    error: errors,
-  }),
-  HttpApiEndpoint.get("quality", "/api/usage/quality", {
-    query: QualityQuery,
-    success: Envelope(Quality),
-    error: errors,
-  }),
-) {}
+export class UsageApiGroup extends HttpApiGroup.make("usage")
+  .add(
+    HttpApiEndpoint.get("usage", "/api/usage", {
+      query: UsageQuery,
+      success: Envelope(Usage),
+      error: errors,
+    }),
+    HttpApiEndpoint.get("times", "/api/usage/times", {
+      query: UsageQuery,
+      success: Envelope(UsageTimes),
+      error: errors,
+    }),
+    HttpApiEndpoint.get("skills", "/api/usage/skills", {
+      query: SkillQuery,
+      success: Envelope(SkillUsage),
+      error: errors,
+    }),
+    HttpApiEndpoint.get("quality", "/api/usage/quality", {
+      query: QualityQuery,
+      success: Envelope(Quality),
+      error: errors,
+    }),
+  )
+  .middleware(QueryErrors) {}
