@@ -1,7 +1,8 @@
 .PHONY: dev-api dev-web generate fmt build check
 
 dev-api:
-	go run ./cmd/mobius
+	bun build --compile --minify --outfile bin/mobius-bun server/src/main.ts
+	MOBIUS_BUN=$(CURDIR)/bin/mobius-bun go run ./cmd/mobius
 
 dev-web:
 	cd web && bun run dev
@@ -19,6 +20,7 @@ fmt:
 build:
 	cd web && bun run build
 	go build -o bin/mobius ./cmd/mobius
+	bun build --compile --minify --outfile bin/mobius-bun server/src/main.ts
 
 check:
 	.mobius/check

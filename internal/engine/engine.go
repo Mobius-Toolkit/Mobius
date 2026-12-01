@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Mobius-Toolkit/Mobius/internal/bun"
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/mcp"
@@ -258,6 +259,8 @@ type Engine struct {
 	// upgradeCancel ends the context of the running upgrade, and upgradeDone closes when that upgrade has ended.
 	upgradeCancel context.CancelFunc
 	upgradeDone   chan struct{}
+	// bun is the running Bun server program, or nil. The upgrade stops it before the restart.
+	bun *bun.Server
 }
 
 // Agents is the setup of the agent sessions.
@@ -279,6 +282,11 @@ func (e *Engine) timeNow() time.Time {
 // SetClock makes the long waits read the time from clock.
 func (e *Engine) SetClock(clock func() time.Time) {
 	e.clock.Store(&clock)
+}
+
+// SetBun tells the engine the Bun server program that the upgrade stops before the restart.
+func (e *Engine) SetBun(server *bun.Server) {
+	e.bun = server
 }
 
 // New gives the Engine of the database db and of the GitHub Apps of gh with the settings of cfg.

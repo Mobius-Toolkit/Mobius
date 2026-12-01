@@ -221,6 +221,15 @@ var retryCases = []struct {
 		"has no mobius program.",
 		func(fake *testkit.FakeGitHub) { fake.SetReleaseHasNoProgram(false) },
 	},
+	{
+		"an archive with no Bun program",
+		func(fake *testkit.FakeGitHub) {
+			fake.SetLatestRelease("v0.3.0", releaseAssets...)
+			fake.SetReleaseHasNoBun(true)
+		},
+		"has no mobius-bun program.",
+		func(fake *testkit.FakeGitHub) { fake.SetReleaseHasNoBun(false) },
+	},
 }
 
 func TestAnUpgradeTriesAgainAfterEachFailureThatCanPass(t *testing.T) {

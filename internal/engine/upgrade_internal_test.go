@@ -11,6 +11,7 @@ import (
 
 	gh "github.com/google/go-github/v93/github"
 
+	"github.com/Mobius-Toolkit/Mobius/internal/bun"
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
 )
@@ -37,7 +38,8 @@ func TestANewerReleaseTagCountsEachNumber(t *testing.T) {
 	}
 }
 
-// staged gives the program "old" in a new directory, and a directory next to it with the new program "new".
+// staged gives the programs "old" and "old bun" in a new directory, and a directory next to it with the new programs
+// "new" and "new bun".
 func staged(t *testing.T) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -45,11 +47,17 @@ func staged(t *testing.T) (string, string) {
 	if err := os.WriteFile(exe, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, bun.Program), []byte("old bun"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	staging, err := os.MkdirTemp(dir, ".mobius-upgrade-")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(staging, "mobius"), []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(staging, bun.Program), []byte("new bun"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return staging, exe
@@ -64,7 +72,7 @@ func content(t *testing.T, path string) string {
 	return string(text)
 }
 
-func TestASwapReplacesTheProgram(t *testing.T) {
+func TestASwapReplacesBothPrograms(t *testing.T) {
 	t.Parallel()
 	staging, exe := staged(t)
 
@@ -75,13 +83,37 @@ func TestASwapReplacesTheProgram(t *testing.T) {
 	if got := content(t, exe); got != "new" {
 		t.Errorf("program = %q", got)
 	}
+	if got := content(t, filepath.Join(filepath.Dir(exe), bun.Program)); got != "new bun" {
+		t.Errorf("Bun program = %q", got)
+	}
 }
 
-func TestAFailedSwapRestoresTheOldProgram(t *testing.T) {
+func TestAFailedSwapRestoresBothOldPrograms(t *testing.T) {
 	t.Parallel()
 	staging, exe := staged(t)
-	// The directory staging has no new program, so the second rename of the swap fails.
-	if err := os.Remove(filepath.Join(staging, "mobius")); err != nil {
+	// The directory staging has no new Bun program, so the second rename of the Bun program fails after the swap of
+	// the first program.
+	if err := os.Remove(filepath.Join(staging, bun.Program)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := swap(staging, exe); err == nil {
+		t.Fatal("the swap did not fail")
+	}
+
+	if got := content(t, exe); got != "old" {
+		t.Errorf("program = %q", got)
+	}
+	if got := content(t, filepath.Join(filepath.Dir(exe), bun.Program)); got != "old bun" {
+		t.Errorf("Bun program = %q", got)
+	}
+}
+
+func TestAFailedSwapOfTheBunProgramMovesBackTheFirstProgram(t *testing.T) {
+	t.Parallel()
+	staging, exe := staged(t)
+	// The Bun program has no file to move aside, so the first rename of the Bun program fails.
+	if err := os.Remove(filepath.Join(filepath.Dir(exe), bun.Program)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -110,11 +142,15 @@ func fakeRelease(t *testing.T) (*testkit.FakeGitHub, *github.GitHub, *gh.Release
 	return fake, source, release.Assets[0]
 }
 
-// program gives the program "old" in a new directory.
+// program gives the program "old" and the Bun program "old bun" in a new directory.
 func program(t *testing.T) string {
 	t.Helper()
-	exe := filepath.Join(t.TempDir(), "mobius")
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "mobius")
 	if err := os.WriteFile(exe, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, bun.Program), []byte("old bun"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return exe
@@ -126,12 +162,26 @@ func requireNoStaging(t *testing.T, exe string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 1 {
-		t.Errorf("the directory of the program has %d entries, want 1", len(entries))
+	if len(entries) != 2 {
+		t.Errorf("the directory of the program has %d entries, want 2", len(entries))
 	}
 }
 
-func TestTheDownloadAndTheSwapInstallTheReleaseFileOfMobiusGo(t *testing.T) {
+func TestADownloadOfAnArchiveWithNoBunProgramFailsAndLeavesNoStagingDirectory(t *testing.T) {
+	t.Parallel()
+	fake, source, asset := fakeRelease(t)
+	fake.SetReleaseHasNoBun(true)
+	exe := program(t)
+
+	_, err := download(t.Context(), source, "v0.3.0", asset, exe)
+
+	if err == nil || !strings.Contains(err.Error(), "has no mobius-bun program") {
+		t.Errorf("error = %v", err)
+	}
+	requireNoStaging(t, exe)
+}
+
+func TestTheDownloadAndTheSwapInstallTheReleaseFilesOfMobiusGo(t *testing.T) {
 	t.Parallel()
 	fake, source, asset := fakeRelease(t)
 	exe := program(t)
@@ -146,6 +196,9 @@ func TestTheDownloadAndTheSwapInstallTheReleaseFileOfMobiusGo(t *testing.T) {
 
 	if got := content(t, exe); got != "v0.3.0/mobius-x86_64-unknown-linux-gnu.tar.gz" {
 		t.Errorf("program = %q", got)
+	}
+	if got := content(t, filepath.Join(filepath.Dir(exe), bun.Program)); got != "v0.3.0/mobius-x86_64-unknown-linux-gnu.tar.gz/bun" {
+		t.Errorf("Bun program = %q", got)
 	}
 	var paths []string
 	for _, request := range fake.Requests() {

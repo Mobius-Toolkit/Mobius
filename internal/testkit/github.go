@@ -184,6 +184,7 @@ type FakeGitHub struct {
 	lastAssetID         int64
 	releaseAssetFailure int
 	releaseHasNoProgram bool
+	releaseHasNoBun     bool
 	comparedCommits     []string
 	closingIssues       map[int][]int
 	notPullRequests     map[int]bool

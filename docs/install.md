@@ -25,7 +25,7 @@ Mobius starts two `whisper-server` processes and keeps them running. At its firs
 
 ## 2. Install Mobius
 
-1. Download the release archive for your host. The archive has one file: the program `mobius`.
+1. Download the release archive for your host. The archive has two files: the program `mobius` and the program `mobius-bun`. Mobius starts `mobius-bun` and keeps it running. Both files must stay in the same directory.
 
    On an Apple silicon Mac:
 
@@ -57,7 +57,7 @@ Mobius starts two `whisper-server` processes and keeps them running. At its firs
 
 Use `curl`, not a browser. macOS blocks an unsigned program that a browser downloads. `curl` does not mark the file.
 
-An upgrade replaces the program in its directory. Thus, your OS user must have write access to that directory.
+An upgrade replaces both programs in their directory. Thus, your OS user must have write access to that directory.
 
 ## 3. Install and log in to the Harnesses
 
@@ -397,7 +397,7 @@ To stop the wait, click **Cancel upgrade**. Mobius then keeps the current versio
 To upgrade by hand:
 
 1. Stop Mobius.
-2. Run the `rm` and `curl` lines of step 2 again.
+2. Run the `rm` and `curl` lines of step 2 again. They extract both files.
 3. Start Mobius. Mobius updates its database when it starts.
 
 To make a backup, use one of these methods:
