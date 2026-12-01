@@ -109,20 +109,80 @@ func TestAFailedSwapRestoresBothOldPrograms(t *testing.T) {
 	}
 }
 
-func TestAFailedSwapOfTheBunProgramMovesBackTheFirstProgram(t *testing.T) {
+func TestASwapWithNoBunProgramPutsBothNewProgramsInPlace(t *testing.T) {
 	t.Parallel()
 	staging, exe := staged(t)
-	// The Bun program has no file to move aside, so the first rename of the Bun program fails.
-	if err := os.Remove(filepath.Join(filepath.Dir(exe), bun.Program)); err != nil {
+	bunPath := filepath.Join(filepath.Dir(exe), bun.Program)
+	if err := os.Remove(bunPath); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := swap(staging, exe); err == nil {
+	if err := swap(staging, exe); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := content(t, exe); got != "new" {
+		t.Errorf("program = %q", got)
+	}
+	if got := content(t, bunPath); got != "new bun" {
+		t.Errorf("Bun program = %q", got)
+	}
+}
+
+func TestAFailedSwapWithNoBunProgramRestoresOldMobiusAndLeavesNoBunProgram(t *testing.T) {
+	t.Parallel()
+	staging, exe := staged(t)
+	bunPath := filepath.Join(filepath.Dir(exe), bun.Program)
+	if err := os.Remove(bunPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(staging, bun.Program)); err != nil {
+		t.Fatal(err)
+	}
+
+	err := swap(staging, exe)
+	if err == nil {
 		t.Fatal("the swap did not fail")
+	}
+	if !strings.Contains(err.Error(), filepath.Join(staging, bun.Program)) {
+		t.Errorf("error = %v, want missing staged Bun program", err)
+	}
+	if strings.Contains(err.Error(), "previous-"+bun.Program) {
+		t.Errorf("error = %v, unexpected missing previous Bun program", err)
 	}
 
 	if got := content(t, exe); got != "old" {
 		t.Errorf("program = %q", got)
+	}
+	if _, err := os.Stat(bunPath); !os.IsNotExist(err) {
+		t.Errorf("Bun program stat error = %v, want not exist", err)
+	}
+}
+
+func TestARestoreAfterASwapWithNoBunProgramRemovesTheNewBunProgram(t *testing.T) {
+	t.Parallel()
+	staging, exe := staged(t)
+	bunPath := filepath.Join(filepath.Dir(exe), bun.Program)
+	if err := os.Remove(bunPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := swap(staging, exe); err != nil {
+		t.Fatal(err)
+	}
+
+	err := restore([]replacement{
+		{path: exe, previous: filepath.Join(staging, "previous"), movedAside: true},
+		{path: bunPath, previous: filepath.Join(staging, "previous-"+bun.Program), optional: true, movedAside: false},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := content(t, exe); got != "old" {
+		t.Errorf("program = %q", got)
+	}
+	if _, err := os.Stat(bunPath); !os.IsNotExist(err) {
+		t.Errorf("Bun program stat error = %v, want not exist", err)
 	}
 }
 

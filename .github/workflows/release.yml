@@ -65,7 +65,7 @@ jobs:
           build() {
             mkdir "$1"
             GOOS=$2 GOARCH=$3 go build -ldflags "-X github.com/Mobius-Toolkit/Mobius/internal/engine.Release=$TAG" -o "$1/mobius" ./cmd/mobius
-            bun build --compile --minify --target "$4" --outfile "$1/mobius-bun" server/src/main.ts
+            bun build --compile --minify --define "MOBIUS_RELEASE=\"$TAG\"" --target "$4" --outfile "$1/mobius-bun" server/src/main.ts
             tar -czf "mobius-$1.tar.gz" -C "$1" mobius mobius-bun
           }
           build aarch64-apple-darwin darwin arm64 bun-darwin-arm64

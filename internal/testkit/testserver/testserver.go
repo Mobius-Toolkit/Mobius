@@ -211,7 +211,7 @@ func StartBun(t testing.TB, cfg *config.Config, githubURL string) {
 		t.Fatal(err)
 	}
 	program, err := bun.Start(path, filepath.Join(dataDir, "mobius.db"), bunSocket(dataDir), githubURL, filepath.Join(dataDir, "harnesses"),
-		cfg.PollInterval, "MOBIUS_WHISPER_ADDRESS="+testkit.FreeAddress(t), "MOBIUS_WHISPER_DRAFT_ADDRESS="+testkit.FreeAddress(t))
+		cfg.PollInterval, "", "MOBIUS_WHISPER_ADDRESS="+testkit.FreeAddress(t), "MOBIUS_WHISPER_DRAFT_ADDRESS="+testkit.FreeAddress(t))
 	if err != nil {
 		t.Fatal(err)
 	}

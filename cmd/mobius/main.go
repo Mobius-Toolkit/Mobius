@@ -168,7 +168,7 @@ func serve(configPath string) error {
 	}
 	bunSocket := filepath.Join(cfg.DataDir, "bun.sock")
 	githubAPI := "https://api.github.com"
-	bunServer, err := bun.Start(bunPath, dbPath, bunSocket, githubAPI, runner.AgentPath(cfg.DataDir, path), cfg.PollInterval)
+	bunServer, err := bun.Start(bunPath, dbPath, bunSocket, githubAPI, runner.AgentPath(cfg.DataDir, path), cfg.PollInterval, engine.Release)
 	if err != nil {
 		return err
 	}

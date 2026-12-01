@@ -6,7 +6,7 @@ import { UsageApiGroup } from "./Usage.ts";
 import { VoiceApiGroup } from "./Voice.ts";
 
 export const HealthResponse = Schema.Struct({
-  data: Schema.Struct({ ok: Schema.Literal(true) }),
+  data: Schema.Struct({ ok: Schema.Literal(true), release: Schema.String }),
 });
 
 export class InternalApiGroup extends HttpApiGroup.make("internal").add(
