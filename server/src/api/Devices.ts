@@ -15,6 +15,8 @@ export const Devices = Schema.Struct({
   logins: Schema.Array(DeviceLogin),
 });
 
+export const DeviceId = Schema.NumberFromString.pipe(Schema.decodeTo(Schema.Int));
+
 const errors = [BadRequestBody, DatabaseError];
 
 export class DevicesApiGroup extends HttpApiGroup.make("devices")
@@ -24,7 +26,7 @@ export class DevicesApiGroup extends HttpApiGroup.make("devices")
       error: errors,
     }),
     HttpApiEndpoint.delete("logout", "/api/devices/:id", {
-      params: { id: Schema.NumberFromString },
+      params: { id: DeviceId },
       success: HttpApiSchema.NoContent,
       error: errors,
     }),

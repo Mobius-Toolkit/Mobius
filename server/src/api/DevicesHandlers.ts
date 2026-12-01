@@ -3,10 +3,9 @@ import { HttpServerRequest } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { Devices } from "../Devices.ts";
 import { Api } from "./Api.ts";
+import { DeviceId } from "./Devices.ts";
 
 // The Go host sets x-mobius-device to the id of the device login of the request, and it drops an incoming copy.
-const DeviceHeader = Schema.NumberFromString.pipe(Schema.decodeTo(Schema.Int));
-
 export const DevicesHandlers = HttpApiBuilder.group(
   Api,
   "devices",
@@ -17,7 +16,7 @@ export const DevicesHandlers = HttpApiBuilder.group(
       .handle("devices", () =>
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest;
-          const thisDevice = yield* Schema.decodeUnknownEffect(DeviceHeader)(
+          const thisDevice = yield* Schema.decodeUnknownEffect(DeviceId)(
             request.headers["x-mobius-device"],
           ).pipe(Effect.orDie);
           const logins = yield* devices.list;
