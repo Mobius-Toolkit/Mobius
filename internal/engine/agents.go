@@ -1152,6 +1152,9 @@ func storedUpdate(params json.RawMessage, notification map[string]any, kind stri
 // A tool call starts a new reply text and a new chat message. The first thought or tool call of a turn delivers the
 // message of the Owner, and an agent message chunk does not. The caller holds a.mu.
 func (a *Agent) addReply(ctx context.Context, kind, content string) error {
+	if !a.prompted {
+		return nil
+	}
 	switch kind {
 	case "tool_call":
 		a.message = 0

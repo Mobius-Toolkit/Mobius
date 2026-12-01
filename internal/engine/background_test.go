@@ -215,8 +215,11 @@ func TestAnEndOfAnAutonomousTurnWhileASubagentRunsIsNoAbsorbedPrompt(t *testing.
 func TestAnAutonomousTurnWithNoActivityGetsARetryPromptWithTheTextOfTheCaller(t *testing.T) {
 	shortHang(t)
 	fake := testkit.NewFakeGitHub(t)
-	server, _ := connect(t, fake, "[[prompts]]\nreply = [\"Done\"]\n")
+	server, _ := connect(t, fake, "[[prompts]]\nreply = [\"One\"]\n\n[[prompts]]\nreply = [\"Done\"]\n")
 	agent := start(t, server, leadSpec(t))
+	if err := agent.Prompt(t.Context(), "One", nil); err != nil {
+		t.Fatal(err)
+	}
 	agent.Update(fmt.Appendf(nil, agentUpdate, workUpdate))
 
 	if err := agent.Prompt(t.Context(), "The check failed with exit code 7", nil); err != nil {
@@ -224,13 +227,13 @@ func TestAnAutonomousTurnWithNoActivityGetsARetryPromptWithTheTextOfTheCaller(t 
 	}
 
 	prompts := promptTexts(t, server, agent.ID())
-	if len(prompts) != 1 {
+	if len(prompts) != 2 {
 		t.Fatalf("prompts = %q", prompts)
 	}
-	retry := strings.Index(prompts[0], "You had no activity for 15 minutes. Tell Mobius your state.")
-	text := strings.Index(prompts[0], "The check failed with exit code 7")
+	retry := strings.Index(prompts[1], "You had no activity for 15 minutes. Tell Mobius your state.")
+	text := strings.Index(prompts[1], "The check failed with exit code 7")
 	if retry != 0 || text < 0 {
-		t.Errorf("prompt = %q", prompts[0])
+		t.Errorf("prompt = %q", prompts[1])
 	}
 	notes := noteTexts(t, server, agent.ID())
 	if len(notes) != 1 || !strings.Contains(notes[0], "retry 1 of 3") {
@@ -244,16 +247,19 @@ func TestAnAutonomousTurnWithNoActivityGetsARetryPromptWithTheTextOfTheCaller(t 
 func TestAnAutonomousTurnThatHangsAfterTheThirdRetryStopsTheSession(t *testing.T) {
 	shortHang(t)
 	fake := testkit.NewFakeGitHub(t)
-	server, _ := connect(t, fake, strings.Repeat("[[prompts]]\nhang = true\n\n", 3))
+	server, _ := connect(t, fake, "[[prompts]]\nreply = [\"One\"]\n\n"+strings.Repeat("[[prompts]]\nhang = true\n\n", 3))
 	agent := start(t, server, leadSpec(t))
+	if err := agent.Prompt(t.Context(), "One", nil); err != nil {
+		t.Fatal(err)
+	}
 	agent.Update(fmt.Appendf(nil, agentUpdate, workUpdate))
 
-	err := agent.Prompt(t.Context(), "One", nil)
+	err := agent.Prompt(t.Context(), "Two", nil)
 
 	if !errors.Is(err, engine.ErrHung) {
 		t.Fatalf("Prompt = %v", err)
 	}
-	if prompts := promptTexts(t, server, agent.ID()); len(prompts) != 3 {
+	if prompts := promptTexts(t, server, agent.ID()); len(prompts) != 4 {
 		t.Errorf("prompts = %q", prompts)
 	}
 	notes := noteTexts(t, server, agent.ID())

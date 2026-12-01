@@ -66,6 +66,8 @@ var (
 	CheckGap                 = &checkGap
 	LoadPoll                 = &loadPoll
 	LoadWaitEvent            = &loadWaitEvent
+	FirstPromptTimeout       = &firstPromptTimeout
+	BeforeFirstPrompt        = &beforeFirstPrompt
 	Cores                    = cores
 	FailedRetry              = failedRetry
 )

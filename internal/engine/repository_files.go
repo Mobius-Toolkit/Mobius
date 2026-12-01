@@ -29,7 +29,7 @@ func serverSection() string {
 func (e *Engine) repositorySections(ctx context.Context, repository github.Repository, role string) (string, bool, error) {
 	fetched := true
 	if err := e.fetchRepository(ctx, repository); err != nil {
-		if role != "lead" {
+		if role != "lead" || ctx.Err() != nil {
 			return "", false, err
 		}
 		fetched = false
