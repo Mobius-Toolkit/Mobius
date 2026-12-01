@@ -1,0 +1,27 @@
+{
+  "name": "server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/main.ts",
+    "lint": "oxlint --deny-warnings && effect-tsgo diagnostics --project tsconfig.json --severity error,warning",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check",
+    "typecheck": "bun check",
+    "test": "bunx --bun vitest run"
+  },
+  "dependencies": {
+    "@effect/platform-bun": "4.1.4",
+    "@effect/sql-sqlite-bun": "4.1.4",
+    "effect": "4.1.4"
+  },
+  "devDependencies": {
+    "@effect/tsgo": "0.74.1",
+    "@effect/vitest": "4.1.4",
+    "@types/bun": "^1.4.4",
+    "oxlint": "^1.94.0",
+    "typescript": "~7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

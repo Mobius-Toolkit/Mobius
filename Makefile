@@ -14,6 +14,7 @@ generate:
 fmt:
 	golangci-lint fmt
 	cd web && bun run format
+	cd server && bun run format
 
 build:
 	cd web && bun run build

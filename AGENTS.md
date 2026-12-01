@@ -11,7 +11,7 @@
 - Write only the code that the task needs (YAGNI). Keep the code flat and simple (KISS).
 - Do not write a comment that tells what the code does. Write a comment only for a durable fact that the code cannot show: an invariant, an external contract, a unit or a hazard.
 - Do not suppress a linter. Do not use `//nolint`, `oxlint-disable`, `eslint-disable`, `@ts-ignore` or `@ts-expect-error`. Fix the finding.
-- Use Bun for the frontend. Do not use npm, yarn, pnpm or Node.
+- Use Bun as the package manager and the runtime. Do not use npm, yarn, pnpm or Node.
 - Use Oxlint to lint the frontend (`bun run lint`). Do not add ESLint.
 - Use `bun fmt` to format the frontend (`bun run format`). Do not add Prettier, Biome or oxfmt.
 - Run `make fmt` before each commit. CI only checks the format. It never writes it.
@@ -57,6 +57,28 @@ The web client is one Foldkit application (`Runtime.makeApplication` in `web/src
 - A change of the dependencies of a Subscription stops the old stream and starts the new one. A stream that registers a voice input must not restart when an unrelated part of the Model changes, because the recording stops when no input has its draft key.
 - To listen to `/api/events`, the application uses `liveEvents` and `liveListener` of `web/src/live/events.ts` with a Schema for the data of each event. Submodels do not open an `EventSource`. The only exception is the stream of the lines of one agent (`web/src/transcript/stream.ts`), because `/api/events` does not carry the lines.
 - Write each Foldkit screen with the rules of the Brief of the move: real Schemas from `web/src/api/schemas.gen.ts`, no type cast, no `unknown` and no `any`, `Effect.tryPromise` with a `Schema.TaggedError` for each Promise that can fail (`web/src/lib/effects.ts`).
+
+## Effect rules of the server
+
+These rules come from the agent guide of the pinned `effect` version (`node_modules/effect/AGENTS.md`) and its examples in `node_modules/effect/ai-docs/src/`. They apply to each file of `server/`. The Reviewer checks each rule.
+
+1. Before you write Effect code, read `node_modules/effect/AGENTS.md` completely. For each area that the task touches, read its linked example: services and layers, resources, SQL, `HttpApi`, child processes, schedules and tests.
+2. Keep the type rules of #1425: no type cast (`as T`), no non-null assertion (`!`), no `any`, no `Schema.Unknown` or `Schema.Any`, and no declared `unknown` except the input of a Schema decode. Decode each value with no type with a Schema, not with a check by hand.
+3. Write each part as a `Context.Service` with the id `mobius/server/<path>/<Name>` and a static `layer`. Give each dependency through a Layer. Do not keep state in a module variable.
+4. `server/src/main.ts` builds one application Layer and runs it with `BunRuntime.runMain` and `Layer.launch`. Call `Effect.runPromise` or `Effect.runSync` only at the edge to code that is not Effect, for example a callback of a library.
+5. Write each reusable function that gives an Effect with `Effect.fn("Service.method")`, and inline code with `Effect.gen`. Do not write a function that only wraps `Effect.gen`. Give the extra combinators of `Effect.fn` as its arguments, not with `.pipe`.
+6. Give each failure its own `Schema.TaggedError` class, and handle it with `Effect.catchTag` or `Effect.catchTags`. Do not throw. A defect is only for a bug.
+7. Wrap each Promise call of a library that can fail (for example Octokit or the ACP SDK) with `Effect.tryPromise` and a `Schema.TaggedError`. Make each other HTTP call of Mobius code with `HttpClient`.
+8. Read each environment name with the `Config` module. Do not read `process.env` or `Bun.env`.
+9. Open each resource (the database, the socket server, a child process, a file watch) in a `Scope`, with `Effect.acquireRelease` or a scoped Layer. Run a background job as `Layer.effectDiscard` with `Effect.forkScoped`, and repeat it with a `Schedule`.
+10. Start each child process with `ChildProcess` and `ChildProcessSpawner` of `effect/process`, with `BunChildProcessSpawner`. Do not call `Bun.spawn`.
+11. Read the time with `Clock` and `DateTime`, and give each length of time as a `Duration`. Do not use `Date`, `Date.now`, `setTimeout` or `setInterval`.
+12. Write each query with `effect/sql` and `SqlSchema` with Schema rows, and each transaction with `sql.withTransaction`.
+13. Serve each route through `HttpApi`. Test a handler that needs no socket with `HttpApiTest`.
+14. Log with `Effect.logInfo`, `Effect.logWarning` and `Effect.logError`, with annotations. Do not use `console`.
+15. Use the `Predicate` module for a type guard. Do not write your own guard.
+16. Write each test with `@effect/vitest`: `it.effect` for a test of an Effect, `it.layer` for a Layer that many tests share, and `TestClock` for each wait, with no real sleep. vitest runs the tests on the Bun runtime (`bunx --bun vitest run`). Do not use `bun test`.
+17. Fix each finding of the Effect diagnostics (`effect-language-service diagnostics` or `effect-tsgo diagnostics`) in the code. Do not disable a diagnostic, and do not lower its severity. The only exception: the tsconfig of `server` sets `unstableApiUsage` to off, because rules 10, 12 and 13 require the modules `effect/process`, `effect/sql` and `effect/http` (Decision 19).
 
 ## Migrations
 
@@ -134,5 +156,6 @@ curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b $(go env GOPATH)/b
 - `bun run format` in `web` formats the frontend files with `bun fmt`. `bun run format:check` fails on an unformatted file.
 - `bun run test` in `web` runs the `bun test` tests of the Foldkit code: the Story tests of each `update` and the tests of the Markdown view. The script uses `--isolate`, so a `mock.module` of one test file does not reach another file. A test file that mocks a module that its subject loads (`mock.module`) loads the subject with `await import` after the mock.
 - `bun test` has no `vi.stubGlobal`. A test that changes a global uses `stubGlobal` and `unstubAllGlobals` of `web/src/testing/globals.ts`.
+- `bun run test` in `server` runs the Vitest tests with `@effect/vitest`. `bun run lint` runs Oxlint and the Effect diagnostics. `bun run format` formats the files with `bun fmt`. Do not use `bun test` in `server`.
 - `make generate` writes the sqlc code, the spec and the TypeScript client.
-- `make fmt` formats the Go code with golangci-lint and the frontend files with `bun fmt`.
+- `make fmt` formats the Go code with golangci-lint, and the frontend files and the server files with `bun fmt`.
