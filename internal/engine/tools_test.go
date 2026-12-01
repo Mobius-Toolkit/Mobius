@@ -122,6 +122,49 @@ func TestTheDescriptionsOfTheLeadToolsTellToPutTheNoteInTheIssueBody(t *testing.
 	}
 }
 
+func TestTheDescriptionsOfReplyThreadNameTheItemID(t *testing.T) {
+	t.Parallel()
+	server, _ := connect(t, testkit.NewFakeGitHub(t), "[[prompts]]\nlist_tools = true\n")
+	implementer := leadSpec(t)
+	implementer.Role = engine.ImplementerRole
+
+	for _, c := range []struct {
+		spec  engine.Spec
+		parts []string
+	}{
+		{leadSpec(t), []string{"ID", "item", "Thread", "Comment", "4732983507", "not the order"}},
+		{implementer, []string{"ID", "Thread", "Comment", "4732983507", "not the order", "Mobius cannot resolve a conversation comment."}},
+	} {
+		session := run(t, server, c.spec, "List the tools")
+		text := reply(t, server, session)
+		var list struct {
+			Tools []struct {
+				Name        string `json:"name"`
+				InputSchema struct {
+					Properties map[string]struct {
+						Description string `json:"description"`
+					} `json:"properties"`
+				} `json:"inputSchema"`
+			} `json:"tools"`
+		}
+		if err := json.Unmarshal([]byte(text), &list); err != nil {
+			t.Fatalf("%s: %v: %s", c.spec.Role, err, text)
+		}
+		var description string
+		for _, tool := range list.Tools {
+			if tool.Name == "reply_thread" {
+				description = tool.InputSchema.Properties["thread"].Description
+				break
+			}
+		}
+		for _, part := range c.parts {
+			if !strings.Contains(description, part) {
+				t.Errorf("%s reply_thread thread description %q does not contain %q", c.spec.Role, description, part)
+			}
+		}
+	}
+}
+
 func TestEachRoleGetsOnlyItsOwnTools(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
