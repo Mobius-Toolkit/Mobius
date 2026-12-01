@@ -16,7 +16,8 @@ export class InternalApiGroup extends HttpApiGroup.make("internal").add(
   }),
 ) {}
 
-export class Api extends HttpApi.make("mobius").add(InternalApiGroup)
+export class Api extends HttpApi.make("mobius")
+  .add(InternalApiGroup)
   .add(UsageApiGroup)
   .add(DevicesApiGroup)
   .add(VoiceApiGroup) {}

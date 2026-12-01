@@ -27,7 +27,11 @@ export class ConverterUnavailable extends Schema.TaggedError<ConverterUnavailabl
   "ConverterUnavailable",
   { error: Schema.String },
 ) {}
-export const ConverterUnavailableBody = errorBody("ConverterUnavailable", ConverterUnavailable, 503);
+export const ConverterUnavailableBody = errorBody(
+  "ConverterUnavailable",
+  ConverterUnavailable,
+  503,
+);
 
 // The most bytes of a request body, by the name of the endpoint. A larger body gets a BadRequest before the server
 // reads it.
