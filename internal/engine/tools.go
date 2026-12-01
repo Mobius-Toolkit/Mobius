@@ -241,10 +241,11 @@ func (e *Engine) roleTools(c caller) []mcp.Tool {
 				},
 				e.setImplementerBinding),
 			withOptional(taskTool(e, c, "edit_issue_body",
-				"Set the full body of a task issue of the Workstream, or make exact replacements in its stored body. Give exactly one of body and replacements. Mobius stores the body in the database and writes it to GitHub with the link line of the Lead chat. To change a part of the body, use replacements with the text of read_issue as old. Mobius refuses the call and changes nothing when an old text does not occur exactly one time.",
+				"Set the title of a task issue of the Workstream, set its full body, or make exact replacements in its stored body. Give at least one of title, body and replacements. Give no body with replacements. Mobius stores the title and the body in the database and writes them to GitHub. It writes the body with the link line of the Lead chat. To change a part of the body, use replacements with the text of read_issue as old. Mobius refuses the call and changes nothing when an old text does not occur exactly one time.",
 				map[string]any{
 					"repository": repositoryProperty,
 					"n":          map[string]any{"type": "integer", "minimum": 1, "description": "The number of the task issue."},
+					"title":      map[string]any{"type": "string", "description": "Optional. The new title of the task issue."},
 					"body":       map[string]any{"type": "string", "description": "Optional. The full new body of the task issue, with no link line of the Lead chat."},
 					"replacements": map[string]any{
 						"type":        "array",
@@ -259,7 +260,7 @@ func (e *Engine) roleTools(c caller) []mcp.Tool {
 						},
 					},
 				},
-				e.editIssueBody), "body", "replacements"),
+				e.editIssueBody), "title", "body", "replacements"),
 			taskTool(e, c, "update_blockers",
 				"Set the open blockers of an existing issue of the Workstream. Mobius adds each issue of blocked_by that is not a blocker yet, and removes each open blocker that is not in blocked_by. It refuses a blocker that closes a cycle of blockers. Read the current blockers with list_tasks first. An empty blocked_by removes each open blocker. A second call with the same list changes nothing.",
 				map[string]any{
@@ -954,6 +955,7 @@ type setProjectInput struct {
 type editIssueBodyInput struct {
 	repositoryInput
 	N            int64             `json:"n"`
+	Title        string            `json:"title"`
 	Body         string            `json:"body"`
 	Replacements []bodyReplacement `json:"replacements"`
 }
@@ -1533,14 +1535,18 @@ func (e *Engine) setProject(ctx context.Context, c caller, repository github.Rep
 	)
 }
 
-// editIssueBody sets the body of the task issue input.N in repository in the database, or makes the replacements of
-// input in its stored body, and sends the body with the link line of the Lead chat to GitHub.
+// editIssueBody sets the title and the body of the task issue input.N in repository in the database, or makes the
+// replacements of input in its stored body, and sends each change to GitHub. It sends the body with the link line of the
+// Lead chat.
 func (e *Engine) editIssueBody(ctx context.Context, c caller, repository github.Repository, input editIssueBodyInput) (string, error) {
 	if input.N < 1 {
 		return "", refuse("n must be 1 or more.")
 	}
-	if (input.Body == "") == (len(input.Replacements) == 0) {
-		return "", refuse("Give exactly one of body and replacements.")
+	if input.Title == "" && input.Body == "" && len(input.Replacements) == 0 {
+		return "", refuse("Give at least one of title, body and replacements.")
+	}
+	if input.Body != "" && len(input.Replacements) > 0 {
+		return "", refuse("Give no body with replacements.")
 	}
 	workstreamIssue, err := e.queries.HasWorkstream(ctx, store.HasWorkstreamParams{Repository: repository.FullName, Number: input.N})
 	if err != nil {
@@ -1572,21 +1578,52 @@ func (e *Engine) editIssueBody(ctx context.Context, c caller, repository github.
 	if !row.Workstream.Valid || !strings.EqualFold(row.WorkstreamRepository.String, c.repository) || row.WorkstreamNumber.Int64 != c.workstream {
 		return "", refuse("%s#%d is not in this Workstream.", repository.FullName, input.N)
 	}
-	id, err := e.setIssueBody(ctx, repository, row.ID, input.Body, input.Replacements)
+	changes, err := e.setIssueText(ctx, repository, row.ID, input)
 	if err != nil {
 		return "", err
 	}
-	return e.sentOrLater(ctx, id,
-		fmt.Sprintf("Changed the body of %s#%d.", repository.FullName, input.N),
-		fmt.Sprintf("Mobius sends the body of %s#%d to GitHub later.", repository.FullName, input.N),
-	)
+	var sent, later, refused []string
+	for _, change := range changes {
+		row, err := e.queries.GetOutgoingChange(ctx, change.id)
+		if err != nil {
+			return "", err
+		}
+		switch row.Status {
+		case "sent":
+			sent = append(sent, change.part)
+		case "pending":
+			later = append(later, change.part)
+		default:
+			refused = append(refused, change.part)
+		}
+	}
+	var result []string
+	if len(sent) > 0 {
+		result = append(result, fmt.Sprintf("Changed the %s of %s#%d.", strings.Join(sent, " and the "), repository.FullName, input.N))
+	}
+	if len(later) > 0 {
+		result = append(result, fmt.Sprintf("Mobius sends the %s of %s#%d to GitHub later.", strings.Join(later, " and the "), repository.FullName, input.N))
+	}
+	if len(refused) > 0 {
+		result = append(result, fmt.Sprintf("GitHub refused the %s.", strings.Join(refused, " and the ")))
+	}
+	if len(sent) == 0 && len(later) == 0 {
+		return "", refuse("%s", strings.Join(result, " "))
+	}
+	return strings.Join(result, " "), nil
 }
 
-// setIssueBody stores body on the issue row id and adds an outgoing body change, then sends it at once. With no body, it
-// makes replacements in the stored body.
-func (e *Engine) setIssueBody(ctx context.Context, repository github.Repository, id int64, body string, replacements []bodyReplacement) (int64, error) {
+// textChange is an outgoing change of the part of an issue text: "title" or "body".
+type textChange struct {
+	part string
+	id   int64
+}
+
+// setIssueText stores the title of input on the issue row id, and the body of input or the result of its replacements in
+// the stored body. It adds an outgoing change for each part that input sets, in one transaction, then sends each at once.
+func (e *Engine) setIssueText(ctx context.Context, repository github.Repository, id int64, input editIssueBodyInput) ([]textChange, error) {
 	e.copyWrite.Lock()
-	var changeID int64
+	var changes []textChange
 	err := e.inTx(ctx, func(q *store.Queries) error {
 		row, err := q.GetIssueByID(ctx, id)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -1601,9 +1638,10 @@ func (e *Engine) setIssueBody(ctx context.Context, repository github.Repository,
 		if !row.WorkstreamRepository.Valid || !row.WorkstreamNumber.Valid {
 			return refuse("%s#%d is not in this Workstream.", row.Repository, row.Number.Int64)
 		}
-		if len(replacements) > 0 {
+		body := input.Body
+		if len(input.Replacements) > 0 {
 			body = row.Body
-			for i, r := range replacements {
+			for i, r := range input.Replacements {
 				if r.Old == "" {
 					return refuse("The old text of replacement %d is empty.", i+1)
 				}
@@ -1613,22 +1651,40 @@ func (e *Engine) setIssueBody(ctx context.Context, repository github.Repository,
 				body = strings.Replace(body, r.Old, r.New, 1)
 			}
 		}
-		clean := runner.WithoutMark(e.WithoutChatLink(row.WorkstreamRepository.String, row.WorkstreamNumber.Int64, withoutWriteMarker(body)))
-		if _, err := q.SetIssueBody(ctx, store.SetIssueBodyParams{Body: clean, ID: id}); err != nil {
-			return err
+		if input.Title != "" {
+			if _, err := q.SetIssueTitle(ctx, store.SetIssueTitleParams{Title: input.Title, ID: id}); err != nil {
+				return err
+			}
+			changeID, err := addIssueChange(ctx, q, repository.FullName, row.Number.Int64, id, titleField)
+			if err != nil {
+				return err
+			}
+			changes = append(changes, textChange{part: "title", id: changeID})
 		}
-		changeID, err = addIssueChange(ctx, q, repository.FullName, row.Number.Int64, id, bodyField)
-		return err
+		if input.Body != "" || len(input.Replacements) > 0 {
+			clean := runner.WithoutMark(e.WithoutChatLink(row.WorkstreamRepository.String, row.WorkstreamNumber.Int64, withoutWriteMarker(body)))
+			if _, err := q.SetIssueBody(ctx, store.SetIssueBodyParams{Body: clean, ID: id}); err != nil {
+				return err
+			}
+			changeID, err := addIssueChange(ctx, q, repository.FullName, row.Number.Int64, id, bodyField)
+			if err != nil {
+				return err
+			}
+			changes = append(changes, textChange{part: "body", id: changeID})
+		}
+		return nil
 	})
 	e.copyWrite.Unlock()
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	e.publish(Change{Workstreams: true})
-	if err := e.sendNow(ctx, repository, changeID); err != nil {
-		return 0, err
+	for _, change := range changes {
+		if err := e.sendNow(ctx, repository, change.id); err != nil {
+			return nil, err
+		}
 	}
-	return changeID, nil
+	return changes, nil
 }
 
 // updateBlockers makes input.BlockedBy the open blockers of the issue input.N, which is an issue of the Workstream of c.
