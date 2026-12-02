@@ -87,6 +87,31 @@ func TestRemoveWorktreeRemovesTheWorktreeThatAKilledAddLeft(t *testing.T) {
 	}
 }
 
+func TestAddWorktreeUsesThePathOfAWorktreeWhoseDirectoryWasRemoved(t *testing.T) {
+	dataDir := t.TempDir()
+	source := filepath.Join(dataDir, "source")
+	if err := os.Mkdir(source, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, source, "init", "--initial-branch=main")
+	gitIn(t, source, "commit", "--allow-empty", "-m", "first")
+	gitIn(t, dataDir, "clone", "--bare", source, bareDir(dataDir, "acme/shop"))
+	dir := filepath.Join(dataDir, "task-41")
+	if err := AddWorktree(t.Context(), dataDir, "acme/shop", dir, "mobius/41", "main", "Mobius", "mobius@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := AddWorktree(t.Context(), dataDir, "acme/shop", dir, "mobius/41", "main", "Mobius", "mobius@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+		t.Error(err)
+	}
+}
+
 func shortStall(t *testing.T) {
 	t.Helper()
 	limit, seconds := LowSpeedLimit, LowSpeedTime

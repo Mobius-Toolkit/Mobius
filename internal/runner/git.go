@@ -433,13 +433,16 @@ func FreeBranch(ctx context.Context, dataDir, repository string, number int64) (
 }
 
 // AddWorktree makes the worktree dir of the bare clone of repository on branch, with the commit author name and
-// email. A branch that the clone does not have starts at start. A worktree at dir goes away first.
+// email. A branch that the clone does not have starts at start. A worktree at dir goes away first, and a record of a
+// worktree whose dir is gone is pruned, because git refuses to add a worktree at the path of such a record.
 func AddWorktree(ctx context.Context, dataDir, repository, dir, branch, start, name, email string) error {
 	bare := bareDir(dataDir, repository)
 	if _, err := os.Stat(dir); err == nil {
 		if _, err := run(git(ctx, dataDir, bare, "", "worktree", "remove", "--force", dir)); err != nil {
 			return err
 		}
+	} else if err := Prune(ctx, dataDir, repository); err != nil {
+		return err
 	}
 	local, err := hasRef(ctx, dataDir, bare, "refs/heads/"+branch)
 	if err != nil {
