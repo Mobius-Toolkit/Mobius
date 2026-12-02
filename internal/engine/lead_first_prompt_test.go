@@ -62,8 +62,12 @@ func TestAFailedStepBeforeTheFirstPromptLogsAndPublishesTheFailureAndALaterSessi
 	var attempts atomic.Int64
 	*engine.BeforeFirstPrompt = func(ctx context.Context) error {
 		if attempts.Add(1) == 1 {
-			<-ctx.Done()
-			return ctx.Err()
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Minute):
+				return context.DeadlineExceeded
+			}
 		}
 		return nil
 	}
@@ -109,8 +113,12 @@ func TestAStopBeforeTheFirstPromptEndsTheSessionAndStopsTheFirstOwnerMessage(t *
 	var once sync.Once
 	*engine.BeforeFirstPrompt = func(ctx context.Context) error {
 		once.Do(func() { close(entered) })
-		<-ctx.Done()
-		return ctx.Err()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Minute):
+			return context.DeadlineExceeded
+		}
 	}
 	t.Cleanup(func() { *engine.BeforeFirstPrompt = beforeHook })
 
@@ -118,7 +126,7 @@ func TestAStopBeforeTheFirstPromptEndsTheSessionAndStopsTheFirstOwnerMessage(t *
 	server, _ := connect(t, fake, "[[prompts]]\nreply = [\"Done.\"]\n")
 
 	sendChat(t, server, leadChat, "Plan the loyalty API")
-	<-entered
+	waitSignal(t, entered, "first prompt hook")
 	sendChat(t, server, leadChat, "Also add a price")
 	if view := chatView(t, server, leadChat); !view.Writing || !view.Stoppable {
 		t.Fatalf("view = %+v", view)
@@ -158,8 +166,12 @@ func TestAStopBeforeTheFirstPromptWithALeadEventEndsTheSessionAndALaterSessionDe
 	*engine.BeforeFirstPrompt = func(ctx context.Context) error {
 		if attempts.Add(1) == 1 {
 			close(entered)
-			<-ctx.Done()
-			return ctx.Err()
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Minute):
+				return context.DeadlineExceeded
+			}
 		}
 		return nil
 	}
@@ -169,7 +181,7 @@ func TestAStopBeforeTheFirstPromptWithALeadEventEndsTheSessionAndALaterSessionDe
 	server, _ := connect(t, fake, "[[prompts]]\nreply = [\"Seen\"]\n")
 
 	dispatchTask(fake, 41, "Add plan model")
-	<-entered
+	waitSignal(t, entered, "first prompt hook")
 	if view := chatView(t, server, leadChat); !view.Writing || !view.Stoppable {
 		t.Fatalf("view = %+v", view)
 	}
@@ -198,7 +210,7 @@ func TestAStopBeforeTheFirstPromptWithALeadEventEndsTheSessionAndALaterSessionDe
 func TestALeadSessionWithASlowFetchSendsItsFirstPromptWithTheLastFetch(t *testing.T) {
 	const fact = "Plans store cents."
 	fake := testkit.NewFakeGitHub(t)
-	var blockFetch atomic.Bool
+	var blockFetch, seedFetched atomic.Bool
 	fetchStarted := make(chan struct{})
 	var startOnce sync.Once
 	release := make(chan struct{})
@@ -212,6 +224,7 @@ func TestALeadSessionWithASlowFetchSendsItsFirstPromptWithTheLastFetch(t *testin
 			}
 			return
 		}
+		seedFetched.Store(true)
 		files.ServeHTTP(w, r)
 	}))
 	t.Cleanup(remote.Close)
@@ -225,9 +238,12 @@ func TestALeadSessionWithASlowFetchSendsItsFirstPromptWithTheLastFetch(t *testin
 		t.Fatalf("update-server-info: %v: %s", err, out)
 	}
 	fake.SetCloneURL(shop, remote.URL)
-	waitForPoll(t, server, fake)
+	waitForPolls(t, fake)
 	sendChat(t, server, leadChat, "Seed the clone.")
 	first := endedChatSession(t, server, 0)
+	if !seedFetched.Load() {
+		t.Fatal("the first session did not fetch from the remote")
+	}
 
 	beforeTimeout := *engine.LeadFetchTimeout
 	*engine.LeadFetchTimeout = 100 * time.Millisecond
@@ -236,7 +252,7 @@ func TestALeadSessionWithASlowFetchSendsItsFirstPromptWithTheLastFetch(t *testin
 
 	sendChat(t, server, leadChat, "Read the facts.")
 
-	<-fetchStarted
+	waitSignal(t, fetchStarted, "blocked fetch")
 	session := waitForChatSession(t, server, leadChat, engine.LeadRole, func(s store.Session) bool {
 		return s.ID != first.ID && len(promptTexts(t, server, s.ID)) > 0
 	})
@@ -246,6 +262,15 @@ func TestALeadSessionWithASlowFetchSendsItsFirstPromptWithTheLastFetch(t *testin
 	}
 	if strings.Contains(prompts[0], "Mobius fetched the bare clone of") {
 		t.Errorf("prompt has the fetch line after a failed fetch: %s", prompts[0])
+	}
+}
+
+func waitSignal(t *testing.T, ch <-chan struct{}, name string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(time.Minute):
+		t.Fatalf("timed out waiting for %s", name)
 	}
 }
 
