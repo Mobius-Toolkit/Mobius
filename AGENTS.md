@@ -84,9 +84,11 @@ The server moves from Go to Bun with Effect, part by part. Two processes run: th
 
 ## Effect rules of the server
 
-These rules come from the agent guide of the pinned `effect` version (`node_modules/effect/AGENTS.md`) and its examples in `node_modules/effect/ai-docs/src/`. They apply to each file of `server/`. The Reviewer checks each rule.
+These rules come from the agent guide of the pinned `effect` version (`server/node_modules/effect/AGENTS.md`) and its examples in `server/node_modules/effect/ai-docs/src/`. They apply to each file of `server/`. The Reviewer checks each rule.
 
-1. Before you write Effect code, read `node_modules/effect/AGENTS.md` completely. For each area that the task touches, read its linked example: services and layers, resources, SQL, `HttpApi`, child processes, schedules and tests.
+The modules are in `server/node_modules/effect/dist/http-api`, `dist/http`, `dist/sql` and `dist/process`, and no `unstable` folder exists. Read only the copy of Effect and `@effect/*` in `server/node_modules` of your worktree.
+
+1. Before you write Effect code, read `server/node_modules/effect/AGENTS.md` completely. For each area that the task touches, read its linked example: services and layers, resources, SQL, `HttpApi`, child processes, schedules and tests.
 2. Keep the type rules of #1425: no type cast (`as T`), no non-null assertion (`!`), no `any`, no `Schema.Unknown` or `Schema.Any`, and no declared `unknown` except the input of a Schema decode. Decode each value with no type with a Schema, not with a check by hand.
 3. Write each part as a `Context.Service` with the id `mobius/server/<path>/<Name>` and a static `layer`. Give each dependency through a Layer. Do not keep state in a module variable.
 4. `server/src/main.ts` builds one application Layer and runs it with `BunRuntime.runMain` and `Layer.launch`. Call `Effect.runPromise` or `Effect.runSync` only at the edge to code that is not Effect, for example a callback of a library.
