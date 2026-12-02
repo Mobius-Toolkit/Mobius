@@ -16,7 +16,7 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { GitHub } from "../src/GitHub.ts";
 import { Housekeeper } from "../src/Housekeeper.ts";
-import { branchKey, FakeGitHub } from "./FakeGitHub.ts";
+import { branchKey, type FakeFailure, FakeGitHub } from "./FakeGitHub.ts";
 import { testDatabase } from "./testDatabase.ts";
 
 const interval = Duration.hours(1);
@@ -200,23 +200,57 @@ layer(housekeeper, { buildPerTest: true })("Housekeeper branches", (it) => {
         yield* addShop();
         yield* addEndedTask(41, merged);
         const deletion = "DELETE /repos/acme/shop/git/refs/heads%2Fmobius%2F41";
+        const limits = "https://docs.github.com/rest/overview/rate-limits-for-the-rest-api";
+        const failures: ReadonlyArray<FakeFailure> = [
+          { status: 500, headers: {} },
+          { status: 403, headers: { "x-ratelimit-remaining": "0" } },
+          { status: 429, headers: { "x-ratelimit-remaining": "0" } },
+          {
+            status: 403,
+            headers: { "retry-after": "60" },
+            documentationUrl: `${limits}#about-secondary-rate-limits`,
+          },
+          {
+            status: 429,
+            headers: { "retry-after": "60" },
+            documentationUrl: `${limits}#abuse-rate-limits`,
+          },
+        ];
 
-        fake.state.failedRequests.set(deletion, { status: 500, headers: {} });
-        yield* deleteMergedBranches;
-        assert.deepStrictEqual(yield* checkedTasks(), []);
-
-        fake.state.failedRequests.set(deletion, {
-          status: 403,
-          headers: { "x-ratelimit-remaining": "0" },
-        });
-        yield* deleteMergedBranches;
-        assert.deepStrictEqual(yield* checkedTasks(), []);
+        for (const failure of failures) {
+          fake.state.failedRequests.set(deletion, failure);
+          yield* deleteMergedBranches;
+          assert.deepStrictEqual(yield* checkedTasks(), [], JSON.stringify(failure));
+        }
 
         fake.state.failedRequests.delete(deletion);
         yield* deleteMergedBranches;
         assert.isFalse(hasBranch(fake, "mobius/41"));
         assert.deepStrictEqual(yield* checkedTasks(), [41]);
       }),
+  );
+
+  it.effect("a 403 or a 429 that is no rate limit is a refusal and finishes the row", () =>
+    Effect.gen(function* () {
+      const fake = yield* FakeGitHub;
+      const { deleteMergedBranches } = yield* Housekeeper;
+      yield* addShop();
+      yield* addEndedTask(41, merged);
+      yield* addEndedTask(43, merged);
+      fake.state.failedRequests.set("DELETE /repos/acme/shop/git/refs/heads%2Fmobius%2F41", {
+        status: 403,
+        headers: { "x-ratelimit-remaining": "4999" },
+        documentationUrl: "https://docs.github.com/rest/git/refs#delete-a-reference",
+      });
+      fake.state.failedRequests.set("DELETE /repos/acme/shop/git/refs/heads%2Fmobius%2F43", {
+        status: 429,
+        headers: {},
+      });
+
+      yield* deleteMergedBranches;
+
+      assert.deepStrictEqual(yield* checkedTasks(), [41, 43]);
+    }),
   );
 
   it.effect("a branch that a live task of the same issue has stays with no read of GitHub", () =>

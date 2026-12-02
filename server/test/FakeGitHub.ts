@@ -51,6 +51,13 @@ export interface FakePullRequest {
   readonly head: string;
 }
 
+export interface FakeFailure {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  // The documentation_url of the error body.
+  readonly documentationUrl?: string;
+}
+
 export interface FakeGitHubState {
   readonly requests: Array<RecordedRequest>;
   readonly installations: Array<FakeInstallation>;
@@ -60,10 +67,7 @@ export interface FakeGitHubState {
   // The reason of the 422 answer that the delete of each branch in this map gets, by `branchKey`.
   readonly refusedDeletions: Map<string, string>;
   // The answer of each request that has the method and the path of a key `METHOD /path`, with no other check.
-  readonly failedRequests: Map<
-    string,
-    { readonly status: number; readonly headers: Readonly<Record<string, string>> }
-  >;
+  readonly failedRequests: Map<string, FakeFailure>;
   // The installation list of each App in this set answers 500.
   readonly failedApps: Set<number>;
   // The tokens by their value, in the order of their creation.
@@ -362,7 +366,7 @@ export const makeFakeGitHub = Effect.gen(function* () {
       const failed = state.failedRequests.get(`${request.method} ${pathname}`);
       if (failed !== undefined) {
         return HttpServerResponse.jsonUnsafe(
-          { message: "Failed" },
+          { message: "Failed", documentation_url: failed.documentationUrl },
           { status: failed.status, headers: failed.headers },
         );
       }
