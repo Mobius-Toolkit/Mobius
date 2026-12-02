@@ -108,13 +108,13 @@ func (b *syncLogBuffer) String() string {
 const fakeProgramMode = 0o700
 
 // fakeProgram writes a shell script that appends a line with its MOBIUS_DB, MOBIUS_SOCKET, MOBIUS_GITHUB_API_URL,
-// MOBIUS_AGENT_PATH and MOBIUS_POLL_SECONDS to the file started in dir, and then runs body. It gives the path of the
-// script and of the file started.
+// MOBIUS_AGENT_PATH, MOBIUS_POLL_SECONDS and MOBIUS_HOUSEKEEPER_SECONDS to the file started in dir, and then runs body.
+// It gives the path of the script and of the file started.
 func fakeProgram(t *testing.T, body string) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
 	started := filepath.Join(dir, "started")
-	script := "#!/bin/sh\necho \"$MOBIUS_DB $MOBIUS_SOCKET $MOBIUS_GITHUB_API_URL $MOBIUS_AGENT_PATH $MOBIUS_POLL_SECONDS\" >> " + started + "\n" + body + "\n"
+	script := "#!/bin/sh\necho \"$MOBIUS_DB $MOBIUS_SOCKET $MOBIUS_GITHUB_API_URL $MOBIUS_AGENT_PATH $MOBIUS_POLL_SECONDS $MOBIUS_HOUSEKEEPER_SECONDS\" >> " + started + "\n" + body + "\n"
 	path := filepath.Join(dir, "mobius-bun")
 	// A write in place can fail with ETXTBSY when another test starts a process, so the script is moved.
 	if err := os.WriteFile(path+".new", []byte(script), 0o600); err != nil {
@@ -144,7 +144,7 @@ func starts(t *testing.T, started string) []string {
 
 func startFake(t *testing.T, path, db, socket string) *bun.Server {
 	t.Helper()
-	server, err := bun.Start(path, db, socket, "https://api.github.com", "/agents/bin", 90*time.Second, "")
+	server, err := bun.Start(path, db, socket, "https://api.github.com", "/agents/bin", 90*time.Second, 2*time.Hour, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,14 +152,14 @@ func startFake(t *testing.T, path, db, socket string) *bun.Server {
 	return server
 }
 
-func TestTheHostStartsTheProgramWithTheDatabaseTheSocketTheGitHubAPITheAgentPathAndThePollInterval(t *testing.T) {
+func TestTheHostStartsTheProgramWithTheDatabaseTheSocketTheGitHubAPITheAgentPathAndTheIntervals(t *testing.T) {
 	t.Parallel()
 	path, started := fakeProgram(t, "")
 
 	startFake(t, path, "/data/mobius.db", "/data/bun.sock")
 
 	got := testkit.WaitForValue(t, func() ([]string, bool) { lines := starts(t, started); return lines, len(lines) > 0 })
-	if got[0] != "/data/mobius.db /data/bun.sock https://api.github.com /agents/bin 90" {
+	if got[0] != "/data/mobius.db /data/bun.sock https://api.github.com /agents/bin 90 7200" {
 		t.Errorf("environment of the program = %q", got[0])
 	}
 }
@@ -190,7 +190,7 @@ func TestAStartWithNoProgramFailsWithTheNameOfTheFile(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "mobius-bun")
 
-	_, err := bun.Start(path, "/data/mobius.db", "/data/bun.sock", "https://api.github.com", "/agents/bin", 90*time.Second, "")
+	_, err := bun.Start(path, "/data/mobius.db", "/data/bun.sock", "https://api.github.com", "/agents/bin", 90*time.Second, 2*time.Hour, "")
 
 	if err == nil || !strings.Contains(err.Error(), path) {
 		t.Errorf("error = %v", err)
@@ -230,6 +230,7 @@ func TestTheHostReadsTheReleaseAfterStartAndRestartAndLogsAMismatch(t *testing.T
 		"https://api.github.com",
 		"/agents/bin",
 		90*time.Second,
+		2*time.Hour,
 		"v0.2.0",
 		"MOBIUS_TEST_BUN_HELPER=1",
 		"MOBIUS_TEST_DIR="+dir,

@@ -6900,84 +6900,6 @@ func (q *Queries) ListBoardTasks(ctx context.Context) ([]ListBoardTasksRow, erro
 	return items, nil
 }
 
-const listBranchesToCheck = `-- name: ListBranchesToCheck :many
-SELECT id, repository, issue, workstream, state, dispatched_at, branch, queued_at, fix_rounds, pull_request, judged_at, worker_restarts, worker, worker_input, review_rounds, review_comment, check_head, approved_review, refused_review, needs_human_at, conflict_head, ci_failed_head, state_at, long_wait_at, check_errors, lead_findings, recoveries, break_wait_head, rerun_head, rerun_runs, workstream_repository, branch_checked, auto_merge, approved_head, report, approved_report, approved_again_head, approved_again_comment, approved_report_head, merge_queued_at, reviewed_head, approved_again_change, merge_head_at, total_fix_rounds, total_review_rounds, review_head, review_body, review_report FROM tasks
-WHERE state = 'ended' AND branch IS NOT NULL AND pull_request IS NOT NULL AND branch_checked = 0
-ORDER BY id
-`
-
-func (q *Queries) ListBranchesToCheck(ctx context.Context) ([]Task, error) {
-	rows, err := q.db.QueryContext(ctx, listBranchesToCheck)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Task
-	for rows.Next() {
-		var i Task
-		if err := rows.Scan(
-			&i.ID,
-			&i.Repository,
-			&i.Issue,
-			&i.Workstream,
-			&i.State,
-			&i.DispatchedAt,
-			&i.Branch,
-			&i.QueuedAt,
-			&i.FixRounds,
-			&i.PullRequest,
-			&i.JudgedAt,
-			&i.WorkerRestarts,
-			&i.Worker,
-			&i.WorkerInput,
-			&i.ReviewRounds,
-			&i.ReviewComment,
-			&i.CheckHead,
-			&i.ApprovedReview,
-			&i.RefusedReview,
-			&i.NeedsHumanAt,
-			&i.ConflictHead,
-			&i.CiFailedHead,
-			&i.StateAt,
-			&i.LongWaitAt,
-			&i.CheckErrors,
-			&i.LeadFindings,
-			&i.Recoveries,
-			&i.BreakWaitHead,
-			&i.RerunHead,
-			&i.RerunRuns,
-			&i.WorkstreamRepository,
-			&i.BranchChecked,
-			&i.AutoMerge,
-			&i.ApprovedHead,
-			&i.Report,
-			&i.ApprovedReport,
-			&i.ApprovedAgainHead,
-			&i.ApprovedAgainComment,
-			&i.ApprovedReportHead,
-			&i.MergeQueuedAt,
-			&i.ReviewedHead,
-			&i.ApprovedAgainChange,
-			&i.MergeHeadAt,
-			&i.TotalFixRounds,
-			&i.TotalReviewRounds,
-			&i.ReviewHead,
-			&i.ReviewBody,
-			&i.ReviewReport,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listCIBreaksToDiagnose = `-- name: ListCIBreaksToDiagnose :many
 SELECT id, repository, workflow_id, workflow_name, run_id, run_url, run_attempt, rerun_at, result, ended_run_id, ended_at, issue, started_at, run_event, issue_row FROM ci_breaks
 WHERE ci_breaks.repository = ? AND issue = 0 AND issue_row IS NULL AND (result = 'flaky' OR result = 'hard' AND ended_at = '')
@@ -13687,15 +13609,6 @@ type SetTaskBranchParams struct {
 
 func (q *Queries) SetTaskBranch(ctx context.Context, arg SetTaskBranchParams) error {
 	_, err := q.db.ExecContext(ctx, setTaskBranch, arg.Branch, arg.ID)
-	return err
-}
-
-const setTaskBranchChecked = `-- name: SetTaskBranchChecked :exec
-UPDATE tasks SET branch_checked = 1 WHERE id = ?
-`
-
-func (q *Queries) SetTaskBranchChecked(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, setTaskBranchChecked, id)
 	return err
 }
 

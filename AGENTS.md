@@ -60,7 +60,7 @@ The web client is one Foldkit application (`Runtime.makeApplication` in `web/src
 
 ## Server parts
 
-The server moves from Go to Bun with Effect, part by part. Two processes run: the Go program `mobius` is the host, and the Bun program `mobius-bun` serves the moved routes. Go starts the Bun program on the Unix socket `<data_dir>/bun.sock`, and it sends the requests of the moved routes to that socket after the device login check. The proxy drops an incoming `X-Mobius-Device` header, and it sets that header to the id of the device login. Go gives the Bun program the PATH of the agent environment in `MOBIUS_AGENT_PATH`.
+The server moves from Go to Bun with Effect, part by part. Two processes run: the Go program `mobius` is the host, and the Bun program `mobius-bun` serves the moved routes. Go starts the Bun program on the Unix socket `<data_dir>/bun.sock`, and it sends the requests of the moved routes to that socket after the device login check. The proxy drops an incoming `X-Mobius-Device` header, and it sets that header to the id of the device login. Go gives the Bun program the PATH of the agent environment in `MOBIUS_AGENT_PATH`, and the interval of the Housekeeper in whole seconds in `MOBIUS_HOUSEKEEPER_SECONDS`.
 
 | Part | Where | Process |
 |---|---|---|
@@ -68,6 +68,8 @@ The server moves from Go to Bun with Effect, part by part. Two processes run: th
 | Device list and logout (`/api/devices`) | `server/src/Devices.ts`, `server/src/api/Devices.ts` | Bun |
 | Voice (`/api/voice`, the two whisper-server processes) | `server/src/Voice.ts`, `server/src/voice/`, `server/src/api/Voice.ts` | Bun |
 | GitHub client of the Bun server (Apps, installation tokens, repository list, ETag cache) | `server/src/GitHub.ts` | Bun |
+| Housekeeper: the removal of the directories that nothing owns, the delete of the branches of merged pull requests | `server/src/Housekeeper.ts` | Bun |
+| Housekeeper: `freeDisk`, the prune of the worktrees, the old outgoing and incoming changes, the missing Workstreams | `internal/engine` | Go |
 | HTTP host, device login check (`POST /api/login`, `guard`), proxy to Bun | `internal/api`, `internal/auth`, `cmd/mobius` | Go |
 | Each other API route | `internal/api` | Go |
 | Engine (poll, tasks, agents, roles, chat, Inbox) | `internal/engine` | Go |

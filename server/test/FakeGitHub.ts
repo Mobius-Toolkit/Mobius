@@ -41,9 +41,29 @@ export interface IssuedToken {
   readonly permissions: Readonly<Record<string, string>> | undefined;
 }
 
+export interface FakePullRequest {
+  // The name is "owner/name".
+  readonly repository: string;
+  readonly number: number;
+  state: "open" | "closed";
+  merged: boolean;
+  // The head commit of the pull request. A push to the branch after a merge does not change it.
+  readonly head: string;
+}
+
 export interface FakeGitHubState {
   readonly requests: Array<RecordedRequest>;
   readonly installations: Array<FakeInstallation>;
+  readonly pullRequests: Array<FakePullRequest>;
+  // The head commit of each branch by `branchKey`. A branch that is not in the map does not exist.
+  readonly branches: Map<string, string>;
+  // The reason of the 422 answer that the delete of each branch in this map gets, by `branchKey`.
+  readonly refusedDeletions: Map<string, string>;
+  // The answer of each request that has the method and the path of a key `METHOD /path`, with no other check.
+  readonly failedRequests: Map<
+    string,
+    { readonly status: number; readonly headers: Readonly<Record<string, string>> }
+  >;
   // The installation list of each App in this set answers 500.
   readonly failedApps: Set<number>;
   // The tokens by their value, in the order of their creation.
@@ -70,6 +90,14 @@ const message = (text: string, status: number) =>
 
 const notFound = message("Not Found", 404);
 const badCredentials = message("Bad credentials", 401);
+
+export const branchKey = (repository: string, branch: string) => `${repository}\n${branch}`;
+
+// The ref of the route of a branch is "heads/<branch>", also with each slash of the branch encoded.
+const branchOf = (params: Readonly<Record<string, string | undefined>>) => {
+  const ref = decodeURIComponent(params["0"] ?? "");
+  return ref.startsWith("heads/") ? ref.slice("heads/".length) : undefined;
+};
 
 const bearer = (request: HttpServerRequest.HttpServerRequest) =>
   (request.headers["authorization"] ?? "").replace(/^(token|bearer) /i, "");
@@ -124,6 +152,10 @@ export const makeFakeGitHub = Effect.gen(function* () {
   const state: FakeGitHubState = {
     requests: [],
     installations: [],
+    pullRequests: [],
+    branches: new Map(),
+    refusedDeletions: new Map(),
+    failedRequests: new Map(),
     failedApps: new Set(),
     tokens: new Map(),
     installationTokenLife: Duration.hours(1),
@@ -189,8 +221,11 @@ export const makeFakeGitHub = Effect.gen(function* () {
         return badCredentials;
       }
       const installation = state.installations.find(({ id }) => id === issued.installationId);
+      const login = installation?.account.login ?? "";
       const repositories = (installation?.repositories ?? []).map((repository) => ({
         full_name: repository.fullName,
+        name: repository.fullName.slice(login.length + 1),
+        owner: { login },
         default_branch: repository.defaultBranch,
         clone_url: repository.cloneUrl,
       }));
@@ -200,6 +235,85 @@ export const makeFakeGitHub = Effect.gen(function* () {
       });
     },
   );
+
+  // The token of the request must be valid and belong to an installation that holds the repository.
+  const repositoryOf = Effect.fn("FakeGitHub.repositoryOf")(function* (
+    request: HttpServerRequest.HttpServerRequest,
+    params: Readonly<Record<string, string | undefined>>,
+  ) {
+    const issued = state.tokens.get(bearer(request));
+    const now = yield* Clock.currentTimeMillis;
+    if (issued === undefined || issued.expiresAt <= now) {
+      return undefined;
+    }
+    const fullName = `${params["owner"]}/${params["repo"]}`;
+    const installation = state.installations.find(({ id }) => id === issued.installationId);
+    return installation?.repositories.some((repository) => repository.fullName === fullName)
+      ? fullName
+      : undefined;
+  });
+
+  const getPullRequest = Effect.fn("FakeGitHub.getPullRequest")(function* (
+    request: HttpServerRequest.HttpServerRequest,
+    params: Readonly<Record<string, string | undefined>>,
+  ) {
+    const repository = yield* repositoryOf(request, params);
+    if (repository === undefined) {
+      return badCredentials;
+    }
+    const pull = state.pullRequests.find(
+      (candidate) =>
+        candidate.repository === repository && candidate.number === Number(params["number"]),
+    );
+    if (pull === undefined) {
+      return notFound;
+    }
+    return answer(request, {
+      number: pull.number,
+      state: pull.state,
+      merged: pull.merged,
+      head: { sha: pull.head },
+    });
+  });
+
+  const getBranchRef = Effect.fn("FakeGitHub.getBranchRef")(function* (
+    request: HttpServerRequest.HttpServerRequest,
+    params: Readonly<Record<string, string | undefined>>,
+  ) {
+    const repository = yield* repositoryOf(request, params);
+    if (repository === undefined) {
+      return badCredentials;
+    }
+    const branch = branchOf(params);
+    const sha =
+      branch === undefined ? undefined : state.branches.get(branchKey(repository, branch));
+    if (branch === undefined || sha === undefined) {
+      return notFound;
+    }
+    return answer(request, { ref: `refs/heads/${branch}`, object: { type: "commit", sha } });
+  });
+
+  // A branch that does not exist and a branch in `refusedDeletions` answer 422.
+  const deleteBranchRef = Effect.fn("FakeGitHub.deleteBranchRef")(function* (
+    request: HttpServerRequest.HttpServerRequest,
+    params: Readonly<Record<string, string | undefined>>,
+  ) {
+    const repository = yield* repositoryOf(request, params);
+    if (repository === undefined) {
+      return badCredentials;
+    }
+    const branch = branchOf(params);
+    const key = branch === undefined ? undefined : branchKey(repository, branch);
+    if (key === undefined || !state.branches.has(key)) {
+      return message("Reference does not exist", 422);
+    }
+    const refusal = state.refusedDeletions.get(key);
+    if (refusal !== undefined) {
+      return message(refusal, 422);
+    }
+    state.branches.delete(key);
+    return HttpServerResponse.empty({ status: 204 });
+  });
 
   const routes: ReadonlyArray<Route> = [
     {
@@ -217,6 +331,21 @@ export const makeFakeGitHub = Effect.gen(function* () {
       pattern: new URLPattern({ pathname: "/installation/repositories" }),
       handler: listInstallationRepositories,
     },
+    {
+      method: "GET",
+      pattern: new URLPattern({ pathname: "/repos/:owner/:repo/pulls/:number" }),
+      handler: getPullRequest,
+    },
+    {
+      method: "GET",
+      pattern: new URLPattern({ pathname: "/repos/:owner/:repo/git/ref/*" }),
+      handler: getBranchRef,
+    },
+    {
+      method: "DELETE",
+      pattern: new URLPattern({ pathname: "/repos/:owner/:repo/git/refs/*" }),
+      handler: deleteBranchRef,
+    },
   ];
 
   const server = yield* BunHttpServer.make({ hostname: "127.0.0.1", port: 0 });
@@ -230,6 +359,13 @@ export const makeFakeGitHub = Effect.gen(function* () {
         ifNoneMatch: request.headers["if-none-match"],
       });
       const pathname = new URL(request.url, "http://x").pathname;
+      const failed = state.failedRequests.get(`${request.method} ${pathname}`);
+      if (failed !== undefined) {
+        return HttpServerResponse.jsonUnsafe(
+          { message: "Failed" },
+          { status: failed.status, headers: failed.headers },
+        );
+      }
       for (const route of routes) {
         const match = route.pattern.exec({ pathname });
         if (route.method === request.method && match !== null) {

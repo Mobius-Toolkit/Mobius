@@ -2,6 +2,7 @@ import { BunHttpClient } from "@effect/platform-bun";
 import { Context, Effect, FileSystem, Layer, Path, Schedule, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { makeFakeGitHub } from "./FakeGitHub.ts";
 import { makeFakeModel } from "./FakeModel.ts";
 import { testDatabase } from "./testDatabase.ts";
 import { freeAddress, installFakeWhisper } from "./whisperKit.ts";
@@ -16,7 +17,8 @@ export interface TestServerSettings {
 }
 
 // The server finds whisper-server only in the directory bin, and it downloads its models from the fake model servers
-// and listens on free addresses, so a test never starts a real whisper-server or reads the real addresses.
+// and listens on free addresses, so a test never starts a real whisper-server or reads the real addresses. It reads
+// GitHub only from the fake GitHub.
 export const makeTestServer = Effect.fn("makeTestServer")(function* (settings: TestServerSettings) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -30,6 +32,7 @@ export const makeTestServer = Effect.fn("makeTestServer")(function* (settings: T
   const vad = yield* makeFakeModel;
   const address = yield* freeAddress;
   const draftAddress = yield* freeAddress;
+  const github = yield* makeFakeGitHub;
 
   const process = yield* spawner
     .spawn(
@@ -38,6 +41,9 @@ export const makeTestServer = Effect.fn("makeTestServer")(function* (settings: T
           MOBIUS_DB: file,
           MOBIUS_SOCKET: socket,
           MOBIUS_AGENT_PATH: bin,
+          MOBIUS_GITHUB_API_URL: github.url,
+          MOBIUS_POLL_SECONDS: "30",
+          MOBIUS_HOUSEKEEPER_SECONDS: "3600",
           MOBIUS_WHISPER_MODELS_URL: model.url,
           MOBIUS_WHISPER_VAD_URL: `${vad.url}vad`,
           MOBIUS_WHISPER_ADDRESS: address,

@@ -2,7 +2,6 @@ package engine_test
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -173,39 +172,6 @@ func TestAClaudeCodeSessionWithNoToolsListAfterEachRestartFails(t *testing.T) {
 	}
 	if got := tree(t, server)[0].Session.EndReason.String; got != "failed" {
 		t.Errorf("end reason = %s", got)
-	}
-}
-
-func TestTheHousekeeperRemovesTheDirectoriesThatNothingOwns(t *testing.T) {
-	t.Parallel()
-	fake := testkit.NewFakeGitHub(t)
-	var stale, owned []string
-	connectWith(t, fake, "", func(cfg *config.Config) {
-		fake.AddIssue(shop, 41, "Add plan model")
-		seed(t, cfg.DataDir, `INSERT INTO tasks (repository, workstream_repository, issue, workstream, state, dispatched_at) VALUES ('owner/shop', 'owner/shop', 41, 12, 'working', '2026-10-04T10:00:00Z')`)
-		worktrees := filepath.Join(cfg.DataDir, "worktrees", "owner", "shop")
-		stale = []string{filepath.Join(worktrees, "task-99"), filepath.Join(worktrees, "review-12345"), filepath.Join(cfg.DataDir, "scratch", "777")}
-		owned = []string{filepath.Join(worktrees, "task-41"), filepath.Join(cfg.DataDir, "leads", "owner", "shop", "12")}
-		for _, dir := range append(stale, owned...) {
-			if err := os.MkdirAll(dir, 0o750); err != nil {
-				t.Fatal(err)
-			}
-		}
-	})
-
-	testkit.WaitFor(t, func() bool {
-		for _, dir := range stale {
-			if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
-				return false
-			}
-		}
-		return true
-	})
-
-	for _, dir := range owned {
-		if _, err := os.Stat(dir); err != nil {
-			t.Error(err)
-		}
 	}
 }
 

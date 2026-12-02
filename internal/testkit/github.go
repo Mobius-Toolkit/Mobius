@@ -222,9 +222,6 @@ type FakeGitHub struct {
 	mergeRefusals map[issueKey]string
 	// autoCloseIssues holds the issue number that a merge of the pull request closes with the caller actor.
 	autoCloseIssues map[issueKey]int64
-	// branchDeletionRefusals holds the reason that the deletion of a branch gets, for each branch that refuses a
-	// deletion.
-	branchDeletionRefusals map[branchKey]string
 	// mergedHeads holds the head commit of each merged pull request at its merge. A push after the merge does not
 	// change it.
 	mergedHeads map[issueKey]string
@@ -376,7 +373,6 @@ func NewFakeGitHub(t testing.TB) *FakeGitHub {
 		behind:                  map[issueKey]bool{},
 		pushedHeads:             map[issueKey]string{},
 		mergeRefusals:           map[issueKey]string{},
-		branchDeletionRefusals:  map[branchKey]string{},
 		mergedHeads:             map[issueKey]string{},
 		unknownMergeable:        map[issueKey]bool{},
 		singlePullReads:         map[issueKey]int{},
@@ -435,7 +431,6 @@ func (g *FakeGitHub) routes() *http.ServeMux {
 	mux.HandleFunc("PATCH /repos/{owner}/{repo}/labels/{name}", g.withToken(g.updateRepositoryLabel))
 	mux.HandleFunc("POST /repos/{owner}/{repo}/pulls", g.withToken(g.createPullRequest))
 	mux.HandleFunc("GET /repos/{owner}/{repo}/git/ref/heads/{branch...}", g.withToken(g.getBranchRef))
-	mux.HandleFunc("DELETE /repos/{owner}/{repo}/git/refs/heads/{branch...}", g.withToken(g.deleteBranchRef))
 	mux.HandleFunc("GET /repos/{owner}/{repo}/pulls/{number}", g.withToken(g.getPullRequest))
 	mux.HandleFunc("PATCH /repos/{owner}/{repo}/pulls/{number}", g.withToken(g.closeIssue))
 	mux.HandleFunc("PUT /repos/{owner}/{repo}/pulls/{number}/merge", g.withToken(g.mergePullRequest))
