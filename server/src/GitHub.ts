@@ -28,6 +28,8 @@ export class UnknownRepository extends Schema.TaggedError<UnknownRepository>()(
 export interface Repository {
   // The name is "owner/name".
   readonly fullName: string;
+  readonly owner: string;
+  readonly name: string;
   readonly defaultBranch: string;
   readonly cloneUrl: string;
   readonly appId: number;
@@ -83,7 +85,7 @@ const pageSize = 100;
 const databaseError = (cause: SqlError.SqlError | Schema.SchemaError) =>
   Effect.fail(new DatabaseError({ cause }));
 
-const attempt = <A>(run: () => Promise<A>) =>
+export const attempt = <A>(run: () => Promise<A>) =>
   Effect.tryPromise({ try: run, catch: (cause) => new GitHubError({ cause }) });
 
 const toResponse = (reply: Reply) =>
@@ -323,6 +325,8 @@ export class GitHub extends Context.Service<
           for (const repository of repositories) {
             found.push({
               fullName: repository.full_name,
+              owner: repository.owner.login,
+              name: repository.name,
               defaultBranch: repository.default_branch,
               cloneUrl: repository.clone_url,
               appId: row.appId,

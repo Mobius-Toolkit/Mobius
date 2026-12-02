@@ -54,10 +54,11 @@ type Server struct {
 }
 
 // Start starts the program at path with the database db, the socket socket, the GitHub API URL githubAPIURL, the PATH
-// agentPath of the agent environment and the poll interval of the engine. release is the release tag of the Mobius
-// program, or empty for a local build. extraEnv holds more environment entries "NAME=value" for the program. It starts
-// the program again after each exit, until Stop. The program gets the poll interval in whole seconds.
-func Start(path, db, socket, githubAPIURL, agentPath string, pollInterval time.Duration, release string, extraEnv ...string) (*Server, error) {
+// agentPath of the agent environment, the poll interval of the engine and the interval of the Housekeeper. release is
+// the release tag of the Mobius program, or empty for a local build. extraEnv holds more environment entries
+// "NAME=value" for the program. It starts the program again after each exit, until Stop. The program gets each interval
+// in whole seconds.
+func Start(path, db, socket, githubAPIURL, agentPath string, pollInterval, housekeeperInterval time.Duration, release string, extraEnv ...string) (*Server, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("the Bun server program: %w", err)
 	}
@@ -67,6 +68,7 @@ func Start(path, db, socket, githubAPIURL, agentPath string, pollInterval time.D
 		"MOBIUS_GITHUB_API_URL="+githubAPIURL,
 		"MOBIUS_AGENT_PATH="+agentPath,
 		"MOBIUS_POLL_SECONDS="+strconv.FormatInt(int64(pollInterval/time.Second), 10),
+		"MOBIUS_HOUSEKEEPER_SECONDS="+strconv.FormatInt(int64(housekeeperInterval/time.Second), 10),
 	)
 	env = append(env, extraEnv...)
 	ctx, cancel := context.WithCancel(context.Background())

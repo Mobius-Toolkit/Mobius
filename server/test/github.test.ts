@@ -117,6 +117,8 @@ layer(gitHub, { buildPerTest: true })("GitHub", (it) => {
       );
       const found = yield* github.repository("plants/garden");
       assert.strictEqual(found.appSlug, "mobius-two");
+      assert.strictEqual(found.owner, "plants");
+      assert.strictEqual(found.name, "garden");
       const error = yield* github.repository("plants/missing").pipe(Effect.flip);
       assert.strictEqual(error._tag, "UnknownRepository");
     }),

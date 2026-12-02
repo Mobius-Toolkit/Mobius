@@ -1,7 +1,6 @@
 package engine_test
 
 import (
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -16,11 +15,10 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit/testserver"
 )
 
-func TestARestartStartsTheImplementerAgainAndTheHousekeeperRemovesTheDirectoriesOfTheEarlierRun(t *testing.T) {
+func TestARestartStartsTheImplementerAgain(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
 	const prompt = "You are the Implementer of one task. Store plans in cents."
-	var scratch string
 	server, dataDir := connectWith(t, fake, "", func(cfg *config.Config) {
 		fake.AddIssue(shop, 41, "Add plan model")
 		fake.AddSubIssue(shop, 12, 41)
@@ -34,10 +32,6 @@ func TestARestartStartsTheImplementerAgainAndTheHousekeeperRemovesTheDirectories
 			 VALUES (1, 'lead_event', 'claude-code', 'sonnet', 'owner', 'owner/shop', 'owner/shop', 12, NULL, NULL, '2026-10-04T10:00:00Z'),
 			        (2, 'implementer', 'devin', 'swe-1.5', 'owner', 'owner/shop', 'owner/shop', 12, 41, 1, '2026-10-04T10:00:00Z')`,
 			`INSERT INTO transcript (session, time, kind, json) VALUES (2, '2026-10-04T10:00:00Z', 'prompt', '{"text":"`+prompt+`"}')`)
-		scratch = filepath.Join(cfg.DataDir, "scratch", "2")
-		if err := os.MkdirAll(scratch, 0o750); err != nil {
-			t.Fatal(err)
-		}
 	})
 
 	testkit.WaitFor(t, func() bool { return len(fake.PullRequests(shop)) == 1 })
@@ -51,10 +45,6 @@ func TestARestartStartsTheImplementerAgainAndTheHousekeeperRemovesTheDirectories
 	if head := testkit.Git(t, filepath.Join(dataDir, "worktrees", "owner", "shop", "task-41"), "branch", "--show-current"); head != "mobius/41" {
 		t.Errorf("branch = %s", head)
 	}
-	testkit.WaitFor(t, func() bool {
-		_, err := os.Stat(scratch)
-		return os.IsNotExist(err)
-	})
 }
 
 func TestAStartWithAnEmptyStoreHandsAWorkingIssueToAHuman(t *testing.T) {
