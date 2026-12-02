@@ -95,7 +95,11 @@ func TestAddWorktreeUsesThePathOfAWorktreeWhoseDirectoryWasRemoved(t *testing.T)
 	}
 	gitIn(t, source, "init", "--initial-branch=main")
 	gitIn(t, source, "commit", "--allow-empty", "-m", "first")
-	gitIn(t, dataDir, "clone", "--bare", source, bareDir(dataDir, "acme/shop"))
+	bare := bareDir(dataDir, "acme/shop")
+	gitIn(t, dataDir, "clone", "--bare", source, bare)
+	if err := worktreeConfig(t.Context(), dataDir, bare); err != nil {
+		t.Fatal(err)
+	}
 	dir := filepath.Join(dataDir, "task-41")
 	if err := AddWorktree(t.Context(), dataDir, "acme/shop", dir, "mobius/41", "main", "Mobius", "mobius@example.com"); err != nil {
 		t.Fatal(err)
