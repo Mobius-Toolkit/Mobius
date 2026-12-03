@@ -2195,6 +2195,9 @@ test("screenshots", async ({ page }) => {
       }
       await page.getByRole("tab", { name: "Tasks" }).filter({ visible: true }).click();
       await page.getByRole("button", { name: "Chat about #70" }).filter({ visible: true }).click();
+      if (device === "phone") {
+        await expect(page.getByRole("dialog", { name: "Tasks" })).toBeHidden();
+      }
     },
     async () => {
       await main.locator("form").getByRole("button", { name: "Remove #70" }).click();
