@@ -709,6 +709,42 @@ func TestServer(t *testing.T) {
 		}
 	})
 
+	waitForWorkstream := func(w http.ResponseWriter, repository string, number int64, open bool) {
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			var count int
+			if err := server.DB.QueryRow("SELECT COUNT(*) FROM workstreams WHERE repository = ? AND number = ? AND state = 'open'", repository, number).Scan(&count); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			if (count == 1) == open {
+				return
+			}
+			if time.Now().After(deadline) {
+				http.Error(w, "the copy does not have the expected Workstream state", http.StatusGatewayTimeout)
+				return
+			}
+		}
+	}
+	server.Mux.HandleFunc("PUT /e2e/workstreams/owner/shop/{number}", func(w http.ResponseWriter, r *http.Request) {
+		number, err := strconv.ParseInt(r.PathValue("number"), 10, 64)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		github.AddIssue("owner/shop", number, r.URL.Query().Get("title"))
+		github.AddLabel("owner/shop", number, "mobius:workstream", "owner")
+		waitForWorkstream(w, "owner/shop", number, true)
+	})
+	server.Mux.HandleFunc("DELETE /e2e/workstreams/owner/shop/{number}", func(w http.ResponseWriter, r *http.Request) {
+		number, err := strconv.ParseInt(r.PathValue("number"), 10, 64)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		github.CloseIssue("owner/shop", number)
+		waitForWorkstream(w, "owner/shop", number, false)
+	})
+
 	var ready atomic.Bool
 	server.Mux.HandleFunc("GET /e2e/ready", func(w http.ResponseWriter, _ *http.Request) {
 		if !ready.Load() {

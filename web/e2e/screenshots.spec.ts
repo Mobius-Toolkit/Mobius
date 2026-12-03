@@ -24,6 +24,8 @@ import {
   sendToLead,
   settle,
   stopUnknown,
+  openUnknownWorkstream,
+  closeUnknownWorkstream,
   storeQuestion,
   unknownTitle,
   waitText,
@@ -4829,10 +4831,12 @@ test("screenshots", async ({ page }) => {
     row(leadTitle),
   ]);
 
-  // The Lead of #9999 does not exist.
+  // The Workstream #9999 closes before the approval.
+  await openUnknownWorkstream(page);
   await page.goto("/chat");
   await ask(page, stopUnknown);
   await expect(waits(3)).toBeVisible({ timeout: 30_000 });
+  await closeUnknownWorkstream(page);
   await fixActionTimes();
   await screenshot(
     page,
