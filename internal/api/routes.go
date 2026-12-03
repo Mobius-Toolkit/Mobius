@@ -19,8 +19,8 @@ const maxMessageBody = 4*5*1024*1024 + 1024*1024
 
 // Routes registers the API routes below /api/ on mux.
 // Each route but POST /api/login and GET /api/mcp-oauth/client needs the cookie of a device login.
-// The routes below /api/usage, /api/devices and /api/voice are routes of the Bun server program on the Unix socket
-// bunSocket.
+// The routes below /api/usage, /api/devices and /api/voice, and GET /api/agents/{id}/transcript, are routes of the Bun
+// server program on the Unix socket bunSocket.
 func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github.GitHub, e *engine.Engine, bunSocket string) *stdlib.Router {
 	h := &handlers{queries: queries, auth: a, github: gh, engine: e}
 	routes := http.NewServeMux()
@@ -52,7 +52,6 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	r.Get("/api/events", h.StreamEvents, loggedIn("events")...)
 	r.Get("/api/workstreams/{owner}/{name}/{number}/agents", h.ListAgents, loggedIn("agents")...)
 	r.Get("/api/agents", h.ListActiveAgents, loggedIn("agents")...)
-	r.Get("/api/agents/{id}/transcript", h.GetTranscript, loggedIn("agents")...)
 	r.Get("/api/agents/{id}/transcript/events", h.StreamTranscript, loggedIn("agents")...)
 	ownerActionNoBody(e, r.Post, "/api/agents/{id}/start-check", h.StartCheck, append(loggedIn("agents"), api.WithErrorResponses(http.StatusConflict))...)
 	r.Get("/api/workstreams/{owner}/{name}/{number}/tasks", h.ListTasks, append(loggedIn("tasks"), api.WithErrorResponses(http.StatusNotFound))...)
@@ -131,6 +130,7 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 		mux.Handle(path, bun)
 		mux.Handle(path+"/", bun)
 	}
+	mux.Handle("GET /api/agents/{id}/transcript", bun)
 	mux.Handle("/api/", h.guard(limitBodies(routes)))
 	return r
 }

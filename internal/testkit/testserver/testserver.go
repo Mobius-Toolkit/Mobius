@@ -200,7 +200,7 @@ func bunSocket(dataDir string) string {
 // StartBun starts the Bun server program that MOBIUS_BUN names, with the database and the socket that the routes of the
 // server use, the GitHub API at githubURL and the poll interval and Housekeeper interval of cfg, and waits until it
 // answers. A server of Start has no Bun server program, so its routes below /api/usage, /api/devices and /api/voice
-// answer 502. The program finds whisper-server only in the directory harnesses of the data directory and listens for it
+// and its route GET /api/agents/{id}/transcript answer 502. The program finds whisper-server only in the directory harnesses of the data directory and listens for it
 // on free addresses, so a test never starts a real whisper-server or reads the addresses of the running Mobius. The
 // program stops at the end of the test.
 func StartBun(t testing.TB, cfg *config.Config, githubURL string) {

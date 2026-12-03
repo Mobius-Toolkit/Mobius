@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"io"
 	"net"
 	"net/http"
@@ -72,6 +73,7 @@ var bunRoutes = []struct{ method, target string }{
 	{http.MethodPost, "/api/voice/recordings/abc/chunks?sequence=0"},
 	{http.MethodPost, "/api/voice/recordings/abc/finish"},
 	{http.MethodGet, "/api/voice/conversions/abc"},
+	{http.MethodGet, "/api/agents/1/transcript?before=5"},
 }
 
 func TestDeviceAndVoiceRoutesNeedADeviceLoginAndDoNotReachTheBunProgramWithout(t *testing.T) {
@@ -190,6 +192,31 @@ func TestUsageRoutesGoToTheBunProgramWithADeviceLogin(t *testing.T) {
 		if got := <-reached; got != (seen{want.Path, want.RawQuery}) {
 			t.Errorf("%s: the Bun program got %+v, want path %q and query %q", target, got, want.Path, want.RawQuery)
 		}
+	}
+}
+
+func TestTheTranscriptEventsAndTheAgentListStayInGo(t *testing.T) {
+	reached := make(chan string, 3)
+	socket := serveBun(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		reached <- r.URL.Path
+	}))
+	mux, _, a := newMuxBun(t, socket)
+	token, _, err := a.Login(t.Context(), password, "Go test")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, target := range []string{"/api/agents/1/transcript/events", "/api/agents"} {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		req := httptest.NewRequest(http.MethodGet, target, nil).WithContext(ctx)
+		req.Header.Set("Cookie", sessionCookie+"="+token)
+		mux.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	select {
+	case path := <-reached:
+		t.Errorf("the Bun program got %s", path)
+	default:
 	}
 }
 

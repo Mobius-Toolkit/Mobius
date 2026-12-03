@@ -67,10 +67,12 @@ The server moves from Go to Bun with Effect, part by part. Two processes run: th
 | Usage routes (`/api/usage`, `/api/usage/times`, `/api/usage/skills`, `/api/usage/quality`) | `server/src/Usage.ts`, `server/src/api/Usage.ts` | Bun |
 | Device list and logout (`/api/devices`) | `server/src/Devices.ts`, `server/src/api/Devices.ts` | Bun |
 | Voice (`/api/voice`, the two whisper-server processes) | `server/src/Voice.ts`, `server/src/voice/`, `server/src/api/Voice.ts` | Bun |
+| Transcript read (`GET /api/agents/{id}/transcript`) | `server/src/Transcript.ts`, `server/src/transcript/Line.ts`, `server/src/api/Agents.ts` | Bun |
 | GitHub client of the Bun server (Apps, installation tokens, repository list, ETag cache) | `server/src/GitHub.ts` | Bun |
 | Housekeeper: the removal of the directories that nothing owns, the delete of the branches of merged pull requests | `server/src/Housekeeper.ts` | Bun |
 | Housekeeper: `freeDisk`, the prune of the worktrees, the old outgoing and incoming changes, the missing Workstreams | `internal/engine` | Go |
 | HTTP host, device login check (`POST /api/login`, `guard`), proxy to Bun | `internal/api`, `internal/auth`, `cmd/mobius` | Go |
+| Transcript live stream (`GET /api/agents/{id}/transcript/events`), the formatter of a line for `publishRow` | `internal/api`, `internal/engine` | Go |
 | Each other API route | `internal/api` | Go |
 | Engine (poll, tasks, agents, roles, chat, Inbox) | `internal/engine` | Go |
 | GitHub client, runner, MCP server | `internal/github`, `internal/runner`, `internal/mcp` | Go |
@@ -79,7 +81,7 @@ The server moves from Go to Bun with Effect, part by part. Two processes run: th
 - A task issue of another Workstream names the owner process of the code that it changes.
 - A part moves in one pull request that adds the Bun code and removes the Go code. No rule exists in two copies. A client or a pure helper is no rule.
 - A part moves with its tests. The tests move to TypeScript, and the fake area that they need moves to the TypeScript test kit (`server/test/`) in the same pull request. The Go tests keep the Go fakes for the parts that stay in Go.
-- Each moved route has an Effect `HttpApi` definition in `server/src/api/` that the server and the web client share. The definition imports no server code, because `web` imports it (`server/api`, `server/api/usage`, `server/api/devices`, `server/api/voice`). The web client calls the route with `HttpApiClient`.
+- Each moved route has an Effect `HttpApi` definition in `server/src/api/` that the server and the web client share. The definition imports no server code, because `web` imports it (`server/api`, `server/api/usage`, `server/api/devices`, `server/api/voice`, `server/api/agents`). The web client calls the route with `HttpApiClient`.
 - Only Go runs the migrations until the host swap. The Bun program opens `mobius.db` and does not take `mobius.lock`.
 
 ## Effect rules of the server

@@ -3,6 +3,7 @@ import { Config, Context, Effect, Layer } from "effect";
 import { HttpRouter } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { Database } from "./Database.ts";
+import { AgentsHandlers } from "./api/AgentsHandlers.ts";
 import { Api, HealthResponse } from "./api/Api.ts";
 import { DevicesHandlers } from "./api/DevicesHandlers.ts";
 import { QueryErrorsLayer, UsageHandlers } from "./api/UsageHandlers.ts";
@@ -28,7 +29,7 @@ export const InternalHandlers = HttpApiBuilder.group(
 );
 
 const Routes = HttpApiBuilder.layer(Api).pipe(
-  Layer.provide([InternalHandlers, UsageHandlers, DevicesHandlers, VoiceHandlers]),
+  Layer.provide([InternalHandlers, UsageHandlers, DevicesHandlers, VoiceHandlers, AgentsHandlers]),
   Layer.provide([QueryErrorsLayer, RequestLimitsLayer]),
 );
 

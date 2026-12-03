@@ -2005,64 +2005,6 @@ export interface EnvelopeTaskDetail {
 }
 
 /**
- * Kind is prompt, update, mcp_call, error, or check for a phase of the local check of an Implementer or a hang of the agent
- */
-export type TranscriptLineKind = typeof TranscriptLineKind[keyof typeof TranscriptLineKind];
-
-
-export const TranscriptLineKind = {
-  prompt: 'prompt',
-  update: 'update',
-  mcp_call: 'mcp_call',
-  error: 'error',
-  check: 'check',
-} as const;
-
-/**
- * TranscriptLine is a row of the Transcript of a session.
- */
-export interface TranscriptLine {
-  /** Body is the text below Text. It can be empty */
-  body: string;
-  /** Error is true for an error row and for a Mobius tool call that failed */
-  error: boolean;
-  /** Folded is true for the first prompt of the session, which starts with the Role prompt */
-  folded: boolean;
-  /** HarnessToolName is the name of a Mobius tool in the Harness, for example mcp__mobius__list_tasks. It is empty for each other row */
-  harnessToolName: string;
-  /** ID increases with each new row of all sessions */
-  id: number;
-  /** Kind is prompt, update, mcp_call, error, or check for a phase of the local check of an Implementer or a hang of the agent */
-  kind: TranscriptLineKind;
-  /** Raw is the JSON text of the row, for example the full ACP update */
-  raw: string;
-  /** Session is the id of the session */
-  session: number;
-  /** Text is the one line that the UI always shows */
-  text: string;
-  /** Time is the time of the row */
-  time: string;
-}
-
-/**
- * TranscriptPage is a page of the Transcript of a session.
- */
-export interface TranscriptPage {
-  /** Lines are the lines of the page, the oldest first */
-  lines: TranscriptLine[];
-  /** Older is true when the session has rows before the first line of the page */
-  older: boolean;
-}
-
-/**
- * Envelope is the body of each success response.
- */
-export interface EnvelopeTranscriptPage {
-  /** Data is the payload of the response */
-  data: TranscriptPage;
-}
-
-/**
  * Envelope is the body of each success response.
  */
 export interface EnvelopeUpgrade {
@@ -2460,6 +2402,46 @@ export interface StopChatBody {
 }
 
 /**
+ * Kind is prompt, update, mcp_call, error, or check for a phase of the local check of an Implementer or a hang of the agent
+ */
+export type TranscriptLineKind = typeof TranscriptLineKind[keyof typeof TranscriptLineKind];
+
+
+export const TranscriptLineKind = {
+  prompt: 'prompt',
+  update: 'update',
+  mcp_call: 'mcp_call',
+  error: 'error',
+  check: 'check',
+} as const;
+
+/**
+ * TranscriptLine is a row of the Transcript of a session.
+ */
+export interface TranscriptLine {
+  /** Body is the text below Text. It can be empty */
+  body: string;
+  /** Error is true for an error row and for a Mobius tool call that failed */
+  error: boolean;
+  /** Folded is true for the first prompt of the session, which starts with the Role prompt */
+  folded: boolean;
+  /** HarnessToolName is the name of a Mobius tool in the Harness, for example mcp__mobius__list_tasks. It is empty for each other row */
+  harnessToolName: string;
+  /** ID increases with each new row of all sessions */
+  id: number;
+  /** Kind is prompt, update, mcp_call, error, or check for a phase of the local check of an Implementer or a hang of the agent */
+  kind: TranscriptLineKind;
+  /** Raw is the JSON text of the row, for example the full ACP update */
+  raw: string;
+  /** Session is the id of the session */
+  session: number;
+  /** Text is the one line that the UI always shows */
+  text: string;
+  /** Time is the time of the row */
+  time: string;
+}
+
+/**
  * TranscriptEvents are the events of the live stream of a Transcript.
  */
 export type TranscriptEvents = {
@@ -2506,11 +2488,6 @@ export type InternalServerErrorResponse = ErrorResponse;
  * Unprocessable Entity - Request body could not be parsed
  */
 export type UnprocessableEntityResponse = ErrorResponse;
-
-export type GetTranscriptParams = {
-  /** Before is the id of a row. The page has at most 100 lines with an id below Before. With no Before, the page has the newest 100 lines */
-  before?: number;
-};
 
 export type GetChatParams = {
   /** Organization is the owner of the repository, or the organization of the Coordinator chat */
@@ -2982,73 +2959,6 @@ export const startCheck = async (id: number, ): Promise<startCheckResponse> => {
   {
 
     method: 'POST'
-
-
-  }
-);}
-
-
-
-export type getTranscriptResponse200 = {
-  data: EnvelopeTranscriptPage
-  status: 200
-}
-
-export type getTranscriptResponse400 = {
-  data: BadRequestResponse
-  status: 400
-}
-
-export type getTranscriptResponse401 = {
-  data: ErrorResponse
-  status: 401
-}
-
-export type getTranscriptResponse422 = {
-  data: UnprocessableEntityResponse
-  status: 422
-}
-
-export type getTranscriptResponse500 = {
-  data: InternalServerErrorResponse
-  status: 500
-}
-
-export type getTranscriptResponseSuccess = (getTranscriptResponse200) & {
-  headers: Headers;
-};
-export type getTranscriptResponseError = (getTranscriptResponse400 | getTranscriptResponse401 | getTranscriptResponse422 | getTranscriptResponse500) & {
-  headers: Headers;
-};
-
-export type getTranscriptResponse = (getTranscriptResponseSuccess | getTranscriptResponseError)
-
-export const getGetTranscriptUrl = (id: number,
-    params?: GetTranscriptParams,) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0 ? `/api/agents/${id}/transcript?${stringifiedParams}` : `/api/agents/${id}/transcript`
-}
-
-/**
- * GetTranscript returns a page of the Transcript of a session, the oldest row first.
- */
-export const getTranscript = async (id: number,
-    params?: GetTranscriptParams, ): Promise<getTranscriptResponse> => {
-
-  return customFetch<getTranscriptResponse>(getGetTranscriptUrl(id,params),
-  {
-
-    method: 'GET'
 
 
   }

@@ -7,7 +7,8 @@
     "./api": "./src/api/Api.ts",
     "./api/usage": "./src/api/Usage.ts",
     "./api/devices": "./src/api/Devices.ts",
-    "./api/voice": "./src/api/Voice.ts"
+    "./api/voice": "./src/api/Voice.ts",
+    "./api/agents": "./src/api/Agents.ts"
   },
   "scripts": {
     "dev": "bun --watch src/main.ts",

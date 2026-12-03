@@ -428,3 +428,27 @@ func (e *Engine) RecopyTrees(ctx context.Context, repositoryName string, workstr
 	}
 	return e.recopyTrees(ctx, repository, workstreams...)
 }
+
+// TranscriptLines gives the lines of the Transcript of the session, the oldest first. Only the first prompt is folded.
+func (e *Engine) TranscriptLines(ctx context.Context, session int64) ([]Line, error) {
+	rows, err := e.db.QueryContext(ctx, "SELECT id, session, time, kind, json FROM transcript WHERE session = ? ORDER BY id", session)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var lines []Line
+	folded := false
+	for rows.Next() {
+		var row store.Transcript
+		if err := rows.Scan(&row.ID, &row.Session, &row.Time, &row.Kind, &row.Json); err != nil {
+			return nil, err
+		}
+		l, err := line(row, row.Kind == "prompt" && !folded)
+		if err != nil {
+			return nil, err
+		}
+		folded = folded || row.Kind == "prompt"
+		lines = append(lines, l)
+	}
+	return lines, rows.Err()
+}

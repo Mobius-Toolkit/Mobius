@@ -117,19 +117,11 @@ func transcript(t *testing.T, server *testserver.Server, session int64) []engine
 	if ctx.Err() != nil {
 		ctx = context.Background()
 	}
-	var lines []engine.Line
-	var before int64
-	for {
-		page, err := server.Engine.Transcript(ctx, session, before)
-		if err != nil {
-			t.Fatal(err)
-		}
-		lines = append(page.Lines, lines...)
-		if !page.Older {
-			return lines
-		}
-		before = page.Lines[0].ID
+	lines, err := server.Engine.TranscriptLines(ctx, session)
+	if err != nil {
+		t.Fatal(err)
 	}
+	return lines
 }
 
 // rows gives the JSON of each Transcript row of kind of the session.
