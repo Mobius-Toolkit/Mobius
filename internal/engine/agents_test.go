@@ -527,7 +527,7 @@ updates = [
 }
 
 // The ACP SDK has no type for an update of a new kind, so the runner reads each update as raw JSON.
-func TestTheAPIGivesTheFullTranscriptWithAnUpdateOfAnUnknownKind(t *testing.T) {
+func TestTheTranscriptGivesTheFullLinesWithAnUpdateOfAnUnknownKind(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
 	server, _ := connect(t, fake, `
@@ -539,31 +539,10 @@ reply = ["Done."]
 	acp := session(t, server, sess).AcpSessionID.String
 	unknown := `{"sessionId":"` + acp + `","update":{"sessionUpdate":"a_future_kind","items":[1,2.5,"three"],"_meta":{"x":true}}}`
 
-	response, err := server.Client.Get(server.URL + "/api/agents/" + strconv.FormatInt(sess, 10) + "/transcript")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = response.Body.Close() }()
-	var body struct {
-		Data struct {
-			Lines []struct {
-				ID      int64  `json:"id"`
-				Session int64  `json:"session"`
-				Time    string `json:"time"`
-				Kind    string `json:"kind"`
-				Text    string `json:"text"`
-				Body    string `json:"body"`
-				Folded  bool   `json:"folded"`
-				Raw     string `json:"raw"`
-			} `json:"lines"`
-		} `json:"data"`
-	}
-	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
-		t.Fatal(err)
-	}
+	lines := transcript(t, server, sess)
 
 	var got []string
-	for _, line := range body.Data.Lines {
+	for _, line := range lines {
 		if line.Session != sess {
 			t.Errorf("line = %+v", line)
 		}
@@ -576,7 +555,7 @@ reply = ["Done."]
 		t.Errorf("lines = %q", got)
 	}
 	var raw string
-	for _, line := range body.Data.Lines {
+	for _, line := range lines {
 		if line.Text == "a_future_kind" {
 			raw = line.Raw
 		}
