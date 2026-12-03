@@ -96,10 +96,12 @@ func TestTheOwnerRejectsAnActionOfTheCoordinatorWithNoMessageAndTheChatShowsOneR
 func TestAnApprovalThatFailsAddsNoRecordToTheChat(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
-	fake.AddIssue(shop, 20, "Billing")
+	addBilling(fake)
 	server, _ := connect(t, fake, approvalSeen+callMessageLead("Send.", 20, "Create the task issues.")+seenScript)
 	run(t, server, coordinatorSpec(t), "Send.")
 	action := waitForActions(t, server, 1)[0]
+	fake.CloseIssue(shop, 20)
+	waitForOpenWorkstream(t, server, shop, 20, false)
 
 	failed := decided(t, server, action.ID, "approve", "Go.")
 

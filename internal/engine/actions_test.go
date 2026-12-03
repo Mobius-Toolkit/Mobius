@@ -279,13 +279,16 @@ func TestAnApprovalThatFailsLeavesTheActionPendingAndASecondApprovalSendsTheMess
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
 	fake.AddIssue(shop, 20, "Billing")
+	fake.AddLabel(shop, 20, "mobius:workstream", "owner")
 	server, _ := connect(t, fake, approvalSeen+callMessageLead("Send.", 20, "Create the task issues.")+seenScript)
 	run(t, server, coordinatorSpec(t), "Send.")
 	action := waitForActions(t, server, 1)[0]
+	fake.RemoveLabel(shop, 20, "mobius:workstream", "owner")
+	testkit.WaitFor(t, func() bool { return !slices.Contains(workstreamNumbers(t, server), 20) })
 
 	failed := decided(t, server, action.ID, "approve", "")
 
-	if failed.State != "pending" || failed.Error != "#20 is not an open Workstream." {
+	if failed.State != "pending" || failed.Error != "#20 is not an open Workstream of owner/shop." {
 		t.Errorf("action = %+v", failed)
 	}
 	if got := actionRows(t, server); len(got) != 1 || got[0].State != "pending" || got[0].Error != failed.Error {
@@ -295,7 +298,7 @@ func TestAnApprovalThatFailsLeavesTheActionPendingAndASecondApprovalSendsTheMess
 		t.Errorf("items = %+v", items)
 	}
 	testkit.WaitFor(t, func() bool { return len(approvalPrompts(t, server)) == 1 })
-	want := "# Approval message\n\nThe Owner approved `message_lead` 1 (Create the task issues.), and it failed: #20 is not an open Workstream. The action still waits for the approval of the Owner."
+	want := "# Approval message\n\nThe Owner approved `message_lead` 1 (Create the task issues.), and it failed: #20 is not an open Workstream of owner/shop. The action still waits for the approval of the Owner."
 	if got := approvalPrompts(t, server); !slices.Equal(got, []string{want}) {
 		t.Errorf("approval prompts = %q", got)
 	}

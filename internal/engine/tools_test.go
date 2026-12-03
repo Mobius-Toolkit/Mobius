@@ -817,16 +817,18 @@ func TestMessageLeadSendsTheMessageOfTheLeadToTheLeadOfAnotherOpenWorkstream(t *
 	session := run(t, server, leadSpec(t), "Message 1.", "Message 2.")
 	sent := approveNext(t, server, 1)
 	refused := run(t, server, leadSpec(t), "Message 3.")
-	closed := approveNext(t, server, 2)
 
 	if got := reply(t, server, session); !strings.HasPrefix(got, actionWaits) || !strings.HasSuffix(got, "error: A Lead cannot send a message to its own Workstream.") {
 		t.Errorf("reply = %q", got)
 	}
-	if got := reply(t, server, refused); !strings.HasPrefix(got, actionWaits) {
-		t.Errorf("reply = %q", got)
+	if got, want := reply(t, server, refused), "error: #21 is not an open Workstream of owner/shop."; got != want {
+		t.Errorf("reply = %q, want %q", got, want)
 	}
-	if sent.Result != "Sent the message to the Lead of #20 Billing." || closed.State != "pending" || closed.Error != "#21 is not an open Workstream." {
-		t.Errorf("actions = %+v, %+v", sent, closed)
+	if sent.Result != "Sent the message to the Lead of #20 Billing." {
+		t.Errorf("action = %+v", sent)
+	}
+	if got := actionRows(t, server); len(got) != 1 {
+		t.Errorf("rows = %+v", got)
 	}
 	toLead20 := func() []leadEvent {
 		return slices.DeleteFunc(leadEvents(t, server), func(event leadEvent) bool { return event.Workstream != 20 || event.Kind != "lead" })
@@ -918,21 +920,17 @@ func TestAMessageToALeadWithNoSessionStartsTheSessionWhileGitHubRefusesEachReque
 func TestAnApprovedMessageLeadRefusesAWorkstreamThatTheCopyDoesNotHave(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
-	fake.AddIssue(shop, 20, "Billing")
-	fake.AddLabel(shop, 20, "mobius:workstream", "owner")
+	addBilling(fake)
+	server, _ := connect(t, fake, approvalSeen+callMessageLead("1. ", 20, "Create the task issues.")+seenScript)
+	run(t, server, coordinatorSpec(t), "1. ")
+	action := waitForActions(t, server, 1)[0]
 	fake.CloseIssue(shop, 20)
-	fake.AddIssue(shop, 21, "Not a Workstream")
-	server, _ := connect(t, fake, approvalSeen+callMessageLead("1. ", 20, "Create the task issues.")+callMessageLead("2. ", 21, "Create the task issues.")+callMessageLead("3. ", 99, "Create the task issues.")+seenScript)
+	waitForOpenWorkstream(t, server, shop, 20, false)
 
-	var errors []string
-	for i, prompt := range []string{"1. ", "2. ", "3. "} {
-		run(t, server, coordinatorSpec(t), prompt)
-		action := waitForActions(t, server, i+1)[i]
-		errors = append(errors, decided(t, server, action.ID, "approve", "").Error)
-	}
-	want := []string{"#20 is not an open Workstream.", "#21 is not an open Workstream.", "#99 is not an open Workstream."}
-	if !slices.Equal(errors, want) {
-		t.Errorf("errors = %q", errors)
+	failed := decided(t, server, action.ID, "approve", "")
+
+	if want := "#20 is not an open Workstream of owner/shop."; failed.State != "pending" || failed.Error != want {
+		t.Errorf("action = %+v, want the error %q", failed, want)
 	}
 	if events := leadEvents(t, server); len(events) != 0 {
 		t.Errorf("events = %v", events)
