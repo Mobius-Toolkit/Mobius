@@ -2670,6 +2670,17 @@ func checkMessageLead(c caller, input messageLeadInput) error {
 	return nil
 }
 
+func (e *Engine) checkOpenWorkstream(ctx context.Context, repository github.Repository, number int64) error {
+	open, err := e.queries.HasCopiedWorkstream(ctx, store.HasCopiedWorkstreamParams{Repository: repository.FullName, Number: number})
+	if err != nil {
+		return err
+	}
+	if !open {
+		return refuse("#%d is not an open Workstream of %s.", number, repository.FullName)
+	}
+	return nil
+}
+
 func (e *Engine) messageLead(ctx context.Context, c caller, repository github.Repository, input messageLeadInput) (string, error) {
 	if err := checkMessageLead(c, input); err != nil {
 		return "", err
@@ -2681,12 +2692,8 @@ func (e *Engine) messageLead(ctx context.Context, c caller, repository github.Re
 	case TriagerRole:
 		kind, sender = "triager", "the Triager"
 	}
-	open, err := e.queries.HasCopiedWorkstream(ctx, store.HasCopiedWorkstreamParams{Repository: repository.FullName, Number: input.Workstream})
-	if err != nil {
+	if err := e.checkOpenWorkstream(ctx, repository, input.Workstream); err != nil {
 		return "", err
-	}
-	if !open {
-		return "", refuse("#%d is not an open Workstream.", input.Workstream)
 	}
 	name, err := e.workstreamName(ctx, repository.FullName, input.Workstream)
 	if err != nil {

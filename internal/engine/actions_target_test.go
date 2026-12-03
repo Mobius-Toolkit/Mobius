@@ -90,10 +90,11 @@ func TestTheApprovalMessageNamesTheActionWithTheIDOfTheToolResultAndTheFirstLine
 	}
 }
 
-func TestTheTitleOfMessageLeadNamesTheWorkstreamAndKeepsTheNumberOfAnUnknownOne(t *testing.T) {
+func TestTheTitleOfMessageLeadNamesTheWorkstream(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
-	server, _ := connect(t, fake, approvalSeen+callMessageLead("Send 1.", 12, "First text.")+callMessageLead("Send 2.", 9999, "Second text.")+seenScript)
+	addBilling(fake)
+	server, _ := connect(t, fake, approvalSeen+callMessageLead("Send 1.", 12, "First text.")+callMessageLead("Send 2.", 20, "Second text.")+seenScript)
 
 	run(t, server, coordinatorSpec(t), "Send 1.", "Send 2.")
 
@@ -102,7 +103,7 @@ func TestTheTitleOfMessageLeadNamesTheWorkstreamAndKeepsTheNumberOfAnUnknownOne(
 	for _, item := range itemsOf(t, server, "approval") {
 		titles = append(titles, item.Title)
 	}
-	if want := []string{"Message to the Lead of #12 Integrate loyalty plans", "Message to the Lead of #9999"}; !slices.Equal(titles, want) {
+	if want := []string{"Message to the Lead of #12 Integrate loyalty plans", "Message to the Lead of #20 Billing"}; !slices.Equal(titles, want) {
 		t.Errorf("titles = %q", titles)
 	}
 }

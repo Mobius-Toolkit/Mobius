@@ -137,6 +137,9 @@ func (e *Engine) messageLeadTool(c caller) mcp.Tool {
 			"text":       map[string]any{"type": "string", "minLength": 1, "description": "The message for the Lead."},
 		},
 		func(ctx context.Context, repository github.Repository, input messageLeadInput) (string, error) {
+			if err := e.checkOpenWorkstream(ctx, repository, input.Workstream); err != nil {
+				return "", err
+			}
 			name, err := e.workstreamName(ctx, repository.FullName, input.Workstream)
 			return "Message to the Lead of " + name, err
 		},

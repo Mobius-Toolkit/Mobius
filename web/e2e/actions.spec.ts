@@ -32,6 +32,8 @@ import {
   sendToLead,
   settle,
   stopUnknown,
+  openUnknownWorkstream,
+  closeUnknownWorkstream,
   storeQuestion,
   teaText,
   teaTitle,
@@ -293,8 +295,10 @@ test("a failed action keeps the panel with its error and its note, and a second 
     }
   });
 
+  await openUnknownWorkstream(page);
   await ask(page, stopUnknown);
   await expect(waiting(page, 1)).toBeVisible(agentTimeout);
+  await closeUnknownWorkstream(page);
   await answer(page, unknownTitle);
   await note(page).fill("Go ahead.");
   await approve(page).click();

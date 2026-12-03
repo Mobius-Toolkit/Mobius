@@ -41,7 +41,17 @@ export const createTitle = 'Create the Workstream "Gift cards"';
 export const teaTitle = 'Create the Workstream "Tea"';
 export const leadTitle = "Message to the Lead of #14 Early renewals";
 export const leadToLeadTitle = "Message to the Lead of #12 Integrate loyalty plans";
-export const unknownTitle = "Message to the Lead of #9999";
+export const unknownTitle = "Message to the Lead of #9999 Old plans";
+
+// The call of stopUnknown holds an action only for an open Workstream. The approval fails after the Workstream closes.
+export async function openUnknownWorkstream(page: Page) {
+  const query = new URLSearchParams({ title: "Old plans" });
+  expect((await page.request.put(`/e2e/workstreams/owner/shop/9999?${query}`)).ok()).toBe(true);
+}
+
+export async function closeUnknownWorkstream(page: Page) {
+  expect((await page.request.delete("/e2e/workstreams/owner/shop/9999")).ok()).toBe(true);
+}
 
 export async function ask(page: Page, text: string) {
   await page.getByRole("textbox", { name: "Message to the Coordinator" }).fill(text);
