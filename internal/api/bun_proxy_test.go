@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"io"
 	"net"
 	"net/http"
@@ -195,28 +194,23 @@ func TestUsageRoutesGoToTheBunProgramWithADeviceLogin(t *testing.T) {
 	}
 }
 
-func TestTheTranscriptEventsAndTheAgentListStayInGo(t *testing.T) {
-	reached := make(chan string, 3)
-	socket := serveBun(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		reached <- r.URL.Path
-	}))
-	mux, _, a := newMuxBun(t, socket)
-	token, _, err := a.Login(t.Context(), password, "Go test")
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestOnlyTheTranscriptReadOfTheAgentsGoesToTheBunProgram(t *testing.T) {
+	mux, _, _ := newMuxBun(t, socketPath(t))
 
-	for _, target := range []string{"/api/agents/1/transcript/events", "/api/agents"} {
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-		req := httptest.NewRequest(http.MethodGet, target, nil).WithContext(ctx)
-		req.Header.Set("Cookie", sessionCookie+"="+token)
-		mux.ServeHTTP(httptest.NewRecorder(), req)
-	}
-	select {
-	case path := <-reached:
-		t.Errorf("the Bun program got %s", path)
-	default:
+	for target, want := range map[string]string{
+		"/api/agents/1/transcript":        "GET /api/agents/{id}/transcript",
+		"/api/agents/1/transcript/events": "/api/",
+		"/api/agents":                     "/api/",
+		"/api/agents/1/start-check":       "/api/",
+	} {
+		method := http.MethodGet
+		if strings.HasSuffix(target, "/start-check") {
+			method = http.MethodPost
+		}
+		_, pattern := mux.Handler(httptest.NewRequest(method, target, nil))
+		if pattern != want {
+			t.Errorf("%s: pattern = %q, want %q", target, pattern, want)
+		}
 	}
 }
 
