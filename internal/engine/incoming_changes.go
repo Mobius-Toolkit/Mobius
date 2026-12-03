@@ -285,7 +285,7 @@ func (e *Engine) applyIncomingChange(ctx context.Context, repository github.Repo
 			if inTree {
 				return false, e.applyTreeIssueRowChange(ctx, repository, row, change)
 			}
-			if change.Field == stateField && change.Change == reopenedChange && e.trustedUser(change.Actor) {
+			if change.Field == stateField && change.Change == reopenedChange && e.mayChange(repository, change) {
 				return false, e.reopenWorkstreamFromChange(ctx, repository, change)
 			}
 			return false, nil
@@ -294,7 +294,15 @@ func (e *Engine) applyIncomingChange(ctx context.Context, repository github.Repo
 	return false, e.applyWorkstreamChange(ctx, repository, change)
 }
 
-// applyWorkstreamChange calls the handler of the field of the incoming change, when its actor is a trusted user. For
+// mayChange tells if the actor of the incoming change may change the row. A trusted user may change each field. The
+// Mobius App may change only the state: a close or a reopen by the App that reaches this point matches no own write,
+// so an agent of Mobius made it.
+func (e *Engine) mayChange(repository github.Repository, change store.IncomingChange) bool {
+	return e.trustedUser(change.Actor) ||
+		(change.Field == stateField && e.isTreeAppActor(repository, change.Actor, change.Repository, nil))
+}
+
+// applyWorkstreamChange calls the handler of the field of the incoming change, when its actor may change the row. For
 // another actor, it adds an outgoing change of the field, so the send writes the value of workstreams back. An add of
 // the label of a Workstream that has a row, and a removal of the label of an issue with no row, change nothing. A
 // field of an issue with no row has no value to write back.
@@ -303,7 +311,7 @@ func (e *Engine) applyWorkstreamChange(ctx context.Context, repository github.Re
 	if err != nil {
 		return err
 	}
-	trusted := e.trustedUser(change.Actor)
+	trusted := e.mayChange(repository, change)
 	switch {
 	case change.Field == workstreamField && change.Change == labeledChange && !stored:
 		if !trusted {
@@ -467,10 +475,10 @@ func (e *Engine) treeIssueOf(ctx context.Context, repository string, number int6
 	return row, row.Workstream.Valid && row.WorkstreamRepository.Valid && row.WorkstreamNumber.Valid, nil
 }
 
-// applyTreeIssueRowChange applies the change of a field of a tree issue from a trusted user to issues, or adds an
-// outgoing change that writes the field of the row back for another actor.
+// applyTreeIssueRowChange applies the change of a field of a tree issue from an actor that may change it to issues, or
+// adds an outgoing change that writes the field of the row back for another actor.
 func (e *Engine) applyTreeIssueRowChange(ctx context.Context, repository github.Repository, row store.GetTreeIssueRow, change store.IncomingChange) error {
-	if !e.trustedUser(change.Actor) {
+	if !e.mayChange(repository, change) {
 		return e.writeBackTreeIssue(ctx, repository, row.ID, change.Repository, change.Number, change.Field)
 	}
 	var changed int64
