@@ -79,7 +79,7 @@ func TestMessageLeadRefusesANumberThatIsNotAnOpenWorkstreamOfTheResolvedReposito
 		number int64
 		setup  func(t *testing.T, server *testserver.Server, fake *testkit.FakeGitHub)
 	}{
-		{"a Workstream of another organization", 726, func(t *testing.T, server *testserver.Server, fake *testkit.FakeGitHub) {
+		{"a Workstream of another organization", 726, func(t *testing.T, server *testserver.Server, _ *testkit.FakeGitHub) {
 			waitForOpenWorkstream(t, server, foreignRepository, 726, true)
 		}},
 		{"a closed Workstream", 20, func(t *testing.T, server *testserver.Server, fake *testkit.FakeGitHub) {
