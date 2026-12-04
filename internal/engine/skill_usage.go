@@ -52,7 +52,8 @@ func (e *Engine) readSkillUsage(ctx context.Context, c caller, _ github.Reposito
 // skillUsage is the usage of the skills of one skill repository in a period.
 type skillUsage struct {
 	from, to        time.Time
-	folders, texts  []string
+	folders         []string
+	skills          []skillInfo
 	copied, harness map[skillUsageKey]*skillUsageSum
 }
 
@@ -115,7 +116,11 @@ func (e *Engine) readSkillUsageSums(ctx context.Context, repository github.Repos
 			sum.lastUse = row.At
 		}
 	}
-	return skillUsage{from: from, to: to, folders: folders, texts: texts, copied: copied, harness: harness}, nil
+	skills := make([]skillInfo, 0, len(texts))
+	for _, text := range texts {
+		skills = append(skills, parseSkill(text))
+	}
+	return skillUsage{from: from, to: to, folders: folders, skills: skills, copied: copied, harness: harness}, nil
 }
 
 func (u skillUsage) text() string {
@@ -131,12 +136,8 @@ func (u skillUsage) text() string {
 		fmt.Fprintf(&text, "Mobius records no skill use for: %s.\n", strings.Join(unrecorded, ", "))
 	}
 	for i, folder := range u.folders {
-		description, roles := skillFrontmatter(u.texts[i])
-		rolesText := "all roles"
-		if roles != nil {
-			rolesText = *roles
-		}
-		fmt.Fprintf(&text, "\n## %s\n\nFolder: %s/\nDescription: %s\nRoles: %s\n\n", path.Base(folder), folder, strings.Join(strings.Fields(description), " "), rolesText)
+		skill := u.skills[i]
+		fmt.Fprintf(&text, "\n## %s\n\nFolder: %s/\nDescription: %s\nRoles: %s\n\n", path.Base(folder), folder, strings.Join(strings.Fields(skill.description), " "), skill.rolesText())
 		keys := usageKeys(u.copied, func(key skillUsageKey) bool { return key.skill == folder })
 		if len(keys) == 0 {
 			text.WriteString("No copy and no use\n")
