@@ -667,7 +667,9 @@ shell = "branch=$(git branch --show-current); echo $branch > ${branch##*/}.txt &
 	oldHead41 := head(t, fake, "mobius/41")
 	commitQueueFiles(fake, 41, 43)
 
+	// The poll sets the queue time of a task, so task 41 enters the queue before the Lead approves task 43.
 	sendChat(t, server, leadChat, "Approve #41")
+	testkit.WaitFor(t, func() bool { return liveTask(t, server, 41).MergeQueuedAt.Valid })
 	sendChat(t, server, leadChat, "Approve #43")
 
 	// Wait for task 41 to get updated branch.
