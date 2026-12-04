@@ -363,6 +363,21 @@ func TestMetadataRolesThatIsNotAStringOrAListOfStringsGivesEachRoleAndAProblem(t
 	}
 }
 
+func TestMetadataRolesWithNoRoleNameGivesEachRoleAndAProblem(t *testing.T) {
+	t.Parallel()
+	for _, roles := range []string{"[]", "\"\"", "\",\"", "[\"\"]", "[ ]"} {
+		description, allRoles, got, problems := engine.ParseSkill(skillWithRoles(roles))
+
+		want := []string{"metadata.roles has no role name"}
+		if !allRoles || len(got) != 0 || !slices.Equal(problems, want) {
+			t.Errorf("roles %q: allRoles = %v, roles = %q, problems = %q", roles, allRoles, got, problems)
+		}
+		if description != "Probe." {
+			t.Errorf("roles %q: description = %q", roles, description)
+		}
+	}
+}
+
 func TestARoleNameThatIsNotARoleGivesAProblem(t *testing.T) {
 	t.Parallel()
 

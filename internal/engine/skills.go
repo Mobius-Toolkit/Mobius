@@ -401,13 +401,20 @@ func parseSkill(text string) skillInfo {
 		info.problems = append(info.problems, "metadata.roles is not a string or a list of strings")
 		return info
 	}
-	info.allRoles = false
 	for _, name := range names {
-		name = strings.TrimSpace(name)
+		if name = strings.TrimSpace(name); name != "" {
+			info.roles = append(info.roles, name)
+		}
+	}
+	if len(info.roles) == 0 {
+		info.problems = append(info.problems, "metadata.roles has no role name")
+		return info
+	}
+	info.allRoles = false
+	for _, name := range info.roles {
 		if !slices.ContainsFunc(groups, func(g group) bool { return g.name == name }) {
 			info.problems = append(info.problems, fmt.Sprintf("the role %q in metadata.roles is not a role name", name))
 		}
-		info.roles = append(info.roles, name)
 	}
 	return info
 }
