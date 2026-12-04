@@ -133,6 +133,18 @@ func (u skillUsage) reviewText() string {
 	if count == 0 {
 		text.WriteString("None\n")
 	}
+
+	text.WriteString("\n## Skills with a problem in the frontmatter\n\nMobius cannot read the frontmatter or metadata.roles of the skill, or metadata.roles has a name that is not a role. A skill with no valid metadata.roles goes to each role.\n\n")
+	count = 0
+	for i, folder := range u.folders {
+		for _, problem := range u.skills[i].problems {
+			fmt.Fprintf(&text, "- %s/: %s\n", folder, problem)
+			count++
+		}
+	}
+	if count == 0 {
+		text.WriteString("None\n")
+	}
 	return text.String()
 }
 

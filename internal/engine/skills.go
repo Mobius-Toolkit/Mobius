@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log"
 	"os"
@@ -96,7 +97,7 @@ func (a *Agent) exportSkills(ctx context.Context, folder string, worktree bool) 
 			if err != nil {
 				return excluded, err
 			}
-			if !skillGoesToRole(text, a.roleName()) {
+			if !parseSkill(text).goesTo(a.roleName()) {
 				continue
 			}
 			_, err = os.Stat(filepath.Join(a.spec.Dir, folder, name))
@@ -362,41 +363,87 @@ func (a *Agent) roleName() string {
 	return groups[index].name
 }
 
-// skillFrontmatter gives the description and the metadata.roles value of the frontmatter of the text of a SKILL.md. The
-// roles are nil when the frontmatter has no metadata.roles key or is not valid.
-func skillFrontmatter(text string) (description string, roles *string) {
+// skillInfo is what Mobius reads from the frontmatter of the text of a SKILL.md. A skill with no valid metadata.roles
+// goes to each Role, and problems tell why.
+type skillInfo struct {
+	description string
+	allRoles    bool
+	roles       []string
+	problems    []string
+}
+
+// parseSkill reads the description and metadata.roles of the frontmatter of the text of a SKILL.md. metadata.roles is a
+// comma-separated string or a list of strings. A value that is not valid does not remove the description.
+func parseSkill(text string) skillInfo {
+	info := skillInfo{allRoles: true}
 	rest, found := strings.CutPrefix(text, "---\n")
-	if !found {
-		return "", nil
-	}
-	frontmatter, _, found := strings.Cut(rest, "\n---")
-	if !found {
-		return "", nil
+	frontmatter, _, closed := strings.Cut(rest, "\n---")
+	if !found || !closed {
+		info.problems = append(info.problems, "the file has no frontmatter")
+		return info
 	}
 	var parsed struct {
 		Description any `yaml:"description"`
 		Metadata    struct {
-			Roles *string `yaml:"roles"`
+			Roles yaml.Node `yaml:"roles"`
 		} `yaml:"metadata"`
 	}
 	if err := yaml.Unmarshal([]byte(frontmatter), &parsed); err != nil {
-		return "", nil
+		info.problems = append(info.problems, "the frontmatter cannot be read: "+strings.Join(strings.Fields(err.Error()), " "))
+		return info
 	}
-	description, _ = parsed.Description.(string)
-	return description, parsed.Metadata.Roles
+	info.description, _ = parsed.Description.(string)
+	if parsed.Metadata.Roles.IsZero() {
+		return info
+	}
+	names, ok := roleNames(&parsed.Metadata.Roles)
+	if !ok {
+		info.problems = append(info.problems, "metadata.roles is not a string or a list of strings")
+		return info
+	}
+	info.allRoles = false
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if !slices.ContainsFunc(groups, func(g group) bool { return g.name == name }) {
+			info.problems = append(info.problems, fmt.Sprintf("the role %q in metadata.roles is not a role name", name))
+		}
+		info.roles = append(info.roles, name)
+	}
+	return info
 }
 
-// skillGoesToRole tells whether a skill with the text of its SKILL.md goes to the Role with the config name role. A
-// skill goes to each Role when it has no metadata.roles key in the frontmatter, or when the frontmatter is not valid.
-func skillGoesToRole(text, role string) bool {
-	_, roles := skillFrontmatter(text)
-	if roles == nil {
-		return true
+// roleNames gives the names in the node of metadata.roles, and false when the node is not a string or a list of strings.
+func roleNames(node *yaml.Node) ([]string, bool) {
+	var value any
+	if err := node.Decode(&value); err != nil {
+		return nil, false
 	}
-	for name := range strings.SplitSeq(*roles, ",") {
-		if strings.TrimSpace(name) == role {
-			return true
+	switch value := value.(type) {
+	case string:
+		return strings.Split(value, ","), true
+	case []any:
+		names := make([]string, 0, len(value))
+		for _, item := range value {
+			name, ok := item.(string)
+			if !ok {
+				return nil, false
+			}
+			names = append(names, name)
 		}
+		return names, true
 	}
-	return false
+	return nil, false
+}
+
+// goesTo tells whether the skill goes to the Role with the config name role.
+func (s skillInfo) goesTo(role string) bool {
+	return s.allRoles || slices.Contains(s.roles, role)
+}
+
+// rolesText gives the roles of the skill for a person.
+func (s skillInfo) rolesText() string {
+	if s.allRoles {
+		return "all roles"
+	}
+	return strings.Join(s.roles, ", ")
 }

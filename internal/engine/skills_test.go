@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -334,6 +335,83 @@ func TestAWorktreeKeepsARepositorySkillThatItAlreadyHasAndLeavesNoChangeForACopi
 
 func skillWithRoles(roles string) string {
 	return "---\nname: probe\ndescription: Probe.\nmetadata:\n  roles: " + roles + "\n---\nUse it.\n"
+}
+
+func TestMetadataRolesAsAStringAndAsAListGiveTheSameRoles(t *testing.T) {
+	t.Parallel()
+	for _, roles := range []string{"operator, lead", " operator ,lead ", "\"operator,lead\"", "\n    - operator\n    - lead", "[ operator ,  lead ]"} {
+		_, allRoles, got, problems := engine.ParseSkill(skillWithRoles(roles))
+
+		if allRoles || !slices.Equal(got, []string{"operator", "lead"}) || len(problems) != 0 {
+			t.Errorf("roles %q: allRoles = %v, roles = %q, problems = %q", roles, allRoles, got, problems)
+		}
+	}
+}
+
+func TestMetadataRolesThatIsNotAStringOrAListOfStringsGivesEachRoleAndAProblem(t *testing.T) {
+	t.Parallel()
+	for _, roles := range []string{"5", "[lead, 5]", "{lead: yes}", "[[lead]]", "null"} {
+		description, allRoles, got, problems := engine.ParseSkill(skillWithRoles(roles))
+
+		want := []string{"metadata.roles is not a string or a list of strings"}
+		if !allRoles || len(got) != 0 || !slices.Equal(problems, want) {
+			t.Errorf("roles %q: allRoles = %v, roles = %q, problems = %q", roles, allRoles, got, problems)
+		}
+		if description != "Probe." {
+			t.Errorf("roles %q: description = %q", roles, description)
+		}
+	}
+}
+
+func TestARoleNameThatIsNotARoleGivesAProblem(t *testing.T) {
+	t.Parallel()
+
+	_, allRoles, roles, problems := engine.ParseSkill(skillWithRoles("lead, wizard"))
+
+	want := []string{`the role "wizard" in metadata.roles is not a role name`}
+	if allRoles || !slices.Equal(roles, []string{"lead", "wizard"}) || !slices.Equal(problems, want) {
+		t.Errorf("allRoles = %v, roles = %q, problems = %q", allRoles, roles, problems)
+	}
+}
+
+func TestAFrontmatterThatCannotBeReadGivesEachRoleAndAProblem(t *testing.T) {
+	t.Parallel()
+	for _, text := range []string{"Plain text.", "---\nname: probe\n", "---\nmetadata: [unclosed\n---\nBroken.\n"} {
+		_, allRoles, roles, problems := engine.ParseSkill(text)
+
+		if !allRoles || len(roles) != 0 || len(problems) != 1 {
+			t.Errorf("text %q: allRoles = %v, roles = %q, problems = %q", text, allRoles, roles, problems)
+		}
+	}
+}
+
+func listFake(t *testing.T) *testkit.FakeGitHub {
+	t.Helper()
+	fake := testkit.NewFakeGitHub(t)
+	fake.AddRepository(skills)
+	fake.CommitFile(skills, "as-string/SKILL.md", skillWithRoles("coordinator, lead"), "Add as-string")
+	fake.CommitFile(skills, "as-block/SKILL.md", skillWithRoles("\n    - coordinator\n    - lead"), "Add as-block")
+	fake.CommitFile(skills, "as-flow/SKILL.md", skillWithRoles("[coordinator, lead]"), "Add as-flow")
+	return fake
+}
+
+func TestASkillWithARoleListGoesOnlyToTheNamedRoles(t *testing.T) {
+	t.Parallel()
+	server, _ := connect(t, listFake(t), "[[prompts]]\nshell = \"ls .claude/skills; echo done\"\n")
+	coordinator := engine.Spec{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
+	reviewer := engine.Spec{Role: engine.ReviewerRole, Organization: "owner", Dir: t.TempDir()}
+
+	forCoordinator := reply(t, server, run(t, server, coordinator, "Read the work"))
+	forReviewer := reply(t, server, run(t, server, reviewer, "Read the work"))
+
+	for _, name := range []string{"as-string", "as-block", "as-flow"} {
+		if !strings.Contains(forCoordinator, name) {
+			t.Errorf("coordinator reply = %q, want %q in it", forCoordinator, name)
+		}
+		if strings.Contains(forReviewer, name) {
+			t.Errorf("reviewer reply = %q, want no %q", forReviewer, name)
+		}
+	}
 }
 
 func implementerSkillsReply(t *testing.T, fake *testkit.FakeGitHub) string {

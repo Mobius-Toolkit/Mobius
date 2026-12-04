@@ -111,6 +111,41 @@ func TestTheSkillsWorkstreamGetsOneSkillReviewEachWeek(t *testing.T) {
 	}
 }
 
+func TestTheSkillReviewTellsEachSkillWithAProblemInTheFrontmatter(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	addReviewSkills(fake)
+	fake.CommitFile(skills, "listed/SKILL.md", skillWithRoles("[lead, operator]"), "Add listed")
+	fake.CommitFile(skills, "unknown/SKILL.md", skillWithRoles("lead, wizard"), "Add unknown")
+	fake.CommitFile(skills, "number/SKILL.md", skillWithRoles("5"), "Add number")
+	fake.CommitFile(skills, "broken/SKILL.md", "---\nmetadata: [unclosed\n---\nBroken.\n", "Add broken")
+	server, _ := connect(t, fake, "")
+
+	review := waitForReviews(t, server, 1)[0]
+
+	section := reviewSection(t, review, "Skills with a problem in the frontmatter")
+	for _, want := range []string{
+		"- unknown/: the role \"wizard\" in metadata.roles is not a role name\n",
+		"- number/: metadata.roles is not a string or a list of strings\n",
+		"- broken/: the frontmatter cannot be read: ",
+	} {
+		if !strings.Contains(section, want) {
+			t.Errorf("section = %q, want %q in it", section, want)
+		}
+	}
+	for _, folder := range []string{"listed/", "crowded/", "balanced/", "idle/"} {
+		if strings.Contains(section, "- "+folder) {
+			t.Errorf("section = %q, want no %q in it", section, folder)
+		}
+	}
+	if want := "Folder: number/\nDescription: Probe.\nRoles: all roles\n"; !strings.Contains(review, want) {
+		t.Errorf("review = %q, want %q in it", review, want)
+	}
+	if want := "Folder: listed/\nDescription: Probe.\nRoles: lead, operator\n"; !strings.Contains(review, want) {
+		t.Errorf("review = %q, want %q in it", review, want)
+	}
+}
+
 func TestAnOrganizationWithNoSkillsWorkstreamGetsNoSkillReview(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)

@@ -12,8 +12,9 @@ Before the issue, judge the folder of the proposal. A skill that uses the paths,
 
 Then tell the Owner the result with `tell_owner`, and write no other reply text. In the result, name the existing skills that you compared with the proposal, the chosen folder and the reason.
 
-Once a week, the event skill review gives the full list of the skills with their usage in the last 30 days, and three lists. Read the skills of the lists before you propose a change:
-- For "Many copies, few uses", propose a `metadata.roles` list with the roles that use the skill.
+Once a week, the event skill review gives the full list of the skills with their usage in the last 30 days, and four lists. Read the skills of the lists before you propose a change:
+- For "Many copies, few uses", propose a `metadata.roles` value: one line with the role names, separated by commas, for example `roles: operator, lead`.
+- For "Skills with a problem in the frontmatter", propose a fix of the frontmatter in a task issue.
 - For "No use in 30 days", read the skill. Propose a better description or a hint in a prompt. When the skill has no purpose now, propose its removal.
 - For "Used with no copy", make no proposal. Give it as a note.
 

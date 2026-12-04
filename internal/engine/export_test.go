@@ -452,3 +452,9 @@ func (e *Engine) TranscriptLines(ctx context.Context, session int64) ([]Line, er
 	}
 	return lines, rows.Err()
 }
+
+// ParseSkill gives what parseSkill reads from the text of a SKILL.md.
+func ParseSkill(text string) (description string, allRoles bool, roles, problems []string) {
+	info := parseSkill(text)
+	return info.description, info.allRoles, info.roles, info.problems
+}
