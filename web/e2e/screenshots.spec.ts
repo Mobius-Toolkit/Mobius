@@ -4976,10 +4976,13 @@ test("screenshots", async ({ page }) => {
     },
     () => page.keyboard.press("Escape"),
   );
+  const noted = page.getByText("The answer is noted.", { exact: true });
+  const notedBefore = await noted.count();
   await row(storeQuestion).getByRole("button", { name: "Answer" }).click();
   await panel.getByRole("textbox", { name: "Your answer" }).fill("Keep the old data.");
   await panel.getByRole("button", { name: "Send" }).click();
   await expect(panel).toBeHidden();
+  await expect(noted).toHaveCount(notedBefore + 1);
 
   // The cards of the questions. The end of the chat is the only stable scroll, and the Coordinator ends each turn with
   // its message.
