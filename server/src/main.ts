@@ -5,11 +5,12 @@ import { Devices } from "./Devices.ts";
 import { GitHub } from "./GitHub.ts";
 import { Housekeeper } from "./Housekeeper.ts";
 import { HttpServerLayer } from "./Http.ts";
+import { Transcript } from "./Transcript.ts";
 import { Usage } from "./Usage.ts";
 import { Voice } from "./Voice.ts";
 
 const Application = Layer.mergeAll(
-  HttpServerLayer.pipe(Layer.provide([Usage.layer, Devices.layer, Voice.layer])),
+  HttpServerLayer.pipe(Layer.provide([Usage.layer, Devices.layer, Voice.layer, Transcript.layer])),
   Housekeeper.schedule.pipe(Layer.provide(Housekeeper.layer), Layer.provide(GitHub.layer)),
 ).pipe(Layer.provide(Database.layer), Layer.provide([BunServices.layer, BunHttpClient.layer]));
 

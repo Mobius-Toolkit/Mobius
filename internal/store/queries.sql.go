@@ -3927,17 +3927,6 @@ func (q *Queries) GetFinishedProject(ctx context.Context, arg GetFinishedProject
 	return i, err
 }
 
-const getFirstTranscriptPrompt = `-- name: GetFirstTranscriptPrompt :one
-SELECT CAST(COALESCE(MIN(id), 0) AS INTEGER) FROM transcript WHERE session = ? AND kind = 'prompt'
-`
-
-func (q *Queries) GetFirstTranscriptPrompt(ctx context.Context, session int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, getFirstTranscriptPrompt, session)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const getGitHubApp = `-- name: GetGitHubApp :one
 SELECT app_id, slug, private_key, client_id, client_secret, user_token, refresh_token, user_token_expires_at FROM github_apps WHERE app_id = ?
 `
@@ -11185,45 +11174,6 @@ func (q *Queries) ListToolCallsSince(ctx context.Context, arg ListToolCallsSince
 			&i.Role,
 			&i.Issue,
 			&i.Time,
-			&i.Json,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTranscriptPage = `-- name: ListTranscriptPage :many
-SELECT id, session, time, kind, json FROM transcript WHERE session = ? AND id < ? ORDER BY id DESC LIMIT ?
-`
-
-type ListTranscriptPageParams struct {
-	Session int64
-	ID      int64
-	Limit   int64
-}
-
-func (q *Queries) ListTranscriptPage(ctx context.Context, arg ListTranscriptPageParams) ([]Transcript, error) {
-	rows, err := q.db.QueryContext(ctx, listTranscriptPage, arg.Session, arg.ID, arg.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Transcript
-	for rows.Next() {
-		var i Transcript
-		if err := rows.Scan(
-			&i.ID,
-			&i.Session,
-			&i.Time,
-			&i.Kind,
 			&i.Json,
 		); err != nil {
 			return nil, err

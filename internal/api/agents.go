@@ -186,45 +186,6 @@ func (h *handlers) ListActiveAgents(ctx context.Context, _ ListActiveAgentsReque
 	return &ListActiveAgentsResponse{Body: Envelope[ActiveAgents]{Data: active}}, nil
 }
 
-// GetTranscriptRequest is the request of GetTranscript.
-type GetTranscriptRequest struct {
-	Path struct {
-		// ID is the id of the session
-		ID int64 `gork:"id"`
-	}
-	Query struct {
-		// Before is the id of a row. The page has at most 100 lines with an id below Before. With no Before,
-		// the page has the newest 100 lines
-		Before int64 `gork:"before"`
-	}
-}
-
-// TranscriptPage is a page of the Transcript of a session.
-type TranscriptPage struct {
-	// Lines are the lines of the page, the oldest first
-	Lines []TranscriptLine `gork:"lines"`
-	// Older is true when the session has rows before the first line of the page
-	Older bool `gork:"older"`
-}
-
-// GetTranscriptResponse is the response of GetTranscript.
-type GetTranscriptResponse struct {
-	Body Envelope[TranscriptPage]
-}
-
-// GetTranscript returns a page of the Transcript of a session, the oldest row first.
-func (h *handlers) GetTranscript(ctx context.Context, req GetTranscriptRequest) (*GetTranscriptResponse, error) {
-	page, err := h.engine.Transcript(ctx, req.Path.ID, req.Query.Before)
-	if err != nil {
-		return nil, err
-	}
-	lines := make([]TranscriptLine, 0, len(page.Lines))
-	for _, line := range page.Lines {
-		lines = append(lines, transcriptLineOf(line))
-	}
-	return &GetTranscriptResponse{Body: Envelope[TranscriptPage]{Data: TranscriptPage{Lines: lines, Older: page.Older}}}, nil
-}
-
 // TranscriptEvents are the events of the live stream of a Transcript.
 type TranscriptEvents struct {
 	// Transcript is a new row of the Transcript, or a row that got more text

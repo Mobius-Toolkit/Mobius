@@ -72,6 +72,7 @@ var bunRoutes = []struct{ method, target string }{
 	{http.MethodPost, "/api/voice/recordings/abc/chunks?sequence=0"},
 	{http.MethodPost, "/api/voice/recordings/abc/finish"},
 	{http.MethodGet, "/api/voice/conversions/abc"},
+	{http.MethodGet, "/api/agents/1/transcript?before=5"},
 }
 
 func TestDeviceAndVoiceRoutesNeedADeviceLoginAndDoNotReachTheBunProgramWithout(t *testing.T) {
@@ -189,6 +190,26 @@ func TestUsageRoutesGoToTheBunProgramWithADeviceLogin(t *testing.T) {
 		}
 		if got := <-reached; got != (seen{want.Path, want.RawQuery}) {
 			t.Errorf("%s: the Bun program got %+v, want path %q and query %q", target, got, want.Path, want.RawQuery)
+		}
+	}
+}
+
+func TestOnlyTheTranscriptReadOfTheAgentsGoesToTheBunProgram(t *testing.T) {
+	mux, _, _ := newMuxBun(t, socketPath(t))
+
+	for target, want := range map[string]string{
+		"/api/agents/1/transcript":        "GET /api/agents/{id}/transcript",
+		"/api/agents/1/transcript/events": "/api/",
+		"/api/agents":                     "/api/",
+		"/api/agents/1/start-check":       "/api/",
+	} {
+		method := http.MethodGet
+		if strings.HasSuffix(target, "/start-check") {
+			method = http.MethodPost
+		}
+		_, pattern := mux.Handler(httptest.NewRequest(method, target, nil))
+		if pattern != want {
+			t.Errorf("%s: pattern = %q, want %q", target, pattern, want)
 		}
 	}
 }

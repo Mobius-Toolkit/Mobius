@@ -1,10 +1,39 @@
-import { Effect, Option, Schema } from "effect";
+import { Effect, Match, Option, Schema } from "effect";
 import { Command } from "foldkit";
-import { getTranscript, startCheck } from "@/api/api.gen";
-import { answer, request } from "@/lib/effects";
+import { FetchHttpClient } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
+import { Api } from "server/api";
+import { startCheck } from "@/api/api.gen";
+import { failureOf, unavailable, unreadable } from "@/lib/apiFailure";
+import { answer } from "@/lib/effects";
 import { Message } from "./message";
 
-const fetchPage = (id: number, before?: number) => request(() => getTranscript(id, { before }));
+const fetchPage = (id: number, before?: number) =>
+  HttpApiClient.make(Api).pipe(
+    Effect.flatMap((client) => client.agents.transcript({ params: { id }, query: { before } })),
+    Effect.map((res) => res.data),
+    Effect.provide(FetchHttpClient.layer),
+  );
+
+type PageError = Effect.Error<ReturnType<typeof fetchPage>>;
+
+const failureMessage = (error: PageError) =>
+  Match.value(error).pipe(
+    Match.tagsExhaustive({
+      BadRequest: ({ error: text }) => Effect.succeed(Message.LoadFailed({ error: text })),
+      DatabaseError: () =>
+        Effect.succeed(Message.LoadFailed({ error: "The server cannot read the log." })),
+      SchemaError: () => Effect.succeed(Message.LoadFailed({ error: unreadable })),
+      HttpClientError: (httpError) =>
+        failureOf(httpError).pipe(
+          Effect.map(({ status, error: text }) =>
+            status === 401
+              ? Message.LoginRequired()
+              : Message.LoadFailed({ error: text || unavailable(status) }),
+          ),
+        ),
+    }),
+  );
 
 // The first load gets the newest page. A load after a reconnect gets pages until one has the last line that the log got
 // before.
@@ -14,35 +43,18 @@ export const FetchLog = Command.define("FetchLog", {
   execute: ({ id, known }) =>
     Effect.gen(function* () {
       const newest = yield* fetchPage(id);
-      if (newest.status === 401) {
-        return Message.LoginRequired();
-      }
-      if (newest.status !== 200) {
-        return Message.LoadFailed({ error: newest.data.error });
-      }
-      const pages = [newest.data.data];
+      const pages = [newest];
       if (Option.isSome(known)) {
         while (pages[0].older && pages[0].lines[0].id > known.value) {
-          const page = yield* fetchPage(id, pages[0].lines[0].id);
-          if (page.status === 401) {
-            return Message.LoginRequired();
-          }
-          if (page.status !== 200) {
-            return Message.LoadFailed({ error: page.data.error });
-          }
-          pages.unshift(page.data.data);
+          pages.unshift(yield* fetchPage(id, pages[0].lines[0].id));
         }
       }
       return Message.Loaded({
         lines: pages.flatMap((page) => page.lines),
-        older: newest.data.data.older,
+        older: newest.older,
         initial: Option.isNone(known),
       });
-    }).pipe(
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(Message.LoadFailed({ error: error.message })),
-      ),
-    ),
+    }).pipe(Effect.catch(failureMessage)),
 });
 
 export const FetchOlder = Command.define("FetchOlder", {
@@ -50,18 +62,8 @@ export const FetchOlder = Command.define("FetchOlder", {
   messages: [Message.OlderLoaded, Message.LoginRequired, Message.LoadFailed],
   execute: ({ id, before }) =>
     fetchPage(id, before).pipe(
-      Effect.map((res) => {
-        if (res.status === 401) {
-          return Message.LoginRequired();
-        }
-        if (res.status !== 200) {
-          return Message.LoadFailed({ error: res.data.error });
-        }
-        return Message.OlderLoaded({ lines: res.data.data.lines, older: res.data.data.older });
-      }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(Message.LoadFailed({ error: error.message })),
-      ),
+      Effect.map((page) => Message.OlderLoaded({ lines: page.lines, older: page.older })),
+      Effect.catch(failureMessage),
     ),
 });
 

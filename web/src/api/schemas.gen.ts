@@ -225,36 +225,6 @@ export const StartCheckResponse = S.Struct({
 
 
 /**
- * GetTranscript returns a page of the Transcript of a session, the oldest row first.
- */
-export const GetTranscriptParams = S.Struct({
-  "id": S.Number.annotate({ description: 'ID is the id of the session' })
-})
-
-export const GetTranscriptQueryParams = S.Struct({
-  "before": S.optional(S.Number).annotate({ description: 'Before is the id of a row. The page has at most 100 lines with an id below Before. With no Before, the page has the newest 100 lines' })
-})
-
-export const GetTranscriptResponse = S.Struct({
-  "data": S.Struct({
-  "lines": S.Array(S.Struct({
-  "body": S.String.annotate({ description: 'Body is the text below Text. It can be empty' }),
-  "error": S.Boolean.annotate({ description: 'Error is true for an error row and for a Mobius tool call that failed' }),
-  "folded": S.Boolean.annotate({ description: 'Folded is true for the first prompt of the session, which starts with the Role prompt' }),
-  "harnessToolName": S.String.annotate({ description: 'HarnessToolName is the name of a Mobius tool in the Harness, for example mcp__mobius__list_tasks. It is empty for each other row' }),
-  "id": S.Number.annotate({ description: 'ID increases with each new row of all sessions' }),
-  "kind": S.Literals(['prompt', 'update', 'mcp_call', 'error', 'check']).annotate({ description: 'Kind is prompt, update, mcp_call, error, or check for a phase of the local check of an Implementer or a hang of the agent' }),
-  "raw": S.String.annotate({ description: 'Raw is the JSON text of the row, for example the full ACP update' }),
-  "session": S.Number.annotate({ description: 'Session is the id of the session' }),
-  "text": S.String.annotate({ description: 'Text is the one line that the UI always shows' }),
-  "time": S.String.check(S.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)).annotate({ description: 'Time is the time of the row' })
-}).annotate({ description: 'TranscriptLine is a row of the Transcript of a session.' })).annotate({ description: 'Lines are the lines of the page, the oldest first' }),
-  "older": S.Boolean.annotate({ description: 'Older is true when the session has rows before the first line of the page' })
-}).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
-
-
-/**
  * GetChat returns a page of the messages of the Lead chat of a Workstream, or of the Coordinator chat of an organization.
  */
 export const GetChatQueryParams = S.Struct({
