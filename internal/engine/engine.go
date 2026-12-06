@@ -170,7 +170,7 @@ type Engine struct {
 	// authPause is the pause that the last account notification of Claude Code started, or the zero value (guarded by
 	// pausing).
 	authPause store.HarnessPause
-	// pausesChanged wakes the sessions that wait for the end of a pause.
+	// pausesChanged wakes the sessions that wait for the end of a pause, and the sessions that wait for a check slot.
 	pausesChanged signal
 	// networkChanged wakes the sessions and the Workers that wait for the end of the network pause.
 	networkChanged signal
