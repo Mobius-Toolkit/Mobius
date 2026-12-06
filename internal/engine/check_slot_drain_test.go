@@ -3,7 +3,6 @@ package engine_test
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -169,7 +168,7 @@ func TestAfterTheRestartTheTaskOfASessionThatWaitedForACheckSlotRunsItsCheckOnTh
 	waitForDrain(t, states, drainState{true, 1})
 	requireDrainedWithTheCheckThatRuns(t, run, ends, waiting)
 	before := slotTaskOf(t, run.server, waiting.Issue.Int64)
-	head := gitHead(t, worktree)
+	head := gitHead(t, run.dataDir, worktree)
 	run.server.Stop()
 
 	second := testserver.Start(t, run.dataDir, run.fake.URL)
@@ -190,7 +189,7 @@ func TestAfterTheRestartTheTaskOfASessionThatWaitedForACheckSlotRunsItsCheckOnTh
 	if after != before || after.branch == "" || after.fixRounds != 0 || after.restarts != 0 || after.recoveries != 0 {
 		t.Errorf("task = %+v, want %+v", after, before)
 	}
-	if got := gitHead(t, worktree); got != head {
+	if got := gitHead(t, run.dataDir, worktree); got != head {
 		t.Errorf("head = %s, want %s", got, head)
 	}
 	if starts := run.checkStarts(t); starts != 2 {
@@ -214,11 +213,11 @@ func slotTaskOf(t *testing.T, server *testserver.Server, issue int64) slotTask {
 	return row
 }
 
-func gitHead(t *testing.T, worktree string) string {
+func gitHead(t *testing.T, dataDir, worktree string) string {
 	t.Helper()
-	out, err := exec.CommandContext(t.Context(), "git", "-C", worktree, "rev-parse", "HEAD").Output()
+	head, err := runner.RevParse(t.Context(), dataDir, worktree, "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return strings.TrimSpace(string(out))
+	return head
 }
