@@ -1660,11 +1660,7 @@ func (e *Engine) check(ctx context.Context, a *Agent, j *job, attempt sql.NullIn
 			slotWaitedAt := now()
 			err := a.checkPhase(ctx, queueWait{waitCheckSlot, "waits for a check slot"}, "The session waits for a check slot.")
 			if err == nil {
-				select {
-				case e.checks <- struct{}{}:
-				case <-ctx.Done():
-					err = ctx.Err()
-				}
+				err = a.waitForCheckSlot(ctx)
 			}
 			a.endStep(ctx, "check_slot", slotWaitedAt, sql.NullInt64{}, err)
 			if err != nil {
@@ -1737,6 +1733,32 @@ func (a *Agent) checkPhase(ctx context.Context, phase queueWait, text string) er
 		return err
 	}
 	return e.addRow(ctx, a.id, "check", row, false)
+}
+
+// waitForCheckSlot takes a check slot. While the drain is on, the drain does not count the session, and the session
+// takes no slot. After the end of the drain, the session counts again before it takes a slot. After seal, it takes no
+// slot: it waits until abortDrain or the restart ends it.
+func (a *Agent) waitForCheckSlot(ctx context.Context) error {
+	e := a.engine
+	for {
+		changed := e.pausesChanged.wait()
+		draining := e.draining()
+		if !a.setUncounted(draining) || draining {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-changed:
+				continue
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case e.checks <- struct{}{}:
+			return nil
+		case <-changed:
+		}
+	}
 }
 
 // deliver pushes the work and records it on the pull request. After a passed check, a failed try repeats only these
