@@ -5339,7 +5339,8 @@ test("screenshots", async ({ page }) => {
 
   // The fake Lead of #14 changes and then deletes its recurring task. The fake Lead knows the ID 3 of the task: the
   // fixtures have the IDs 1 and 2. The delete removes the task, so no other step sees it.
-  const recurringText = "Check the open pull requests and tell me which ones wait for a review.";
+  const recurringText =
+    "Check these every morning:\n\n- the open pull requests\n- the failed checks\n- the pages of <chain name>\n\nTell me which ones wait for a review.";
   const recurringAdded = await page.request.post(
     `/e2e/recurring-tasks/owner/shop/14?cron=${encodeURIComponent("0 8 * * 1-5")}&text=${encodeURIComponent(recurringText)}`,
   );
@@ -5362,6 +5363,10 @@ test("screenshots", async ({ page }) => {
       await showEnd(changeRecurringTitle)();
       await row(changeRecurringTitle).getByRole("button", { name: "Answer" }).click();
       await expect(addedText(panel).first()).toBeVisible();
+      await expect(addedText(panel).getByText("and the old branches")).toBeVisible();
+      await expect(
+        panel.getByRole("listitem").getByText("the pages of <chain name>"),
+      ).toBeVisible();
       await removedSwitch(panel).click();
       await expect(removedSwitch(panel)).toBeChecked();
       await expect(removedText(panel).first()).toBeVisible();
@@ -5402,7 +5407,7 @@ test("screenshots", async ({ page }) => {
     "/workstreams/owner/shop/14",
     (device) => [
       ...approvalReady(device, "2"),
-      panel.getByText("Check the open pull requests and the failed checks"),
+      panel.getByText("the failed checks and the old branches"),
       panel.getByText("0 10 * * 1-5"),
     ],
     async () => {

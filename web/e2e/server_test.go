@@ -188,7 +188,7 @@ var briefCalls = []struct{ message, tool, arguments string }{
 	{"Tell the Lead of #12 to wait for the migration.", "message_lead", `{ workstream = 12, text = "Wait for the migration of #14 before you start the price table." }`},
 	{"Close the question about the renewals.", "close_question", `{ repository = "owner/shop", n = 14, answer = "Two months." }`},
 	{"Ask the Owner about the renewals.", "ask", `{ repository = "owner/shop", n = 14, text = "How many months early can a customer renew?" }`},
-	{"Change the recurring task of the Lead of #14.", "update_recurring_task", `{ id = 3, cron = "0 10 * * 1-5", text = "Check the open pull requests and the failed checks, and tell me which ones wait for a review." }`},
+	{"Change the recurring task of the Lead of #14.", "update_recurring_task", `{ id = 3, cron = "0 10 * * 1-5", text = "Check these every morning:\n\n- the open pull requests\n- the failed checks and the old branches\n- the pages of <chain name>\n\nTell me which ones wait for a review." }`},
 	{"Delete the recurring task of the Lead of #14.", "delete_recurring_task", `{ id = 3 }`},
 	{"Restore the Brief of the Lead of #14.", "edit_brief", `{ brief = "**Goal**\nLet customers renew a plan one month early.\n\n**Scope**\n- Add a button to the renewal page.\n- Send a mail after the renewal.\n\n**Limits**\n- Do not change the price of a plan.", reason = "The Owner wants the old Brief." }`},
 }

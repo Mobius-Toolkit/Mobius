@@ -24,6 +24,22 @@ function insertedTexts(text: string) {
   return found;
 }
 
+// The text of each node.
+function allTexts(text: string, diff = false) {
+  const found: string[] = [];
+  const walk = (node: Vnode | string | null) => {
+    if (node === null || typeof node === "string") {
+      return;
+    }
+    if (node.text !== undefined) {
+      found.push(node.text);
+    }
+    node.children?.forEach(walk);
+  };
+  walk(renderMarkdown(inertHtml, text, diff));
+  return found;
+}
+
 const render = (text: string, diff = false) =>
   JSON.stringify(renderMarkdown(inertHtml, text, diff));
 
@@ -40,18 +56,74 @@ describe("renderMarkdown", () => {
     expect(result).not.toContain(plainClass);
   });
 
-  it("shows raw HTML as plain text", () => {
+  it("shows raw HTML as text with the characters as written", () => {
     const result = render("<div>x</div> and <b>y</b>");
-    expect(result).toContain(plainClass);
-    expect(result).toContain("<b>y</b>");
+    expect(result).not.toContain(plainClass);
     expect(result).not.toContain('"sel":"b"');
+    expect(result).toContain('"sel":"p"');
+    expect(allTexts("<div>x</div> and <b>y</b>").join("")).toBe("<div>x</div> and <b>y</b>");
   });
 
-  it("shows a block of raw HTML as plain text", () => {
-    const result = render("<div>x</div>\n\nafter");
-    expect(result).toContain(plainClass);
-    expect(result).toContain("<div>x</div>");
-    expect(result).toContain("after");
+  it("shows a block of raw HTML as text with the characters as written", () => {
+    expect(allTexts("<div>x</div>\n\nafter")).toEqual(["<div>x</div>", "after"]);
+  });
+
+  it("shows a tag with attributes, a comment and an instruction as text", () => {
+    const text = "<a href=x> <!-- note --> <?php ?>";
+    expect(Result.isSuccess(parseMarkdown(text))).toBe(true);
+    expect(allTexts(text).join("")).toBe(text);
+  });
+
+  it("keeps the Markdown of a list that has a <word ...> outside code", () => {
+    const text =
+      'Keep the data.\n\n- listingAttributes {"siec": "<chain name>"}\n- **bold** item\n\n1. first';
+    expect(Result.isSuccess(parseMarkdown(text))).toBe(true);
+    const result = render(text);
+    for (const element of ["ul", "ol", "li", "strong"]) {
+      expect(result).toContain(`"sel":"${element}"`);
+    }
+    expect(allTexts(text)).toContain('listingAttributes {"siec": "<chain name>"}');
+  });
+
+  it("shows the ins mark of a changed line in a text that has a <word ...>", () => {
+    const text = 'Keep the data.\n\n- listingAttributes {"siec": "<chain name>"}\n- ==a new line==';
+    expect(insertedTexts(text)).toEqual(["a new line"]);
+  });
+
+  it("shows the ins and del marks of a Brief diff of a text that has a <word ...>", () => {
+    const before = "Use <chain name>.\nOld line.";
+    const after = "Use <chain name>.\nNew line.";
+    const marked = briefMarkdown(diffLines(shieldEquals(before), shieldEquals(after)), false);
+    expect(insertedTexts(marked)).toEqual(["New"]);
+    const result = render(marked, true);
+    expect(result).toContain("bg-red-500/40");
+    expect(allTexts(marked, true)).toContain("Use <chain name>.\n");
+  });
+
+  it("keeps an autolink a link", () => {
+    const result = render(
+      "See <https://example.com/a> and <mailto:a@example.com> and <a@example.com>.",
+    );
+    expect(result).toContain('"href":"https://example.com/a"');
+    expect(result).toContain('"href":"mailto:a@example.com"');
+    expect(result).toContain('"href":"mailto:a@example.com"');
+    expect(result.match(/"sel":"a"/g)).toHaveLength(3);
+    expect(allTexts("<https://example.com/a>")).toEqual(["https://example.com/a"]);
+  });
+
+  it("keeps a <tag> in inline code and in a code block as written", () => {
+    const text =
+      "Use `<chain name>` here.\n\n```\n<chain name>\n<b>x</b>\n```\n\n    <indented tag>\n";
+    expect(Result.isSuccess(parseMarkdown(text))).toBe(true);
+    const result = render(text);
+    expect(result).toContain('"sel":"pre"');
+    expect(result).not.toContain("\\\\<");
+    expect(allTexts(text)).toContain("<chain name>");
+    expect(allTexts(text)).toContain("<chain name>\n<b>x</b>");
+  });
+
+  it("keeps a backslash before a <word> as written by the author", () => {
+    expect(allTexts("a \\<b> c").join("")).toBe("a <b> c");
   });
 
   it("shows a link definition as plain text", () => {
@@ -214,12 +286,12 @@ describe("renderMarkdown", () => {
   });
 
   it("keeps the == of a Brief diff that shows as plain text", () => {
-    const before = "Check x == 1 first<br>\nKeep this";
-    const after = "Check x == 1 first<br>\nKeep this now";
+    const before = "[x]: y\n\nCheck x == 1 first\nKeep this";
+    const after = "[x]: y\n\nCheck x == 1 first\nKeep this now";
     const marked = briefMarkdown(diffLines(shieldEquals(before), shieldEquals(after)));
     const result = render(marked, true);
     expect(result).toContain(plainClass);
-    expect(result).toContain("Check x == 1 first<br>");
+    expect(result).toContain("Check x == 1 first");
     expect(result).not.toContain("");
   });
 
@@ -272,10 +344,12 @@ describe("parseMarkdown", () => {
 
   it("keeps the failed result of a text that the package cannot parse", () => {
     beginMarkdownRender();
-    const first = parseMarkdown("<b>not Markdown</b>");
+    const first = parseMarkdown("A [ ] link definition:\n\n[note]: https://example.com\n\n[x]: y");
     expect(Result.isFailure(first)).toBe(true);
     beginMarkdownRender();
-    expect(parseMarkdown("<b>not Markdown</b>")).toBe(first);
+    expect(parseMarkdown("A [ ] link definition:\n\n[note]: https://example.com\n\n[x]: y")).toBe(
+      first,
+    );
   });
 
   it("drops a text that the last render did not use", () => {
