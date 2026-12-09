@@ -254,7 +254,7 @@ func TestAUsageLimitPausesTheHarnessUntilResumeNowSendsThePromptAgain(t *testing
 	if until.Before(before.Add(59*time.Minute)) || until.After(time.Now().Add(61*time.Minute)) {
 		t.Errorf("pause = %+v", found)
 	}
-	want := "devin reached a usage limit. Mobius sends the prompt again at " + until.UTC().Format("2006-01-02 15:04 UTC") + "."
+	want := "The Implementer of #41 reached a usage limit of devin. Mobius sends the prompt again at " + until.UTC().Format("2006-01-02 15:04 UTC") + "."
 	testkit.WaitFor(t, func() bool { return reflect.DeepEqual(chatTexts(t, server, "Mobius"), []string{want}) })
 	started := nextEventData(t, events, func(pauses []apiPause) bool { return len(pauses) == 1 })
 	if started[0].Harness != "devin" || !started[0].PausedUntil.Equal(until) {
@@ -840,6 +840,28 @@ func TestAnEventForAPausedLeadGoesToThatLeadAfterThePause(t *testing.T) {
 	}
 }
 
+func TestAnImplementerSessionWithAFreeBindingOfAnotherHarnessTellsInTheChatThatTheTaskContinuesOnAnotherHarness(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, _ := connect(t, fake, usageLimit)
+	addBinding(t, server, config.ClaudeCode, "sonnet", "high", 1)
+	agent := start(t, server, implementerSpec(t, server, fake, 41))
+	defer end(t, agent, "moved")
+	prompted := make(chan error, 1)
+	go func() { prompted <- agent.Prompt(t.Context(), "Store plans in cents.", nil) }()
+
+	found := testkit.WaitForValue(t, func() (pause, bool) { return devinPause(t, server) })
+	until := parseTime(t, found.until)
+	want := "The Implementer of #41 reached a usage limit of devin. The task continues on another Harness. devin has a pause until " + until.UTC().Format("2006-01-02 15:04 UTC") + "."
+	testkit.WaitFor(t, func() bool { return reflect.DeepEqual(chatTexts(t, server, "Mobius"), []string{want}) })
+	if err := <-prompted; err == nil {
+		t.Error("the prompt did not end with a move")
+	}
+	next := start(t, server, implementerSpec(t, server, fake, 41))
+	defer end(t, next, "done")
+	requireSession(t, server, next, "claude-code sonnet")
+}
+
 func TestAClaudeCodePauseEndsAtTheResetTimeOfTheUsageUpdate(t *testing.T) {
 	fake := testkit.NewFakeGitHub(t)
 	server, _ := connectWith(t, fake, claudeCodeLimitWithResetTime, keepSessionOpen)
@@ -1120,7 +1142,7 @@ func TestAnAntigravityLimitReplyPausesTheHarnessUntilTheResetTime(t *testing.T) 
 		t.Errorf("until = %v, before = %v", gotUntil, before)
 	}
 
-	wantMobius := "antigravity reached a usage limit. Mobius sends the prompt again at " + gotUntil.UTC().Format("2006-01-02 15:04 UTC") + "."
+	wantMobius := "The Implementer of #41 reached a usage limit of antigravity. Mobius sends the prompt again at " + gotUntil.UTC().Format("2006-01-02 15:04 UTC") + "."
 	testkit.WaitFor(t, func() bool { return reflect.DeepEqual(chatTexts(t, server, "Mobius"), []string{wantMobius}) })
 
 	if got := agent.ReplyText(); got != "" {

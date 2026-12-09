@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"database/sql"
 	"testing"
 	"time"
 
@@ -197,6 +198,33 @@ func TestTheUsageLimitMessageHasTheSameFormForEachHarness(t *testing.T) {
 		want := string(harness) + " reached a usage limit. Mobius sends the prompt again at 2026-10-08 15:10 UTC."
 		if got := limitText(harness, until.In(time.FixedZone("CEST", 2*60*60))); got != want {
 			t.Errorf("%s: %q, want %q", harness, got, want)
+		}
+	}
+}
+
+func TestTheUsageLimitMessageOfASessionWithNoChatNamesTheRoleAndTheIssue(t *testing.T) {
+	t.Parallel()
+	until := time.Date(2026, 12, 15, 15, 0, 0, 0, time.UTC)
+	issue := func(number int64) sql.NullInt64 { return sql.NullInt64{Int64: number, Valid: true} }
+	tests := []struct {
+		name string
+		spec Spec
+		want string
+	}{
+		{"an issue of the Workstream repository", Spec{Role: ResearcherRole, Repository: "owner/shop", WorkstreamRepository: "owner/shop", Issue: issue(41)},
+			"The Researcher of #41 reached a usage limit of antigravity. Mobius sends the prompt again at 2026-12-15 15:00 UTC."},
+		{"an issue of another repository", Spec{Role: ReviewerRole, Repository: "owner/api", WorkstreamRepository: "owner/shop", Issue: issue(7)},
+			"The Reviewer of owner/api#7 reached a usage limit of antigravity. Mobius sends the prompt again at 2026-12-15 15:00 UTC."},
+		{"no issue", Spec{Role: CuratorRole, Repository: "owner/shop", WorkstreamRepository: "owner/shop"},
+			"The Curator reached a usage limit of antigravity. Mobius sends the prompt again at 2026-12-15 15:00 UTC."},
+		{"a Role that is not in groups", Spec{Role: "lead_event", Repository: "owner/shop", WorkstreamRepository: "owner/shop"},
+			"The lead_event reached a usage limit of antigravity. Mobius sends the prompt again at 2026-12-15 15:00 UTC."},
+	}
+	for _, test := range tests {
+		a := &Agent{spec: test.spec, binding: config.RoleBinding{Harness: config.Antigravity}}
+		got, err := a.pauseText(t.Context(), until, usageLimit)
+		if err != nil || got != test.want {
+			t.Errorf("%s: %q, %v, want %q", test.name, got, err, test.want)
 		}
 	}
 }

@@ -51,9 +51,13 @@ var groups = []group{
 	{OperatorRole, "operator", "Operator"},
 }
 
-// roleTitle gives the title of role in groups.
+// roleTitle gives the title of role in groups, or role when it is not in groups.
 func roleTitle(role string) string {
-	return groups[slices.IndexFunc(groups, func(g group) bool { return g.role == role })].title
+	index := slices.IndexFunc(groups, func(g group) bool { return g.role == role })
+	if index < 0 {
+		return role
+	}
+	return groups[index].title
 }
 
 // workerRoles are the Worker Roles. A pause of its Harness and a drain hold a Worker in the queue.
