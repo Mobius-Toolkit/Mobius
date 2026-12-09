@@ -280,14 +280,46 @@ func subscriptionText(until time.Time, account string, resend bool) string {
 	return fmt.Sprintf("Claude Code cannot use the Claude subscription.%s The Owner must pay or renew at https://claude.ai/settings/billing. %s %s.", account, next, until.UTC().Format(timeFormat))
 }
 
-// pauseText gives the message of the pause of a until until.
-func (a *Agent) pauseText(until time.Time, cause pauseCause) string {
+// pauseText gives the message of the pause of a until until. The Lead and the Coordinator get a message that does not
+// name the session. A session with no own chat gets a message that names it, because its Workstream chat has no other
+// sign of it. The message promises a resend only when the session waits for the end of the pause.
+func (a *Agent) pauseText(ctx context.Context, until time.Time, cause pauseCause) (string, error) {
+	if a.author != "" {
+		if cause == usageLimit {
+			return limitText(a.binding.Harness, until), nil
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return subscriptionText(until, a.account, cause == subscriptionError), nil
+	}
+	moves, err := a.movesOnPause(ctx)
+	if err != nil {
+		return "", err
+	}
 	if cause == usageLimit {
-		return limitText(a.binding.Harness, until)
+		subject := roleTitle(a.spec.Role)
+		if a.spec.Issue.Valid {
+			subject += " of " + eventRef(a.spec.WorkstreamRepository, a.spec.Repository, a.spec.Issue.Int64)
+		}
+		text := fmt.Sprintf("The %s reached a usage limit of %s.", subject, a.binding.Harness)
+		if moves {
+			return fmt.Sprintf("%s The task continues on another Harness. %s has a pause until %s.", text, a.binding.Harness, until.UTC().Format(timeFormat)), nil
+		}
+		return fmt.Sprintf("%s Mobius sends the prompt again at %s.", text, until.UTC().Format(timeFormat)), nil
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return subscriptionText(until, a.account, cause == subscriptionError)
+	return subscriptionText(until, a.account, cause == subscriptionError && !moves), nil
+}
+
+// movesOnPause tells if the session of a goes on another Harness when its Harness has a pause, instead of it waits for
+// the end of the pause. Only an Implementer session that follows the Role moves, and only when a binding with another
+// Harness has no hold.
+func (a *Agent) movesOnPause(ctx context.Context) (bool, error) {
+	if a.spec.Role != ImplementerRole || a.level != LevelRole {
+		return false, nil
+	}
+	return a.engine.hasFreeImplementerBinding(ctx, a.binding.Harness)
 }
 
 // authStatus handles an account notification of Claude Code. An account that is not the Claude subscription pauses
@@ -374,7 +406,10 @@ func (e *Engine) pause(ctx context.Context, a *Agent, until time.Time, cause pau
 		if err != nil {
 			return err
 		}
-		text := a.pauseText(*currentEnd, cause)
+		text, err := a.pauseText(ctx, *currentEnd, cause)
+		if err != nil {
+			return err
+		}
 		spec := a.spec
 		last, err := e.queries.GetLastChatMessageOf(ctx, store.GetLastChatMessageOfParams{
 			Organization: spec.Organization, Repository: spec.WorkstreamRepository, Workstream: spec.Workstream, Author: mobiusAuthor,
@@ -395,7 +430,11 @@ func (e *Engine) pause(ctx context.Context, a *Agent, until time.Time, cause pau
 		return err
 	}
 	if !retry || a.author != "" {
-		if err := e.addLimitMessage(ctx, a, a.pauseText(until, cause)); err != nil {
+		text, err := a.pauseText(ctx, until, cause)
+		if err != nil {
+			return err
+		}
+		if err := e.addLimitMessage(ctx, a, text); err != nil {
 			return err
 		}
 	}
@@ -757,22 +796,20 @@ func (a *Agent) waitForPause(ctx context.Context, stop <-chan struct{}) error {
 		if err != nil {
 			return err
 		}
-		if a.spec.Role == ImplementerRole && a.level == LevelRole {
-			free, err := e.hasFreeImplementerBinding(ctx, a.binding.Harness)
-			if err != nil {
-				return err
-			}
-			if free {
-				if !a.setUncounted(false) {
-					select {
-					case <-ctx.Done():
-						return ctx.Err()
-					case <-changed:
-						continue
-					}
+		moves, err := a.movesOnPause(ctx)
+		if err != nil {
+			return err
+		}
+		if moves {
+			if !a.setUncounted(false) {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-changed:
+					continue
 				}
-				return errMoved
 			}
+			return errMoved
 		}
 		if !shown {
 			reason, err := pausedReason(pause)
