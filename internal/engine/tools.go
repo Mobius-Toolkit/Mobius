@@ -2686,9 +2686,15 @@ func (e *Engine) messageLead(ctx context.Context, c caller, repository github.Re
 		return "", err
 	}
 	kind, sender := "coordinator", "the Coordinator"
+	var links []ChatLink
 	switch c.role {
 	case LeadRole:
-		kind, sender = "lead", fmt.Sprintf("the Lead of #%d", c.workstream)
+		copied, err := e.queries.GetCopiedWorkstream(ctx, store.GetCopiedWorkstreamParams{Repository: c.repository, Number: c.workstream})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", err
+		}
+		workstream, link := eventName(repository.FullName, c.repository, c.workstream, copied.Title, workstreamLink)
+		kind, sender, links = "lead", "the Lead of "+workstream, []ChatLink{link}
 	case TriagerRole:
 		kind, sender = "triager", "the Triager"
 	}
@@ -2711,7 +2717,7 @@ func (e *Engine) messageLead(ctx context.Context, c caller, repository github.Re
 		}
 	}
 	if !sent {
-		if err := e.addLeadEvent(ctx, repository.FullName, input.Workstream, "", sql.NullInt64{}, kind, text); err != nil {
+		if err := e.addLeadEvent(ctx, repository.FullName, input.Workstream, "", sql.NullInt64{}, kind, text, links...); err != nil {
 			return "", err
 		}
 	}

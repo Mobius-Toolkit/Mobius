@@ -841,9 +841,14 @@ func TestMessageLeadSendsTheMessageOfTheLeadToTheLeadOfAnotherOpenWorkstream(t *
 		events := toLead20()
 		return open == 0 && len(events) > 0 && events[0].Delivered
 	})
-	text := "Message of the Lead of #12, approved by the Owner:\n\nCreate the task issues."
+	text := "Message of the Lead of #12 \"Integrate loyalty plans\", approved by the Owner:\n\nCreate the task issues."
 	if events := toLead20(); !reflect.DeepEqual(events, []leadEvent{{Workstream: 20, Kind: "lead", Payload: text, Delivered: true}}) {
 		t.Errorf("events = %v", events)
+	}
+	chatEvents := linkedMessages(t, server, engine.ChatKey{Organization: "owner", Repository: shop, Workstream: 20}, "Event")
+	wantLink := apiLink{Text: `#12 "Integrate loyalty plans"`, Kind: "workstream", Repository: shop, Number: 12}
+	if len(chatEvents) != 1 || chatEvents[0].Text != text || !slices.Equal(chatEvents[0].Links, []apiLink{wantLink}) {
+		t.Errorf("chat events = %+v, want the text %q with the link %+v", chatEvents, text, wantLink)
 	}
 }
 
@@ -883,7 +888,7 @@ func TestMessageLeadSendsTheMessageOfTheLeadWhileGitHubRefusesEachRequest(t *tes
 	if want := "Sent the message to the Lead of #20 Billing."; done.Result != want {
 		t.Errorf("result = %q, want %q", done.Result, want)
 	}
-	text := "Message of the Lead of #12, approved by the Owner:\n\nCreate the task issues."
+	text := "Message of the Lead of #12 \"Integrate loyalty plans\", approved by the Owner:\n\nCreate the task issues."
 	if events := leadEvents(t, server); len(events) == 0 || events[0].Workstream != 20 || events[0].Kind != "lead" || events[0].Payload != text {
 		t.Errorf("events = %v", events)
 	}
