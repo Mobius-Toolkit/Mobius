@@ -1234,6 +1234,30 @@ SET number = sqlc.arg(number),
     metadata = json_remove(json_set(metadata, '$.github.id', sqlc.arg(github_id)), '$.mobius')
 WHERE id = sqlc.arg(id) AND number IS NULL;
 
+-- The next seven queries merge the row that a copy added for a created issue into the row of the create.
+-- name: MoveBlockersOfIssue :exec
+UPDATE OR IGNORE blockers SET issue = sqlc.arg(to_issue) WHERE issue = sqlc.arg(from_issue);
+
+-- name: MoveBlockedByIssue :exec
+UPDATE OR IGNORE blockers SET blocker = sqlc.arg(to_issue) WHERE blocker = sqlc.arg(from_issue);
+
+-- name: DeleteBlockersOfMergedIssue :exec
+DELETE FROM blockers WHERE issue = sqlc.arg(issue) OR blocker = sqlc.arg(issue);
+
+-- name: MoveChildIssues :exec
+UPDATE issues SET parent = sqlc.arg(to_issue) WHERE parent = sqlc.arg(from_issue);
+
+-- name: MoveIssueChanges :exec
+UPDATE outgoing_changes SET issue = sqlc.arg(to_issue)
+WHERE outgoing_changes.issue = sqlc.arg(from_issue)
+  AND outgoing_changes.field NOT IN (SELECT c.field FROM outgoing_changes c WHERE c.issue = sqlc.arg(to_issue));
+
+-- name: DeleteIssueChanges :exec
+DELETE FROM outgoing_changes WHERE issue = ?;
+
+-- name: DeleteIssueRow :exec
+DELETE FROM issues WHERE id = ?;
+
 -- name: SetIssueAwaitsNumber :execrows
 UPDATE issues
 SET metadata = json_set(metadata, '$.mobius.awaits_number', json('true'))

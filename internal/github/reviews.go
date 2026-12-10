@@ -37,7 +37,9 @@ type ReviewThread struct {
 	// ID is the GraphQL node id of the thread.
 	ID string
 	// Comment is the id of the first comment of the thread.
-	Comment  int64
+	Comment int64
+	// Commit is the id of the commit that the first comment of the thread was posted on.
+	Commit   string
 	Resolved bool
 	// Authors are the REST logins of the authors of the comments, in order. The login of a bot ends with "[bot]".
 	Authors []string
@@ -59,7 +61,7 @@ const pullRequestsPerQuery = 25
 const (
 	pageInfoFields = `pageInfo { hasNextPage endCursor }`
 	reviewFields   = `id state author { __typename login } commit { oid } submittedAt`
-	commentFields  = `databaseId author { __typename login } body createdAt`
+	commentFields  = `databaseId author { __typename login } body createdAt originalCommit { oid }`
 	threadFields   = `id isResolved path line comments(first: 100) { nodes { ` + commentFields + ` } ` + pageInfoFields + ` }`
 )
 
@@ -97,6 +99,8 @@ type commentNode struct {
 	Author     actor     `json:"author"`
 	Body       string    `json:"body"`
 	CreatedAt  time.Time `json:"createdAt"`
+
+	OriginalCommit struct{ OID string } `json:"originalCommit"`
 }
 
 type threadNode struct {
@@ -173,7 +177,7 @@ func (r Repository) pullRequestReviews(ctx context.Context, node *pullRequestNod
 		if len(comments) == 0 {
 			return found, errors.New("GitHub gave a review thread with no comment")
 		}
-		thread := ReviewThread{ID: node.ID, Comment: comments[0].DatabaseID, Resolved: node.IsResolved, Path: node.Path, Line: node.Line}
+		thread := ReviewThread{ID: node.ID, Comment: comments[0].DatabaseID, Commit: comments[0].OriginalCommit.OID, Resolved: node.IsResolved, Path: node.Path, Line: node.Line}
 		for _, comment := range comments {
 			thread.Authors = append(thread.Authors, comment.Author.login())
 			thread.Comments = append(thread.Comments, ThreadComment{ID: comment.DatabaseID, Author: comment.Author.login(), Body: comment.Body, CreatedAt: comment.CreatedAt})

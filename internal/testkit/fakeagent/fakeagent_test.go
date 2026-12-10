@@ -178,6 +178,26 @@ reply = ["done"]
 	}
 }
 
+func TestUpdatesAfterReplyComeAfterTheReplyAndBeforeTheResponse(t *testing.T) {
+	c := start(t, `
+[[prompts]]
+reply = ["done"]
+updates_after_reply = ['{"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "failed"}']
+`)
+	if err := c.newSession(t, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := c.send("go"); err != nil {
+		t.Fatal(err)
+	}
+
+	updates := c.takeUpdates()
+	if len(updates) != 2 || updates[0]["sessionUpdate"] != "agent_message_chunk" || updates[1]["sessionUpdate"] != "tool_call_update" {
+		t.Errorf("updates = %+v", updates)
+	}
+}
+
 func TestAPromptWithWhenAnswersByTextAndTheOtherPromptsAnswerInOrder(t *testing.T) {
 	c := start(t, `
 [[prompts]]

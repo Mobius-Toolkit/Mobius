@@ -2203,6 +2203,15 @@ func (q *Queries) DeleteBlockersOfDetachedIssues(ctx context.Context) error {
 	return err
 }
 
+const deleteBlockersOfMergedIssue = `-- name: DeleteBlockersOfMergedIssue :exec
+DELETE FROM blockers WHERE issue = ?1 OR blocker = ?1
+`
+
+func (q *Queries) DeleteBlockersOfMergedIssue(ctx context.Context, issue int64) error {
+	_, err := q.db.ExecContext(ctx, deleteBlockersOfMergedIssue, issue)
+	return err
+}
+
 const deleteBucket = `-- name: DeleteBucket :exec
 UPDATE workstreams
 SET metadata = json_remove(metadata, '$.github.buckets[' || (
@@ -2475,6 +2484,24 @@ type DeleteIssueBindingParams struct {
 
 func (q *Queries) DeleteIssueBinding(ctx context.Context, arg DeleteIssueBindingParams) error {
 	_, err := q.db.ExecContext(ctx, deleteIssueBinding, arg.Repository, arg.Issue, arg.Role)
+	return err
+}
+
+const deleteIssueChanges = `-- name: DeleteIssueChanges :exec
+DELETE FROM outgoing_changes WHERE issue = ?
+`
+
+func (q *Queries) DeleteIssueChanges(ctx context.Context, issue sql.NullInt64) error {
+	_, err := q.db.ExecContext(ctx, deleteIssueChanges, issue)
+	return err
+}
+
+const deleteIssueRow = `-- name: DeleteIssueRow :exec
+DELETE FROM issues WHERE id = ?
+`
+
+func (q *Queries) DeleteIssueRow(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, deleteIssueRow, id)
 	return err
 }
 
@@ -11831,6 +11858,65 @@ func (q *Queries) MaxChatMessageID(ctx context.Context) (int64, error) {
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const moveBlockedByIssue = `-- name: MoveBlockedByIssue :exec
+UPDATE OR IGNORE blockers SET blocker = ?1 WHERE blocker = ?2
+`
+
+type MoveBlockedByIssueParams struct {
+	ToIssue   int64
+	FromIssue int64
+}
+
+func (q *Queries) MoveBlockedByIssue(ctx context.Context, arg MoveBlockedByIssueParams) error {
+	_, err := q.db.ExecContext(ctx, moveBlockedByIssue, arg.ToIssue, arg.FromIssue)
+	return err
+}
+
+const moveBlockersOfIssue = `-- name: MoveBlockersOfIssue :exec
+UPDATE OR IGNORE blockers SET issue = ?1 WHERE issue = ?2
+`
+
+type MoveBlockersOfIssueParams struct {
+	ToIssue   int64
+	FromIssue int64
+}
+
+// The next seven queries merge the row that a copy added for a created issue into the row of the create.
+func (q *Queries) MoveBlockersOfIssue(ctx context.Context, arg MoveBlockersOfIssueParams) error {
+	_, err := q.db.ExecContext(ctx, moveBlockersOfIssue, arg.ToIssue, arg.FromIssue)
+	return err
+}
+
+const moveChildIssues = `-- name: MoveChildIssues :exec
+UPDATE issues SET parent = ?1 WHERE parent = ?2
+`
+
+type MoveChildIssuesParams struct {
+	ToIssue   sql.NullInt64
+	FromIssue sql.NullInt64
+}
+
+func (q *Queries) MoveChildIssues(ctx context.Context, arg MoveChildIssuesParams) error {
+	_, err := q.db.ExecContext(ctx, moveChildIssues, arg.ToIssue, arg.FromIssue)
+	return err
+}
+
+const moveIssueChanges = `-- name: MoveIssueChanges :exec
+UPDATE outgoing_changes SET issue = ?1
+WHERE outgoing_changes.issue = ?2
+  AND outgoing_changes.field NOT IN (SELECT c.field FROM outgoing_changes c WHERE c.issue = ?1)
+`
+
+type MoveIssueChangesParams struct {
+	ToIssue   sql.NullInt64
+	FromIssue sql.NullInt64
+}
+
+func (q *Queries) MoveIssueChanges(ctx context.Context, arg MoveIssueChangesParams) error {
+	_, err := q.db.ExecContext(ctx, moveIssueChanges, arg.ToIssue, arg.FromIssue)
+	return err
 }
 
 const newestCIBreakRun = `-- name: NewestCIBreakRun :one

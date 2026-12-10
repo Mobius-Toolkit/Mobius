@@ -192,3 +192,49 @@ func TestASessionThatRunsTheInitScriptShowsItsOwnQueueReasonAsWorking(t *testing
 		t.Error("the session is not working")
 	}
 }
+
+func TestAWorktreeDirectoryWithNoGitEntryGetsANewWorktreeOnTheBranchOfTheTask(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	dataDir := t.TempDir()
+	lead := "[[prompts]]\nwhen = \"comment on #41\"\n" + startImplementer + "\n" + leadStarts
+	server, _ := connectTaskIn(t, fake, dataDir, lead, "[[prompts]]\nwhen = \"Try again\"\nreply = [\"ok\"]\n\n"+commits, noChange)
+	pass := filepath.Join(dataDir, "pass")
+	fake.SetCheck(shop, fmt.Sprintf("echo 'tests failed'\ntest -e '%s'", pass))
+	fake.AddLabel(shop, 41, "mobius:ready", "owner")
+	waitForLeadPrompt(t, server, " stop of #41 \"Add plan model\": .mobius/check failed 3 times.")
+	endedImplementers(t, server, 1)
+	pushed := head(t, fake, "mobius/41")
+	if err := os.WriteFile(pass, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	worktree := filepath.Join(dataDir, "worktrees", "owner", "shop", "task-41")
+	if err := runner.RemoveWorktree(t.Context(), dataDir, shop, worktree); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(worktree, "src"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(worktree, "src", "left.txt"), []byte("left\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	fake.AddComment(shop, 41, "owner", "Try again.")
+
+	sessions := endedImplementers(t, server, 2)
+	if sessions[1].EndReason.String != "done" {
+		t.Errorf("end reason = %s", sessions[1].EndReason.String)
+	}
+	if _, err := os.Stat(filepath.Join(worktree, ".git")); err != nil {
+		t.Errorf("the worktree has no .git entry: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(worktree, "src")); !os.IsNotExist(err) {
+		t.Errorf("the left file stays: %v", err)
+	}
+	if got := readText(t, filepath.Join(worktree, "plan.txt")); got != "cents\n" {
+		t.Errorf("plan.txt = %q", got)
+	}
+	if got := gitHead(t, dataDir, worktree); got != pushed {
+		t.Errorf("head = %s, the pushed commit = %s", got, pushed)
+	}
+}

@@ -626,6 +626,16 @@ func (g *FakeGitHub) LoseIssueCreateAnswers(times int) {
 	g.lostIssueCreateAnswers = times
 }
 
+// HoldIssueCreateAnswer makes the next create of an issue make the issue, hold the answer until release is called, and
+// then give the status 500. The channel closes when the issue exists.
+func (g *FakeGitHub) HoldIssueCreateAnswer() (<-chan struct{}, func()) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	h, release := g.newHold()
+	g.issueCreateHold = h
+	return h.reached, release
+}
+
 // RefuseNextComment makes the next new comment that Mobius writes on the issue give the status. The later comments
 // work.
 func (g *FakeGitHub) RefuseNextComment(repository string, number int64, status int) {
@@ -1240,6 +1250,14 @@ func (g *FakeGitHub) createIssue(w http.ResponseWriter, r *http.Request) {
 	g.insertIssue(key, request.Title, request.Body, caller.login)
 	for _, label := range request.Labels {
 		g.label(key, label, caller.login)
+	}
+	if h := g.issueCreateHold; h != nil {
+		g.issueCreateHold = nil
+		g.mu.Unlock()
+		h.wait()
+		g.mu.Lock()
+		message(w, http.StatusInternalServerError, "Server Error")
+		return
 	}
 	if g.lostIssueCreateAnswers > 0 {
 		g.lostIssueCreateAnswers--

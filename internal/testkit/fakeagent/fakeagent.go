@@ -37,6 +37,8 @@
 //	                        # the JSON of each notification that is not a session/update, before the updates
 //	updates = ['{"sessionUpdate": "plan", "entries": []}']  # the JSON of each session/update before the reply
 //	reply = ["text"]        # one agent message chunk for each text
+//	updates_after_reply = ['{"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "failed"}']
+//	                        # the JSON of each session/update after the reply, before the response
 //	shell = "gh issue list" # runs in /bin/sh; the reply gets its stdout, its stderr and "exit <code>"
 //	call = { tool = "create_workstream", arguments = { title = "{shell}" } }
 //	                        # calls the tool of the Mobius MCP server; the reply gets the text of the result,
@@ -144,6 +146,7 @@ type prompt struct {
 	When       string       `toml:"when"`
 	Reply      []string     `toml:"reply"`
 	Updates    []string     `toml:"updates"`
+	AfterReply []string     `toml:"updates_after_reply"`
 	Notices    []string     `toml:"notices"`
 	Hang       bool         `toml:"hang"`
 	StopReason string       `toml:"stop_reason"`
@@ -902,6 +905,11 @@ func (a *agent) play(ctx context.Context, sessionID string, turn prompt, mcpURL 
 	}
 	for _, reply := range replies {
 		if err := a.send(ctx, sessionID, acp.UpdateAgentMessageText(reply)); err != nil {
+			return "", acp.NewInternalError(err.Error())
+		}
+	}
+	for _, update := range turn.AfterReply {
+		if err := a.send(ctx, sessionID, json.RawMessage(update)); err != nil {
 			return "", acp.NewInternalError(err.Error())
 		}
 	}

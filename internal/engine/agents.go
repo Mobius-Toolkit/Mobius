@@ -1099,7 +1099,7 @@ func (a *Agent) record(params json.RawMessage, late bool) error {
 		if err := a.engine.publishRow(row, false); err != nil {
 			return err
 		}
-		return a.addReply(ctx, kind, content)
+		return a.addReply(ctx, kind, stringField(notification, "update", "status"), content)
 	}
 	stored, err := storedUpdate(params, notification, kind)
 	if err != nil {
@@ -1116,7 +1116,7 @@ func (a *Agent) record(params json.RawMessage, late bool) error {
 	if err := a.engine.publishRow(row, false); err != nil {
 		return err
 	}
-	return a.addReply(ctx, kind, content)
+	return a.addReply(ctx, kind, stringField(notification, "update", "status"), content)
 }
 
 // chunkText gives the text of the last Transcript row while that row is a chunk of kind, or "".
@@ -1156,8 +1156,9 @@ func storedUpdate(params json.RawMessage, notification map[string]any, kind stri
 // addReply adds content of an agent message chunk to the reply text, and to the chat when the session has an author.
 // After a usage update with the rate limit status "rejected", it adds nothing: the Transcript keeps the raw text.
 // A tool call starts a new reply text and a new chat message. The first thought or tool call of a turn delivers the
-// message of the Owner, and an agent message chunk does not. The caller holds a.mu.
-func (a *Agent) addReply(ctx context.Context, kind, content string) error {
+// message of the Owner, and an agent message chunk does not. A tool_call_update with the status "failed" or "cancelled"
+// can come late, after the final text, so it keeps the reply text. The caller holds a.mu.
+func (a *Agent) addReply(ctx context.Context, kind, status, content string) error {
 	if !a.acpPrompted {
 		return nil
 	}
@@ -1166,7 +1167,9 @@ func (a *Agent) addReply(ctx context.Context, kind, content string) error {
 		a.message = 0
 		a.reply.Reset()
 	case "tool_call_update":
-		a.reply.Reset()
+		if status != "failed" && status != "cancelled" {
+			a.reply.Reset()
+		}
 	}
 	if kind != "agent_message_chunk" || a.limited {
 		if a.turn && !a.limited && (kind == "agent_thought_chunk" || kind == "tool_call") {
