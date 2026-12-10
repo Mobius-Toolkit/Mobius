@@ -147,6 +147,11 @@ type issueJSON struct {
 	PullRequest   *urlJSON   `json:"pull_request,omitempty"`
 	// GitHub gives no dependency summary for a pull request.
 	IssueDependenciesSummary *dependenciesJSON `json:"issue_dependencies_summary,omitempty"`
+	SubIssuesSummary         *subIssuesJSON    `json:"sub_issues_summary,omitempty"`
+}
+
+type subIssuesJSON struct {
+	Total int `json:"total"`
 }
 
 type urlJSON struct {
@@ -1065,6 +1070,7 @@ func (g *FakeGitHub) issueJSON(key issueKey) issueJSON {
 		}
 	}
 	result.IssueDependenciesSummary = summary
+	result.SubIssuesSummary = &subIssuesJSON{Total: len(found.subIssues)}
 	return result
 }
 

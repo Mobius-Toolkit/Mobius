@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	gh "github.com/google/go-github/v93/github"
@@ -388,6 +389,23 @@ func (e *Engine) checkCopiedTrees(ctx context.Context, repository github.Reposit
 		eventsCache[key] = events
 		return events, nil
 	}
+	// loadEvents caches the events of the issues numbers of repo, which eventsOf then gives. A failed read is not
+	// cached, so eventsOf reads it again and gives its error.
+	loadEvents := func(repo github.Repository, numbers []int64) {
+		var missing []int64
+		for _, number := range numbers {
+			if _, ok := eventsCache[lowerRef(repo.FullName, number)]; !ok {
+				missing = append(missing, number)
+			}
+		}
+		reads := make([]treeEventsRead, len(missing))
+		inParallel(len(missing), func(i int) { reads[i].events, reads[i].err = repo.TreeEvents(ctx, missing[i]) })
+		for i, read := range reads {
+			if read.err == nil {
+				eventsCache[lowerRef(repo.FullName, missing[i])] = read.events
+			}
+		}
+	}
 	touched := map[string]bool{}
 	var touchedRepos []string
 	markTouched := func(repo string) {
@@ -405,10 +423,43 @@ func (e *Engine) checkCopiedTrees(ctx context.Context, repository github.Reposit
 			return touchedRepos
 		}
 	}
-	if err := e.consumeTreeOwnWrites(ctx, repository, eventsOf); err != nil {
+	if err := e.consumeTreeOwnWrites(ctx, repository, eventsOf, loadEvents); err != nil {
 		log.Printf("consume the own writes of %s: %v", repository.FullName, err)
 	}
 	return touchedRepos
+}
+
+// treeReadsAtOnce is the number of GitHub reads of one tree check that run at the same time.
+const treeReadsAtOnce = 8
+
+// inParallel runs work(0) to work(count-1), at most treeReadsAtOnce at the same time, and waits for all of them.
+func inParallel(count int, work func(i int)) {
+	var group sync.WaitGroup
+	slots := make(chan struct{}, treeReadsAtOnce)
+	for i := range count {
+		slots <- struct{}{}
+		group.Go(func() {
+			defer func() { <-slots }()
+			work(i)
+		})
+	}
+	group.Wait()
+}
+
+type treeEventsRead struct {
+	events []github.TreeEvent
+	err    error
+}
+
+type blockersRead struct {
+	issues []*gh.Issue
+	err    error
+}
+
+// hasNoSubIssues tells if GitHub shows no sub-issue of the issue in its summary.
+func hasNoSubIssues(issue *gh.Issue) bool {
+	summary := issue.GetSubIssuesSummary()
+	return summary != nil && summary.Total != nil && *summary.Total == 0
 }
 
 // subIssueAt is a sub-issue with the repository of the list that gave it and its GitHub bucket, or 0.
@@ -575,12 +626,19 @@ func (e *Engine) checkWorkstreamTree(ctx context.Context, repository github.Repo
 	var leaves copiedTree
 	syncChanged := false
 	visited := map[issueRef]bool{}
-	var walk func(from github.Repository, parent int64, parentExact string, key issueRef) error
-	walk = func(from github.Repository, parent int64, parentExact string, key issueRef) error {
+	readsBlockers := func(issue *gh.Issue, ref issueRef) bool {
+		return issue.GetState() == "open" && !pendingBlockers[idByRef[ref]] && issue.GetIssueDependenciesSummary().GetTotalBlockedBy() > 0
+	}
+	var walk func(from github.Repository, parent int64, parentExact string, key issueRef, noSubIssues bool) error
+	walk = func(from github.Repository, parent int64, parentExact string, key issueRef, noSubIssues bool) error {
 		visited[key] = true
-		issues, err := e.flatSubIssues(ctx, from, parent, 0, key == root, &leaves)
-		if err != nil {
-			return err
+		var issues []subIssueAt
+		if !noSubIssues {
+			var err error
+			issues, err = e.flatSubIssues(ctx, from, parent, 0, key == root, &leaves)
+			if err != nil {
+				return err
+			}
 		}
 		bucketRefs := map[issueRef]bool{}
 		if key == root {
@@ -593,6 +651,27 @@ func (e *Engine) checkWorkstreamTree(ctx context.Context, repository github.Repo
 			wantSet[w] = true
 		}
 		foundSet := map[issueRef]bool{}
+		type blockersTarget struct {
+			ref        issueRef
+			repository github.Repository
+			number     int64
+		}
+		var targets []blockersTarget
+		for _, sub := range issues {
+			ref := lowerRef(blockerRepository(sub.issue, sub.from.FullName), int64(sub.issue.GetNumber()))
+			childRepo, readable := e.issueRepository(sub.issue, sub.from)
+			if readable && wantSet[ref] && !pendingParents[ref] && readsBlockers(sub.issue, ref) {
+				targets = append(targets, blockersTarget{ref, childRepo, int64(sub.issue.GetNumber())})
+			}
+		}
+		blockerReads := make([]blockersRead, len(targets))
+		inParallel(len(targets), func(i int) {
+			blockerReads[i].issues, blockerReads[i].err = allBlockers(ctx, targets[i].repository, targets[i].number)
+		})
+		blockersOf := map[issueRef]blockersRead{}
+		for i, target := range targets {
+			blockersOf[target.ref] = blockerReads[i]
+		}
 		for _, sub := range issues {
 			issue := sub.issue
 			subRepoName := blockerRepository(issue, sub.from.FullName)
@@ -627,11 +706,12 @@ func (e *Engine) checkWorkstreamTree(ctx context.Context, repository github.Repo
 			}
 			if issue.GetState() == "open" && !pendingBlockers[idByRef[ref]] {
 				var ghBlockers []*gh.Issue
-				if issue.GetIssueDependenciesSummary().GetTotalBlockedBy() > 0 {
-					ghBlockers, err = allBlockers(ctx, childRepo, subNum)
-					if err != nil {
-						return err
+				if readsBlockers(issue, ref) {
+					read := blockersOf[ref]
+					if read.err != nil {
+						return read.err
 					}
+					ghBlockers = read.issues
 				}
 				ghMap := map[issueRef]*gh.Issue{}
 				for _, b := range ghBlockers {
@@ -691,7 +771,7 @@ func (e *Engine) checkWorkstreamTree(ctx context.Context, repository github.Repo
 				}
 			}
 			if !visited[ref] {
-				if err := walk(childRepo, subNum, childRepo.FullName, ref); err != nil {
+				if err := walk(childRepo, subNum, childRepo.FullName, ref, hasNoSubIssues(issue)); err != nil {
 					return err
 				}
 			}
@@ -715,7 +795,7 @@ func (e *Engine) checkWorkstreamTree(ctx context.Context, repository github.Repo
 		}
 		return nil
 	}
-	if err := walk(repository, workstream, repository.FullName, root); err != nil {
+	if err := walk(repository, workstream, repository.FullName, root, false); err != nil {
 		return err
 	}
 	var stored copiedTree
@@ -957,16 +1037,22 @@ func (e *Engine) recordTreeIncomingChange(ctx context.Context, repository github
 	})
 }
 
-func (e *Engine) consumeTreeOwnWrites(ctx context.Context, repository github.Repository, eventsOf eventFetcher) error {
-	rows, err := e.queries.ListTreeOwnWrites(ctx)
+func (e *Engine) consumeTreeOwnWrites(ctx context.Context, repository github.Repository, eventsOf eventFetcher, loadEvents func(github.Repository, []int64)) error {
+	all, err := e.queries.ListTreeOwnWrites(ctx)
 	if err != nil {
 		return err
 	}
+	var rows []store.ListTreeOwnWritesRow
+	var numbers []int64
+	for _, row := range all {
+		if strings.EqualFold(row.Repository, repository.FullName) {
+			rows = append(rows, row)
+			numbers = append(numbers, row.Number)
+		}
+	}
+	loadEvents(repository, numbers)
 	app := appLogin(repository.AppSlug)
 	for _, row := range rows {
-		if !strings.EqualFold(row.Repository, repository.FullName) {
-			continue
-		}
 		events, err := eventsOf(repository, row.Number)
 		if err != nil {
 			return err
