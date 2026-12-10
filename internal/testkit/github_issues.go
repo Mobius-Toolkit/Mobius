@@ -626,6 +626,14 @@ func (g *FakeGitHub) LoseIssueCreateAnswers(times int) {
 	g.lostIssueCreateAnswers = times
 }
 
+// LabelNextIssueCreate makes the next create of an issue also add label to the issue as actor, in the same step.
+func (g *FakeGitHub) LabelNextIssueCreate(label, actor string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.nextIssueCreateLabel = label
+	g.nextIssueCreateLabelActor = actor
+}
+
 // RefuseNextComment makes the next new comment that Mobius writes on the issue give the status. The later comments
 // work.
 func (g *FakeGitHub) RefuseNextComment(repository string, number int64, status int) {
@@ -1240,6 +1248,10 @@ func (g *FakeGitHub) createIssue(w http.ResponseWriter, r *http.Request) {
 	g.insertIssue(key, request.Title, request.Body, caller.login)
 	for _, label := range request.Labels {
 		g.label(key, label, caller.login)
+	}
+	if g.nextIssueCreateLabel != "" {
+		g.label(key, g.nextIssueCreateLabel, g.nextIssueCreateLabelActor)
+		g.nextIssueCreateLabel = ""
 	}
 	if g.lostIssueCreateAnswers > 0 {
 		g.lostIssueCreateAnswers--
