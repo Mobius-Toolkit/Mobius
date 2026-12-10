@@ -451,9 +451,13 @@ func TestTheTokenOfTheGHOfAnAgentHasAtLeast30MinutesOfLife(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		given := fake.InstallationTokensGiven()
 		third, err := token(t.Context())
 		if err != nil {
 			t.Fatal(err)
+		}
+		if got := fake.InstallationTokensGiven(); got != given {
+			t.Errorf("%s: installation tokens = %d, want %d", name, got, given)
 		}
 		if second == first {
 			t.Errorf("%s: the token with 20 minutes of life stays", name)
@@ -466,29 +470,6 @@ func TestTheTokenOfTheGHOfAnAgentHasAtLeast30MinutesOfLife(t *testing.T) {
 
 	if _, _, err := repository.Client.Apps.ListRepos(t.Context(), nil); err != nil {
 		t.Errorf("the client of the repository: %v", err)
-	}
-}
-
-func TestTheGHOfAnAgentMakesNoNewTokenWhileTheTokenHasMoreThan30MinutesOfLife(t *testing.T) {
-	fake := testkit.NewFakeGitHub(t)
-	gh := connect(t, fake)
-	repository, ok := gh.Repository("owner/shop")
-	if !ok {
-		t.Fatal("no repository owner/shop")
-	}
-	first, err := repository.Token(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	given := fake.InstallationTokensGiven()
-
-	second, err := repository.Token(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if second != first || fake.InstallationTokensGiven() != given {
-		t.Errorf("token changed: %v, tokens given: %d, want %d", second != first, fake.InstallationTokensGiven(), given)
 	}
 }
 

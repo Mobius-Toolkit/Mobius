@@ -90,18 +90,19 @@ type Repository struct {
 	tokens agentTokens
 }
 
-// agentTokenLife is the least life that a token has when the gh of an agent gets it. The gh reads its token one time
-// for each command, and a long command must not outlive the token.
+// agentTokenLife is the least life that a token of Token or ReadToken has when the caller gets it. The gh of an agent
+// reads its token one time for each command, and a long command must not outlive the token.
 const agentTokenLife = 30 * time.Minute
 
-// agentTokens are the sources of the tokens of the gh of an agent in one installation.
+// agentTokens are the sources of the tokens of Token and ReadToken in one installation.
 type agentTokens struct {
 	write *tokenSource
 	read  *tokenSource
 }
 
-// tokenSource keeps the transport of one installation token. It has no other user, so it can replace the transport.
-// The client and git of Mobius use other transports, and keep their own tokens.
+// tokenSource keeps the transport of one installation token, and replaces it when less than agentTokenLife is left.
+// Only the callers of Token and ReadToken use this transport. The Client of the repository uses another transport,
+// so a replace never takes its token.
 type tokenSource struct {
 	mu           sync.Mutex
 	newTransport func() *ghinstallation.Transport
@@ -127,13 +128,14 @@ func (s *tokenSource) token(ctx context.Context) (string, error) {
 	return token, nil
 }
 
-// Token gives an installation token of the repository for the gh of an agent. It is valid for 30 more minutes or longer.
+// Token gives an installation token of the repository. The gh of the Lead and the git commands of Mobius use it. It is
+// valid for 30 more minutes or longer.
 func (r Repository) Token(ctx context.Context) (string, error) {
 	return r.tokens.write.token(ctx)
 }
 
-// ReadToken gives a token of the installation of the repository that can only read, for the gh of an agent. It is valid
-// for 30 more minutes or longer.
+// ReadToken gives a token of the installation of the repository that can only read. The gh of the roles other than the
+// Lead uses it. It is valid for 30 more minutes or longer.
 func (r Repository) ReadToken(ctx context.Context) (string, error) {
 	return r.tokens.read.token(ctx)
 }
