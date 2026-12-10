@@ -176,6 +176,7 @@ LEFT JOIN inbox_items m ON m.id = (
 )
 JOIN workstreams w ON w.repository = tasks.workstream_repository AND w.number = tasks.workstream AND w.state = 'open'
 JOIN issues i ON i.workstream = w.id AND i.repository = tasks.repository AND i.number = tasks.issue
+WHERE tasks.state <> 'ended' OR julianday(tasks.state_at) >= julianday(sqlc.arg(ended_since))
 ORDER BY tasks.id;
 
 -- name: GetLiveTaskMerging :one

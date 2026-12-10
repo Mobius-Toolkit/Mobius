@@ -10,7 +10,7 @@ import {
 } from "@/api/api.gen";
 import { Agent } from "@/transcript/schemas";
 import { request } from "./effects";
-import { onEvent } from "./events";
+import { onEvent, onReopen } from "./events";
 import { dropMarks } from "./inbox";
 
 const AnyRecord = Schema.Record(Schema.String, Schema.Json);
@@ -121,14 +121,14 @@ const reloadWorking = () => {
 
 export function startWorkstreams(source: EventSource, onLogin: () => void) {
   showLogin = onLogin;
-  // An event of the lists that comes while the connection is down is lost, so each connection reads the lists.
+  // An event of the lists that comes while the connection is down is lost, so each new source and each reconnect read the lists.
   reloadWorkstreams();
-  source.addEventListener("open", reloadWorkstreams);
+  const removeReopen = onReopen(source, reloadWorkstreams);
   const removeChange = onEvent(source, "workstreams", AnyRecord, reloadWorkstreams);
   const removeCreated = onEvent(source, "workstreamCreated", WorkstreamRef, reloadWorkstreams);
   const removeAgent = onEvent(source, "agent", Agent, reloadWorking);
   return () => {
-    source.removeEventListener("open", reloadWorkstreams);
+    removeReopen();
     removeChange();
     removeCreated();
     removeAgent();

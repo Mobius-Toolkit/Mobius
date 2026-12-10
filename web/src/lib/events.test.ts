@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "bun:test";
-import { onEvent } from "./events";
+import { onEvent, onReopen } from "./events";
 
 const Count = Schema.Struct({ chat: Schema.String, count: Schema.Number });
 
@@ -36,5 +36,32 @@ describe("the live event listener", () => {
     source.dispatchEvent(new MessageEvent("unread", { data: '{"chat":"a","count":2}' }));
 
     expect(heard).toEqual([]);
+  });
+});
+
+describe("the reload of a source that opens again", () => {
+  it("does not reload at the first open and reloads at each later open", () => {
+    const source = new EventTarget();
+    let reloads = 0;
+    onReopen(source, () => reloads++);
+
+    source.dispatchEvent(new Event("open"));
+    expect(reloads).toBe(0);
+
+    source.dispatchEvent(new Event("open"));
+    source.dispatchEvent(new Event("open"));
+    expect(reloads).toBe(2);
+  });
+
+  it("stops after the remove call", () => {
+    const source = new EventTarget();
+    let reloads = 0;
+    const remove = onReopen(source, () => reloads++);
+
+    source.dispatchEvent(new Event("open"));
+    remove();
+    source.dispatchEvent(new Event("open"));
+
+    expect(reloads).toBe(0);
   });
 });

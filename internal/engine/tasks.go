@@ -436,7 +436,7 @@ type BoardTask struct {
 // BoardTasks gives the tasks that the Tasks board shows, newest state change first: each task that has not ended, and
 // each task that ended in the last 24 hours. A task whose issue or Workstream is not in the local copy is not in the list.
 func (e *Engine) BoardTasks(ctx context.Context) ([]BoardTask, error) {
-	rows, err := e.queries.ListBoardTasks(ctx)
+	rows, err := e.queries.ListBoardTasks(ctx, e.timeNow().Add(-24*time.Hour).UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return nil, err
 	}
@@ -452,15 +452,11 @@ func (e *Engine) BoardTasks(ctx context.Context) ([]BoardTask, error) {
 	if err != nil {
 		return nil, err
 	}
-	since := e.timeNow().Add(-24 * time.Hour)
 	tasks := []BoardTask{}
 	for _, row := range rows {
 		stateAt, err := time.Parse(time.RFC3339Nano, row.StateAt)
 		if err != nil {
 			return nil, err
-		}
-		if row.State == "ended" && stateAt.Before(since) {
-			continue
 		}
 		task := BoardTask{Repository: row.Repository, Number: row.Issue, Title: row.IssueTitle, URL: issueLink(row.Repository, row.Issue), WorkstreamRepository: row.WorkstreamRepository, Workstream: row.Workstream, WorkstreamTitle: row.WorkstreamTitle, State: row.State, StateAt: stateAt, FixRounds: row.FixRounds, ReviewRounds: row.ReviewRounds, TotalFixRounds: row.TotalFixRounds, TotalReviewRounds: row.TotalReviewRounds}
 		heldEvent := false

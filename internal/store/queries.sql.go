@@ -6861,6 +6861,7 @@ LEFT JOIN inbox_items m ON m.id = (
 )
 JOIN workstreams w ON w.repository = tasks.workstream_repository AND w.number = tasks.workstream AND w.state = 'open'
 JOIN issues i ON i.workstream = w.id AND i.repository = tasks.repository AND i.number = tasks.issue
+WHERE tasks.state <> 'ended' OR julianday(tasks.state_at) >= julianday(?1)
 ORDER BY tasks.id
 `
 
@@ -6884,8 +6885,8 @@ type ListBoardTasksRow struct {
 	MergeRefusal         string
 }
 
-func (q *Queries) ListBoardTasks(ctx context.Context) ([]ListBoardTasksRow, error) {
-	rows, err := q.db.QueryContext(ctx, listBoardTasks)
+func (q *Queries) ListBoardTasks(ctx context.Context, endedSince interface{}) ([]ListBoardTasksRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBoardTasks, endedSince)
 	if err != nil {
 		return nil, err
 	}

@@ -938,7 +938,13 @@ export function update(model: Model, message: Message): UpdateReturn {
 
     case "LoginSucceeded":
       return {
-        model: { ...model, loginShown: false, loginBusy: false, passwordInput: "" },
+        model: {
+          ...model,
+          link: model.link === "starting" ? "connecting" : model.link,
+          loginShown: false,
+          loginBusy: false,
+          passwordInput: "",
+        },
         commands: [
           LoadApp(),
           CheckUpgrade(),
@@ -1045,14 +1051,17 @@ export function update(model: Model, message: Message): UpdateReturn {
       return { model: { ...model, wide: message.wide }, commands: [] };
 
     case "LiveOpened": {
-      const commands: Cmd<Message>[] = [
-        LoadApp(),
-        CheckUpgrade(),
-        FetchPauses(),
-        FetchNetwork(),
-        FetchCIStops(),
-        FetchSwitches(),
-      ];
+      const reconnected = model.link !== "starting";
+      const commands: Cmd<Message>[] = reconnected
+        ? [
+            LoadApp(),
+            CheckUpgrade(),
+            FetchPauses(),
+            FetchNetwork(),
+            FetchCIStops(),
+            FetchSwitches(),
+          ]
+        : [];
       let currentModel: Model = { ...model, link: "connected" };
 
       const route = model.route._tag;
@@ -1064,17 +1073,17 @@ export function update(model: Model, message: Message): UpdateReturn {
         currentModel = m;
         commands.push(...(c ?? []));
       }
-      if (route === "WorkstreamChat" && Option.isSome(currentModel.panel)) {
+      if (reconnected && route === "WorkstreamChat" && Option.isSome(currentModel.panel)) {
         const { model: m, commands: c } = foldPanel(currentModel, { _tag: "ConnectionOpened" });
         currentModel = m;
         commands.push(...(c ?? []));
       }
-      if (route === "Tasks" && Option.isSome(currentModel.tasksProgram)) {
+      if (reconnected && route === "Tasks" && Option.isSome(currentModel.tasksProgram)) {
         const { model: m, commands: c } = foldTasks(currentModel, { _tag: "ConnectionOpened" });
         currentModel = m;
         commands.push(...(c ?? []));
       }
-      if (route === "Agents" && Option.isSome(currentModel.agentsProgram)) {
+      if (reconnected && route === "Agents" && Option.isSome(currentModel.agentsProgram)) {
         const { model: m, commands: c } = foldAgents(currentModel, { _tag: "ConnectionOpened" });
         currentModel = m;
         commands.push(...(c ?? []));
