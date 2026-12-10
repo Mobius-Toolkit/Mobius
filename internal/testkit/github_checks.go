@@ -607,7 +607,7 @@ func (g *FakeGitHub) pullRequestJSON(repository string, number int64) map[string
 	}
 	return map[string]any{
 		"number":          number,
-		"title":           pull.Title,
+		"title":           found.title,
 		"node_id":         fmt.Sprintf("PR_%d", number),
 		"html_url":        fmt.Sprintf("https://github.com/%s/pull/%d", repository, number),
 		"state":           found.state,

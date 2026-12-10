@@ -90,14 +90,15 @@ func TestTheRecordOfTheMergeLinksThePullRequest(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
 	server, item := readyToMerge(t, fake, "")
+	fake.SetTitle(shop, 42, "Store the plan model")
 
 	if status, body := merge(t, server, item.ID); status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
 	requireLinkedRecords(t, server, leadChat, linkedRecord{
-		"You started the merge of PR #42 Add plan model.",
-		[]apiLink{{Text: "PR #42 Add plan model", Kind: "pull_request", Repository: shop, Number: 42}},
+		"You started the merge of PR #42 Store the plan model.",
+		[]apiLink{{Text: "PR #42 Store the plan model", Kind: "pull_request", Repository: shop, Number: 42}},
 	})
 }
 
