@@ -1392,7 +1392,7 @@ func (e *Engine) prepareWorktree(ctx context.Context, j *job, worktree string) (
 	if err != nil {
 		return false, err
 	}
-	_, statErr := os.Stat(worktree)
+	_, statErr := os.Stat(filepath.Join(worktree, ".git"))
 	missing := errors.Is(statErr, fs.ErrNotExist)
 	login := appLogin(repository.AppSlug)
 	email := ""
@@ -1408,6 +1408,11 @@ func (e *Engine) prepareWorktree(ctx context.Context, j *job, worktree string) (
 	defer e.gitMu.Unlock()
 	if err := e.fetch(ctx, repository, token); err != nil {
 		return false, err
+	}
+	if _, err := os.Stat(worktree); missing && err == nil {
+		if err := runner.RemoveWorktree(ctx, dataDir, name, worktree); err != nil {
+			return false, err
+		}
 	}
 	if j.branch == "" {
 		branch, err := runner.FreeBranch(ctx, dataDir, name, j.task.Issue)
