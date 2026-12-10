@@ -50,7 +50,7 @@ func TestATaskThatWaitsInApprovalForMoreThanTwoHoursGivesTheLeadOneReminderUntil
 	if !strings.Contains(reminders[0].Payload, approvalReminderText+"2h") {
 		t.Errorf("reminder = %s", reminders[0].Payload)
 	}
-	if want := "pull request #42 https://github.com/owner/shop/pull/42."; !strings.Contains(reminders[0].Payload, want) {
+	if want := "PR #42 Add plan model https://github.com/owner/shop/pull/42."; !strings.Contains(reminders[0].Payload, want) {
 		t.Errorf("reminder = %s, want %q", reminders[0].Payload, want)
 	}
 	if reminders[0].Delivered {
