@@ -42,12 +42,14 @@ func (e *Engine) settingRecord(ctx context.Context, role, repository string, iss
 	tree, err := e.queries.GetCopiedIssueTree(ctx, store.GetCopiedIssueTreeParams{Number: issue, Repository: repository})
 	if errors.Is(err, sql.ErrNoRows) {
 		organization, _, _ := strings.Cut(repository, "/")
-		return recordIn(action("Implementer of "+eventRef("", repository, issue)), ChatKey{Organization: organization}), nil
+		name := taskName("", repository, issue, e.recordTitle(ctx, repository, issue))
+		return recordIn(action("Implementer of "+name), ChatKey{Organization: organization}).withLinks(taskLink(name, repository, issue)), nil
 	}
 	if err != nil {
 		return Record{}, err
 	}
-	return recordIn(action("Implementer of "+eventRef(tree.Repository, repository, issue)), leadChat(tree.Repository, tree.Workstream)), nil
+	name := taskName(tree.Repository, repository, issue, e.recordTitle(ctx, repository, issue))
+	return recordIn(action("Implementer of "+name), leadChat(tree.Repository, tree.Workstream)).withLinks(taskLink(name, repository, issue)), nil
 }
 
 // CheckOpenWorkstream refuses an issue that is not an open Workstream in the local copy.

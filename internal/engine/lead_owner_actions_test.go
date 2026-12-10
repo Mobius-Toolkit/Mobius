@@ -77,7 +77,7 @@ func TestTheLeadMarksAnActionOfTheOwnerOnATaskInChecksAndTheDoneStartsAFixRoundW
 		t.Errorf("items = %+v", items)
 	}
 	testkit.WaitFor(t, func() bool {
-		return slices.Contains(records(t, server, leadChat), "You marked the action \""+loginAction+"\" of PR #42 as done.")
+		return slices.Contains(records(t, server, leadChat), "You marked the action \""+loginAction+"\" of PR #42 Add plan model as done.")
 	})
 }
 
@@ -126,7 +126,7 @@ func TestTheLeadMarksAnActionOnADispatchedTaskAndTheDoneGivesTheLeadADispatchEve
 		t.Errorf("events = %q", dispatches)
 	}
 	testkit.WaitFor(t, func() bool {
-		return slices.Contains(records(t, server, leadChat), "You marked the action \""+loginAction+"\" of #41 as done.")
+		return slices.Contains(records(t, server, leadChat), "You marked the action \""+loginAction+"\" of #41 Add plan model as done.")
 	})
 }
 
@@ -158,7 +158,7 @@ func TestTheLeadClearsItsActionOnATaskInApprovalAndAReviewerReviewsTheHeadAgain(
 		return len(rows) == 1 && rows[0].Done && len(itemsOf(t, server, "owner action")) == 0
 	})
 	testkit.WaitFor(t, func() bool {
-		return slices.Contains(records(t, server, leadChat), "The Lead cleared the action \""+loginAction+"\" of PR #42.")
+		return slices.Contains(records(t, server, leadChat), "The Lead cleared the action \""+loginAction+"\" of PR #42 Add plan model.")
 	})
 	if status, body := doneTodo(t, server, item.ID, ""); status != http.StatusConflict {
 		t.Errorf("status = %d: %s", status, body)
@@ -189,7 +189,7 @@ func TestTheLeadClearsAnActionOfTheReviewerAndANewReviewerReviewsTheCurrentHead(
 		return !slices.ContainsFunc(itemsOf(t, server, "owner action"), func(open inboxItem) bool { return open.ID == item.ID })
 	})
 	testkit.WaitFor(t, func() bool {
-		return slices.Contains(records(t, server, leadChat), "The Lead cleared the action \""+loginAction+"\" of PR #42.")
+		return slices.Contains(records(t, server, leadChat), "The Lead cleared the action \""+loginAction+"\" of PR #42 Add plan model.")
 	})
 	if status, body := doneTodo(t, server, item.ID, ""); status != http.StatusConflict {
 		t.Errorf("status = %d: %s", status, body)

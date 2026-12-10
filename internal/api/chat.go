@@ -41,6 +41,8 @@ type ChatMessage struct {
 	InboxItems []ChatInboxItem `gork:"inboxItems"`
 	// Selections are the text selections that the Owner sent with the message, in the order of the request
 	Selections []ChatSelection `gork:"selections"`
+	// Links are the links of parts of the text to objects. A message with no link has an empty array
+	Links []ChatLink `gork:"links"`
 	// Voice is true when the message came from a voice recording
 	Voice bool `gork:"voice"`
 	// VoiceSeconds is the length of the voice recording in seconds, or 0 when it is unknown
@@ -75,6 +77,22 @@ type ChatInboxItem struct {
 	Reason string `gork:"reason"`
 	// Link is the GitHub URL of the issue or the pull request, or empty
 	Link string `gork:"link"`
+}
+
+// ChatLink links a part of the text of a chat message to an object.
+type ChatLink struct {
+	// Text is the part of the message text that the link covers
+	Text string `gork:"text"`
+	// Kind is task for a task issue or a Project, pull_request, workstream, recurring for a recurring task, mcp_server,
+	// role for a Role, an Implementer binding or a Harness, or checkup for a tool upgrade or Auto-upgrade
+	Kind string `gork:"kind" validate:"oneof=task pull_request workstream recurring mcp_server role checkup"`
+	// Repository is the repository of the object as "owner/name" for task, pull_request and workstream, or empty
+	Repository string `gork:"repository"`
+	// Number is the number of the issue or the pull request for task, pull_request and workstream, the id of the
+	// recurring task for recurring, or 0
+	Number int64 `gork:"number"`
+	// Name is the name of the MCP server for mcp_server, the id of the Role for role, or empty
+	Name string `gork:"name"`
 }
 
 // ChatSelection is a text selection that the Owner sends with a chat message.
@@ -323,7 +341,12 @@ func (h *handlers) chatMessageOf(ctx context.Context, message store.ChatMessage)
 	if err := json.Unmarshal([]byte(message.Selections), &selections); err != nil {
 		return ChatMessage{}, err
 	}
+	var links []ChatLink
+	if err := json.Unmarshal([]byte(message.Links), &links); err != nil {
+		return ChatMessage{}, err
+	}
 	found := ChatMessage{
+		Links:        links,
 		ID:           message.ID,
 		Organization: message.Organization,
 		Repository:   message.Repository,

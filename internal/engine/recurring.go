@@ -341,9 +341,14 @@ func (e *Engine) OwnerDeleteRecurringTask(ctx context.Context, repository string
 	return recurringRecord(row, "deleted"), nil
 }
 
-// recurringRecord gives the Record "You <verb> the recurring task <id>." for the Lead chat of the Workstream of task.
+// recurringRecord gives the Record "You <verb> the recurring task <name>." for the Lead chat of the Workstream of task.
 func recurringRecord(task store.RecurringTask, verb string) Record {
-	return recordIn(fmt.Sprintf("You %s the recurring task %d.", verb, task.ID), leadChat(task.Repository, task.Workstream))
+	name := recurringName(task.Text)
+	text := fmt.Sprintf("You %s the recurring task %s", verb, name)
+	if !strings.HasSuffix(text, ".") {
+		text += "."
+	}
+	return recordIn(text, leadChat(task.Repository, task.Workstream)).withLinks(recurringLink(name, task.ID))
 }
 
 // OwnerRunRecurringTask gives the Lead the event of a recurring task now, also for a paused task. The next scheduled

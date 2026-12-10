@@ -290,7 +290,7 @@ func (e *Engine) dismissWithRecord(ctx context.Context, item store.InboxItem) (R
 	if err := e.Dismiss(ctx, item.ID); err != nil {
 		return Record{}, err
 	}
-	return recordIn(dismissRecord(item), inboxChat(item)), nil
+	return e.dismissRecord(ctx, item), nil
 }
 
 // ErrNoInboxItem is the error of an Inbox item that does not exist.
@@ -329,7 +329,7 @@ func (e *Engine) AnswerInboxItem(ctx context.Context, id int64, text string, att
 		if err := e.Dismiss(ctx, id); err != nil {
 			return "", Record{}, err
 		}
-		return "", recordIn(answerRecord(item), inboxChat(item)), nil
+		return "", e.itemRecord(ctx, "answered", item), nil
 	}
 	if item.Issue == 0 {
 		return "", Record{}, ErrNoInboxIssue
@@ -383,7 +383,7 @@ func (e *Engine) AnswerInboxItem(ctx context.Context, id int64, text string, att
 			return "", Record{}, err
 		}
 	}
-	return comment.GetHTMLURL(), recordIn(answerRecord(item), inboxChat(item)), nil
+	return comment.GetHTMLURL(), e.itemRecord(ctx, "answered", item), nil
 }
 
 // actOnAnswer does for the answer comment of a question item what the poll does when it reads the comment: the Lead
@@ -515,7 +515,8 @@ func (e *Engine) MergeInboxItem(ctx context.Context, id int64) (store.InboxItem,
 	case e.pollWake <- struct{}{}:
 	default:
 	}
-	return item, recordIn(fmt.Sprintf("You started the merge of PR %s.", eventRef(item.WorkstreamRepository, item.Repository, item.PullRequest)), inboxChat(item)), nil
+	name := pullName(item.WorkstreamRepository, item.Repository, item.PullRequest, e.recordTitle(ctx, item.Repository, item.Issue))
+	return item, recordIn(fmt.Sprintf("You started the merge of %s.", name), inboxChat(item)).withLinks(pullLink(name, item.Repository, item.PullRequest)), nil
 }
 
 func inboxChat(item store.InboxItem) ChatKey {
@@ -638,7 +639,7 @@ func (e *Engine) DismissByOwner(ctx context.Context, id int64) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	return recordIn(dismissRecord(item), inboxChat(item)), nil
+	return e.dismissRecord(ctx, item), nil
 }
 
 const failedMessageStartLength = 40
@@ -652,15 +653,15 @@ func failedMessageStart(text string) string {
 	return string([]rune(start)[:failedMessageStartLength]) + "…"
 }
 
-func dismissRecord(item store.InboxItem) string {
+func (e *Engine) dismissRecord(ctx context.Context, item store.InboxItem) Record {
 	if item.Kind == leadFailedKind {
 		start := failedMessageStart(item.Text)
 		if start == "" {
-			return "You dismissed a failed message."
+			return recordIn("You dismissed a failed message.", inboxChat(item))
 		}
-		return fmt.Sprintf("You dismissed the failed message \"%s\".", start)
+		return recordIn(fmt.Sprintf("You dismissed the failed message \"%s\".", start), inboxChat(item))
 	}
-	return fmt.Sprintf("You dismissed %s.", itemName(item))
+	return e.itemRecord(ctx, "dismissed", item)
 }
 
 func sendAgainRecord(item store.InboxItem) string {
@@ -671,8 +672,14 @@ func sendAgainRecord(item store.InboxItem) string {
 	return fmt.Sprintf("You sent the failed message \"%s\" again.", start)
 }
 
-func answerRecord(item store.InboxItem) string {
-	return fmt.Sprintf("You answered %s.", itemName(item))
+// itemRecord gives the Record "You <verb> <object>." for the chat of item. The object is its pull request or its issue
+// with the title, or the name of item when it has none.
+func (e *Engine) itemRecord(ctx context.Context, verb string, item store.InboxItem) Record {
+	name, link := e.itemObject(ctx, item)
+	if name == "" {
+		return recordIn(fmt.Sprintf("You %s %s.", verb, itemName(item)), inboxChat(item))
+	}
+	return recordIn(fmt.Sprintf("You %s %s.", verb, name), inboxChat(item)).withLinks(link)
 }
 
 // itemName names item in a Record: its title in quotes, else the word "item" with its reason in quotes.

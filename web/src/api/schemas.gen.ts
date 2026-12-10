@@ -279,6 +279,13 @@ export const GetChatResponse = S.Struct({
   "reference": S.String.annotate({ description: 'Reference is #N or PR #N, or empty for an item with no issue' }),
   "title": S.String.annotate({ description: 'Title is the title of the Inbox item' })
 }).annotate({ description: 'ChatInboxItem is an Inbox item that the Owner sends with a chat message.' })).annotate({ description: 'InboxItems are the Inbox items that the Owner sent with the message, in the order of the request' }),
+  "links": S.Array(S.Struct({
+  "kind": S.Literals(['task', 'pull_request', 'workstream', 'recurring', 'mcp_server', 'role', 'checkup']).annotate({ description: 'Kind is task for a task issue or a Project, pull_request, workstream, recurring for a recurring task, mcp_server, role for a Role, an Implementer binding or a Harness, or checkup for a tool upgrade or Auto-upgrade' }),
+  "name": S.String.annotate({ description: 'Name is the name of the MCP server for mcp_server, the id of the Role for role, or empty' }),
+  "number": S.Number.annotate({ description: 'Number is the number of the issue or the pull request for task, pull_request and workstream, the id of the recurring task for recurring, or 0' }),
+  "repository": S.String.annotate({ description: 'Repository is the repository of the object as \"owner\/name\" for task, pull_request and workstream, or empty' }),
+  "text": S.String.annotate({ description: 'Text is the part of the message text that the link covers' })
+}).annotate({ description: 'ChatLink links a part of the text of a chat message to an object.' })).annotate({ description: 'Links are the links of parts of the text to objects. A message with no link has an empty array' }),
   "organization": S.String.annotate({ description: 'Organization is the owner of the repository, or the organization of the Coordinator chat' }),
   "question": S.Union([S.Struct({
   "action": S.Union([S.Struct({

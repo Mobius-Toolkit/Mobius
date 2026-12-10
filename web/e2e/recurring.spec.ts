@@ -208,7 +208,7 @@ test("Run now gives the Lead one event, adds a manual run, and keeps a paused ta
 
   await rows.filter({ hasText: second.text }).getByRole("button", { name: "Run now" }).click();
   await expect(
-    notice.filter({ hasText: `You started the recurring task ${second.id}.` }),
+    notice.filter({ hasText: `You started the recurring task ${second.text}.` }),
   ).toBeVisible();
   await expect(rows.filter({ hasText: second.text })).toContainText("manual");
   await expect(rows.filter({ hasText: second.text })).toContainText("Paused");
@@ -319,6 +319,7 @@ test("Chat attaches the recurring task to the draft of the Lead chat once, and t
         failedAt: null,
         images: 0,
         inboxItems: posted,
+        links: [],
         selections: [],
         organization: "plants",
         question: null,

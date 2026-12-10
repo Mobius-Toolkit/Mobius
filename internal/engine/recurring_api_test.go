@@ -86,7 +86,7 @@ func TestAPauseThroughTheAPIGivesOneQuietLeadEventAndTheLeadReadsItInItsNextProm
 	if got := recurringChanges(t, server); len(got) != 1 {
 		t.Errorf("recurring_change events after the same state = %+v", got)
 	}
-	if got, want := records(t, server, leadChat), []string{"You paused the recurring task 1."}; !slices.Equal(got, want) {
+	if got, want := records(t, server, leadChat), []string{"You paused the recurring task Check the plans."}; !slices.Equal(got, want) {
 		t.Errorf("records after the same state = %q, want %q", got, want)
 	}
 	sendChat(t, server, leadChat, "Go on")
@@ -111,7 +111,7 @@ func TestAResumeAndADeleteThroughTheAPIGiveALeadEventEach(t *testing.T) {
 		t.Fatalf("resume status = %d: %s", status, text)
 	}
 	status, text = send(t, server, http.MethodDelete, tasksPath+"/"+itoa(task.ID), "")
-	if status != http.StatusOK || text != `{"record":"You deleted the recurring task `+itoa(task.ID)+`."}` {
+	if status != http.StatusOK || text != `{"record":"You deleted the recurring task Check the plans."}` {
 		t.Fatalf("delete status = %d: %s", status, text)
 	}
 
@@ -131,7 +131,7 @@ func TestAResumeAndADeleteThroughTheAPIGiveALeadEventEach(t *testing.T) {
 	if tasks := recurringTasks(t, server); len(tasks) != 0 {
 		t.Errorf("tasks after the delete = %+v", tasks)
 	}
-	waitForRecords(t, server, leadChat, "You paused the recurring task 1.", "You resumed the recurring task 1.", "You deleted the recurring task 1.")
+	waitForRecords(t, server, leadChat, "You paused the recurring task Check the plans.", "You resumed the recurring task Check the plans.", "You deleted the recurring task Check the plans.")
 }
 
 func TestAPauseOrADeleteOfAnUnknownTaskThroughTheAPIGivesNotFoundAndNoLeadEvent(t *testing.T) {
@@ -416,7 +416,7 @@ func TestARunNowWithAnUndeliveredEarlierEventGivesConflictAndNoEventAndNoRow(t *
 	if got := recurringTasks(t, server)[0]; len(got.Runs) != 1 {
 		t.Errorf("runs = %+v, want one", got.Runs)
 	}
-	if got, want := records(t, server, leadChat), []string{"You started the recurring task 1."}; !slices.Equal(got, want) {
+	if got, want := records(t, server, leadChat), []string{"You started the recurring task Check the plans."}; !slices.Equal(got, want) {
 		t.Errorf("records = %q, want %q", got, want)
 	}
 }

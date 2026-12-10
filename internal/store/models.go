@@ -32,6 +32,7 @@ type ChatMessage struct {
 	Selections   string
 	DisplayOnly  int64
 	VoiceSeconds int64
+	Links        string
 }
 
 type CheckTimeout struct {

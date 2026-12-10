@@ -76,7 +76,7 @@ func (e *Engine) CompleteWorkstream(ctx context.Context, repositoryName string, 
 	if err := e.handleWorkstreamClose(ctx, repository, number, closedCompleted); err != nil {
 		return Record{}, err
 	}
-	return recordIn("You closed the Workstream.", leadChat(repository.FullName, number)), nil
+	return workstreamRecord("You closed the Workstream %s.", repository.FullName, number, issue.GetTitle()), nil
 }
 
 // setBrief writes brief with no Lead chat link line into the open Workstream row and adds an outgoing body change in
@@ -694,7 +694,8 @@ func (e *Engine) CloseWorkstreamWontDo(ctx context.Context, repositoryName strin
 	if err != nil {
 		return Record{}, err
 	}
-	if _, err := e.openWorkstream(ctx, repository, number); err != nil {
+	issue, err := e.openWorkstream(ctx, repository, number)
+	if err != nil {
 		return Record{}, err
 	}
 	ctx = context.WithoutCancel(ctx)
@@ -749,7 +750,7 @@ func (e *Engine) CloseWorkstreamWontDo(ctx context.Context, repositoryName strin
 	if err := e.startCurator(ctx, repository.FullName); err != nil {
 		log.Printf("start a Curator of %s: %v", repository.FullName, err)
 	}
-	return recordIn("You closed the Workstream as won't do.", leadChat(repository.FullName, number)), nil
+	return workstreamRecord("You closed the Workstream %s as won't do.", repository.FullName, number, issue.GetTitle()), nil
 }
 
 // beginClose hides the Workstream number of repository from the Workstream list. The returned function shows it

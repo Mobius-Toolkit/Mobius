@@ -518,7 +518,7 @@ func (e *Engine) Resume(ctx context.Context, harness string) (Record, error) {
 	if err := e.endPause(ctx, *pause); err != nil {
 		return Record{}, err
 	}
-	return e.organizationRecord(fmt.Sprintf("You resumed the Harness %s.", harness)), nil
+	return e.organizationRecord(fmt.Sprintf("You resumed the Harness %s.", harness)).withLinks(roleLink(harness, "")), nil
 }
 
 // The kinds of a PauseUser.

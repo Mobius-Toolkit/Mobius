@@ -155,7 +155,7 @@ func TestTheDoneWriteOfATodoAddsOneRecordToTheLeadChatThatIsNotUnread(t *testing
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
-	waitForRecords(t, server, leadChat, "You set the Autopilot level to Off.", `You marked the todo "PLAN_API_KEY" of PR #42 as done.`)
+	waitForRecords(t, server, leadChat, "You set the Autopilot level to Off.", `You marked the todo "PLAN_API_KEY" of PR #42 Add plan model as done.`)
 	if got, err := server.Engine.UnreadChats(t.Context()); err != nil || !reflect.DeepEqual(got, unread) {
 		t.Errorf("unread = %+v, %v, want %+v", got, err, unread)
 	}
@@ -418,7 +418,7 @@ func TestTheOwnerDismissesAnOptionalTodoAndTheTodoRowKeepsTheTimeOfTheDismissal(
 	if got := itemsOf(t, server, "todo"); len(got) != 0 {
 		t.Errorf("todo items = %+v", got)
 	}
-	waitForRecords(t, server, leadChat, "You set the Autopilot level to Off.", `You dismissed the todo "plan.currency" of PR #42.`)
+	waitForRecords(t, server, leadChat, "You set the Autopilot level to Off.", `You dismissed the todo "plan.currency" of PR #42 Add plan model.`)
 }
 
 func TestMobiusRefusesToDismissAMandatoryTodoAndTheTodoAndItsItemStayOpen(t *testing.T) {
@@ -506,7 +506,7 @@ func TestTheOwnerDismissesAnItemOfAnotherKindWithTheRecordOfTheTitle(t *testing.
 	if dismissedAt, doneAt := todoTimes(t, server, "plan.currency"); dismissedAt.Valid || doneAt.Valid {
 		t.Errorf("dismissed_at = %v, done_at = %v", dismissedAt, doneAt)
 	}
-	waitForRecords(t, server, leadChat, "You set the Autopilot level to Off.", `You dismissed "`+ready.Title+`".`)
+	waitForRecords(t, server, leadChat, "You set the Autopilot level to Off.", "You dismissed PR #42 "+ready.Title+".")
 }
 
 func TestTheReviewerMarksANeedAsAfterMergeAndTheNeedRowAndTheTodoRowKeepTheMark(t *testing.T) {

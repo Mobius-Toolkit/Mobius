@@ -163,7 +163,7 @@ func TestTheCloseOfTheLastTodoOfAWorkstreamWithAnOpenSubIssueAddsNoTodosClosedEv
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
-	waitForRecords(t, server, leadChat, "You set the Autopilot level to Off.", `You marked the todo "PLAN_API_KEY" of PR #42 as done.`, `You dismissed the todo "plan.currency" of PR #42.`)
+	waitForRecords(t, server, leadChat, "You set the Autopilot level to Off.", `You marked the todo "PLAN_API_KEY" of PR #42 Add plan model as done.`, `You dismissed the todo "plan.currency" of PR #42 Add plan model.`)
 	if workstreams(t, server)[0].AllTasksClosed || len(itemsOf(t, server, "todo")) != 0 {
 		t.Fatalf("workstreams = %+v", workstreams(t, server))
 	}

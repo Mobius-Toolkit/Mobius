@@ -49,7 +49,7 @@ func TestTheMergeOfTheOwnerAddsOneRecordToTheLeadChat(t *testing.T) {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
-	waitForAllRecords(t, server, leadChat, "@owner started #41.", "You started the merge of PR #42.")
+	waitForAllRecords(t, server, leadChat, "@owner started #41 Add plan model.", "You started the merge of PR #42 Add plan model.")
 	testkit.WaitFor(t, func() bool { return taskState(t, server) == "" })
 	if got := records(t, server, leadChat); len(got) != 2 {
 		t.Errorf("records = %q", got)
@@ -69,7 +69,7 @@ func TestTheStartOfTheOwnerAddsOneRecordToTheLeadChat(t *testing.T) {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
-	waitForRecords(t, server, leadChat, "You started #41.")
+	waitForRecords(t, server, leadChat, "You started #41 Add plan model.")
 }
 
 func TestTheStartOfAnIssueOfAnotherRepositoryNamesTheRepositoryInTheRecord(t *testing.T) {
@@ -84,7 +84,7 @@ func TestTheStartOfAnIssueOfAnotherRepositoryNamesTheRepositoryInTheRecord(t *te
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
-	waitForRecords(t, server, leadChat, "You started owner/garden#7.")
+	waitForRecords(t, server, leadChat, "You started owner/garden#7 Water the plants.")
 }
 
 func TestTheStartOfAnIssueInNoWorkstreamAddsOneRecordToTheCoordinatorChat(t *testing.T) {
@@ -100,7 +100,7 @@ func TestTheStartOfAnIssueInNoWorkstreamAddsOneRecordToTheCoordinatorChat(t *tes
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
-	waitForRecords(t, server, coordinatorChat, "You started owner/shop#50.")
+	waitForRecords(t, server, coordinatorChat, "You started owner/shop#50 Fix the footer.")
 	if got := records(t, server, leadChat); len(got) != 0 {
 		t.Errorf("records of the Lead chat = %q", got)
 	}
@@ -114,7 +114,7 @@ func TestTheReadyLabelOfAPersonAddsOneRecordToTheLeadChat(t *testing.T) {
 
 	fake.AddLabel(shop, 41, "mobius:ready", "owner")
 
-	waitForAllRecords(t, server, leadChat, "@owner started #41.")
+	waitForAllRecords(t, server, leadChat, "@owner started #41 Add plan model.")
 	waitForPolls(t, fake)
 	if got := records(t, server, leadChat); len(got) != 1 {
 		t.Errorf("records = %q", got)
@@ -147,7 +147,7 @@ func TestTheReadyLabelOfAnIssueInNoWorkstreamAddsOneRecordToTheCoordinatorChat(t
 
 	fake.AddLabel(shop, 50, "mobius:ready", "owner")
 
-	waitForAllRecords(t, server, coordinatorChat, "@owner started owner/shop#50.")
+	waitForAllRecords(t, server, coordinatorChat, "@owner started owner/shop#50 Fix the footer.")
 }
 
 func TestTheResumeOfTheOwnerAddsOneRecordToTheLeadChat(t *testing.T) {
@@ -161,7 +161,7 @@ func TestTheResumeOfTheOwnerAddsOneRecordToTheLeadChat(t *testing.T) {
 
 	resume(t, server)
 
-	waitForRecords(t, server, leadChat, "You resumed #41.")
+	waitForRecords(t, server, leadChat, "You resumed #41 Add plan model.")
 }
 
 func TestTheStopOfAReadyIssueAddsOneRecordToTheLeadChat(t *testing.T) {
@@ -181,7 +181,7 @@ func TestTheStopOfAReadyIssueAddsOneRecordToTheLeadChat(t *testing.T) {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
-	waitForRecords(t, server, leadChat, "You stopped #41.")
+	waitForRecords(t, server, leadChat, "You stopped #41 Add plan model.")
 }
 
 func TestTheStopOfARunningTaskAddsOneRecordToTheLeadChat(t *testing.T) {
@@ -197,7 +197,7 @@ func TestTheStopOfARunningTaskAddsOneRecordToTheLeadChat(t *testing.T) {
 		t.Fatalf("status = %d: %s", status, body)
 	}
 
-	waitForRecords(t, server, leadChat, "You stopped #41.")
+	waitForRecords(t, server, leadChat, "You stopped #41 Add plan model.")
 }
 
 func TestTheRefusedStopOfTheOwnerAddsNoRecord(t *testing.T) {
@@ -324,7 +324,7 @@ func TestTheAnswerOfALeadQuestionAddsOneRecordToTheLeadChat(t *testing.T) {
 	answer(t, server, item.ID, "Cents.")
 
 	waitForNoItem(t, server, "question")
-	waitForAllRecords(t, server, leadChat, "@owner started #41.", `You answered "`+item.Title+`".`)
+	waitForAllRecords(t, server, leadChat, "@owner started #41 Add plan model.", "You answered #41 "+item.Title+".")
 }
 
 func TestTheSendAgainOfAFailedMessageAddsOneRecordToTheChatOfTheItem(t *testing.T) {

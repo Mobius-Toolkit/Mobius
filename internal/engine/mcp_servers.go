@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
 	"regexp"
 	"slices"
@@ -98,7 +97,7 @@ func (e *Engine) AddMcpServer(ctx context.Context, organization string, server M
 		return McpServer{}, Record{}, err
 	}
 	e.publish(Change{Workstreams: true})
-	return added, recordIn(fmt.Sprintf("You added the MCP server %s.", added.Name), ChatKey{Organization: organization}), nil
+	return added, mcpServerRecord("added", added.Name, organization), nil
 }
 
 // UpdateMcpServer replaces the server with the id. A header or an environment variable with an empty value keeps the
@@ -159,7 +158,7 @@ func (e *Engine) UpdateMcpServer(ctx context.Context, organization string, id in
 		return McpServer{}, Record{}, err
 	}
 	e.publish(Change{Workstreams: true})
-	return updated, recordIn(fmt.Sprintf("You changed the MCP server %s.", updated.Name), ChatKey{Organization: organization}), nil
+	return updated, mcpServerRecord("changed", updated.Name, organization), nil
 }
 
 // DeleteMcpServer deletes the server and removes it from the selection of each Workstream. It gives ErrNoMcpServer for
@@ -180,7 +179,7 @@ func (e *Engine) DeleteMcpServer(ctx context.Context, organization string, id in
 		return Record{}, ErrNoMcpServer
 	}
 	e.publish(Change{Workstreams: true})
-	return recordIn(fmt.Sprintf("You deleted the MCP server %s.", server.Name), ChatKey{Organization: organization}), nil
+	return mcpServerRecord("deleted", server.Name, organization), nil
 }
 
 // SetWorkstreamMcpServers replaces the selection of the Workstream with the servers of ids. It refuses an id of a
@@ -220,11 +219,14 @@ func (e *Engine) SetWorkstreamMcpServers(ctx context.Context, repositoryName str
 		return Record{}, err
 	}
 	e.publish(Change{Workstreams: true})
-	text := "You cleared the MCP servers of the Workstream."
-	if len(names) > 0 {
-		text = "You set the MCP servers of the Workstream to " + strings.Join(names, ", ") + "."
+	if len(names) == 0 {
+		return recordIn("You cleared the MCP servers of the Workstream.", leadChat(repository.FullName, workstream)), nil
 	}
-	return recordIn(text, leadChat(repository.FullName, workstream)), nil
+	links := make([]ChatLink, 0, len(names))
+	for _, name := range names {
+		links = append(links, mcpServerLink(name))
+	}
+	return recordIn("You set the MCP servers of the Workstream to "+strings.Join(names, ", ")+".", leadChat(repository.FullName, workstream)).withLinks(links...), nil
 }
 
 // WorkstreamMcpServers gives the servers that the Owner selected for the Workstream, with their secrets: first the

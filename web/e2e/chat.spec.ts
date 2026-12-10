@@ -1505,7 +1505,9 @@ test("Start of a task with a blocker sends the start request, and the row shows 
   );
   await start.click();
   expect((await request).status()).toBe(200);
-  await expect(page.getByRole("status").filter({ hasText: "You started #71." })).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: "You started #71 Spread the bark." }),
+  ).toBeVisible();
   await expect(row.getByText("start waits", { exact: true })).toBeVisible();
   await expect(row.getByText("blocked by #70")).toBeVisible();
   await expect(start).toHaveCount(0);
@@ -2738,6 +2740,7 @@ test("the chat shows one separator before the first message of each day", async 
       voiceSeconds: 0,
       images: 0,
       inboxItems: [],
+      links: [],
       selections: [],
       displayOnly: false,
       organization: "owner",
@@ -2798,6 +2801,7 @@ test.describe("a time zone east of UTC", () => {
           voiceSeconds: 0,
           images: 0,
           inboxItems: [],
+          links: [],
           selections: [],
           displayOnly: false,
           organization: "owner",
@@ -2837,6 +2841,7 @@ async function longHistory(page: Page) {
       voiceSeconds: 0,
       images: 0,
       inboxItems: [],
+      links: [],
       selections: [],
       displayOnly: false,
       organization: "owner",
@@ -3076,6 +3081,7 @@ test.describe("the state of an Owner message", () => {
           cancelledAt: state.cancelledAt,
           images: 0,
           inboxItems: [],
+          links: [],
           selections: [],
           displayOnly: state.displayOnly ?? false,
           organization,
@@ -3098,6 +3104,7 @@ test.describe("the state of an Owner message", () => {
           cancelledAt: null,
           images: 0,
           inboxItems: [],
+          links: [],
           selections: [],
           displayOnly: false,
           organization,
@@ -3196,6 +3203,7 @@ test.describe("the state of an Owner message", () => {
                 cancelledAt: null,
                 images: 0,
                 inboxItems: [],
+                links: [],
                 selections: [],
                 displayOnly: false,
                 organization: "owner",
@@ -3235,6 +3243,7 @@ test.describe("the state of an Owner message", () => {
       cancelledAt: null,
       images: 0,
       inboxItems: [],
+      links: [],
       selections: [],
       displayOnly: false,
       organization: "owner",
@@ -3567,6 +3576,7 @@ test.describe("the records of the actions of the Owner", () => {
       cancelledAt: null,
       images: 0,
       inboxItems: [],
+      links: [],
       selections: [],
       displayOnly: false,
       action: null,
@@ -3727,6 +3737,7 @@ test.describe("the Chat button of a task row", () => {
           failedAt: null,
           images: 0,
           inboxItems: posted,
+          links: [],
           selections: [],
           displayOnly: false,
           organization: "plants",
@@ -4156,6 +4167,7 @@ async function routeTaskCards(page: Page) {
             link: "https://github.com/plants/garden/issues/999",
           },
         ],
+        links: [],
         selections: [],
         displayOnly: false,
         organization: url.searchParams.get("organization") ?? "",
@@ -4337,7 +4349,7 @@ test("answering a Lead question and completing a todo with a note from the tray 
     await expect(todoMessage.getByRole("img", { name: /^Sent from the Inbox at / })).toBeVisible();
     await expect(
       main.locator("[data-message]", {
-        hasText: 'You marked the todo "MOBIUS_SMTP_HOST" of PR #44 as done.',
+        hasText: 'You marked the todo "MOBIUS_SMTP_HOST" of PR #44 Add plan prices as done.',
       }),
     ).toBeVisible();
     await page.evaluate(clearDrafts);

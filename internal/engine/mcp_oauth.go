@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -175,7 +174,7 @@ func (e *Engine) FinishMcpOAuth(ctx context.Context, code, state, iss, authoriza
 	if err != nil {
 		return id, Record{}, err
 	}
-	return id, recordIn(fmt.Sprintf("You connected the MCP server %s.", server.Name), ChatKey{Organization: server.Organization}), nil
+	return id, mcpServerRecord("connected", server.Name, server.Organization), nil
 }
 
 func (e *Engine) finishMcpOAuth(ctx context.Context, code, state, iss, authorizationError string) (int64, error) {
@@ -259,7 +258,7 @@ func (e *Engine) DisconnectMcpOAuth(ctx context.Context, organization string, id
 		return Record{}, err
 	}
 	e.publish(Change{Workstreams: true})
-	return recordIn(fmt.Sprintf("You disconnected the MCP server %s.", server.Name), ChatKey{Organization: organization}), nil
+	return mcpServerRecord("disconnected", server.Name, organization), nil
 }
 
 // mcpOAuthState gives the OAuth state of a server and the reason of a reconnect.

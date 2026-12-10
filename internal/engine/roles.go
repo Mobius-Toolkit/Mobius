@@ -193,7 +193,12 @@ func (e *Engine) SetRole(ctx context.Context, role string, binding config.RoleBi
 		return Record{}, err
 	}
 	e.applyRoles(merged)
-	return e.organizationRecord(fmt.Sprintf("You set the Role %s to %s.", roleTitleOf(role), bindingText(binding))), nil
+	return e.organizationRecord(fmt.Sprintf("You set the Role %s to %s.", roleTitleOf(role), bindingText(binding))).withLinks(roleLink(roleTitleOf(role), role)), nil
+}
+
+// bindingRecord is organizationRecord for a text about an Implementer binding. Its link covers "Implementer binding".
+func (e *Engine) bindingRecord(text string) Record {
+	return e.organizationRecord(text).withLinks(roleLink("Implementer binding", "implementer"))
 }
 
 // roleTitleOf gives the title of the Role that config.toml calls name, for example Implementer for implementer.
@@ -269,7 +274,7 @@ func (e *Engine) ResetRole(ctx context.Context, role string) (Record, error) {
 		return Record{}, err
 	}
 	e.applyRoles(merged)
-	return e.organizationRecord(fmt.Sprintf("You reset the Role %s to %s.", roleTitleOf(role), bindingText(*target))), nil
+	return e.organizationRecord(fmt.Sprintf("You reset the Role %s to %s.", roleTitleOf(role), bindingText(*target))).withLinks(roleLink(roleTitleOf(role), role)), nil
 }
 
 // applyRoles makes merged the Roles of the engine and wakes the sessions that wait for a slot, because a max can
@@ -321,7 +326,7 @@ func (e *Engine) AddImplementerBinding(ctx context.Context, binding config.RoleB
 	defer e.rolesMu.Unlock()
 	e.moreBindings = append(slices.Clone(e.moreBindings), ImplementerBinding{ID: id, Binding: binding})
 	e.applyRoles(e.roles)
-	return id, e.organizationRecord(fmt.Sprintf("You added the Implementer binding %s.", bindingText(binding))), nil
+	return id, e.bindingRecord(fmt.Sprintf("You added the Implementer binding %s.", bindingText(binding))), nil
 }
 
 // SetImplementerBinding changes the binding with the id id, which is not the first binding. It runs the refusals of
@@ -349,7 +354,7 @@ func (e *Engine) SetImplementerBinding(ctx context.Context, id int64, binding co
 	defer e.rolesMu.Unlock()
 	e.moreBindings = changed
 	e.applyRoles(e.roles)
-	return e.organizationRecord(fmt.Sprintf("You changed the Implementer binding %s to %s.", bindingText(more[index].Binding), bindingText(binding))), nil
+	return e.bindingRecord(fmt.Sprintf("You changed the Implementer binding %s to %s.", bindingText(more[index].Binding), bindingText(binding))), nil
 }
 
 // RemoveImplementerBinding removes the binding with the id id. The id 0 is the first binding: the second binding takes
@@ -377,7 +382,7 @@ func (e *Engine) RemoveImplementerBinding(ctx context.Context, id int64) (Record
 	removed := more[index].Binding
 	e.moreBindings = slices.Delete(slices.Clone(more), index, index+1)
 	e.applyRoles(e.roles)
-	return e.organizationRecord(fmt.Sprintf("You removed the Implementer binding %s.", bindingText(removed))), nil
+	return e.bindingRecord(fmt.Sprintf("You removed the Implementer binding %s.", bindingText(removed))), nil
 }
 
 func (e *Engine) removeFirstImplementerBinding(ctx context.Context, more []ImplementerBinding) (Record, error) {
@@ -414,7 +419,7 @@ func (e *Engine) removeFirstImplementerBinding(ctx context.Context, more []Imple
 	delete(e.workers.bindings, second.ID)
 	e.moreBindings = slices.Clone(more[1:])
 	e.applyRoles(merged)
-	return e.organizationRecord(fmt.Sprintf("You removed the Implementer binding %s.", bindingText(removed))), nil
+	return e.bindingRecord(fmt.Sprintf("You removed the Implementer binding %s.", bindingText(removed))), nil
 }
 
 func (e *Engine) implementerBindings() []ImplementerBinding {

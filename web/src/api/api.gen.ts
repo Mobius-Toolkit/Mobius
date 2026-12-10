@@ -1007,6 +1007,38 @@ export const ChatMessageAuthor = {
 } as const;
 
 /**
+ * Kind is task for a task issue or a Project, pull_request, workstream, recurring for a recurring task, mcp_server, role for a Role, an Implementer binding or a Harness, or checkup for a tool upgrade or Auto-upgrade
+ */
+export type ChatLinkKind = typeof ChatLinkKind[keyof typeof ChatLinkKind];
+
+
+export const ChatLinkKind = {
+  task: 'task',
+  pull_request: 'pull_request',
+  workstream: 'workstream',
+  recurring: 'recurring',
+  mcp_server: 'mcp_server',
+  role: 'role',
+  checkup: 'checkup',
+} as const;
+
+/**
+ * ChatLink links a part of the text of a chat message to an object.
+ */
+export interface ChatLink {
+  /** Kind is task for a task issue or a Project, pull_request, workstream, recurring for a recurring task, mcp_server, role for a Role, an Implementer binding or a Harness, or checkup for a tool upgrade or Auto-upgrade */
+  kind: ChatLinkKind;
+  /** Name is the name of the MCP server for mcp_server, the id of the Role for role, or empty */
+  name: string;
+  /** Number is the number of the issue or the pull request for task, pull_request and workstream, the id of the recurring task for recurring, or 0 */
+  number: number;
+  /** Repository is the repository of the object as "owner/name" for task, pull_request and workstream, or empty */
+  repository: string;
+  /** Text is the part of the message text that the link covers */
+  text: string;
+}
+
+/**
  * ChatMessage is a message of a Lead chat or of the Coordinator chat.
  */
 export interface ChatMessage {
@@ -1039,6 +1071,8 @@ export interface ChatMessage {
   images: number;
   /** InboxItems are the Inbox items that the Owner sent with the message, in the order of the request */
   inboxItems: ChatInboxItem[];
+  /** Links are the links of parts of the text to objects. A message with no link has an empty array */
+  links: ChatLink[];
   /** Organization is the owner of the repository, or the organization of the Coordinator chat */
   organization: string;
   /** Question is the question item of a card, or null for another message */
