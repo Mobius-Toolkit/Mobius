@@ -683,6 +683,19 @@ describe("organization switch update logic", () => {
       }
     });
 
+    it("loads no panel data again on a Workstream chat", () => {
+      const chat = update(
+        createModel("/tasks"),
+        Message.UrlChanged({ url: urlOf("/workstreams/owner/repo/1") }),
+      ).model;
+      expect(Option.isSome(chat.panel)).toBe(true);
+
+      const result = update(chat, Message.LiveOpened());
+
+      expect(names(result.commands)).not.toContain("FetchTasks");
+      expect(names(result.commands)).not.toContain("LoadApp");
+    });
+
     it("loads no data again when the open comes after the start limit", () => {
       const tasks = update(
         createModel("/chat"),
@@ -727,6 +740,20 @@ describe("organization switch update logic", () => {
         expect(names(lost.commands)).toContain(loaded);
         expect(names(lost.commands)).toContain("LoadApp");
       }
+    });
+
+    it("loads the panel data again after a lost connection", () => {
+      const chat = update(
+        createModel("/tasks"),
+        Message.UrlChanged({ url: urlOf("/workstreams/owner/repo/1") }),
+      ).model;
+
+      const lost = update(
+        update(update(chat, Message.LiveOpened()).model, Message.LiveConnecting()).model,
+        Message.LiveOpened(),
+      );
+
+      expect(names(lost.commands)).toContain("FetchTasks");
     });
 
     it("loads the data after a login, because the first read failed", () => {
