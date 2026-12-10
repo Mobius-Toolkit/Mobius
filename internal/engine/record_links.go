@@ -45,7 +45,8 @@ func (e *Engine) recordTitle(ctx context.Context, repository string, number int6
 }
 
 // itemObject gives the name and the links of the object of item: its pull request, else its issue. The name and the
-// links are empty when item has neither.
+// links are empty when item has neither. The title of a pull request is the title of its task issue in the local copy,
+// because Mobius opens the pull request with that title and keeps no other copy of it.
 func (e *Engine) itemObject(ctx context.Context, item store.InboxItem) (string, []ChatLink) {
 	title := e.recordTitle(ctx, item.Repository, item.Issue)
 	switch {

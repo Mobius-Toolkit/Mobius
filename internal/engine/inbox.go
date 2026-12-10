@@ -515,7 +515,7 @@ func (e *Engine) MergeInboxItem(ctx context.Context, id int64) (store.InboxItem,
 	case e.pollWake <- struct{}{}:
 	default:
 	}
-	name := pullName(item.WorkstreamRepository, item.Repository, item.PullRequest, e.recordTitle(ctx, item.Repository, item.Issue))
+	name := pullName(item.WorkstreamRepository, item.Repository, item.PullRequest, pullRequest.GetTitle())
 	return item, recordIn(fmt.Sprintf("You started the merge of %s.", name), inboxChat(item)).withLinks(pullLink(name, item.Repository, item.PullRequest)), nil
 }
 
