@@ -1186,7 +1186,7 @@ func TestMergeQueueRemovesAHeldHeadAfterTwoHours(t *testing.T) {
 		events := queueHeldEvents(t, server)
 		return events, len(events) == 1
 	})
-	want := fmt.Sprintf("%s #41 \"Add plan model\" held the head of the merge queue in checks for more than 2h0m0s: pull request #%d https://github.com/owner/shop/pull/%d, head %s. Mobius removed it from the queue, so the next task can merge. 1 other tasks wait in the queue. The task enters the queue again at the end after each check of its head passes and its head has the Mobius check.",
+	want := fmt.Sprintf("%s #41 \"Add plan model\" held the head of the merge queue in checks for more than 2h0m0s: PR #%d Add plan model https://github.com/owner/shop/pull/%d, head %s. Mobius removed it from the queue, so the next task can merge. 1 other tasks wait in the queue. The task enters the queue again at the end after each check of its head passes and its head has the Mobius check.",
 		at.UTC().Format("2006-01-02 15:04 UTC"), pr41, pr41, newHead)
 	if events[0].Payload != want {
 		t.Errorf("event = %s, want %s", events[0].Payload, want)

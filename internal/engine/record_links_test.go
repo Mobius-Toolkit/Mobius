@@ -31,6 +31,12 @@ type linkedRecord struct {
 // message text.
 func linkedRecords(t *testing.T, server *testserver.Server, key engine.ChatKey) []linkedRecord {
 	t.Helper()
+	return linkedMessages(t, server, key, "Record")
+}
+
+// linkedMessages gives the messages of the author in the chat of key as linkedRecords gives the Record messages.
+func linkedMessages(t *testing.T, server *testserver.Server, key engine.ChatKey, author string) []linkedRecord {
+	t.Helper()
 	chat := apiData[struct {
 		Messages []struct {
 			Author string    `json:"author"`
@@ -40,7 +46,7 @@ func linkedRecords(t *testing.T, server *testserver.Server, key engine.ChatKey) 
 	}](t, server, fmt.Sprintf("/api/chat?organization=%s&repository=%s&workstream=%d", key.Organization, key.Repository, key.Workstream))
 	var found []linkedRecord
 	for _, message := range chat.Messages {
-		if message.Author != "Record" {
+		if message.Author != author {
 			continue
 		}
 		for _, link := range message.Links {

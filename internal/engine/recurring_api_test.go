@@ -68,7 +68,7 @@ func TestAPauseThroughTheAPIGivesOneQuietLeadEventAndTheLeadReadsItInItsNextProm
 	if status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, text)
 	}
-	want := friday.UTC().Format("2006-01-02 15:04 UTC") + " the Owner paused the recurring task 1 `0 8 * * 1-5`:\n\n" + weekdaysQuote
+	want := friday.UTC().Format("2006-01-02 15:04 UTC") + " the Owner paused the recurring task Check the plans. `0 8 * * 1-5`:\n\n" + weekdaysQuote + "\n\nId of the recurring task: 1"
 	events := recurringChanges(t, server)
 	if len(events) != 1 || events[0].Payload != want || events[0].Delivered {
 		t.Fatalf("recurring_change events = %+v, want one undelivered with %q", events, want)
@@ -121,9 +121,9 @@ func TestAResumeAndADeleteThroughTheAPIGiveALeadEventEach(t *testing.T) {
 		got = append(got, event.Payload)
 	}
 	want := []string{
-		stamp + " the Owner paused the recurring task 1 `0 8 * * 1-5`:\n\n" + weekdaysQuote,
-		stamp + " the Owner resumed the recurring task 1 `0 8 * * 1-5`:\n\n" + weekdaysQuote,
-		stamp + " the Owner deleted the recurring task 1 `0 8 * * 1-5`:\n\n" + weekdaysQuote,
+		stamp + " the Owner paused the recurring task Check the plans. `0 8 * * 1-5`:\n\n" + weekdaysQuote + "\n\nId of the recurring task: 1",
+		stamp + " the Owner resumed the recurring task Check the plans. `0 8 * * 1-5`:\n\n" + weekdaysQuote + "\n\nId of the recurring task: 1",
+		stamp + " the Owner deleted the recurring task Check the plans. `0 8 * * 1-5`:\n\n" + weekdaysQuote + "\n\nId of the recurring task: 1",
 	}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("recurring_change events = %q, want %q", got, want)
@@ -324,7 +324,7 @@ func TestARunNowThroughTheAPIGivesOneLeadEventThatStartsATurnAndAManualHistoryRo
 	if len(body.Data.Runs) != 1 || body.Data.Runs[0].Result != "manual" || body.Data.Runs[0].Reason != "" || !body.Data.Runs[0].Time.Equal(friday) {
 		t.Errorf("runs in the response = %+v", body.Data.Runs)
 	}
-	want := friday.UTC().Format("2006-01-02 15:04 UTC") + " the Owner started the recurring task 1 `0 8 * * 1-5` by hand:\n\n" + weekdaysQuote + directoryText(dataDir, task.ID)
+	want := friday.UTC().Format("2006-01-02 15:04 UTC") + " the Owner started the recurring task Check the plans. `0 8 * * 1-5` by hand:\n\n" + weekdaysQuote + "\n\nId of the recurring task: 1" + directoryText(dataDir, task.ID)
 	events := recurringEvents(t, server)
 	if len(events) != 1 || events[0].Payload != want {
 		t.Fatalf("recurring events = %+v, want one with %q", events, want)
@@ -357,7 +357,7 @@ func TestARunNowOfAPausedTaskGivesTheEventAndTheTaskStaysPaused(t *testing.T) {
 	if !strings.Contains(text, `"paused":true`) || !strings.Contains(text, `"next":null`) {
 		t.Errorf("body = %s", text)
 	}
-	if got := recurringEvents(t, server); len(got) != 1 || !strings.Contains(got[0].Payload, "started the recurring task 1") {
+	if got := recurringEvents(t, server); len(got) != 1 || !strings.Contains(got[0].Payload, "started the recurring task Check the plans.") {
 		t.Errorf("recurring events = %+v", got)
 	}
 	got := recurringTasks(t, server)[0]

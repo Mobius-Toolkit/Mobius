@@ -78,8 +78,8 @@ func TestAMergeEndsTheTaskAndKeepsTheBranch(t *testing.T) {
 		t.Error("the worktree stays")
 	}
 	head(t, fake, "mobius/41")
-	waitForLeadPrompt(t, server, " end of #41 \"Add plan model\": pull request #42 merged.")
-	waitForLeadEvent(t, server, "end", " end of #41 \"Add plan model\": pull request #42 merged.")
+	waitForLeadPrompt(t, server, " end of #41 \"Add plan model\": PR #42 Add plan model merged.")
+	waitForLeadEvent(t, server, "end", " end of #41 \"Add plan model\": PR #42 Add plan model merged.")
 }
 
 func TestAMergeKeepsTheEndEventWhenALabelRemovalFails(t *testing.T) {
@@ -105,7 +105,7 @@ func TestAMergeKeepsTheEndEventWhenALabelRemovalFails(t *testing.T) {
 	if err := server.DB.QueryRow("SELECT kind, payload FROM lead_events WHERE repository = ? AND issue = 41 AND kind = 'end'", shop).Scan(&kind, &payload); err != nil {
 		t.Fatal(err)
 	}
-	if kind != "end" || !strings.Contains(payload, "pull request #42 merged.") {
+	if kind != "end" || !strings.Contains(payload, "PR #42 Add plan model merged.") {
 		t.Errorf("kind = %s, payload = %s", kind, payload)
 	}
 	waitForPolls(t, fake)
@@ -316,7 +316,7 @@ func TestARemovalOfNeedsHumanSendsAnOpenFollowUpThreadToTheLeadAndNotToAFixRound
 
 	fake.RemoveLabel(shop, 41, "mobius:needs-human", "owner")
 
-	waitForLeadPrompt(t, server, " follow-up on pull request #42 of #41 \"Add plan model\", item "+itoa(thread)+", src/plan.rs line 12:\n\n> Name the unit.")
+	waitForLeadPrompt(t, server, " follow-up on PR #42 Add plan model of #41 \"Add plan model\", item "+itoa(thread)+", src/plan.rs line 12:\n\n> Name the unit.")
 	round := roundPrompt(t, server)
 	if !strings.Contains(round, "# Open items\n\nThe human continued the task. Finish the issue.\n") {
 		t.Errorf("round = %s", round)
@@ -334,7 +334,7 @@ func TestARetryAfterAFailedResolveOfAFollowUpThreadSendsNoSecondEventToTheLead(t
 
 	fake.RemoveLabel(shop, 41, "mobius:needs-human", "owner")
 
-	waitForLeadPrompt(t, server, " follow-up on pull request #42 of #41 \"Add plan model\", item "+itoa(thread)+", src/plan.rs line 12:")
+	waitForLeadPrompt(t, server, " follow-up on PR #42 Add plan model of #41 \"Add plan model\", item "+itoa(thread)+", src/plan.rs line 12:")
 	fake.FailResolveThreads(false)
 	testkit.WaitFor(t, func() bool { return fake.ReviewThread(shop, 42, thread).Resolved })
 	var events int
@@ -385,7 +385,7 @@ func TestAnEndEventStartsANewLeadSessionWhenNoSessionIsOpen(t *testing.T) {
 	})
 	waitForApproval(t, server, fake)
 
-	waitForLeadPrompt(t, server, " ready for Lead approval of #41 \"Add plan model\": pull request #42")
+	waitForLeadPrompt(t, server, " ready for Lead approval of #41 \"Add plan model\": PR #42 Add plan model")
 	testkit.WaitFor(t, func() bool {
 		if !eventDelivered(t, server) {
 			return false
@@ -406,7 +406,7 @@ func TestAnEndEventStartsANewLeadSessionWhenNoSessionIsOpen(t *testing.T) {
 
 	fake.MergePullRequest(shop, 42)
 
-	endText := " end of #41 \"Add plan model\": pull request #42 merged."
+	endText := " end of #41 \"Add plan model\": PR #42 Add plan model merged."
 	session := waitForChatSession(t, server, leadChat, engine.LeadRole, func(session store.Session) bool {
 		texts := promptTexts(t, server, session.ID)
 		return len(texts) > 0 && strings.Contains(texts[0], endText)

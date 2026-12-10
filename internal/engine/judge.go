@@ -518,9 +518,11 @@ func (e *Engine) route(ctx context.Context, j judgeJob, verdicts []itemVerdicts)
 		if index := slices.IndexFunc(j.items, func(item judgeItem) bool { return item.id == followUp.item }); index >= 0 {
 			text = j.items[index].text
 		}
-		event := fmt.Sprintf("%s follow-up on pull request %s of %s \"%s\", item %d:\n\n> %s\n%s",
-			time.Now().UTC().Format(timeFormat), taskEventRef(j.task, number), taskEventRef(j.task, j.task.Issue), j.title, followUp.item, followUp.text, text)
-		if err := e.addLeadEvent(ctx, j.task.WorkstreamRepository, j.task.Workstream, j.task.Repository, sql.NullInt64{Int64: j.task.Issue, Valid: true}, "follow_up", event); err != nil {
+		issueName, issueLink := taskEventName(j.task, j.title)
+		prName, prLink := pullEventName(j.task, number, j.title)
+		event := fmt.Sprintf("%s follow-up on %s of %s, item %d:\n\n> %s\n%s",
+			time.Now().UTC().Format(timeFormat), prName, issueName, followUp.item, followUp.text, text)
+		if err := e.addLeadEvent(ctx, j.task.WorkstreamRepository, j.task.Workstream, j.task.Repository, sql.NullInt64{Int64: j.task.Issue, Valid: true}, "follow_up", event, issueLink, prLink); err != nil {
 			return err
 		}
 	}

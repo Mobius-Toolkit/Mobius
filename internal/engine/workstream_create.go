@@ -202,7 +202,8 @@ func (e *Engine) addCreatedNumber(ctx context.Context, repository github.Reposit
 	}
 	fields = append(fields, bodyField)
 	text := eventText(time.Now(), "creation of Workstream", fmt.Sprintf("#%d", number), &gh.Issue{Title: &row.Title}, appLogin(repository.AppSlug), row.Body)
-	return e.addLeadEventWith(ctx, repository.FullName, number, "", sql.NullInt64{}, "creation", text, func(q *store.Queries) error {
+	_, workstream := eventName(repository.FullName, repository.FullName, number, row.Title, workstreamLink)
+	return e.addLeadEventWith(ctx, repository.FullName, number, "", sql.NullInt64{}, "creation", text, []ChatLink{workstream}, func(q *store.Queries) error {
 		err := q.SetWorkstreamNumber(ctx, store.SetWorkstreamNumberParams{Number: sql.NullInt64{Int64: number, Valid: true}, ID: change.Workstream.Int64})
 		if err != nil {
 			return err

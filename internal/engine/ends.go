@@ -122,12 +122,16 @@ func (e *Engine) countCheckErrors(ctx context.Context, task store.Task, checkErr
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	issueName, issueLink := taskEventName(task, title)
+	links := []ChatLink{issueLink}
 	pullRequest := ""
 	if task.PullRequest.Valid {
-		pullRequest = fmt.Sprintf(", pull request %s,", taskEventRef(task, task.PullRequest.Int64))
+		prName, prLink := pullEventName(task, task.PullRequest.Int64, title)
+		pullRequest = fmt.Sprintf(", %s,", prName)
+		links = append(links, prLink)
 	}
-	text := fmt.Sprintf("Mobius failed to check %s \"%s\"%s on %d polls in a row. The last error: %v.", taskEventRef(task, task.Issue), title, pullRequest, checkErrorPolls, checkErr)
-	return e.addLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "check_errors", time.Now().UTC().Format(timeFormat)+" "+text)
+	text := fmt.Sprintf("Mobius failed to check %s%s on %d polls in a row. The last error: %v.", issueName, pullRequest, checkErrorPolls, checkErr)
+	return e.addLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "check_errors", time.Now().UTC().Format(timeFormat)+" "+text, links...)
 }
 
 // checkTask acts on the state of the issue and the pull request of the task, and gives the pull request when the task
@@ -394,8 +398,10 @@ func (e *Engine) endPullRequestWith(ctx context.Context, repository github.Repos
 	if pullRequest.GetMerged() {
 		what = "merged"
 	}
-	text := fmt.Sprintf("%s end of %s \"%s\": pull request %s %s.", time.Now().UTC().Format(timeFormat), taskEventRef(task, task.Issue), issue.GetTitle(), taskEventRef(task, int64(pullRequest.GetNumber())), what)
-	if err := e.addLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "end", text); err != nil {
+	issueName, issueLink := taskEventName(task, issue.GetTitle())
+	prName, prLink := pullEventName(task, int64(pullRequest.GetNumber()), issue.GetTitle())
+	text := fmt.Sprintf("%s end of %s: %s %s.", time.Now().UTC().Format(timeFormat), issueName, prName, what)
+	if err := e.addLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "end", text, issueLink, prLink); err != nil {
 		return err
 	}
 	return e.endTask(ctx, repository, task)

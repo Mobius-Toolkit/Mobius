@@ -103,7 +103,7 @@ func (e *Engine) giveDrainRefusals(ctx context.Context, restarted bool) error {
 			return q.DeleteDrainRefusals(ctx, store.DeleteDrainRefusalsParams{Organization: key.organization, Repository: key.repository, Workstream: key.workstream, ID: last[key]})
 		}
 		if key.workstream != 0 {
-			err = e.addLeadEventWith(ctx, key.repository, key.workstream, "", sql.NullInt64{}, drainEndedKind, text, remove)
+			err = e.addLeadEventWith(ctx, key.repository, key.workstream, "", sql.NullInt64{}, drainEndedKind, text, nil, remove)
 		} else {
 			err = e.giveCoordinatorDrainRefusals(ctx, ChatKey{Organization: key.organization}, text, remove)
 		}

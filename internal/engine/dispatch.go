@@ -269,7 +269,8 @@ func (e *Engine) dispatch(ctx context.Context, repository github.Repository, iss
 		return err
 	}
 	text := eventText(time.Now(), "dispatch of", eventRef(workstreamRepository, repository.FullName, number), issue, actor, issue.GetBody())
-	return e.addLeadEvent(ctx, workstreamRepository, workstream, repository.FullName, sql.NullInt64{Int64: number, Valid: true}, "dispatch", text)
+	_, issueLink := eventName(workstreamRepository, repository.FullName, number, issue.GetTitle(), taskLink)
+	return e.addLeadEvent(ctx, workstreamRepository, workstream, repository.FullName, sql.NullInt64{Int64: number, Valid: true}, "dispatch", text, issueLink)
 }
 
 // issueLink gives the GitHub URL of the issue, or an empty text for the issue 0 of a session with no Workstream.
@@ -607,7 +608,12 @@ func (e *Engine) workstreamCommentEvents(ctx context.Context, repository github.
 	}
 	for _, comment := range events {
 		text := eventText(comment.GetCreatedAt().Time, "comment on", eventRef(workstreamRepository, repository.FullName, number), issue, comment.GetUser().GetLogin(), comment.GetBody())
-		if err := e.addCommentLeadEvent(ctx, workstreamRepository, workstream, eventRepository, eventIssue, "comment", text, commentRef{id: comment.GetID()}); err != nil {
+		link := taskLink
+		if !eventIssue.Valid {
+			link = workstreamLink
+		}
+		_, issueLink := eventName(workstreamRepository, repository.FullName, number, issue.GetTitle(), link)
+		if err := e.addCommentLeadEvent(ctx, workstreamRepository, workstream, eventRepository, eventIssue, "comment", text, commentRef{id: comment.GetID()}, issueLink); err != nil {
 			return err
 		}
 	}
@@ -774,7 +780,12 @@ func (e *Engine) commentEventsOf(ctx context.Context, repository github.Reposito
 // addCommentEvent adds a comment event for the Lead of the Workstream of the task. what tells the kind of comment.
 func (e *Engine) addCommentEvent(ctx context.Context, task store.Task, issue *gh.Issue, comment commentRef, at time.Time, what, author, body string) error {
 	text := eventText(at, what, taskEventRef(task, int64(issue.GetNumber())), issue, author, body) + fmt.Sprintf("\n\nThe state of the task of %s is %s.", taskEventRef(task, task.Issue), task.State)
-	return e.addCommentLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "comment", text, comment)
+	link := taskLink
+	if int64(issue.GetNumber()) != task.Issue {
+		link = pullLink
+	}
+	_, issueLink := eventName(task.WorkstreamRepository, task.Repository, int64(issue.GetNumber()), issue.GetTitle(), link)
+	return e.addCommentLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "comment", text, comment, issueLink)
 }
 
 // trustedUser tells if login is a trusted user.
@@ -1273,7 +1284,8 @@ func (e *Engine) redispatch(ctx context.Context, issue *gh.Issue, task store.Tas
 	if err != nil || moved == 0 {
 		return false, err
 	}
-	err = e.addCommentLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: int64(issue.GetNumber()), Valid: true}, "dispatch", text, comment)
+	_, issueLink := taskEventName(task, issue.GetTitle())
+	err = e.addCommentLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: int64(issue.GetNumber()), Valid: true}, "dispatch", text, comment, issueLink)
 	if err != nil {
 		_, stateErr := e.setTaskState(ctx, store.SetTaskStateParams{State: task.State, ID: task.ID, FromState: "dispatched"})
 		restoreErr := e.restoreIssueStart(ctx, task.Repository, task.Issue, start, startErr == nil)

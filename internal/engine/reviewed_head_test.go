@@ -82,7 +82,7 @@ func TestMobiusApprovesAHeadThatTheReviewerApprovedWithNoLeadTurn(t *testing.T) 
 	testkit.WaitFor(t, func() bool { return taskState(t, server) == "ready_for_review" })
 	approved := head(t, fake, "mobius/41")
 
-	want := fmt.Sprintf("Mobius approved #41 \"Add plan model\": pull request #42 https://github.com/owner/shop/pull/42, head %.8s. The Reviewer found no open finding on this head. The Owner got it for review.", approved)
+	want := fmt.Sprintf("Mobius approved #41 \"Add plan model\": PR #42 Add plan model https://github.com/owner/shop/pull/42, head %.8s. The Reviewer found no open finding on this head. The Owner got it for review.", approved)
 	if !strings.Contains(event.Payload, want) {
 		t.Errorf("event = %q, want %q", event.Payload, want)
 	}
@@ -331,7 +331,7 @@ func TestAFollowUpOfTheReviewGivesTheLeadReadyForApprovalAndNoMerge(t *testing.T
 	}
 
 	waitForLeadPrompt(t, server, readyForApprovalMarker)
-	waitForLeadPrompt(t, server, " follow-up on pull request #42 of #41 \"Add plan model\", item "+itoa(thread))
+	waitForLeadPrompt(t, server, " follow-up on PR #42 Add plan model of #41 \"Add plan model\", item "+itoa(thread))
 	waitForPolls(t, fake)
 	if got := reviewedHead(t, server); got != "" {
 		t.Errorf("reviewed_head = %q", got)

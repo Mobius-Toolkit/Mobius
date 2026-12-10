@@ -151,7 +151,7 @@ func TestARecurringTaskGivesOneLeadEventAtItsTime(t *testing.T) {
 		events := recurringEvents(t, server)
 		return events, len(events) == 1
 	})
-	want := monday.UTC().Format("2006-01-02 15:04 UTC") + " recurring task 1 `0 8 * * 1-5`:\n\n> Check the plans.\n> Tell me what changed."
+	want := monday.UTC().Format("2006-01-02 15:04 UTC") + " recurring task Check the plans. `0 8 * * 1-5`:\n\n> Check the plans.\n> Tell me what changed.\n\nId of the recurring task: 1"
 	want += directoryText(dataDir, task.ID)
 	if events[0].Payload != want {
 		t.Errorf("payload = %q, want %q", events[0].Payload, want)

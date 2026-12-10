@@ -178,16 +178,18 @@ func projectName(n int64, title string) string {
 	return strings.TrimSpace(fmt.Sprintf("Project #%d %s", n, title))
 }
 
-// inProject gives " in the Project #n title" for a recurring task with a Project, or an empty text.
-func (e *Engine) inProject(ctx context.Context, row store.RecurringTask) (string, error) {
+// inProject gives " in the Project #n title" for a recurring task with a Project, and the link of "#n title", or an
+// empty text and no link.
+func (e *Engine) inProject(ctx context.Context, row store.RecurringTask) (string, []ChatLink, error) {
 	if !row.Project.Valid {
-		return "", nil
+		return "", nil, nil
 	}
 	title, err := e.projectTitle(ctx, row.Repository, row.Project.Int64)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return " in the " + projectName(row.Project.Int64, title), nil
+	name := taskName(row.Repository, row.Repository, row.Project.Int64, title)
+	return " in the Project " + name, []ChatLink{taskLink(name, row.Repository, row.Project.Int64)}, nil
 }
 
 func checkRecurringTask(expression, text string) error {
@@ -373,7 +375,7 @@ func (e *Engine) OwnerRunRecurringTask(ctx context.Context, repository string, w
 	}
 	t := e.timeNow()
 	at := t.UTC().Format(time.RFC3339Nano)
-	in, err := e.inProject(ctx, row)
+	in, projectLinks, err := e.inProject(ctx, row)
 	if err != nil {
 		return RecurringTask{}, Record{}, err
 	}
@@ -381,8 +383,9 @@ func (e *Engine) OwnerRunRecurringTask(ctx context.Context, repository string, w
 	if err != nil {
 		return RecurringTask{}, Record{}, err
 	}
-	text := fmt.Sprintf("%s the Owner started the recurring task %d `%s`%s by hand:\n\n%s\n\n%s", t.UTC().Format(timeFormat), row.ID, row.Cron, in, quote(row.Text), directory)
-	eventID, err := e.addLeadEventAt(ctx, repository, workstream, "", sql.NullInt64{}, recurringKind, text, at, commentRef{})
+	name := recurringName(row.Text)
+	text := fmt.Sprintf("%s the Owner started the recurring task %s `%s`%s by hand:\n\n%s\n\nId of the recurring task: %d\n\n%s", t.UTC().Format(timeFormat), name, row.Cron, in, quote(row.Text), row.ID, directory)
+	eventID, err := e.addLeadEventAt(ctx, repository, workstream, "", sql.NullInt64{}, recurringKind, text, at, commentRef{}, append([]ChatLink{recurringLink(name, row.ID)}, projectLinks...)...)
 	if eventID == 0 {
 		return RecurringTask{}, Record{}, err
 	}
@@ -419,8 +422,9 @@ func (e *Engine) OwnerRunRecurringTask(ctx context.Context, repository string, w
 }
 
 func (e *Engine) addRecurringChange(ctx context.Context, task store.RecurringTask, verb string) error {
-	text := fmt.Sprintf("%s the Owner %s the recurring task %d `%s`:\n\n%s", e.timeNow().UTC().Format(timeFormat), verb, task.ID, task.Cron, quote(task.Text))
-	return e.addLeadEvent(ctx, task.Repository, task.Workstream, "", sql.NullInt64{}, recurringChangeKind, text)
+	name := recurringName(task.Text)
+	text := fmt.Sprintf("%s the Owner %s the recurring task %s `%s`:\n\n%s\n\nId of the recurring task: %d", e.timeNow().UTC().Format(timeFormat), verb, name, task.Cron, quote(task.Text), task.ID)
+	return e.addLeadEvent(ctx, task.Repository, task.Workstream, "", sql.NullInt64{}, recurringChangeKind, text, recurringLink(name, task.ID))
 }
 
 // deleteRecurringTasks deletes the recurring tasks of the Workstream, their history and their directories.
@@ -528,7 +532,7 @@ func (e *Engine) runRecurringTask(ctx context.Context, task store.RecurringTask)
 		if err != nil || !unchanged {
 			return err
 		}
-		in, err := e.inProject(ctx, task)
+		in, projectLinks, err := e.inProject(ctx, task)
 		if err != nil {
 			return err
 		}
@@ -536,8 +540,9 @@ func (e *Engine) runRecurringTask(ctx context.Context, task store.RecurringTask)
 		if err != nil {
 			return err
 		}
-		text := fmt.Sprintf("%s recurring task %d `%s`%s:\n\n%s\n\n%s", t.UTC().Format(timeFormat), task.ID, task.Cron, in, quote(task.Text), directory)
-		id, err := e.addLeadEventAt(ctx, task.Repository, task.Workstream, "", sql.NullInt64{}, recurringKind, text, at, commentRef{})
+		name := recurringName(task.Text)
+		text := fmt.Sprintf("%s recurring task %s `%s`%s:\n\n%s\n\nId of the recurring task: %d\n\n%s", t.UTC().Format(timeFormat), name, task.Cron, in, quote(task.Text), task.ID, directory)
+		id, err := e.addLeadEventAt(ctx, task.Repository, task.Workstream, "", sql.NullInt64{}, recurringKind, text, at, commentRef{}, append([]ChatLink{recurringLink(name, task.ID)}, projectLinks...)...)
 		if id == 0 {
 			return err
 		}

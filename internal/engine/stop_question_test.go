@@ -80,7 +80,7 @@ func TestTheEndOfAQuestionAfterAResumeOpensNoStoppedItem(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
 	fake.AddUserCode(testkit.AppID, "user-code", "owner")
-	staleAsk := leadSeesAnswer + "[[prompts]]\nwhen = \"stale pull request #42\"\n" + askCall
+	staleAsk := leadSeesAnswer + "[[prompts]]\nwhen = \"stale PR #42\"\n" + askCall
 	server, _ := connectTask(t, fake, staleAsk+leadStarts, mergesCents, keepSessionOpen)
 	authorize(t, server)
 	fake.AddLabel(shop, 41, "mobius:ready", "owner")

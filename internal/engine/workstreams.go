@@ -117,7 +117,8 @@ func (e *Engine) changeBrief(ctx context.Context, repository github.Repository, 
 		return err
 	}
 	text := eventText(time.Now(), "change of the Brief of Workstream", fmt.Sprintf("#%d", number), &gh.Issue{Title: &row.Title}, actor, row.Body)
-	return e.addLeadEvent(ctx, repository.FullName, number, "", sql.NullInt64{}, "brief_change", text)
+	_, link := eventName(repository.FullName, repository.FullName, number, row.Title, workstreamLink)
+	return e.addLeadEvent(ctx, repository.FullName, number, "", sql.NullInt64{}, "brief_change", text, link)
 }
 
 // setTitle writes title into the Workstream row and adds an outgoing title change in the same transaction, then sends it.
@@ -249,8 +250,9 @@ func (e *Engine) closeWorkstreamRow(ctx context.Context, repository string, numb
 			return err
 		}
 		creator = row.Number
-		text := fmt.Sprintf("%s close of Workstream #%d \"%s\" that you created: %s.", time.Now().UTC().Format(timeFormat), number, row.Title, reason)
-		message, _, err = e.storeLeadEvent(ctx, q, repository, creator, "", sql.NullInt64{}, "workstream_closed", text, now(), commentRef{})
+		name, link := eventName(repository, repository, number, row.Title, workstreamLink)
+		text := fmt.Sprintf("%s close of Workstream %s that you created: %s.", time.Now().UTC().Format(timeFormat), name, reason)
+		message, _, err = e.storeLeadEvent(ctx, q, repository, creator, "", sql.NullInt64{}, "workstream_closed", text, now(), commentRef{}, []ChatLink{link})
 		return err
 	})
 	if err != nil || !closed {
@@ -353,7 +355,8 @@ func (e *Engine) reopenWorkstream(ctx context.Context, repository github.Reposit
 	if err := e.sendNow(ctx, repository, changeID); err != nil {
 		return copyFailed, err
 	}
-	return copyFailed, e.addLeadEvent(ctx, repository.FullName, number, "", sql.NullInt64{}, "reopen", eventText(time.Now(), "reopen of Workstream", fmt.Sprintf("#%d", number), issue, actor, issue.GetBody()))
+	_, link := eventName(repository.FullName, repository.FullName, number, issue.GetTitle(), workstreamLink)
+	return copyFailed, e.addLeadEvent(ctx, repository.FullName, number, "", sql.NullInt64{}, "reopen", eventText(time.Now(), "reopen of Workstream", fmt.Sprintf("#%d", number), issue, actor, issue.GetBody()), link)
 }
 
 func detachIssueNode(ctx context.Context, q *store.Queries, repository string, number int64, cleanup bool) error {
@@ -439,7 +442,8 @@ func (e *Engine) addWorkstreamFromEvent(ctx context.Context, repository github.R
 		addCreation = !hasCreation
 	}
 	if addCreation {
-		if err := e.addLeadEvent(ctx, repository.FullName, number, "", sql.NullInt64{}, "creation", eventText(time.Now(), "creation of Workstream", fmt.Sprintf("#%d", number), issue, actor, issue.GetBody())); err != nil {
+		_, link := eventName(repository.FullName, repository.FullName, number, issue.GetTitle(), workstreamLink)
+		if err := e.addLeadEvent(ctx, repository.FullName, number, "", sql.NullInt64{}, "creation", eventText(time.Now(), "creation of Workstream", fmt.Sprintf("#%d", number), issue, actor, issue.GetBody()), link); err != nil {
 			return copyFailed, err
 		}
 	}
@@ -1087,8 +1091,9 @@ func (e *Engine) changeLevel(ctx context.Context, repository github.Repository, 
 	if !changed {
 		return nil
 	}
-	text := fmt.Sprintf("%s Autopilot of Workstream #%d \"%s\" is \"%s\", by %s.", time.Now().UTC().Format(timeFormat), number, title, levelNames[level], actor)
-	return e.addLeadEvent(ctx, repository.FullName, number, "", sql.NullInt64{}, "autopilot", text)
+	name, link := eventName(repository.FullName, repository.FullName, number, title, workstreamLink)
+	text := fmt.Sprintf("%s Autopilot of Workstream %s is \"%s\", by %s.", time.Now().UTC().Format(timeFormat), name, levelNames[level], actor)
+	return e.addLeadEvent(ctx, repository.FullName, number, "", sql.NullInt64{}, "autopilot", text, link)
 }
 
 // setLevel sets the Autopilot level of the Workstream number of repository in workstreams, adds the outgoing changes

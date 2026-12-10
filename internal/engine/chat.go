@@ -630,9 +630,10 @@ func (e *Engine) publishSession(agent *Agent) {
 }
 
 // addLeadEvent adds an event of kind about the issue for the Lead of the Workstream, with its entry in the chat, and
-// gives the ready events to the Lead.
-func (e *Engine) addLeadEvent(ctx context.Context, repository string, workstream int64, issueRepository string, issue sql.NullInt64, kind, text string) error {
-	return e.addCommentLeadEvent(ctx, repository, workstream, issueRepository, issue, kind, text, commentRef{})
+// gives the ready events to the Lead. Each of links covers a part of the first line of text.
+func (e *Engine) addLeadEvent(ctx context.Context, repository string, workstream int64, issueRepository string, issue sql.NullInt64, kind, text string, links ...ChatLink) error {
+	_, err := e.addLeadEventAt(ctx, repository, workstream, issueRepository, issue, kind, text, now(), commentRef{}, links...)
+	return err
 }
 
 // commentRef names a conversation comment or a review comment. The zero value names no comment.
@@ -643,17 +644,17 @@ type commentRef struct {
 
 // addCommentLeadEvent adds an event like addLeadEvent. The event keeps comment, so the turn of the event can add its
 // reaction to the comment.
-func (e *Engine) addCommentLeadEvent(ctx context.Context, repository string, workstream int64, issueRepository string, issue sql.NullInt64, kind, text string, comment commentRef) error {
-	_, err := e.addLeadEventAt(ctx, repository, workstream, issueRepository, issue, kind, text, now(), comment)
+func (e *Engine) addCommentLeadEvent(ctx context.Context, repository string, workstream int64, issueRepository string, issue sql.NullInt64, kind, text string, comment commentRef, links ...ChatLink) error {
+	_, err := e.addLeadEventAt(ctx, repository, workstream, issueRepository, issue, kind, text, now(), comment, links...)
 	return err
 }
 
 // addLeadEventAt adds an event like addCommentLeadEvent, with the time at as its time. It gives the id of the new
 // event, which is not zero when the event exists, also when the error is not nil.
-func (e *Engine) addLeadEventAt(ctx context.Context, repository string, workstream int64, issueRepository string, issue sql.NullInt64, kind, text, at string, comment commentRef) (int64, error) {
+func (e *Engine) addLeadEventAt(ctx context.Context, repository string, workstream int64, issueRepository string, issue sql.NullInt64, kind, text, at string, comment commentRef, links ...ChatLink) (int64, error) {
 	e.chatOrder.Lock()
 	defer e.chatOrder.Unlock()
-	message, id, err := e.storeLeadEvent(ctx, e.queries, repository, workstream, issueRepository, issue, kind, text, at, comment)
+	message, id, err := e.storeLeadEvent(ctx, e.queries, repository, workstream, issueRepository, issue, kind, text, at, comment, links)
 	if err != nil {
 		return id, err
 	}
@@ -665,7 +666,7 @@ func (e *Engine) addLeadEventAt(ctx context.Context, repository string, workstre
 
 // addLeadEventWith adds an event like addLeadEvent, and runs write in the same transaction. When write or a write of
 // the event fails, Mobius keeps no write. The listeners and the Lead get the event after the commit.
-func (e *Engine) addLeadEventWith(ctx context.Context, repository string, workstream int64, issueRepository string, issue sql.NullInt64, kind, text string, write func(*store.Queries) error) error {
+func (e *Engine) addLeadEventWith(ctx context.Context, repository string, workstream int64, issueRepository string, issue sql.NullInt64, kind, text string, links []ChatLink, write func(*store.Queries) error) error {
 	e.chatOrder.Lock()
 	defer e.chatOrder.Unlock()
 	var message store.ChatMessage
@@ -674,7 +675,7 @@ func (e *Engine) addLeadEventWith(ctx context.Context, repository string, workst
 			return err
 		}
 		var err error
-		message, _, err = e.storeLeadEvent(ctx, q, repository, workstream, issueRepository, issue, kind, text, now(), commentRef{})
+		message, _, err = e.storeLeadEvent(ctx, q, repository, workstream, issueRepository, issue, kind, text, now(), commentRef{}, links)
 		return err
 	})
 	if err != nil {
@@ -688,8 +689,8 @@ func (e *Engine) addLeadEventWith(ctx context.Context, repository string, workst
 
 // storeLeadEvent writes the chat message and the row of a Lead event with q, and gives them. The caller holds
 // e.chatOrder.
-func (e *Engine) storeLeadEvent(ctx context.Context, q *store.Queries, repository string, workstream int64, issueRepository string, issue sql.NullInt64, kind, text, at string, comment commentRef) (store.ChatMessage, int64, error) {
-	message, err := e.storeChatMessage(ctx, q, leadChat(repository, workstream), eventAuthor, text, "", "", nil, nil, false, 0)
+func (e *Engine) storeLeadEvent(ctx context.Context, q *store.Queries, repository string, workstream int64, issueRepository string, issue sql.NullInt64, kind, text, at string, comment commentRef, links []ChatLink) (store.ChatMessage, int64, error) {
+	message, err := e.storeChatMessageRow(ctx, q, leadChat(repository, workstream), eventAuthor, text, "", "", nil, nil, false, 0, false, links)
 	if err != nil {
 		return message, 0, err
 	}
