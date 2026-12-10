@@ -13,10 +13,22 @@ func TestARetriedCreateKeepsOneRowWhenACopyAddedARowForTheIssueBeforeTheRetry(t 
 	fake.AddIssue(shop, 40, "Plan schema")
 	script := "[[prompts]]\nwhen = \"Plan the work.\"\ncall = { tool = \"create_issue\", arguments = { repository = \"owner/shop\", title = \"Add plan prices\", body = \"Plans have a price.\", parent = \"owner/shop#41\", blocked_by = [\"owner/shop#40\"] } }\n\n" + seenScript
 	server, _ := connect(t, fake, script)
-	fake.LoseIssueCreateAnswers(1)
-	fake.LabelNextIssueCreate("mobius:triage", "owner")
-
-	run(t, server, leadSpec(t), "Plan the work.")
+	created, release := fake.HoldIssueCreateAnswer()
+	agent := start(t, server, leadSpec(t))
+	prompted := make(chan error, 1)
+	go func() { prompted <- agent.Prompt(t.Context(), "Plan the work.", nil) }()
+	<-created
+	fake.AddLabel(shop, 42, "mobius:triage", "owner")
+	testkit.WaitFor(t, func() bool {
+		return countRows(t, server, "SELECT count(*) FROM issues WHERE repository = ? AND number = 42 AND workstream IS NULL", shop) == 1
+	})
+	release()
+	if err := <-prompted; err != nil {
+		t.Fatal(err)
+	}
+	if err := agent.End(t.Context(), "done"); err != nil {
+		t.Fatal(err)
+	}
 
 	testkit.WaitFor(t, func() bool {
 		return countRows(t, server, "SELECT count(*) FROM outgoing_changes WHERE field = 'create' AND status = 'sent'") == 1
