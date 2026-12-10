@@ -31,6 +31,8 @@ type reviewCommentJSON struct {
 	Line           int       `json:"line"`
 	// InReplyToID is the id of the first comment of the thread. The first comment has no InReplyToID.
 	InReplyToID int64 `json:"in_reply_to_id,omitempty"`
+	// OriginalCommitID is the head of the pull request when the comment was posted.
+	OriginalCommitID string `json:"original_commit_id"`
 }
 
 // SubmittedReview is a review that a client posted with its inline comments.
@@ -248,6 +250,8 @@ func (g *FakeGitHub) reviewComment(key issueKey, inReplyTo int64, author string,
 		Path:           inline.Path,
 		Line:           inline.Line,
 		InReplyToID:    inReplyTo,
+
+		OriginalCommitID: g.headOf(key.repository, key.number),
 	}
 	found.reviewComments = append(found.reviewComments, comment)
 	found.updatedAt = now
@@ -415,6 +419,8 @@ type graphqlComment struct {
 	Author     map[string]string `json:"author"`
 	Body       string            `json:"body"`
 	CreatedAt  string            `json:"createdAt"`
+
+	OriginalCommit map[string]string `json:"originalCommit"`
 }
 
 // HoldReviewThreads makes the next request for the reviews and the review threads of the pull request wait. A second
@@ -632,7 +638,7 @@ func (g *FakeGitHub) threadNodes(found *issue) []threadNode {
 		thread := threadNode{graphqlThread: graphqlThread{ID: fmt.Sprintf("RT_%d", root.ID), IsResolved: g.resolvedThreads[root.ID], Path: root.Path, Line: root.Line}}
 		for _, comment := range found.reviewComments {
 			if comment.ID == root.ID || comment.InReplyToID == root.ID {
-				thread.comments = append(thread.comments, graphqlComment{comment.ID, graphqlActor(comment.User.Login), comment.Body, comment.CreatedAt})
+				thread.comments = append(thread.comments, graphqlComment{comment.ID, graphqlActor(comment.User.Login), comment.Body, comment.CreatedAt, map[string]string{"oid": comment.OriginalCommitID}})
 			}
 		}
 		thread.Comments = g.connection(thread.comments, "")

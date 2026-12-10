@@ -894,6 +894,51 @@ func TestAFixRoundWithAReplyAndNoCommitOnTheSameHeadAndIssueBodyStartsNoReviewRo
 	}
 }
 
+const (
+	// fixesWithNoReply is an Implementer that commits a change in the first fix round and replies to no thread.
+	fixesWithNoReply = "[[prompts]]\nwhen = \"Action: fix\"\nshell = \"echo 'cents per month' > plan.txt && git commit -q -am 'Store the unit'\"\n\n"
+	// onlyRepliesInTheSecondRound is an Implementer that only replies in the thread 2 in the second fix round. Only the
+	// prompt of that round has the comment of the second review round.
+	onlyRepliesInTheSecondRound = "[[prompts]]\nwhen = \"Review ended, round 2\"\nshell = \"true\"\ncall = { tool = \"reply_thread\", arguments = { thread = 2, text = \"Fixed in the first fix round.\" } }\n\n"
+	// reviewsOnlyTheFirstHead is a Reviewer that posts a finding only when the pull request has no thread.
+	reviewsOnlyTheFirstHead = "[[prompts]]\nwhen = \"Thread 2, plan.txt line 1:\"\nshell = \"true\"\n\n" + finding
+)
+
+func TestAFixRoundThatOnlyRepliesToThreadsOfAnEarlierHeadStartsAReviewRound(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, _ := connectTask(t, fake, reviewsOnlyTheFirstHead+leadStarts, onlyRepliesInTheSecondRound+fixesWithNoReply+commits, func(cfg *config.Config) { cfg.MaxFixRounds = 4 })
+
+	fake.AddLabel(shop, 41, "mobius:ready", "owner")
+
+	endedReviewers(t, server, 3)
+	testkit.WaitFor(t, func() bool { return liveTask(t, server, 41).ReviewRounds == 3 })
+	task := liveTask(t, server, 41)
+	if task.State == "needs_human" || task.ReviewHead.String != head(t, fake, "mobius/41") {
+		t.Errorf("task = %+v", task)
+	}
+	if thread := fake.ReviewThread(shop, 42, 2); len(thread.Comments) < 2 || !strings.Contains(thread.Comments[1].Body, "Fixed in the first fix round.") {
+		t.Errorf("thread = %+v", thread)
+	}
+}
+
+func TestAFixRoundThatOnlyRepliesToAThreadOfAnEarlierHeadAndAThreadOfTheHeadStillStopsWithNoChange(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	headFinding := "[[prompts]]\nwhen = \"Thread 2, plan.txt line 1:\"\ncall = { tool = \"submit_review\", arguments = { body = \"One more finding.\", comments = [{ path = \"plan.txt\", line = 1, body = \"Name the unit.\" }] } }\n\n" + finding
+	repliesToBoth := "[[prompts]]\nwhen = \"Review ended, round 2\"\nshell = \"true\"\ncall = { tool = \"reply_thread\", arguments = { thread = 2, text = \"Fixed in the first fix round.\" } }\nthen = { tool = \"reply_thread\", arguments = { thread = 4, text = \"This is intended.\" } }\n\n"
+	server, _ := connectTask(t, fake, headFinding+leadStarts, repliesToBoth+fixesWithNoReply+commits, func(cfg *config.Config) { cfg.MaxFixRounds = 4 })
+
+	fake.AddLabel(shop, 41, "mobius:ready", "owner")
+
+	testkit.WaitFor(t, func() bool { return taskState(t, server) == "needs_human" })
+	endedReviewers(t, server, 2)
+	if task := liveTask(t, server, 41); task.ReviewRounds != 2 || task.State != "needs_human" {
+		t.Errorf("task = %+v", task)
+	}
+	wantStopNotice(t, server, fake, "No change since the last review", unchangedStop(head(t, fake, "mobius/41"), 2, 4), unchangedNext)
+}
+
 func TestAFixRoundThatPushesANewCommitStartsAReviewRound(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)

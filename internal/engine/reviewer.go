@@ -102,7 +102,9 @@ func reportText(task store.Task) string {
 
 // reviewedBefore tells if the last review round of the task had the head p, the current issue body and the current
 // report. In that case it
-// hands the task to a human, with the review threads as links that are unresolved or that the round replied to.
+// hands the task to a human, with the review threads as links that are unresolved or that the round replied to. It does
+// not hand the task over when each of these threads started in a review of an earlier head: the round only answered the
+// findings that the Reviewer did not repeat.
 func (e *Engine) reviewedBefore(ctx context.Context, j *job, p pushed) (bool, error) {
 	task, err := e.queries.GetLiveTask(ctx, store.GetLiveTaskParams{Repository: j.task.Repository, Issue: j.task.Issue})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -134,10 +136,18 @@ func (e *Engine) reviewedBefore(ctx context.Context, j *job, p pushed) (bool, er
 	}
 	text := fmt.Sprintf("The head %s and the issue text are the same as at the last review round. Mobius started no review round.", p.head)
 	var links strings.Builder
+	items, onHead := 0, 0
 	for _, thread := range reviewThreads {
 		if !thread.Resolved || slices.Contains(j.repliedThreads, thread.Comment) {
 			fmt.Fprintf(&links, "\n- %s#discussion_r%d", p.pullRequest.GetHTMLURL(), thread.Comment)
+			items++
+			if thread.Commit == p.head {
+				onHead++
+			}
 		}
+	}
+	if items > 0 && onHead == 0 {
+		return false, nil
 	}
 	if links.Len() > 0 {
 		text += "\n\nReview threads:" + links.String()
