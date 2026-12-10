@@ -128,6 +128,9 @@ export const Model = Schema.Struct({
 
   // Connection
   link: Connection,
+  // True from the page load until the first open of the stream, the first lost connection or a login. The reads of the
+  // page load are then the newest reads, so an open of the stream needs no new read.
+  pageRead: Schema.Boolean,
   online: Schema.Boolean,
 
   // Plain stores
@@ -279,6 +282,7 @@ export const initialModel = (route: AppRoute): Model => {
     organization,
     appError: Option.none(),
     link: "starting",
+    pageRead: true,
     online: typeof navigator !== "undefined" ? navigator.onLine : true,
     unread: [],
     workstreams: [],

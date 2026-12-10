@@ -940,7 +940,7 @@ export function update(model: Model, message: Message): UpdateReturn {
       return {
         model: {
           ...model,
-          link: model.link === "starting" ? "connecting" : model.link,
+          pageRead: false,
           loginShown: false,
           loginBusy: false,
           passwordInput: "",
@@ -1051,7 +1051,7 @@ export function update(model: Model, message: Message): UpdateReturn {
       return { model: { ...model, wide: message.wide }, commands: [] };
 
     case "LiveOpened": {
-      const reconnected = model.link !== "starting";
+      const reconnected = !model.pageRead;
       const commands: Cmd<Message>[] = reconnected
         ? [
             LoadApp(),
@@ -1062,7 +1062,7 @@ export function update(model: Model, message: Message): UpdateReturn {
             FetchSwitches(),
           ]
         : [];
-      let currentModel: Model = { ...model, link: "connected" };
+      let currentModel: Model = { ...model, link: "connected", pageRead: false };
 
       const route = model.route._tag;
       if (
@@ -1094,7 +1094,11 @@ export function update(model: Model, message: Message): UpdateReturn {
 
     case "LiveConnecting":
       return {
-        model: { ...model, link: model.link === "starting" ? "starting" : "connecting" },
+        model: {
+          ...model,
+          link: model.link === "starting" ? "starting" : "connecting",
+          pageRead: false,
+        },
         commands: [],
       };
 

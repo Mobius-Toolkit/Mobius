@@ -53,6 +53,17 @@ describe("the reload of a source that opens again", () => {
     expect(reloads).toBe(2);
   });
 
+  it("reloads at the first open that follows an error", () => {
+    const source = new EventTarget();
+    let reloads = 0;
+    onReopen(source, () => reloads++);
+
+    source.dispatchEvent(new Event("error"));
+    source.dispatchEvent(new Event("open"));
+
+    expect(reloads).toBe(1);
+  });
+
   it("stops after the remove call", () => {
     const source = new EventTarget();
     let reloads = 0;

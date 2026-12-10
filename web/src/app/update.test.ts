@@ -683,6 +683,32 @@ describe("organization switch update logic", () => {
       }
     });
 
+    it("loads no data again when the open comes after the start limit", () => {
+      const tasks = update(
+        createModel("/chat"),
+        Message.UrlChanged({ url: urlOf("/tasks") }),
+      ).model;
+      const slow = update(tasks, Message.StartLimitReached()).model;
+      expect(slow.link).toBe("connecting");
+
+      const result = update(slow, Message.LiveOpened());
+
+      expect(names(result.commands)).toEqual([]);
+    });
+
+    it("loads the data when the first connection fails before it opens", () => {
+      const tasks = update(
+        createModel("/chat"),
+        Message.UrlChanged({ url: urlOf("/tasks") }),
+      ).model;
+      const failed = update(tasks, Message.LiveConnecting()).model;
+      expect(failed.link).toBe("starting");
+
+      const result = update(failed, Message.LiveOpened());
+
+      expect(names(result.commands)).toContain("FetchBoard");
+    });
+
     it("loads the data again after a lost connection", () => {
       const tasks = update(
         createModel("/chat"),
