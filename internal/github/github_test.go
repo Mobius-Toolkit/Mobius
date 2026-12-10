@@ -1,6 +1,7 @@
 package github_test
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"maps"
@@ -427,6 +428,67 @@ func TestTheClientOfARepositoryGetsANewInstallationTokenBeforeTheTokenExpires(t 
 
 	if got := fake.InstallationTokensGiven(); got != given+2 {
 		t.Errorf("installation tokens = %d, want %d", got, given+2)
+	}
+}
+
+func TestTheTokenOfTheGHOfAnAgentHasAtLeast30MinutesOfLife(t *testing.T) {
+	fake := testkit.NewFakeGitHub(t)
+	fake.SetInstallationTokenLife(20 * time.Minute)
+	gh := connect(t, fake)
+	repository, ok := gh.Repository("owner/shop")
+	if !ok {
+		t.Fatal("no repository owner/shop")
+	}
+	tokens := map[string]func(context.Context) (string, error){"token": repository.Token, "read token": repository.ReadToken}
+
+	for name, token := range tokens {
+		first, err := token(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		fake.SetInstallationTokenLife(time.Hour)
+		second, err := token(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		third, err := token(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if second == first {
+			t.Errorf("%s: the token with 20 minutes of life stays", name)
+		}
+		if third != second {
+			t.Errorf("%s: the token with one hour of life changes", name)
+		}
+		fake.SetInstallationTokenLife(20 * time.Minute)
+	}
+
+	if _, _, err := repository.Client.Apps.ListRepos(t.Context(), nil); err != nil {
+		t.Errorf("the client of the repository: %v", err)
+	}
+}
+
+func TestTheGHOfAnAgentMakesNoNewTokenWhileTheTokenHasMoreThan30MinutesOfLife(t *testing.T) {
+	fake := testkit.NewFakeGitHub(t)
+	gh := connect(t, fake)
+	repository, ok := gh.Repository("owner/shop")
+	if !ok {
+		t.Fatal("no repository owner/shop")
+	}
+	first, err := repository.Token(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	given := fake.InstallationTokensGiven()
+
+	second, err := repository.Token(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if second != first || fake.InstallationTokensGiven() != given {
+		t.Errorf("token changed: %v, tokens given: %d, want %d", second != first, fake.InstallationTokensGiven(), given)
 	}
 }
 

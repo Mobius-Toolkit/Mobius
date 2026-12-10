@@ -67,10 +67,8 @@ type GitHub struct {
 	mu           sync.Mutex
 	states       map[string]time.Time
 	repositories []Repository
-	// The transports of the installations, by installation id. Each transport keeps its token until the token expires.
-	transports map[int64]*ghinstallation.Transport
-	// The read-only transports of the installations, by installation id.
-	readTransports map[int64]*ghinstallation.Transport
+	// The sources of the tokens of the gh of an agent, by installation id.
+	agentTokens map[int64]agentTokens
 	// The ETag caches of the installations, by installation id. They wrap the transports and live as long as the GitHub.
 	caches map[int64]*etagTransport
 }
@@ -88,37 +86,68 @@ type Repository struct {
 	AppID         int64
 	AppSlug       string
 	// Client uses the installation token, and gets a new token before the token expires.
-	Client           *gh.Client
-	installation     *ghinstallation.Transport
-	readInstallation *ghinstallation.Transport
+	Client *gh.Client
+	tokens agentTokens
 }
 
-// Token gives an installation token of the repository that is valid for one more minute or longer.
+// agentTokenLife is the least life that a token has when the gh of an agent gets it. The gh reads its token one time
+// for each command, and a long command must not outlive the token.
+const agentTokenLife = 30 * time.Minute
+
+// agentTokens are the sources of the tokens of the gh of an agent in one installation.
+type agentTokens struct {
+	write *tokenSource
+	read  *tokenSource
+}
+
+// tokenSource keeps the transport of one installation token. It has no other user, so it can replace the transport.
+// The client and git of Mobius use other transports, and keep their own tokens.
+type tokenSource struct {
+	mu           sync.Mutex
+	newTransport func() *ghinstallation.Transport
+	transport    *ghinstallation.Transport
+}
+
+func (s *tokenSource) token(ctx context.Context) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.transport != nil {
+		if expires, _, err := s.transport.Expiry(); err == nil && time.Until(expires) >= agentTokenLife {
+			return s.transport.Token(ctx)
+		}
+	}
+	transport := s.newTransport()
+	token, err := transport.Token(ctx)
+	if err != nil {
+		return "", err
+	}
+	s.transport = transport
+	return token, nil
+}
+
+// Token gives an installation token of the repository for the gh of an agent. It is valid for 30 more minutes or longer.
 func (r Repository) Token(ctx context.Context) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, Timeout)
-	defer cancel()
-	return r.installation.Token(ctx)
+	return r.tokens.write.token(ctx)
 }
 
-// ReadToken gives a token of the installation of the repository that can only read. It is valid for one more minute or
-// longer.
+// ReadToken gives a token of the installation of the repository that can only read, for the gh of an agent. It is valid
+// for 30 more minutes or longer.
 func (r Repository) ReadToken(ctx context.Context) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, Timeout)
-	defer cancel()
-	return r.readInstallation.Token(ctx)
+	return r.tokens.read.token(ctx)
 }
 
 // New gives the GitHub of apiURL (for example https://api.github.com) and webURL (for example https://github.com).
 func New(queries *store.Queries, apiURL, webURL string, trustedUsers []string) (*GitHub, error) {
 	g := &GitHub{
-		queries:        queries,
-		apiURL:         apiURL,
-		webURL:         webURL,
-		trustedUsers:   trustedUsers,
-		states:         map[string]time.Time{},
-		transports:     map[int64]*ghinstallation.Transport{},
-		readTransports: map[int64]*ghinstallation.Transport{},
-		caches:         map[int64]*etagTransport{},
+		queries:      queries,
+		apiURL:       apiURL,
+		webURL:       webURL,
+		trustedUsers: trustedUsers,
+		states:       map[string]time.Time{},
+		agentTokens:  map[int64]agentTokens{},
+		caches:       map[int64]*etagTransport{},
 	}
 	var err error
 	g.api, err = g.client()
@@ -519,7 +548,7 @@ func (g *GitHub) appRepositories(ctx context.Context, app store.GithubApp) ([]Re
 		if err != nil {
 			return nil, err
 		}
-		transport, readTransport, cache := g.installationTransport(appTransport, installation.GetID())
+		tokens, cache := g.installationTransport(appTransport, installation.GetID())
 		client, err := g.client(gh.WithTransport(cache))
 		if err != nil {
 			return nil, err
@@ -529,40 +558,45 @@ func (g *GitHub) appRepositories(ctx context.Context, app store.GithubApp) ([]Re
 				return nil, err
 			}
 			repositories = append(repositories, Repository{
-				FullName:         repository.GetFullName(),
-				DefaultBranch:    repository.GetDefaultBranch(),
-				CloneURL:         repository.GetCloneURL(),
-				AppID:            app.AppID,
-				AppSlug:          app.Slug,
-				Client:           client,
-				installation:     transport,
-				readInstallation: readTransport,
+				FullName:      repository.GetFullName(),
+				DefaultBranch: repository.GetDefaultBranch(),
+				CloneURL:      repository.GetCloneURL(),
+				AppID:         app.AppID,
+				AppSlug:       app.Slug,
+				Client:        client,
+				tokens:        tokens,
 			})
 		}
 	}
 	return repositories, nil
 }
 
-func (g *GitHub) installationTransport(appTransport *ghinstallation.AppsTransport, id int64) (*ghinstallation.Transport, *ghinstallation.Transport, *etagTransport) {
+func (g *GitHub) installationTransport(appTransport *ghinstallation.AppsTransport, id int64) (agentTokens, *etagTransport) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	transport, ok := g.transports[id]
+	cache, ok := g.caches[id]
 	if !ok {
-		transport = ghinstallation.NewFromAppsTransport(appTransport, id)
-		g.transports[id] = transport
-		g.caches[id] = newETagTransport(transport)
-		read := ghinstallation.NewFromAppsTransport(appTransport, id)
-		read.InstallationTokenOptions = &gogithub88.InstallationTokenOptions{Permissions: &gogithub88.InstallationPermissions{
-			Contents:     gogithub88.Ptr("read"),
-			Issues:       gogithub88.Ptr("read"),
-			PullRequests: gogithub88.Ptr("read"),
-			Checks:       gogithub88.Ptr("read"),
-			Actions:      gogithub88.Ptr("read"),
-			Metadata:     gogithub88.Ptr("read"),
-		}}
-		g.readTransports[id] = read
+		cache = newETagTransport(ghinstallation.NewFromAppsTransport(appTransport, id))
+		g.caches[id] = cache
+		g.agentTokens[id] = agentTokens{
+			write: &tokenSource{newTransport: func() *ghinstallation.Transport {
+				return ghinstallation.NewFromAppsTransport(appTransport, id)
+			}},
+			read: &tokenSource{newTransport: func() *ghinstallation.Transport {
+				read := ghinstallation.NewFromAppsTransport(appTransport, id)
+				read.InstallationTokenOptions = &gogithub88.InstallationTokenOptions{Permissions: &gogithub88.InstallationPermissions{
+					Contents:     gogithub88.Ptr("read"),
+					Issues:       gogithub88.Ptr("read"),
+					PullRequests: gogithub88.Ptr("read"),
+					Checks:       gogithub88.Ptr("read"),
+					Actions:      gogithub88.Ptr("read"),
+					Metadata:     gogithub88.Ptr("read"),
+				}}
+				return read
+			}},
+		}
 	}
-	return transport, g.readTransports[id], g.caches[id]
+	return g.agentTokens[id], cache
 }
 
 // AsOwner gives repository with a client that uses the user token of the Owner in place of the installation token.
