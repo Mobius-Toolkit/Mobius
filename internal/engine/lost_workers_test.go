@@ -72,10 +72,11 @@ func TestAQueuedTaskThatLostItsWorkerGetsANewWorkerAndATaskInTheQueueDoesNotRest
 		seedWorkerTask(t, fake, dataDir, 1, 41, "working")
 		seedWorkerTask(t, fake, dataDir, 2, 43, "queued")
 	})
-	waiting := queued(t, server, engine.ImplementerRole)
-	if waiting.QueueReason.String != "no free implementer slot (1/1)" {
-		t.Fatalf("queue reason = %q", waiting.QueueReason.String)
-	}
+	testkit.WaitFor(t, func() bool {
+		return slices.ContainsFunc(tree(t, server), func(node engine.Node) bool {
+			return node.Session.Role == engine.ImplementerRole && node.Session.QueueReason.String == "no free implementer slot (1/1)"
+		})
+	})
 
 	waitForPolls(t, fake)
 
