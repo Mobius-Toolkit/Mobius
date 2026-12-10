@@ -157,7 +157,7 @@ func TestTheTaskImplementerEndpointsSetAndClearTheSettingOfOneTask(t *testing.T)
 	if got := implementerOf(t, server, 42); got != nil {
 		t.Errorf("task #42 setting = %+v, want null", got)
 	}
-	if got, want := records(t, server), []string{"The Owner set the Implementer of #41 to devin · opus · low."}; !slices.Equal(got, want) {
+	if got, want := records(t, server), []string{"The Owner set the Implementer of #41 Add plan model to devin · opus · low."}; !slices.Equal(got, want) {
 		t.Errorf("records = %q, want %q", got, want)
 	}
 
@@ -168,7 +168,7 @@ func TestTheTaskImplementerEndpointsSetAndClearTheSettingOfOneTask(t *testing.T)
 	if got := implementerOf(t, server, 41); got != nil {
 		t.Errorf("task #41 setting = %+v after the clear, want null", got)
 	}
-	if got, want := records(t, server), []string{"The Owner set the Implementer of #41 to devin · opus · low.", "The Owner cleared the setting of the Implementer of #41."}; !slices.Equal(got, want) {
+	if got, want := records(t, server), []string{"The Owner set the Implementer of #41 Add plan model to devin · opus · low.", "The Owner cleared the setting of the Implementer of #41 Add plan model."}; !slices.Equal(got, want) {
 		t.Errorf("records = %q, want %q", got, want)
 	}
 }

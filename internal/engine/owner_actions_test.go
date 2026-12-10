@@ -141,7 +141,7 @@ func TestDoneOfAnOwnerActionResetsTheCountersAndStartsAReviewerOfTheCurrentHead(
 		t.Errorf("rows = %+v", rows)
 	}
 	testkit.WaitFor(t, func() bool {
-		return slices.Contains(records(t, server, leadChat), "You marked the action \""+loginAction+"\" of PR #42 as done.")
+		return slices.Contains(records(t, server, leadChat), "You marked the action \""+loginAction+"\" of PR #42 Add plan model as done.")
 	})
 }
 

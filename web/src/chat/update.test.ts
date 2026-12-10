@@ -131,6 +131,7 @@ function createChatMessage(id: number, text: string, browserId = ""): ChatMessag
     failedAt: null,
     images: 0,
     inboxItems: [],
+    links: [],
     selections: [],
     question: null,
     stoppedAt: null,

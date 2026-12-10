@@ -7584,6 +7584,49 @@
         ],
         "description": "ChatInboxItem is an Inbox item that the Owner sends with a chat message."
       },
+      "ChatLink": {
+        "type": "object",
+        "title": "ChatLink",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "Kind is task for a task issue or a Project, pull_request, workstream, recurring for a recurring task, mcp_server, role for a Role, an Implementer binding or a Harness, or checkup for a tool upgrade or Auto-upgrade",
+            "enum": [
+              "task",
+              "pull_request",
+              "workstream",
+              "recurring",
+              "mcp_server",
+              "role",
+              "checkup"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "Name is the name of the MCP server for mcp_server, the id of the Role for role, or empty"
+          },
+          "number": {
+            "type": "integer",
+            "description": "Number is the number of the issue or the pull request for task, pull_request and workstream, the id of the recurring task for recurring, or 0"
+          },
+          "repository": {
+            "type": "string",
+            "description": "Repository is the repository of the object as \"owner/name\" for task, pull_request and workstream, or empty"
+          },
+          "text": {
+            "type": "string",
+            "description": "Text is the part of the message text that the link covers"
+          }
+        },
+        "required": [
+          "text",
+          "kind",
+          "repository",
+          "number",
+          "name"
+        ],
+        "description": "ChatLink links a part of the text of a chat message to an object."
+      },
       "ChatMessage": {
         "type": "object",
         "title": "ChatMessage",
@@ -7662,6 +7705,14 @@
               "$ref": "#/components/schemas/ChatInboxItem"
             }
           },
+          "links": {
+            "type": "array",
+            "title": "[]ChatLink",
+            "description": "Links are the links of parts of the text to objects. A message with no link has an empty array",
+            "items": {
+              "$ref": "#/components/schemas/ChatLink"
+            }
+          },
           "organization": {
             "type": "string",
             "description": "Organization is the owner of the repository, or the organization of the Coordinator chat"
@@ -7730,6 +7781,7 @@
           "images",
           "inboxItems",
           "selections",
+          "links",
           "voice",
           "voiceSeconds",
           "displayOnly",

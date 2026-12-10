@@ -348,7 +348,7 @@ func (e *Engine) UpgradeTool(ctx context.Context, npmPackage string) ([]ToolChec
 		return nil, Record{}, err
 	}
 	e.clearToolUpgradeFailure(ctx, npmPackage)
-	return e.Tools(ctx), e.organizationRecord(fmt.Sprintf("You upgraded %s to %s.", check.Name, check.Newest)), nil
+	return e.Tools(ctx), e.organizationRecord(fmt.Sprintf("You upgraded %s to %s.", check.Name, check.Newest)).withLinks(checkupLink(check.Name)), nil
 }
 
 // installNewest runs npm to install the newest version of check in the Node install of its program.
@@ -393,7 +393,7 @@ func (e *Engine) SetToolAutoUpgrade(ctx context.Context, npmPackage string, on b
 	if on {
 		state = "on"
 	}
-	return checks, e.organizationRecord(fmt.Sprintf("You turned Auto-upgrade of %s %s.", checks[index].Name, state)), nil
+	return checks, e.organizationRecord(fmt.Sprintf("You turned Auto-upgrade of %s %s.", checks[index].Name, state)).withLinks(checkupLink(checks[index].Name)), nil
 }
 
 // clearToolUpgradeFailure records that npmPackage has no failed version, so a later auto-upgrade of the same version

@@ -83,7 +83,8 @@ test("a Save in the sheet of a task shows its setting on the row, and Use the de
   await expect(taskRow(page).getByText("claude-code · sonnet · medium")).toBeVisible();
   await expect(
     page.getByRole("status").filter({
-      hasText: "The Owner set the Implementer of #39 to claude-code · sonnet · medium.",
+      hasText:
+        "The Owner set the Implementer of #39 Send the plan receipts to claude-code · sonnet · medium.",
     }),
   ).toBeVisible();
 

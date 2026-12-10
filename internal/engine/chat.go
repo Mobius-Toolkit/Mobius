@@ -114,6 +114,28 @@ type ChatSelection struct {
 	MessageAuthor string `json:"messageAuthor"`
 }
 
+// The kinds of a ChatLink.
+const (
+	linkTask        = "task"
+	linkPullRequest = "pull_request"
+	linkWorkstream  = "workstream"
+	linkRecurring   = "recurring"
+	linkMCPServer   = "mcp_server"
+	linkRole        = "role"
+	linkCheckup     = "checkup"
+)
+
+// ChatLink links the part Text of a message text to an object. Repository and Number name a task, a pull request or a
+// Workstream, or the id of a recurring task in Number. Name is the name of an MCP server, or the id of a Role. The keys
+// of its JSON form are the keys of chat_messages.links.
+type ChatLink struct {
+	Text       string `json:"text"`
+	Kind       string `json:"kind"`
+	Repository string `json:"repository"`
+	Number     int64  `json:"number"`
+	Name       string `json:"name"`
+}
+
 // Attachments are the images, Inbox items and selections that the Owner sends with a text. Voice tells that the text came
 // from a voice recording. VoiceSeconds is the length of that recording in seconds, or 0 when it is unknown.
 type Attachments struct {
@@ -309,7 +331,7 @@ func (e *Engine) addChatMessage(ctx context.Context, key ChatKey, author, text, 
 // addDisplayOnlyChatMessage stores an Owner message that the chat shows without giving it to an agent, and sends it
 // to the listeners.
 func (e *Engine) addDisplayOnlyChatMessage(ctx context.Context, key ChatKey, text string, inboxItems []ChatInboxItem, selections []ChatSelection, voice bool, voiceSeconds int64) (store.ChatMessage, error) {
-	message, err := e.storeChatMessageRow(ctx, e.queries, key, ownerAuthor, text, "", "", inboxItems, selections, voice, voiceSeconds, true)
+	message, err := e.storeChatMessageRow(ctx, e.queries, key, ownerAuthor, text, "", "", inboxItems, selections, voice, voiceSeconds, true, nil)
 	if err != nil {
 		return message, err
 	}
@@ -318,10 +340,10 @@ func (e *Engine) addDisplayOnlyChatMessage(ctx context.Context, key ChatKey, tex
 
 // storeChatMessage writes the chat message of addChatMessage with q, and sends it to no listener.
 func (e *Engine) storeChatMessage(ctx context.Context, q *store.Queries, key ChatKey, author, text, images, browserID string, inboxItems []ChatInboxItem, selections []ChatSelection, voice bool, voiceSeconds int64) (store.ChatMessage, error) {
-	return e.storeChatMessageRow(ctx, q, key, author, text, images, browserID, inboxItems, selections, voice, voiceSeconds, false)
+	return e.storeChatMessageRow(ctx, q, key, author, text, images, browserID, inboxItems, selections, voice, voiceSeconds, false, nil)
 }
 
-func (e *Engine) storeChatMessageRow(ctx context.Context, q *store.Queries, key ChatKey, author, text, images, browserID string, inboxItems []ChatInboxItem, selections []ChatSelection, voice bool, voiceSeconds int64, displayOnly bool) (store.ChatMessage, error) {
+func (e *Engine) storeChatMessageRow(ctx context.Context, q *store.Queries, key ChatKey, author, text, images, browserID string, inboxItems []ChatInboxItem, selections []ChatSelection, voice bool, voiceSeconds int64, displayOnly bool, links []ChatLink) (store.ChatMessage, error) {
 	if inboxItems == nil {
 		inboxItems = []ChatInboxItem{}
 	}
@@ -333,6 +355,13 @@ func (e *Engine) storeChatMessageRow(ctx context.Context, q *store.Queries, key 
 		selections = []ChatSelection{}
 	}
 	storedSelections, err := json.Marshal(selections)
+	if err != nil {
+		return store.ChatMessage{}, err
+	}
+	if links == nil {
+		links = []ChatLink{}
+	}
+	storedLinks, err := json.Marshal(links)
 	if err != nil {
 		return store.ChatMessage{}, err
 	}
@@ -356,6 +385,7 @@ func (e *Engine) storeChatMessageRow(ctx context.Context, q *store.Queries, key 
 		VoiceSeconds: voiceSeconds,
 		Selections:   string(storedSelections),
 		DisplayOnly:  display,
+		Links:        string(storedLinks),
 	})
 	if err != nil {
 		return message, err
@@ -385,10 +415,17 @@ func (e *Engine) announceChatMessage(ctx context.Context, key ChatKey, author st
 type Record struct {
 	Chats []ChatKey
 	Text  string
+	Links []ChatLink
 }
 
 func recordIn(text string, chats ...ChatKey) Record {
 	return Record{Chats: chats, Text: text}
+}
+
+// withLinks gives record with links, each of which covers a part of its text.
+func (r Record) withLinks(links ...ChatLink) Record {
+	r.Links = links
+	return r
 }
 
 // organizationRecord is a Record for the chat of each organization.
@@ -405,7 +442,11 @@ func (e *Engine) organizationRecord(text string) Record {
 func (e *Engine) AddRecord(ctx context.Context, record Record) {
 	ctx = context.WithoutCancel(ctx)
 	for _, key := range record.Chats {
-		if _, err := e.addChatMessage(ctx, key, recordAuthor, record.Text, "", "", nil, nil, false, 0); err != nil {
+		message, err := e.storeChatMessageRow(ctx, e.queries, key, recordAuthor, record.Text, "", "", nil, nil, false, 0, false, record.Links)
+		if err == nil {
+			err = e.announceChatMessage(ctx, key, recordAuthor, message)
+		}
+		if err != nil {
 			log.Printf("add a record to the chat of %s #%d: %v", key.Repository, key.Workstream, err)
 		}
 	}

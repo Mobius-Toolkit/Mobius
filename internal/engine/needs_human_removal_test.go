@@ -51,7 +51,7 @@ func TestARemovalOfNeedsHumanFromTheIssueByATrustedUserContinuesTheTaskAndRemove
 	fake.RemoveLabel(shop, 41, "mobius:needs-human", "owner")
 
 	testkit.WaitFor(t, func() bool { return implementerRounds(t, server) == 1 })
-	waitForRecords(t, server, leadChat, "@owner resumed #41.")
+	waitForRecords(t, server, leadChat, "@owner resumed #41 Add plan model.")
 	testkit.WaitFor(t, func() bool { return !pullRequestHasNeedsHuman(fake) && !hasLabel(fake, "mobius:needs-human") })
 }
 
@@ -87,7 +87,7 @@ func TestARemovalOfNeedsHumanFromThePullRequestByATrustedUserContinuesTheTaskAnd
 	fake.RemoveLabel(shop, pullRequestNumber, "mobius:needs-human", "owner")
 
 	testkit.WaitFor(t, func() bool { return implementerRounds(t, server) == 1 })
-	waitForRecords(t, server, leadChat, "@owner resumed #41.")
+	waitForRecords(t, server, leadChat, "@owner resumed #41 Add plan model.")
 	testkit.WaitFor(t, func() bool { return !pullRequestHasNeedsHuman(fake) && !hasLabel(fake, "mobius:needs-human") })
 }
 

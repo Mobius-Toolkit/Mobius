@@ -198,7 +198,7 @@ func TestARemovalOfTheWorkingLabelStopsTheTask(t *testing.T) {
 	if state := taskState(t, server); state != "stopped" {
 		t.Errorf("state = %s", state)
 	}
-	waitForRecords(t, server, leadChat, "@owner stopped #41.")
+	waitForRecords(t, server, leadChat, "@owner stopped #41 Add plan model.")
 	runs := fake.CheckRuns(shop)
 	if len(runs) != 1 || runs[0].HeadSHA != head(t, fake, "mobius/41") || runs[0].Conclusion != "failure" || runs[0].Output.Summary != "Stopped by a label removal." {
 		t.Errorf("check runs = %+v", runs)

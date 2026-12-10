@@ -175,7 +175,7 @@ func TestDoneOfATodoWithANoteAddsADisplayOnlyMessageBeforeTheRecord(t *testing.T
 		return m.Author == "Owner" && m.Text == "Set in prod."
 	})
 	recordIdx := slices.IndexFunc(messages, func(m ownerChatMessage) bool {
-		return m.Author == "Record" && m.Text == `You marked the todo "PLAN_API_KEY" of PR #42 as done.`
+		return m.Author == "Record" && m.Text == `You marked the todo "PLAN_API_KEY" of PR #42 Add plan model as done.`
 	})
 	if ownerIdx < 0 || recordIdx < 0 || ownerIdx >= recordIdx {
 		t.Fatalf("ownerIdx = %d, recordIdx = %d in %+v", ownerIdx, recordIdx, messages)
@@ -215,7 +215,7 @@ func TestDoneOfATodoWithNoNoteAddsOnlyTheRecord(t *testing.T) {
 
 	messages := ownerChatMessages(t, server, leadChat)
 	if !slices.ContainsFunc(messages, func(m ownerChatMessage) bool {
-		return m.Author == "Record" && m.Text == `You marked the todo "PLAN_API_KEY" of PR #42 as done.`
+		return m.Author == "Record" && m.Text == `You marked the todo "PLAN_API_KEY" of PR #42 Add plan model as done.`
 	}) {
 		t.Errorf("missing todo record in %+v", messages)
 	}
@@ -246,7 +246,7 @@ func TestDoneOfAnOwnerActionWithNextImplementerAddsMessageWithoutNoteInRecordAnd
 	ownerIdx := slices.IndexFunc(messages, func(m ownerChatMessage) bool {
 		return m.Author == "Owner" && m.Text == "Logged in."
 	})
-	wantRecord := "You marked the action \"" + loginAction + "\" of #41 as done."
+	wantRecord := "You marked the action \"" + loginAction + "\" of #41 Add plan model as done."
 	recordIdx := slices.IndexFunc(messages, func(m ownerChatMessage) bool {
 		return m.Author == "Record" && m.Text == wantRecord
 	})
@@ -312,7 +312,7 @@ func TestDoneOfAnOwnerActionWithNextImplementerAndNoNoteAddsOnlyTheRecord(t *tes
 	}
 
 	messages := ownerChatMessages(t, server, leadChat)
-	wantRecord := "You marked the action \"" + loginAction + "\" of #41 as done."
+	wantRecord := "You marked the action \"" + loginAction + "\" of #41 Add plan model as done."
 	if !slices.ContainsFunc(messages, func(m ownerChatMessage) bool {
 		return m.Author == "Record" && m.Text == wantRecord
 	}) {

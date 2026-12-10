@@ -593,11 +593,13 @@ func (e *Engine) issueRecord(ctx context.Context, repository github.Repository, 
 		log.Printf("find the Workstream of %s#%d for a record: %v", repository.FullName, number, err)
 		return Record{}
 	}
-	text := fmt.Sprintf("%s %s.", what, eventRef(workstreamRepository, repository.FullName, number))
+	name := taskName(workstreamRepository, repository.FullName, number, e.recordTitle(ctx, repository.FullName, number))
+	text := fmt.Sprintf("%s %s.", what, name)
+	link := taskLink(name, repository.FullName, number)
 	if workstream == 0 {
-		return recordIn(text, ChatKey{Organization: repository.Owner()})
+		return recordIn(text, ChatKey{Organization: repository.Owner()}).withLinks(link)
 	}
-	return recordIn(text, leadChat(workstreamRepository, workstream))
+	return recordIn(text, leadChat(workstreamRepository, workstream)).withLinks(link)
 }
 
 func (e *Engine) issueWorkstream(ctx context.Context, repository github.Repository, number int64) (string, int64, error) {
