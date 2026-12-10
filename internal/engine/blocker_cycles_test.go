@@ -60,7 +60,7 @@ func TestACycleBetweenTwoWorkstreamsGivesOneEventToEachWorkstream(t *testing.T) 
 		t.Fatalf("events = %+v", events)
 	}
 	for _, event := range events {
-		if !strings.Contains(event.Payload, "cycle of blockers: #41 is blocked by #60, and #60 is blocked by #41.") {
+		if !strings.Contains(event.Payload, `cycle of blockers: #41 "Add plan model" is blocked by #60 "Invoice model", and #60 "Invoice model" is blocked by #41 "Add plan model".`) {
 			t.Errorf("event of Workstream %d = %q", event.Workstream, event.Payload)
 		}
 	}
@@ -82,7 +82,7 @@ func TestACycleOfThreeIssuesGivesOneEventWithThePathInOrder(t *testing.T) {
 	if len(events) != 1 {
 		t.Fatalf("events = %+v", events)
 	}
-	want := "cycle of blockers: #41 is blocked by #42, #42 is blocked by #43, and #43 is blocked by #41. Thus no issue of the cycle can start."
+	want := `cycle of blockers: #41 "Add plan model" is blocked by #42 "Let customers change plans", #42 "Let customers change plans" is blocked by #43 "Show the plan price", and #43 "Show the plan price" is blocked by #41 "Add plan model". Thus no issue of the cycle can start.`
 	if events[0].Workstream != 12 || !strings.Contains(events[0].Payload, want) {
 		t.Errorf("event = %+v", events[0])
 	}

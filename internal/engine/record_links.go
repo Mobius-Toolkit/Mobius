@@ -34,6 +34,42 @@ func pullName(workstreamRepository, repository string, number int64, title strin
 	return strings.TrimSpace(fmt.Sprintf("PR %s %s", eventRef(workstreamRepository, repository, number), title))
 }
 
+// eventName gives `#N "title"` for a task issue, a Project or a Workstream in the Workstream repository
+// workstreamRepository, as the first line of a Lead event names it, and the link of that name.
+func eventName(workstreamRepository, repository string, number int64, title string, link func(name, repository string, number int64) ChatLink) (string, ChatLink) {
+	name := fmt.Sprintf("%s \"%s\"", eventRef(workstreamRepository, repository, number), title)
+	return name, link(name, repository, number)
+}
+
+// taskEventName gives the name of the task issue of task in the first line of a Lead event, and its link.
+func taskEventName(task store.Task, title string) (string, ChatLink) {
+	return eventName(task.WorkstreamRepository, task.Repository, task.Issue, title, taskLink)
+}
+
+// pullEventName gives the name of the pull request number of task in the first line of a Lead event, and its link. Its
+// title is the title of the task issue.
+func pullEventName(task store.Task, number int64, title string) (string, ChatLink) {
+	name := pullName(task.WorkstreamRepository, task.Repository, number, title)
+	return name, pullLink(name, task.Repository, number)
+}
+
+// stopLinks gives the links of the names of the task issue of task and of its pull request that text has. title is the
+// title of the task issue.
+func stopLinks(task store.Task, title, text string) []ChatLink {
+	var links []ChatLink
+	issueName, issueLink := taskEventName(task, title)
+	if strings.Contains(text, issueName) {
+		links = append(links, issueLink)
+	}
+	if task.PullRequest.Valid {
+		prName, prLink := pullEventName(task, task.PullRequest.Int64, title)
+		if strings.Contains(text, prName) {
+			links = append(links, prLink)
+		}
+	}
+	return links
+}
+
 // recordTitle gives the title of the issue number of repository in the local copy, or an empty title when the copy has
 // none. The action of the Record has succeeded, so a failed read only goes to the log.
 func (e *Engine) recordTitle(ctx context.Context, repository string, number int64) string {

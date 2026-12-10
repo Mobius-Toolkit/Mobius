@@ -95,7 +95,7 @@ func TestAReviewerThatFindsNothingTakesTheTaskToChecksAndThenToApproval(t *testi
 
 	fake.AddLabel(shop, 41, "mobius:ready", "owner")
 
-	waitForLeadPrompt(t, server, " ready for Lead approval of #41 \"Add plan model\": pull request #42 https://github.com/owner/shop/pull/42.")
+	waitForLeadPrompt(t, server, " ready for Lead approval of #41 \"Add plan model\": PR #42 Add plan model https://github.com/owner/shop/pull/42.")
 	sha, base := head(t, fake, "mobius/41"), head(t, fake, "main")
 	if want := []testkit.CheckRun{{Name: "Mobius", HeadSHA: sha, Status: "in_progress", Output: approvalOutput}}; !reflect.DeepEqual(fake.CheckRuns(shop), want) {
 		t.Errorf("check runs = %+v", fake.CheckRuns(shop))
@@ -591,7 +591,7 @@ func TestAReviewWithOnlyFollowUpsResolvesTheirThreadsSendsThemToTheLeadAndStarts
 
 	fake.AddLabel(shop, 41, "mobius:ready", "owner")
 
-	waitForLeadPrompt(t, server, " follow-up on pull request #42 of #41 \"Add plan model\", item 2, plan.txt line 1:\n\n> Name the unit.")
+	waitForLeadPrompt(t, server, " follow-up on PR #42 Add plan model of #41 \"Add plan model\", item 2, plan.txt line 1:\n\n> Name the unit.")
 	waitForLeadPrompt(t, server, " ready for Lead approval of #41 \"Add plan model\"")
 	sha := head(t, fake, "mobius/41")
 	review := testkit.SubmittedReview{CommitID: sha, Body: marked("One follow-up.", "— Reviewer of #41"), Event: "COMMENT", Comments: []testkit.InlineComment{{Path: "plan.txt", Line: 1, Body: "Name the unit.\n\n<!-- mobius:follow-up -->"}}}
@@ -618,7 +618,7 @@ func TestAReviewWithAFindingAndAFollowUpStartsAFixRoundWithOnlyTheFinding(t *tes
 
 	fake.AddLabel(shop, 41, "mobius:ready", "owner")
 
-	waitForLeadPrompt(t, server, " follow-up on pull request #42 of #41 \"Add plan model\", item 3, plan.txt line 1:\n\n> Name the unit.")
+	waitForLeadPrompt(t, server, " follow-up on PR #42 Add plan model of #41 \"Add plan model\", item 3, plan.txt line 1:\n\n> Name the unit.")
 	waitForLeadPrompt(t, server, " ready for Lead approval of #41 \"Add plan model\"")
 	if thread := fake.ReviewThread(shop, 42, 3); !thread.Resolved || len(thread.Comments) != 1 {
 		t.Errorf("thread = %+v", thread)

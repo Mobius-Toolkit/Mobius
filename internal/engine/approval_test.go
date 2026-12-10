@@ -62,7 +62,7 @@ func TestATaskWaitsInChecksForTheCIOfTheHeadAndThenWaitsForTheLead(t *testing.T)
 
 	fake.SetCheckRunStatus(id, "completed", "success")
 
-	waitForLeadPrompt(t, server, " ready for Lead approval of #41 \"Add plan model\": pull request #42 https://github.com/owner/shop/pull/42.")
+	waitForLeadPrompt(t, server, " ready for Lead approval of #41 \"Add plan model\": PR #42 Add plan model https://github.com/owner/shop/pull/42.")
 	waitForPolls(t, fake)
 	if state := taskState(t, server); state != "approval" {
 		t.Errorf("state = %s", state)

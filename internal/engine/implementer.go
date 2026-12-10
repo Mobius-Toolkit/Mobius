@@ -1123,8 +1123,9 @@ func (e *Engine) implementer(ctx context.Context, j *job) error {
 			return err
 		}
 		checkErr := e.failCheckRun(ended, task, "Cannot do", "The Implementer could not do the task. The Lead decides the next step.")
-		text := fmt.Sprintf("%s cannot_do on %s \"%s\" by the Implementer:\n\n%s", time.Now().UTC().Format(timeFormat), taskEventRef(task, task.Issue), j.title, quote(r.text))
-		return errors.Join(checkErr, e.addLeadEvent(ended, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "cannot_do", text))
+		issueName, issueLink := taskEventName(task, j.title)
+		text := fmt.Sprintf("%s cannot_do on %s by the Implementer:\n\n%s", time.Now().UTC().Format(timeFormat), issueName, quote(r.text))
+		return errors.Join(checkErr, e.addLeadEvent(ended, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "cannot_do", text, issueLink))
 	case checkFailed:
 		return e.handOver(ended, task, j.title, fmt.Sprintf(".mobius/check failed %d times. Mobius pushed the work, set the Mobius check to failure, and added mobius:needs-human.", e.config.MaxCheckAttempts), stopNotice{
 			reason: "Local check failed",
@@ -1322,7 +1323,8 @@ func failOpenCheckRun(ctx context.Context, repository github.Repository, head, t
 }
 
 func stopText(task store.Task, title, reason string) string {
-	return fmt.Sprintf("%s stop of %s \"%s\": %s", time.Now().UTC().Format(timeFormat), taskEventRef(task, task.Issue), title, reason)
+	name, _ := taskEventName(task, title)
+	return fmt.Sprintf("%s stop of %s: %s", time.Now().UTC().Format(timeFormat), name, reason)
 }
 
 // implement makes the worktree, runs the turns of the agent with the local check, and delivers the work.

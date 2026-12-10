@@ -86,7 +86,7 @@ func TestAStartContinuesTheEndedTaskOfAWorkingIssueWithItsBranchAndPullRequest(t
 		t.Errorf("task = %+v", task)
 	}
 	event := recoveryEvents(t, server)[0]
-	for _, part := range []string{`recovery of #41 "Add plan model": Mobius restarted and found no live task.`, "in checks with the branch mobius/41 and the pull request #42 (recovery 1 of 2).", "are lost."} {
+	for _, part := range []string{`recovery of #41 "Add plan model": Mobius restarted and found no live task.`, "in checks with the branch mobius/41 and PR #42 Add plan model (recovery 1 of 2).", "are lost."} {
 		if !strings.Contains(event, part) {
 			t.Errorf("event = %q", event)
 		}
@@ -199,7 +199,7 @@ func TestResumeContinuesTheEndedTaskAfterTheLimitOfRecoveriesWithItsBranchAndPul
 	if task.ID != 1 || task.Branch.String != "mobius/41" || task.PullRequest.Int64 != 42 || task.Recoveries != 0 {
 		t.Errorf("task = %+v", task)
 	}
-	if event := recoveryEvents(t, server)[0]; !strings.Contains(event, "the Owner continued the issue, and it had no live task. Mobius continued the earlier task with the branch mobius/41 and the pull request #42.") {
+	if event := recoveryEvents(t, server)[0]; !strings.Contains(event, "the Owner continued the issue, and it had no live task. Mobius continued the earlier task with the branch mobius/41 and PR #42 Add plan model.") {
 		t.Errorf("event = %q", event)
 	}
 	if pulls := fake.PullRequests(shop); len(pulls) != 1 {

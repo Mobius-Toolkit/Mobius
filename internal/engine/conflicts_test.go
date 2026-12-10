@@ -255,7 +255,7 @@ func TestAConflictRoundMergesWhenTheBaseBranchMovesDuringTheRound(t *testing.T) 
 func TestAStalePullRequestWithAMergeConflictGoesToAHuman(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
-	lead := "[[prompts]]\nwhen = \"stale pull request #42\"\ncall = { tool = \"comment_pull_request\", arguments = { repository = \"owner/shop\", n = 42, text = \"This pull request is old and has a conflict. Close it?\" } }\n\n"
+	lead := "[[prompts]]\nwhen = \"stale PR #42\"\ncall = { tool = \"comment_pull_request\", arguments = { repository = \"owner/shop\", n = 42, text = \"This pull request is old and has a conflict. Close it?\" } }\n\n"
 	server, _ := startReady(t, fake, lead, commits)
 	fake.SetCreatedAt(shop, 42, 0)
 
@@ -264,7 +264,7 @@ func TestAStalePullRequestWithAMergeConflictGoesToAHuman(t *testing.T) {
 	testkit.WaitFor(t, func() bool {
 		return slices.Contains(fake.Comments(shop, 42), testkit.Comment{Author: "mobius-test[bot]", Body: marked("This pull request is old and has a conflict. Close it?", leadMark)})
 	})
-	waitForLeadPrompt(t, server, " stale pull request #42 of #41 \"Add plan model\": it has a merge conflict and is older than 7 days. https://github.com/owner/shop/pull/42")
+	waitForLeadPrompt(t, server, " stale PR #42 Add plan model of #41 \"Add plan model\": it has a merge conflict and is older than 7 days. https://github.com/owner/shop/pull/42")
 	if !hasLabel(fake, "mobius:needs-human") || hasLabel(fake, "mobius:working") {
 		t.Errorf("labels = %v", fake.Labels(shop, 41))
 	}

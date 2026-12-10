@@ -87,12 +87,16 @@ func (e *Engine) sendBlockerCycles(ctx context.Context) error {
 			}
 		}
 		path := cyclePath(edges, component)
+		titles := map[blockerIssue]string{}
+		for _, issue := range component {
+			titles[issue] = e.recordTitle(ctx, issue.repository, issue.number)
+		}
 		for _, target := range targets {
 			if reported[blockerCycle{key, target.repository, target.workstream}] {
 				continue
 			}
-			text := blockerCycleText(time.Now(), target.repository, component, path)
-			if err := e.addLeadEvent(ctx, target.repository, target.workstream, "", sql.NullInt64{}, "blocker_cycle", text); err != nil {
+			text, links := blockerCycleText(time.Now(), target.repository, component, path, titles)
+			if err := e.addLeadEvent(ctx, target.repository, target.workstream, "", sql.NullInt64{}, "blocker_cycle", text, links...); err != nil {
 				return err
 			}
 			err := e.queries.AddBlockerCycle(ctx, store.AddBlockerCycleParams{Cycle: key, Repository: target.repository, Workstream: target.workstream})
@@ -120,8 +124,15 @@ type blockerCycle struct {
 
 // blockerCycleText gives the text of the event for the Workstream in repository. The path is the issues of one cycle
 // in blocker order, and component holds all issues of the cycle.
-func blockerCycleText(t time.Time, repository string, component, path []blockerIssue) string {
-	ref := func(issue blockerIssue) string { return eventRef(repository, issue.repository, issue.number) }
+func blockerCycleText(t time.Time, repository string, component, path []blockerIssue, titles map[blockerIssue]string) (string, []ChatLink) {
+	var links []ChatLink
+	ref := func(issue blockerIssue) string {
+		name, link := eventName(repository, issue.repository, issue.number, titles[issue], taskLink)
+		if !slices.Contains(links, link) {
+			links = append(links, link)
+		}
+		return name
+	}
 	steps := make([]string, 0, len(path))
 	for i, issue := range path {
 		step := fmt.Sprintf("%s is blocked by %s", ref(issue), ref(path[(i+1)%len(path)]))
@@ -145,7 +156,7 @@ func blockerCycleText(t time.Time, repository string, component, path []blockerI
 	default:
 		text += fmt.Sprintf(" The cycle also holds %s and %s.", strings.Join(others[:len(others)-1], ", "), others[len(others)-1])
 	}
-	return text
+	return text, links
 }
 
 // cycleComponents gives the strongly connected components of the graph with two or more issues, each sorted, in

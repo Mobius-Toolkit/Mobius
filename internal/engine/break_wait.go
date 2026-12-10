@@ -52,11 +52,11 @@ func (e *Engine) waitsForBreak(ctx context.Context, repository github.Repository
 		if waiting {
 			return true, nil
 		}
-		text, err := e.breakWaitText(ctx, repository.FullName, task, pullRequest)
+		text, links, err := e.breakWaitText(ctx, repository.FullName, task, pullRequest)
 		if err != nil {
 			return false, err
 		}
-		err = e.addLeadEventWith(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "break_wait", text, func(q *store.Queries) error {
+		err = e.addLeadEventWith(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "break_wait", text, links, func(q *store.Queries) error {
 			return q.SetTaskBreakWaitHead(ctx, store.SetTaskBreakWaitHeadParams{BreakWaitHead: sql.NullString{String: head, Valid: true}, ID: task.ID})
 		})
 		return err == nil, err
@@ -69,14 +69,17 @@ func (e *Engine) waitsForBreak(ctx context.Context, repository github.Repository
 
 // breakWaitText gives the text of the Lead event of a head that starts to wait: the task, the pull request, the head and
 // each open break of the repository.
-func (e *Engine) breakWaitText(ctx context.Context, repository string, task store.Task, pullRequest *gh.PullRequest) (string, error) {
+func (e *Engine) breakWaitText(ctx context.Context, repository string, task store.Task, pullRequest *gh.PullRequest) (string, []ChatLink, error) {
 	breaks, err := e.queries.ListOpenCIBreaks(ctx, repository)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
+	title := e.recordTitle(ctx, task.Repository, task.Issue)
+	issueName, issueLink := taskEventName(task, title)
+	prName, prLink := pullEventName(task, int64(pullRequest.GetNumber()), title)
 	var text strings.Builder
-	fmt.Fprintf(&text, "%s wait of %s with the pull request %s for the end of a break of the CI of the default branch. The CI of the head %s failed. Open breaks of %s:",
-		e.timeNow().UTC().Format(timeFormat), taskEventRef(task, task.Issue), taskEventRef(task, int64(pullRequest.GetNumber())), pullRequest.GetHead().GetSHA(), repository)
+	fmt.Fprintf(&text, "%s wait of %s with the %s for the end of a break of the CI of the default branch. The CI of the head %s failed. Open breaks of %s:",
+		e.timeNow().UTC().Format(timeFormat), issueName, prName, pullRequest.GetHead().GetSHA(), repository)
 	for _, ciBreak := range breaks {
 		issue := "no task issue"
 		if ciBreak.Issue != 0 {
@@ -84,11 +87,11 @@ func (e *Engine) breakWaitText(ctx context.Context, repository string, task stor
 		}
 		started, err := time.Parse(time.RFC3339Nano, ciBreak.StartedAt)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		fmt.Fprintf(&text, "\n- workflow %s, run %s, started %s, %s", ciBreak.WorkflowName, ciBreak.RunUrl, started.UTC().Format(timeFormat), issue)
 	}
-	return text.String(), nil
+	return text.String(), []ChatLink{issueLink, prLink}, nil
 }
 
 // endBreakWait ends the wait of the task when the repository has no open break. It updates the branch of the pull

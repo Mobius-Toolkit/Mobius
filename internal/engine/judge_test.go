@@ -55,7 +55,7 @@ func connectJudge(t *testing.T, fake *testkit.FakeGitHub, judge, implementer str
 func connectJudgeAfter(t *testing.T, fake *testkit.FakeGitHub, first, judge, implementer string, adjust func(*config.Config)) *testserver.Server {
 	t.Helper()
 	lead := first + "[[prompts]]\nwhen = \"You are the Judge\"\n" + judge + "\n" + noFinding +
-		"[[prompts]]\nwhen = \"follow-up on pull request #42\"\ncall = { tool = \"reply_thread\", arguments = { repository = \"owner/shop\", thread = 4, text = \"Follow-up: #99.\" } }\n\n" + leadApproves + leadStarts
+		"[[prompts]]\nwhen = \"follow-up on PR #42\"\ncall = { tool = \"reply_thread\", arguments = { repository = \"owner/shop\", thread = 4, text = \"Follow-up: #99.\" } }\n\n" + leadApproves + leadStarts
 	server, _ := connectTask(t, fake, lead, implementer+commits, func(cfg *config.Config) {
 		cfg.TrustedBots = []string{bot}
 		cfg.ReviewQuietPeriod = 200 * time.Millisecond
@@ -131,7 +131,7 @@ func TestTheJudgeRoutesOneItemOfEachVerdict(t *testing.T) {
 		t.Errorf("thread = %+v", followed)
 	}
 	resolved(t, fake, followUp)
-	waitForLeadPrompt(t, server, " follow-up on pull request #42 of #41 \"Add plan model\", item 4:\n\n> Move the parser to its own crate.\n")
+	waitForLeadPrompt(t, server, " follow-up on PR #42 Add plan model of #41 \"Add plan model\", item 4:\n\n> Move the parser to its own crate.\n")
 	fixed := resolved(t, fake, fix)
 	want := testkit.Thread{Resolved: true, Comments: []testkit.Comment{{Author: "owner", Body: "Use price_cents."}, {Author: app, Body: marked("Fixed in "+head(t, fake, "mobius/41")+".", "— Implementer of #41")}}}
 	if !reflect.DeepEqual(fixed, want) {
@@ -169,7 +169,7 @@ func TestTheJudgeSendsAFollowUpOfABotItemToTheLead(t *testing.T) {
 	followUp := fake.AddReviewComment(shop, 42, 0, bot, "Split the parser.")
 
 	resolved(t, fake, followUp)
-	waitForLeadPrompt(t, server, " follow-up on pull request #42 of #41 \"Add plan model\", item 4:\n\n> Move the parser to its own crate.\n")
+	waitForLeadPrompt(t, server, " follow-up on PR #42 Add plan model of #41 \"Add plan model\", item 4:\n\n> Move the parser to its own crate.\n")
 	if task := liveTask(t, server, 41); task.FixRounds != 0 {
 		t.Errorf("task = %+v", task)
 	}
@@ -469,7 +469,7 @@ func TestARemovalOfNeedsHumanWhileTheJudgeOfTheHumanTaskRunsContinuesTheTask(t *
 	if err := os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	waitForLeadPrompt(t, server, "follow-up on pull request #42 of #41")
+	waitForLeadPrompt(t, server, "follow-up on PR #42 Add plan model of #41")
 
 	testkit.WaitFor(t, func() bool { return implementerRounds(t, server) > rounds })
 	if after := needsHumanAt(t, server); after != movedAt {
@@ -539,7 +539,7 @@ func TestAFollowUpOfTheJudgeFromNeedsHumanContinuesTheTask(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waitForLeadPrompt(t, server, "follow-up on pull request #42 of #41")
+	waitForLeadPrompt(t, server, "follow-up on PR #42 Add plan model of #41")
 	testkit.WaitFor(t, func() bool { return implementerRounds(t, server) > rounds })
 	task := testkit.WaitForValue(t, func() (store.Task, bool) {
 		task := liveTask(t, server, 41)

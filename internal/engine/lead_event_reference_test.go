@@ -27,7 +27,7 @@ func TestTheReadyForApprovalEventOfATaskInAnotherRepositoryNamesTheIssueAndThePu
 
 	testkit.WaitFor(t, func() bool { return len(fake.PullRequests(garden)) == 1 })
 	number := fake.PullRequests(garden)[0].Number
-	waitForLeadPrompt(t, server, fmt.Sprintf(" ready for Lead approval of owner/garden#7 \"Water the plants\": pull request owner/garden#%d https://github.com/owner/garden/pull/%d.", number, number))
+	waitForLeadPrompt(t, server, fmt.Sprintf(" ready for Lead approval of owner/garden#7 \"Water the plants\": PR owner/garden#%d Water the plants https://github.com/owner/garden/pull/%d.", number, number))
 }
 
 func TestTheDispatchEventOfATaskInTheWorkstreamRepositoryNamesTheIssueWithNoRepository(t *testing.T) {

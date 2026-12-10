@@ -69,7 +69,7 @@ func TestAStalePullRequestCompletesTheMobiusCheckRunAsFailure(t *testing.T) {
 
 	fake.CommitFile(shop, "plan.txt", "dollars\n", "Use dollars")
 
-	waitForLeadPrompt(t, server, " stale pull request #42 of #41 \"Add plan model\": it has a merge conflict")
+	waitForLeadPrompt(t, server, " stale PR #42 Add plan model of #41 \"Add plan model\": it has a merge conflict")
 	wantStopCheck(t, fake, sha, "Stale pull request")
 }
 
@@ -116,7 +116,7 @@ func TestAStalePullRequestKeepsTheCompleteMobiusCheckRun(t *testing.T) {
 
 	fake.CommitFile(shop, "plan.txt", "dollars\n", "Use dollars")
 
-	waitForLeadPrompt(t, server, " stale pull request #42 of #41 \"Add plan model\": it has a merge conflict")
+	waitForLeadPrompt(t, server, " stale PR #42 Add plan model of #41 \"Add plan model\": it has a merge conflict")
 	wantApprovedCheck(t, fake, sha)
 }
 

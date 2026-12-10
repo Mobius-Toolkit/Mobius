@@ -72,7 +72,7 @@ func TestAReviewerThatReportsAnActionOfTheOwnerPausesTheTaskWithNoFixRound(t *te
 			events = append(events, event.Payload)
 		}
 	}
-	if len(events) != 1 || !strings.Contains(events[0], ` #41 "Add plan model" waits for an action of the Owner: `+loginAction+". Pull request #42 https://github.com/owner/shop/pull/42.") {
+	if len(events) != 1 || !strings.Contains(events[0], ` #41 "Add plan model" waits for an action of the Owner: `+loginAction+". PR #42 Add plan model https://github.com/owner/shop/pull/42.") {
 		t.Errorf("events = %q", events)
 	}
 	task := liveTask(t, server, 41)

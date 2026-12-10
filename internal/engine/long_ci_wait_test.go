@@ -42,7 +42,7 @@ func TestACIThatRunsForMoreThanTwoHoursGivesTheLeadOneEventAndThenOneEventForEac
 	server.Engine.SetClock(func() time.Time { return start.Add(2*time.Hour + time.Minute) })
 
 	prompt := waitForLeadPrompt(t, server, " the CI of #41 \"Add plan model\" runs for more than 2h0m0s")
-	for _, want := range []string{"pull request #42 https://github.com/owner/shop/pull/42", "head " + sha, "did not complete: lint, build."} {
+	for _, want := range []string{"PR #42 Add plan model https://github.com/owner/shop/pull/42", "head " + sha, "did not complete: lint, build."} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt = %s, want %q", prompt, want)
 		}

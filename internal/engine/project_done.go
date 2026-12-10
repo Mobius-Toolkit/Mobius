@@ -32,10 +32,11 @@ func (e *Engine) setCopiedIssueState(ctx context.Context, repository string, num
 		if err != nil {
 			return err
 		}
-		text := fmt.Sprintf("The last open sub-issue of the Project %s \"%s\" closed: %s \"%s\". Each sub-issue of the Project is closed. When the Project needs no more work, close it with close_project and its report.",
-			eventRef(project.WorkstreamRepository, project.Repository, project.Number), project.Title,
-			eventRef(project.WorkstreamRepository, repository, number), project.IssueTitle)
-		message, _, err = e.storeLeadEvent(ctx, q, project.WorkstreamRepository, project.Workstream, project.Repository, sql.NullInt64{Int64: project.Number, Valid: true}, "project_done", text, now(), commentRef{})
+		projectName, projectLink := eventName(project.WorkstreamRepository, project.Repository, project.Number, project.Title, taskLink)
+		issueName, issueLink := eventName(project.WorkstreamRepository, repository, number, project.IssueTitle, taskLink)
+		text := fmt.Sprintf("The last open sub-issue of the Project %s closed: %s. Each sub-issue of the Project is closed. When the Project needs no more work, close it with close_project and its report.",
+			projectName, issueName)
+		message, _, err = e.storeLeadEvent(ctx, q, project.WorkstreamRepository, project.Workstream, project.Repository, sql.NullInt64{Int64: project.Number, Valid: true}, "project_done", text, now(), commentRef{}, []ChatLink{projectLink, issueLink})
 		return err
 	})
 	if err != nil || message.ID == 0 {

@@ -46,9 +46,11 @@ func (e *Engine) pauseForOwnerAction(ctx context.Context, repository github.Repo
 	if err != nil || !moved {
 		return err
 	}
-	text := fmt.Sprintf("%s %s \"%s\" waits for an action of the Owner: %s. Pull request %s %s.",
-		time.Now().UTC().Format(timeFormat), taskEventRef(task, task.Issue), j.title, action, taskEventRef(task, number), j.pullRequest.GetHTMLURL())
-	if err := e.addLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "owner_action", text); err != nil {
+	issueName, issueLink := taskEventName(task, j.title)
+	prName, prLink := pullEventName(task, number, j.title)
+	text := fmt.Sprintf("%s %s waits for an action of the Owner: %s. %s %s.",
+		time.Now().UTC().Format(timeFormat), issueName, action, prName, j.pullRequest.GetHTMLURL())
+	if err := e.addLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "owner_action", text, issueLink, prLink); err != nil {
 		log.Printf("add the owner action event of %s#%d: %v", task.Repository, task.Issue, err)
 	}
 	return nil

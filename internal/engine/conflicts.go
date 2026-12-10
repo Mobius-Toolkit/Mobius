@@ -30,8 +30,10 @@ func (e *Engine) stale(ctx context.Context, repository github.Repository, task s
 	reason := "has a merge conflict"
 	age := fmt.Sprintf("%g days", e.config.StalePRAge.Hours()/24)
 	number := pullRequest.GetNumber()
-	text := fmt.Sprintf("%s stale pull request %s of %s \"%s\": it %s and is older than %s. %s",
-		time.Now().UTC().Format(timeFormat), taskEventRef(task, int64(number)), taskEventRef(task, task.Issue), issue.GetTitle(), reason, age, pullRequest.GetHTMLURL())
+	issueName, _ := taskEventName(task, issue.GetTitle())
+	prName, _ := pullEventName(task, int64(number), issue.GetTitle())
+	text := fmt.Sprintf("%s stale %s of %s: it %s and is older than %s. %s",
+		time.Now().UTC().Format(timeFormat), prName, issueName, reason, age, pullRequest.GetHTMLURL())
 	handed, err := e.handFromStates(ctx, []string{task.State}, task, issue.GetTitle(), text, "", stopNotice{
 		reason:       fmt.Sprintf("PR #%d %s", number, reason),
 		text:         fmt.Sprintf("Pull request #%d of #%d \"%s\" %s and is older than %s.", number, task.Issue, issue.GetTitle(), reason, age),

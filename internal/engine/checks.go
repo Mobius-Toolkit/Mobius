@@ -256,7 +256,7 @@ func (e *Engine) onChecks(ctx context.Context, repository github.Repository, tas
 	if err != nil {
 		return err
 	}
-	readyText, err := readyForApprovalText(ctx, repository, task, issue, pullRequest, approvedHead, state.checkRuns)
+	readyText, readyLinks, err := readyForApprovalText(ctx, repository, task, issue, pullRequest, approvedHead, state.checkRuns)
 	if err != nil {
 		return err
 	}
@@ -298,12 +298,12 @@ func (e *Engine) onChecks(ctx context.Context, repository github.Repository, tas
 		}
 		var refused *gh.ErrorResponse
 		if errors.As(err, &refused) && refused.Response.StatusCode < 500 {
-			return e.addReadyForApproval(ctx, task, readyText)
+			return e.addReadyForApproval(ctx, task, readyText, readyLinks)
 		}
 		_, stateErr := e.setTaskState(ctx, store.SetTaskStateParams{State: "checks", ID: task.ID, FromState: "approval"})
 		return errors.Join(err, stateErr)
 	}
-	return e.addReadyForApproval(ctx, task, readyText)
+	return e.addReadyForApproval(ctx, task, readyText, readyLinks)
 }
 
 // approvedByPoll tells if onChecks approved the task, and gives the task with the new approval of the Owner and the new
@@ -329,8 +329,8 @@ func (e *Engine) approvedByPoll(ctx context.Context, repository github.Repositor
 	return current, pullRequest, err == nil, err
 }
 
-// readyForApprovalText gives the text of the event ready_for_approval for the head of the pull request.
-func readyForApprovalText(ctx context.Context, repository github.Repository, task store.Task, issue *gh.Issue, pullRequest *gh.PullRequest, approvedHead string, runs []*gh.CheckRun) (string, error) {
+// readyForApprovalText gives the text of the event ready_for_approval for the head of the pull request, and its links.
+func readyForApprovalText(ctx context.Context, repository github.Repository, task store.Task, issue *gh.Issue, pullRequest *gh.PullRequest, approvedHead string, runs []*gh.CheckRun) (string, []ChatLink, error) {
 	head := pullRequest.GetHead().GetSHA()
 	var ciParts []string
 	for _, run := range runs {
@@ -344,7 +344,7 @@ func readyForApprovalText(ctx context.Context, repository github.Repository, tas
 	}
 	files, err := repository.PullRequestFiles(ctx, int64(pullRequest.GetNumber()))
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	var filesLine string
 	switch {
@@ -355,7 +355,9 @@ func readyForApprovalText(ctx context.Context, repository github.Repository, tas
 	default:
 		filesLine = fmt.Sprintf("Changed files (%d): %s, and %d more", len(files), strings.Join(files[:100], ", "), len(files)-100)
 	}
-	text := fmt.Sprintf("%s ready for Lead approval of %s \"%s\": pull request %s %s.", time.Now().UTC().Format(timeFormat), taskEventRef(task, task.Issue), issue.GetTitle(), taskEventRef(task, int64(pullRequest.GetNumber())), pullRequest.GetHTMLURL()) + approvedHead
+	issueName, issueLink := taskEventName(task, issue.GetTitle())
+	prName, prLink := pullEventName(task, int64(pullRequest.GetNumber()), issue.GetTitle())
+	text := fmt.Sprintf("%s ready for Lead approval of %s: %s %s.", time.Now().UTC().Format(timeFormat), issueName, prName, pullRequest.GetHTMLURL()) + approvedHead
 	text += fmt.Sprintf("\n%s\n%s", ciLine, filesLine)
 	if neutral := neutralCheckRuns(runs); len(neutral) > 0 {
 		for _, run := range neutral {
@@ -363,12 +365,12 @@ func readyForApprovalText(ctx context.Context, repository github.Repository, tas
 		}
 		text += "\nA person must look at these checks before the approval."
 	}
-	return text, nil
+	return text, []ChatLink{issueLink, prLink}, nil
 }
 
-// addReadyForApproval gives the Lead the event ready_for_approval for the head of the pull request with text.
-func (e *Engine) addReadyForApproval(ctx context.Context, task store.Task, text string) error {
-	return e.addLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "ready_for_approval", text)
+// addReadyForApproval gives the Lead the event ready_for_approval for the head of the pull request with text and its links.
+func (e *Engine) addReadyForApproval(ctx context.Context, task store.Task, text string, links []ChatLink) error {
+	return e.addLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "ready_for_approval", text, links...)
 }
 
 // approveAgain approves the head again with the report of the Lead, after onChecks moved the task to approval. It
@@ -380,9 +382,11 @@ func (e *Engine) approveAgain(ctx context.Context, repository github.Repository,
 	if err != nil {
 		return err
 	}
-	text := fmt.Sprintf("%s Mobius approved again %s \"%s\": pull request %s %s, head %.8s. Only clean merges of %s came after the approved head %.8s, and the changed lines of the pull request are the same. %s",
-		time.Now().UTC().Format(timeFormat), taskEventRef(task, task.Issue), issue.GetTitle(), taskEventRef(task, int64(pullRequest.GetNumber())), pullRequest.GetHTMLURL(), head, repository.DefaultBranch, approved, result)
-	return e.addLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "approved_again", text)
+	issueName, issueLink := taskEventName(task, issue.GetTitle())
+	prName, prLink := pullEventName(task, int64(pullRequest.GetNumber()), issue.GetTitle())
+	text := fmt.Sprintf("%s Mobius approved again %s: %s %s, head %.8s. Only clean merges of %s came after the approved head %.8s, and the changed lines of the pull request are the same. %s",
+		time.Now().UTC().Format(timeFormat), issueName, prName, pullRequest.GetHTMLURL(), head, repository.DefaultBranch, approved, result)
+	return e.addLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "approved_again", text, issueLink, prLink)
 }
 
 // approveReviewed approves the head that the last review round of the Reviewer ended with no open finding, after
@@ -395,20 +399,24 @@ func (e *Engine) approveReviewed(ctx context.Context, repository github.Reposito
 	if err != nil {
 		return err
 	}
-	text := fmt.Sprintf("%s Mobius approved %s \"%s\": pull request %s %s, head %.8s. The Reviewer found no open finding on this head. %s",
-		time.Now().UTC().Format(timeFormat), taskEventRef(task, task.Issue), issue.GetTitle(), taskEventRef(task, int64(pullRequest.GetNumber())), pullRequest.GetHTMLURL(), head, result)
-	return e.addLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "auto_approved", text)
+	issueName, issueLink := taskEventName(task, issue.GetTitle())
+	prName, prLink := pullEventName(task, int64(pullRequest.GetNumber()), issue.GetTitle())
+	text := fmt.Sprintf("%s Mobius approved %s: %s %s, head %.8s. The Reviewer found no open finding on this head. %s",
+		time.Now().UTC().Format(timeFormat), issueName, prName, pullRequest.GetHTMLURL(), head, result)
+	return e.addLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "auto_approved", text, issueLink, prLink)
 }
 
 // onLongCIWait gives the Lead the event long_ci_wait when longCIWait passed since the task entered checks, or since the
 // last event of this kind. It does not change the task.
 func (e *Engine) onLongCIWait(ctx context.Context, repository github.Repository, task store.Task, pullRequest *gh.PullRequest, incomplete []string) error {
-	return e.remindLead(ctx, task, longCIWait, "long_ci_wait", func(now time.Time, _ time.Duration) (string, error) {
+	return e.remindLead(ctx, task, longCIWait, "long_ci_wait", func(now time.Time, _ time.Duration) (string, []ChatLink, error) {
 		issue, err := e.existingIssue(ctx, repository, task.Issue)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
-		return fmt.Sprintf("%s the CI of %s \"%s\" runs for more than %s: pull request %s %s, head %s. These runs did not complete: %s.", now.UTC().Format(timeFormat), taskEventRef(task, task.Issue), issue.GetTitle(), longCIWait, taskEventRef(task, int64(pullRequest.GetNumber())), pullRequest.GetHTMLURL(), pullRequest.GetHead().GetSHA(), strings.Join(incomplete, ", ")), nil
+		issueName, issueLink := taskEventName(task, issue.GetTitle())
+		prName, prLink := pullEventName(task, int64(pullRequest.GetNumber()), issue.GetTitle())
+		return fmt.Sprintf("%s the CI of %s runs for more than %s: %s %s, head %s. These runs did not complete: %s.", now.UTC().Format(timeFormat), issueName, longCIWait, prName, pullRequest.GetHTMLURL(), pullRequest.GetHead().GetSHA(), strings.Join(incomplete, ", ")), []ChatLink{issueLink, prLink}, nil
 	})
 }
 
@@ -420,12 +428,14 @@ func (e *Engine) remindApproval(ctx context.Context, repository github.Repositor
 	if err != nil || waiting {
 		return err
 	}
-	return e.remindLead(ctx, task, approvalReminder, "approval_reminder", func(now time.Time, waited time.Duration) (string, error) {
+	return e.remindLead(ctx, task, approvalReminder, "approval_reminder", func(now time.Time, waited time.Duration) (string, []ChatLink, error) {
 		issue, err := e.existingIssue(ctx, repository, task.Issue)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
-		return fmt.Sprintf("%s %s \"%s\" waits for Lead approval for %s: pull request %s %s.", now.UTC().Format(timeFormat), taskEventRef(task, task.Issue), issue.GetTitle(), waited.Round(time.Minute), taskEventRef(task, int64(pullRequest.GetNumber())), pullRequest.GetHTMLURL()), nil
+		issueName, issueLink := taskEventName(task, issue.GetTitle())
+		prName, prLink := pullEventName(task, int64(pullRequest.GetNumber()), issue.GetTitle())
+		return fmt.Sprintf("%s %s waits for Lead approval for %s: %s %s.", now.UTC().Format(timeFormat), issueName, waited.Round(time.Minute), prName, pullRequest.GetHTMLURL()), []ChatLink{issueLink, prLink}, nil
 	})
 }
 
@@ -437,14 +447,15 @@ func (e *Engine) remindDispatch(ctx context.Context, task store.Task, issue *gh.
 	if err != nil || waiting {
 		return err
 	}
-	return e.remindLead(ctx, task, dispatchReminder, "dispatch_reminder", func(now time.Time, waited time.Duration) (string, error) {
-		return fmt.Sprintf("%s %s \"%s\" waits for an Implementer for %s and holds an Autopilot slot.", now.UTC().Format(timeFormat), taskEventRef(task, task.Issue), issue.GetTitle(), waited.Round(time.Minute)), nil
+	return e.remindLead(ctx, task, dispatchReminder, "dispatch_reminder", func(now time.Time, waited time.Duration) (string, []ChatLink, error) {
+		issueName, issueLink := taskEventName(task, issue.GetTitle())
+		return fmt.Sprintf("%s %s waits for an Implementer for %s and holds an Autopilot slot.", now.UTC().Format(timeFormat), issueName, waited.Round(time.Minute)), []ChatLink{issueLink}, nil
 	})
 }
 
 // remindLead gives the Lead an event of the kind when limit passed since the task entered its state, or since the last
 // event of the kind. text gets the time of the event and the time since the task entered its state.
-func (e *Engine) remindLead(ctx context.Context, task store.Task, limit time.Duration, kind string, text func(now time.Time, waited time.Duration) (string, error)) error {
+func (e *Engine) remindLead(ctx context.Context, task store.Task, limit time.Duration, kind string, text func(now time.Time, waited time.Duration) (string, []ChatLink, error)) error {
 	entered, err := time.Parse(time.RFC3339Nano, task.StateAt)
 	if err != nil {
 		return err
@@ -459,11 +470,11 @@ func (e *Engine) remindLead(ctx context.Context, task store.Task, limit time.Dur
 	if now.Sub(last) < limit {
 		return nil
 	}
-	body, err := text(now, now.Sub(entered))
+	body, links, err := text(now, now.Sub(entered))
 	if err != nil {
 		return err
 	}
-	if err := e.addLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, kind, body); err != nil {
+	if err := e.addLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, kind, body, links...); err != nil {
 		return err
 	}
 	return e.queries.SetTaskLongWaitAt(ctx, store.SetTaskLongWaitAtParams{LongWaitAt: sql.NullString{String: now.UTC().Format(time.RFC3339Nano), Valid: true}, ID: task.ID})

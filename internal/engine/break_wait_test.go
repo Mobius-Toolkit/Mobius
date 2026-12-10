@@ -153,7 +153,7 @@ func TestATaskThatStartsToWaitForABreakGivesItsLeadOneEventWithTheBreak(t *testi
 		t.Errorf("events = %q", got)
 	}
 	runURL := fmt.Sprintf("%s/%s/actions/runs/%d", fake.URL, shop, run)
-	for _, want := range []string{"#41", "pull request #42", sha, "workflow ci", "run " + runURL, "started 20", " UTC, no task issue"} {
+	for _, want := range []string{"#41", "PR #42", sha, "workflow ci", "run " + runURL, "started 20", " UTC, no task issue"} {
 		if !strings.Contains(events[0], want) {
 			t.Errorf("the event has no %q: %s", want, events[0])
 		}

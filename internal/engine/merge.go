@@ -321,9 +321,11 @@ func (e *Engine) mergeApproved(ctx context.Context, repository github.Repository
 	if err != nil {
 		return false, err
 	}
-	text := fmt.Sprintf("%s merge refused for %s \"%s\": GitHub refused to merge pull request %s. A trusted user approved the pull request. GitHub gave this reason: \"%s\". Mobius does not try again until a trusted user approves the pull request again.",
-		time.Now().UTC().Format(timeFormat), taskEventRef(task, task.Issue), issue.GetTitle(), taskEventRef(task, number), reason)
-	return false, e.addLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "merge_refused", text)
+	issueName, issueLink := taskEventName(task, issue.GetTitle())
+	prName, prLink := pullEventName(task, number, issue.GetTitle())
+	text := fmt.Sprintf("%s merge refused for %s: GitHub refused to merge %s. A trusted user approved the pull request. GitHub gave this reason: \"%s\". Mobius does not try again until a trusted user approves the pull request again.",
+		time.Now().UTC().Format(timeFormat), issueName, prName, reason)
+	return false, e.addLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "merge_refused", text, issueLink, prLink)
 }
 
 // markMergeHead stores the time at which the head of the merge queue starts its first branch update or its merge, when
@@ -363,9 +365,11 @@ func (e *Engine) removeHeldHead(ctx context.Context, repository github.Repositor
 	if err != nil {
 		return false, err
 	}
-	text := fmt.Sprintf("%s %s \"%s\" held the head of the merge queue in %s for more than %s: pull request %s %s, head %s. Mobius removed it from the queue, so the next task can merge. %d other tasks wait in the queue. The task enters the queue again at the end after each check of its head passes and its head has the Mobius check.",
-		now.UTC().Format(timeFormat), taskEventRef(task, task.Issue), issue.GetTitle(), task.State, mergeQueueHoldLimit, taskEventRef(task, int64(pullRequest.GetNumber())), pullRequest.GetHTMLURL(), pullRequest.GetHead().GetSHA(), len(tasks)-1)
-	err = e.addLeadEventWith(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "merge_queue_held", text, func(q *store.Queries) error {
+	issueName, issueLink := taskEventName(task, issue.GetTitle())
+	prName, prLink := pullEventName(task, int64(pullRequest.GetNumber()), issue.GetTitle())
+	text := fmt.Sprintf("%s %s held the head of the merge queue in %s for more than %s: %s %s, head %s. Mobius removed it from the queue, so the next task can merge. %d other tasks wait in the queue. The task enters the queue again at the end after each check of its head passes and its head has the Mobius check.",
+		now.UTC().Format(timeFormat), issueName, task.State, mergeQueueHoldLimit, prName, pullRequest.GetHTMLURL(), pullRequest.GetHead().GetSHA(), len(tasks)-1)
+	err = e.addLeadEventWith(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "merge_queue_held", text, []ChatLink{issueLink, prLink}, func(q *store.Queries) error {
 		_, err := q.ClearTaskMergeQueuedAt(ctx, task.ID)
 		return err
 	})

@@ -292,11 +292,12 @@ func (e *Engine) addIssueCreatedNumber(ctx context.Context, repository github.Re
 	}
 	var err error
 	if awaitsNumber {
-		text := fmt.Sprintf("Mobius created %s#%d %q of your earlier create_issue call.", repository.FullName, number, row.Title)
+		name := fmt.Sprintf("%s#%d %q", repository.FullName, number, row.Title)
+		text := fmt.Sprintf("Mobius created %s of your earlier create_issue call.", name)
 		if meta.Mobius != nil && meta.Mobius.Curator {
-			text = fmt.Sprintf("Mobius created %s#%d %q of a create_issue call of the Curator.", repository.FullName, number, row.Title)
+			text = fmt.Sprintf("Mobius created %s of a create_issue call of the Curator.", name)
 		}
-		err = e.addLeadEventWith(ctx, row.WorkstreamRepository.String, row.WorkstreamNumber.Int64, repository.FullName, sql.NullInt64{Int64: number, Valid: true}, "issue_created", text, update)
+		err = e.addLeadEventWith(ctx, row.WorkstreamRepository.String, row.WorkstreamNumber.Int64, repository.FullName, sql.NullInt64{Int64: number, Valid: true}, "issue_created", text, []ChatLink{taskLink(name, repository.FullName, number)}, update)
 	} else {
 		err = e.inTx(ctx, update)
 	}
@@ -391,7 +392,7 @@ func (e *Engine) dropIssueCreate(ctx context.Context, repository github.Reposito
 		if meta.Mobius != nil && meta.Mobius.Curator {
 			text = fmt.Sprintf("GitHub refused the create of the issue %q of the Curator: %v.", row.Title, cause)
 		}
-		err = e.addLeadEventWith(ctx, row.WorkstreamRepository.String, row.WorkstreamNumber.Int64, repository.FullName, sql.NullInt64{}, "issue_create_refused", text, drop)
+		err = e.addLeadEventWith(ctx, row.WorkstreamRepository.String, row.WorkstreamNumber.Int64, repository.FullName, sql.NullInt64{}, "issue_create_refused", text, nil, drop)
 	}
 	if err == nil {
 		e.publish(Change{Workstreams: true})

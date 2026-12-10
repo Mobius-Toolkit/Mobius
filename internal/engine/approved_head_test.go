@@ -171,7 +171,7 @@ func checkApprovalAgain(t *testing.T, fake *testkit.FakeGitHub, server *testserv
 	if len(again) != 1 {
 		t.Fatalf("approved_again events = %+v", again)
 	}
-	wantStart := fmt.Sprintf("Mobius approved again #41 \"Add plan model\": pull request #42 https://github.com/owner/shop/pull/42, head %.8s. Only clean merges of main came after the approved head %.8s, and the changed lines of the pull request are the same. %s", head, approved, result)
+	wantStart := fmt.Sprintf("Mobius approved again #41 \"Add plan model\": PR #42 Add plan model https://github.com/owner/shop/pull/42, head %.8s. Only clean merges of main came after the approved head %.8s, and the changed lines of the pull request are the same. %s", head, approved, result)
 	if !strings.Contains(again[0].Payload, wantStart) {
 		t.Errorf("event = %q, want %q", again[0].Payload, wantStart)
 	}
