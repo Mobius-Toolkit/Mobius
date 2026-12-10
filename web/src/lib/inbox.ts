@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { listInbox, type NeedsHuman } from "@/api/api.gen";
 import { InboxItem, PendingAction } from "@/chat/schemas";
 import { request, type RequestFailed } from "./effects";
-import { onEvent } from "./events";
+import { onEvent, onReopen } from "./events";
 
 const answeredLimit = 2 * 60 * 1000;
 
@@ -147,7 +147,7 @@ export function updateInboxAction(action: typeof PendingAction.Type) {
 
 export function startInbox(source: EventSource) {
   reloadInbox();
-  source.addEventListener("open", reloadInbox);
+  const removeReopen = onReopen(source, reloadInbox);
   const remove = onEvent(source, "inbox", InboxItem, (item) => {
     changes++;
     setAnswered((list) => list.filter((other) => other.id !== item.id));
@@ -163,7 +163,7 @@ export function startInbox(source: EventSource) {
     updateInboxAction(action);
   });
   return () => {
-    source.removeEventListener("open", reloadInbox);
+    removeReopen();
     remove();
     removeAction();
   };

@@ -1982,3 +1982,32 @@ func TestTheQuestionCommentMigrationKeepsTheOutgoingChangesAndAddsTheInboxMetada
 		t.Error("the table accepts an unknown field")
 	}
 }
+
+func TestTheInboxItemLookupMigrationAddsTheIndex(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mobius.db")
+	db := openBefore(t, path, 20270608000000)
+	var indexes int
+	err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'inbox_items_lookup'`).Scan(&indexes)
+	if err != nil || indexes != 0 {
+		t.Fatalf("indexes before = %d, %v", indexes, err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err = Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+
+	err = db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'inbox_items_lookup'`).Scan(&indexes)
+	if err != nil || indexes != 1 {
+		t.Errorf("indexes after = %d, %v", indexes, err)
+	}
+	var plan string
+	err = db.QueryRow(`EXPLAIN QUERY PLAN SELECT 1 FROM inbox_items WHERE repository = 'o/a' AND issue = 1 AND kind = 'question' AND dismissed_at IS NULL`).Scan(new(int), new(int), new(int), &plan)
+	if err != nil || !strings.Contains(plan, "inbox_items_lookup") {
+		t.Errorf("plan = %q, %v", plan, err)
+	}
+}

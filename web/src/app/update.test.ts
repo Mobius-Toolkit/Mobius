@@ -59,6 +59,9 @@ const createModel = (path = "/chat", overrides: Partial<Model> = {}): Model => {
   };
 };
 
+const names = (commands: ReadonlyArray<{ name: string }> | undefined) =>
+  (commands ?? []).map(({ name }) => name);
+
 describe("router update logic", () => {
   it("transitions to Workstreams route on UrlChanged", () => {
     story(
@@ -665,6 +668,105 @@ describe("organization switch update logic", () => {
     expect(connected.link).toBe("connected");
     expect(update(connected, Message.StartLimitReached()).model.link).toBe("connected");
     expect(update(connected, Message.LiveConnecting()).model.link).toBe("connecting");
+  });
+
+  describe("the first open of the live connection", () => {
+    it("loads no data again, because the page load read it", () => {
+      for (const path of ["/tasks", "/agents"]) {
+        const opened = update(createModel("/chat"), Message.UrlChanged({ url: urlOf(path) })).model;
+        expect(opened.link).toBe("starting");
+
+        const result = update(opened, Message.LiveOpened());
+
+        expect(result.model.link).toBe("connected");
+        expect(names(result.commands)).toEqual([]);
+      }
+    });
+
+    it("loads no panel data again on a Workstream chat", () => {
+      const chat = update(
+        createModel("/tasks"),
+        Message.UrlChanged({ url: urlOf("/workstreams/owner/repo/1") }),
+      ).model;
+      expect(Option.isSome(chat.panel)).toBe(true);
+
+      const result = update(chat, Message.LiveOpened());
+
+      expect(names(result.commands)).not.toContain("FetchTasks");
+      expect(names(result.commands)).not.toContain("LoadApp");
+    });
+
+    it("loads no data again when the open comes after the start limit", () => {
+      const tasks = update(
+        createModel("/chat"),
+        Message.UrlChanged({ url: urlOf("/tasks") }),
+      ).model;
+      const slow = update(tasks, Message.StartLimitReached()).model;
+      expect(slow.link).toBe("connecting");
+
+      const result = update(slow, Message.LiveOpened());
+
+      expect(names(result.commands)).toEqual([]);
+    });
+
+    it("loads the data when the first connection fails before it opens", () => {
+      const tasks = update(
+        createModel("/chat"),
+        Message.UrlChanged({ url: urlOf("/tasks") }),
+      ).model;
+      const failed = update(tasks, Message.LiveConnecting()).model;
+      expect(failed.link).toBe("starting");
+
+      const result = update(failed, Message.LiveOpened());
+
+      expect(names(result.commands)).toContain("FetchBoard");
+    });
+
+    it("loads the data again after a lost connection", () => {
+      const tasks = update(
+        createModel("/chat"),
+        Message.UrlChanged({ url: urlOf("/tasks") }),
+      ).model;
+      const agents = update(tasks, Message.UrlChanged({ url: urlOf("/agents") })).model;
+      for (const [screen, loaded] of [
+        [tasks, "FetchBoard"],
+        [agents, "FetchAgents"],
+      ] as const) {
+        const lost = update(
+          update(update(screen, Message.LiveOpened()).model, Message.LiveConnecting()).model,
+          Message.LiveOpened(),
+        );
+
+        expect(names(lost.commands)).toContain(loaded);
+        expect(names(lost.commands)).toContain("LoadApp");
+      }
+    });
+
+    it("loads the panel data again after a lost connection", () => {
+      const chat = update(
+        createModel("/tasks"),
+        Message.UrlChanged({ url: urlOf("/workstreams/owner/repo/1") }),
+      ).model;
+
+      const lost = update(
+        update(update(chat, Message.LiveOpened()).model, Message.LiveConnecting()).model,
+        Message.LiveOpened(),
+      );
+
+      expect(names(lost.commands)).toContain("FetchTasks");
+    });
+
+    it("loads the data after a login, because the first read failed", () => {
+      const tasks = update(
+        createModel("/chat"),
+        Message.UrlChanged({ url: urlOf("/tasks") }),
+      ).model;
+      const loggedIn = update({ ...tasks, loginShown: true }, Message.LoginSucceeded()).model;
+
+      const result = update(loggedIn, Message.LiveOpened());
+
+      expect(names(result.commands)).toContain("FetchBoard");
+    });
   });
 
   it("goes back to the parent page of a settings screen", () => {

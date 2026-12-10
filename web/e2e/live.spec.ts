@@ -102,7 +102,7 @@ test("the error of one request of a load stays when the other request succeeds",
   });
   await page.goto("/workstreams/owner/shop/12");
   await expect(page.getByLabel("Message to the Lead")).toBeEditable();
-  await expect.poll(() => initialApps >= 2 && initialOrgs >= 2).toBe(true);
+  await expect.poll(() => initialApps >= 1 && initialOrgs >= 1).toBe(true);
 
   failing = true;
   const apps = page.waitForResponse(

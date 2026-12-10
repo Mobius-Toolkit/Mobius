@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { listUnread, type Unread } from "@/api/api.gen";
 import { ListUnreadResponse } from "@/api/schemas.gen";
 import { request, type RequestFailed } from "./effects";
-import { onEvent } from "./events";
+import { onEvent, onReopen } from "./events";
 
 const UnreadSchema = ListUnreadResponse.fields.data.value;
 
@@ -61,15 +61,15 @@ const reloadUnread = () => {
 };
 
 export function startUnread(source: EventSource) {
-  // The server sends an unread event only at a change, so each connection reads the counts.
+  // The server sends an unread event only at a change, so each new source and each reconnect read the counts.
   reloadUnread();
-  source.addEventListener("open", reloadUnread);
+  const removeReopen = onReopen(source, reloadUnread);
   const remove = onEvent(source, "unread", UnreadSchema, (count) => {
     changes++;
     setUnread([...(unread ?? []).filter((other) => !sameChat(other, count)), count]);
   });
   return () => {
-    source.removeEventListener("open", reloadUnread);
+    removeReopen();
     remove();
   };
 }

@@ -67,13 +67,38 @@ func TestTheBoardHasATaskThatEndedInTheLastDayAndNotATaskThatEndedEarlier(t *tes
 		t.Errorf("task = %+v", ended)
 	}
 
+	server.Engine.SetClock(func() time.Time { return time.Now().Add(23*time.Hour + 59*time.Minute) })
+	tasks, err := server.Engine.BoardTasks(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 1 || tasks[0].State != "ended" {
+		t.Errorf("tasks after 23 hours and 59 minutes = %+v", tasks)
+	}
+
 	server.Engine.SetClock(func() time.Time { return time.Now().Add(24*time.Hour + time.Minute) })
+	tasks, err = server.Engine.BoardTasks(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 0 {
+		t.Errorf("tasks = %+v", tasks)
+	}
+}
+
+func TestTheBoardKeepsALiveTaskAfterADay(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, _ := connectTask(t, fake, leadStarts, commits, noChange)
+	waitForApproval(t, server, fake)
+
+	server.Engine.SetClock(func() time.Time { return time.Now().Add(48 * time.Hour) })
 
 	tasks, err := server.Engine.BoardTasks(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tasks) != 0 {
+	if len(tasks) != 1 || tasks[0].State != "approval" {
 		t.Errorf("tasks = %+v", tasks)
 	}
 }
