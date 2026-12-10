@@ -4349,7 +4349,7 @@ test("answering a Lead question and completing a todo with a note from the tray 
     await expect(todoMessage.getByRole("img", { name: /^Sent from the Inbox at / })).toBeVisible();
     await expect(
       main.locator("[data-message]", {
-        hasText: 'You marked the todo "MOBIUS_SMTP_HOST" of PR #44 as done.',
+        hasText: 'You marked the todo "MOBIUS_SMTP_HOST" of PR #44 Add plan prices as done.',
       }),
     ).toBeVisible();
     await page.evaluate(clearDrafts);
