@@ -251,7 +251,9 @@ func TestAFailedReadOfOneAppSendsNoChangelogUntilTheReadSucceeds(t *testing.T) {
 const changelogHead = "Changelog from v0.1.4 to v0.1.6"
 
 // startGatedRelease starts a release with the script of the fake agent. No changelog goes to a chat until
-// openGate, because the read of the second App fails.
+// openGate, because the read of the second App fails. The server gets the first App after it starts, so startGatedRelease
+// waits for the poll of the issues of the repository of that App. Else the first read of the second App after openGate can
+// give only the organization of the second App, and the changelog goes only to that organization.
 func startGatedRelease(t *testing.T, fake *testkit.FakeGitHub, script string) (*testserver.Server, func()) {
 	t.Helper()
 	fake.SetComparedCommits("Show the usage (#10)")
@@ -267,6 +269,9 @@ func startGatedRelease(t *testing.T, fake *testkit.FakeGitHub, script string) (*
 			testkit.SecondAppID, testkit.SecondAppSlug, testkit.AppPrivateKey))
 	testkit.InstallFakeAgent(t, dataDir, options+script)
 	server := startServer(t, fake, dataDir, "")
+	testkit.WaitFor(t, func() bool {
+		return countRows(t, server, "SELECT count(*) FROM sync_cursors WHERE repository = ? AND endpoint = 'issues'", shop) == 1
+	})
 	return server, func() { fake.FailInstallations(testkit.SecondAppID, false) }
 }
 
