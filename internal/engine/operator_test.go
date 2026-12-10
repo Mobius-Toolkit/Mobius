@@ -121,6 +121,26 @@ func TestAnOperatorRunsInItsFolderWithTheBriefTheMemoryAndTheTextAndItsReportGoe
 	}
 }
 
+func TestTheReportOfAnOperatorHasTheFinalTextAfterALateFailedUpdateOfAnEarlierToolCall(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, _ := connectOperator(t, fake, operatorLead+`
+[[prompts]]
+when = "You are an Operator"
+updates = ['{"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Wait", "status": "pending"}']
+reply = ["Updated 3 listings."]
+updates_after_reply = ['{"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "failed"}']
+`)
+
+	sendChat(t, server, leadChat, "Start the operator.")
+
+	session := endedOperators(t, server, 1)[0]
+	if report := reply(t, server, session.ID); report != "Updated 3 listings." {
+		t.Errorf("report = %q", report)
+	}
+	waitForLeadPrompt(t, server, fmt.Sprintf("# Operator message\n\nReport of the Operator %d:\n\nUpdated 3 listings.", session.ID))
+}
+
 func TestAnOperatorMessageStaysOutOfTheChatAndTheReplyTextOfItsTurnGoesOnlyToTheTranscript(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)

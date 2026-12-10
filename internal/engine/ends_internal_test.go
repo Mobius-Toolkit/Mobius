@@ -110,12 +110,40 @@ func TestTheReportIsTheTextAfterTheLastToolCall(t *testing.T) {
 		{"agent_message_chunk", "cents."},
 		{"agent_thought_chunk", "Done."},
 	} {
-		if err := a.addReply(t.Context(), update[0], update[1]); err != nil {
+		if err := a.addReply(t.Context(), update[0], "", update[1]); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if report := a.replyText(); report != "Plans store cents." {
 		t.Errorf("report = %q", report)
+	}
+}
+
+func TestAToolCallAfterTheFinalTextStartsANewReplyAndAFailedOrCancelledUpdateKeepsTheReply(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, status, want string }{
+		{"failed", "failed", "The final text."},
+		{"cancelled", "cancelled", "The final text."},
+		{"completed", "completed", ""},
+		{"no status", "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			a := &Agent{acpPrompted: true}
+			for _, update := range [][3]string{
+				{"agent_message_chunk", "", "The first text."},
+				{"tool_call", "", ""},
+				{"agent_message_chunk", "", "The final text."},
+				{"tool_call_update", c.status, ""},
+			} {
+				if err := a.addReply(t.Context(), update[0], update[1], update[2]); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if report := a.replyText(); report != c.want {
+				t.Errorf("report = %q, want %q", report, c.want)
+			}
+		})
 	}
 }
 
