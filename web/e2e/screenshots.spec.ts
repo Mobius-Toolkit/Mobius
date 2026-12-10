@@ -5517,7 +5517,7 @@ test("screenshots", async ({ page }) => {
   await page.evaluate(clearDrafts);
   const inboxTodoMessage = main.locator("[data-message]", { hasText: inboxTodoNote });
   const inboxTodoRecord = main.locator("[data-message]", {
-    hasText: 'You marked the todo "MOBIUS_SMTP_HOST" of PR #44 Add plan prices as done.',
+    hasText: 'You marked the todo "MOBIUS_SMTP_HOST" of PR #44 as done.',
   });
   await screenshot(
     page,

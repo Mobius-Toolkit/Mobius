@@ -190,8 +190,8 @@ func (e *Engine) doneOwnerAction(ctx context.Context, item store.InboxItem, note
 	if err != nil {
 		return store.InboxItem{}, Record{}, err
 	}
-	subject, link := e.itemObject(ctx, item)
-	return done, recordIn(fmt.Sprintf("You marked the action \"%s\" of %s as done.", action.Action, subject), inboxChat(item)).withLinks(link), nil
+	subject, links := e.itemObject(ctx, item)
+	return done, recordIn(fmt.Sprintf("You marked the action \"%s\" of %s as done.", action.Action, subject), inboxChat(item)).withLinks(links...), nil
 }
 
 // clearOwnerAction starts the next step of the open action of the task, from the Lead or from the Reviewer, as a Done
@@ -222,8 +222,8 @@ func (e *Engine) clearOwnerAction(ctx context.Context, c caller, repository gith
 	if _, err := e.closeOwnerAction(ctx, item, action, "", Attachments{}); err != nil {
 		return "", err
 	}
-	subject, link := e.itemObject(ctx, item)
-	e.AddRecord(ctx, recordIn(fmt.Sprintf("The Lead cleared the action \"%s\" of %s.", action.Action, subject), inboxChat(item)).withLinks(link))
+	subject, links := e.itemObject(ctx, item)
+	e.AddRecord(ctx, recordIn(fmt.Sprintf("The Lead cleared the action \"%s\" of %s.", action.Action, subject), inboxChat(item)).withLinks(links...))
 	return fmt.Sprintf("Cleared the action of #%d. Mobius started the step %s.", input.N, action.Next), nil
 }
 

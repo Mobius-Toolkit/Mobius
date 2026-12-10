@@ -459,8 +459,8 @@ func TestTheCloseOfAWorkstreamAddsOneRecordToTheLeadChat(t *testing.T) {
 		path  string
 		want  string
 	}{
-		"completed": {func(fake *testkit.FakeGitHub) { fake.CloseIssue(shop, 41) }, "complete", "You closed the Workstream."},
-		"won't do":  {func(*testkit.FakeGitHub) {}, "close", "You closed the Workstream as won't do."},
+		"completed": {func(fake *testkit.FakeGitHub) { fake.CloseIssue(shop, 41) }, "complete", "You closed the Workstream #12 Integrate loyalty plans."},
+		"won't do":  {func(*testkit.FakeGitHub) {}, "close", "You closed the Workstream #12 Integrate loyalty plans as won't do."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

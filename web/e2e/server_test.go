@@ -866,6 +866,7 @@ func TestServer(t *testing.T) {
 			Author:       "Record",
 			InboxItems:   "[]",
 			Selections:   "[]",
+			Links:        "[]",
 			Time:         time.Now().UTC().Format(time.RFC3339Nano),
 			Text:         record.text,
 		})
@@ -885,6 +886,7 @@ func TestServer(t *testing.T) {
 				Author:       "Lead",
 				InboxItems:   "[]",
 				Selections:   "[]",
+				Links:        "[]",
 				Time:         time.Now().UTC().Format(time.RFC3339Nano),
 				Text:         fmt.Sprintf("Note %d of #%d. %s", n, number, strings.Repeat("word ", 100)),
 			})
@@ -916,6 +918,7 @@ func TestServer(t *testing.T) {
 			Author:       "Owner",
 			InboxItems:   "[]",
 			Selections:   "[]",
+			Links:        "[]",
 			Time:         fixtureTime,
 			Text:         fixture.text,
 		})
@@ -944,6 +947,7 @@ func TestServer(t *testing.T) {
 			Author:       "Owner",
 			InboxItems:   "[]",
 			Selections:   "[]",
+			Links:        "[]",
 			Time:         fixtureTime,
 			Text:         fixture.text,
 		}); err != nil {
@@ -959,6 +963,7 @@ func TestServer(t *testing.T) {
 			Author:       "Lead",
 			InboxItems:   "[]",
 			Selections:   "[]",
+			Links:        "[]",
 			Time:         time.Now().UTC().Format(time.RFC3339Nano),
 			Text:         text + " " + strings.Repeat("word ", 100),
 		})
@@ -1000,6 +1005,7 @@ func TestServer(t *testing.T) {
 			Author:       "Event",
 			InboxItems:   "[]",
 			Selections:   "[]",
+			Links:        "[]",
 			Time:         time.Now().UTC().Format(time.RFC3339Nano),
 			Text:         text,
 		})
@@ -1022,6 +1028,7 @@ func TestServer(t *testing.T) {
 			Author:       "Owner",
 			InboxItems:   message.inboxItems,
 			Selections:   "[]",
+			Links:        "[]",
 			Time:         time.Now().UTC().Format(time.RFC3339Nano),
 			Text:         message.text,
 		})
@@ -1273,6 +1280,7 @@ func handleChangelogTurn(t *testing.T, server *testserver.Server) {
 				Author:       message.author,
 				InboxItems:   "[]",
 				Selections:   "[]",
+				Links:        "[]",
 				Time:         time.Now().UTC().Format(time.RFC3339Nano),
 				Text:         message.text,
 			})

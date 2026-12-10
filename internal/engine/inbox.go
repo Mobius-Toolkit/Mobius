@@ -675,11 +675,11 @@ func sendAgainRecord(item store.InboxItem) string {
 // itemRecord gives the Record "You <verb> <object>." for the chat of item. The object is its pull request or its issue
 // with the title, or the name of item when it has none.
 func (e *Engine) itemRecord(ctx context.Context, verb string, item store.InboxItem) Record {
-	name, link := e.itemObject(ctx, item)
+	name, links := e.itemObject(ctx, item)
 	if name == "" {
 		return recordIn(fmt.Sprintf("You %s %s.", verb, itemName(item)), inboxChat(item))
 	}
-	return recordIn(fmt.Sprintf("You %s %s.", verb, name), inboxChat(item)).withLinks(link)
+	return recordIn(fmt.Sprintf("You %s %s.", verb, name), inboxChat(item)).withLinks(links...)
 }
 
 // itemName names item in a Record: its title in quotes, else the word "item" with its reason in quotes.

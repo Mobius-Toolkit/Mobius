@@ -44,22 +44,22 @@ func (e *Engine) recordTitle(ctx context.Context, repository string, number int6
 	return title
 }
 
-// itemObject gives the name and the link of the object of item: its pull request, else its issue. The name is empty when
-// item has no issue.
-func (e *Engine) itemObject(ctx context.Context, item store.InboxItem) (string, ChatLink) {
-	if item.Issue == 0 {
-		return "", ChatLink{}
-	}
+// itemObject gives the name and the links of the object of item: its pull request, else its issue. The name and the
+// links are empty when item has neither.
+func (e *Engine) itemObject(ctx context.Context, item store.InboxItem) (string, []ChatLink) {
 	title := e.recordTitle(ctx, item.Repository, item.Issue)
-	if item.PullRequest != 0 {
+	switch {
+	case item.PullRequest != 0:
 		name := pullName(item.WorkstreamRepository, item.Repository, item.PullRequest, title)
-		return name, pullLink(name, item.Repository, item.PullRequest)
+		return name, []ChatLink{pullLink(name, item.Repository, item.PullRequest)}
+	case item.Issue == 0:
+		return "", nil
 	}
 	name := taskName(item.WorkstreamRepository, item.Repository, item.Issue, title)
 	if item.Repository == item.WorkstreamRepository && item.Issue == item.Workstream {
-		return name, workstreamLink(name, item.Repository, item.Issue)
+		return name, []ChatLink{workstreamLink(name, item.Repository, item.Issue)}
 	}
-	return name, taskLink(name, item.Repository, item.Issue)
+	return name, []ChatLink{taskLink(name, item.Repository, item.Issue)}
 }
 
 // workstreamRecord gives the Record for the Lead chat of the Workstream number of repository. format has one %s for the

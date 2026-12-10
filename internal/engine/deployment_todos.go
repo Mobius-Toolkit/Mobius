@@ -242,8 +242,8 @@ func (e *Engine) DoneInboxItem(ctx context.Context, id int64, note string, attac
 	if err != nil {
 		return store.InboxItem{}, Record{}, err
 	}
-	name, link := e.itemObject(ctx, item)
-	return done, recordIn(fmt.Sprintf("You marked the todo \"%s\" of %s as done.", item.Title, name), inboxChat(item)).withLinks(link), nil
+	name, links := e.itemObject(ctx, item)
+	return done, recordIn(fmt.Sprintf("You marked the todo \"%s\" of %s as done.", item.Title, name), inboxChat(item)).withLinks(links...), nil
 }
 
 // TodoMarks tells if the todo is mandatory and if it is an after-merge todo. The need of the same kind and name in the
@@ -432,8 +432,8 @@ func (e *Engine) dismissTodo(ctx context.Context, item store.InboxItem) (Record,
 		return Record{}, err
 	}
 	e.addTodosClosedEvent(ctx, item)
-	name, link := e.itemObject(ctx, item)
-	return recordIn(fmt.Sprintf("You dismissed the todo \"%s\" of %s.", item.Title, name), inboxChat(item)).withLinks(link), nil
+	name, links := e.itemObject(ctx, item)
+	return recordIn(fmt.Sprintf("You dismissed the todo \"%s\" of %s.", item.Title, name), inboxChat(item)).withLinks(links...), nil
 }
 
 // publishReadyItemsOfTodo runs publishReadyItems for the live task of the issue of the todo Inbox item. It does nothing
