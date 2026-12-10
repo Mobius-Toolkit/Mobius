@@ -254,9 +254,11 @@ func (e *Engine) outgoingItem(repository string, item changeItem) *sync.Mutex {
 }
 
 // sendOutgoingChanges sends each pending outgoing change of the repository in the order of the rows. Before a post, it
-// reads the comments of the item for a change that a send tried, because that send can have made the comment and failed to tell. A change that
-// stays pending holds the later changes of its item. An item that another send holds waits for the next poll. The
-// changes of other items continue. After the send, it moves sub-issues of a Workstream that has too many into buckets.
+// reads the comments of the item for a change that a send tried, because that send can have made the comment and failed
+// to tell. A change that stays pending holds the later changes of its item. A send that fails logs the error and leaves
+// the change pending, so the poll does not stop. An item that another send holds waits for the next poll. The changes
+// of other items continue. Only a failed read of the list is an error. After the send, it moves sub-issues of a
+// Workstream that has too many into buckets.
 func (e *Engine) sendOutgoingChanges(ctx context.Context, repository github.Repository) error {
 	changes, err := e.queries.ListPendingOutgoingChanges(ctx, repository.FullName)
 	if err != nil {
@@ -269,7 +271,8 @@ func (e *Engine) sendOutgoingChanges(ctx context.Context, repository github.Repo
 			continue
 		}
 		if waiting[item], err = e.sendLocked(ctx, repository, change); err != nil {
-			return err
+			log.Printf("send the change %d (%s) of %s failed: %v", change.ID, change.Field, repository.FullName, err)
+			waiting[item] = true
 		}
 	}
 	e.fillBuckets(ctx, repository)

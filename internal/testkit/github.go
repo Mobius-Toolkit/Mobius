@@ -149,6 +149,7 @@ type FakeGitHub struct {
 	failedIssueCreates                         int
 	failedIssueCreateTitles                    []string
 	lostIssueCreateAnswers                     int
+	issueCreateHold                            *hold
 	refusedNextComments                        map[issueKey]int
 	refusedNextCommentLists                    map[issueKey]int
 	refusedCommentLists                        map[issueKey]int

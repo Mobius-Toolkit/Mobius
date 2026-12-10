@@ -251,6 +251,9 @@ func (e *Engine) addIssueCreatedNumber(ctx context.Context, repository github.Re
 	awaitsNumber := meta.Mobius != nil && meta.Mobius.AwaitsNumber
 	storedBinding := false
 	update := func(q *store.Queries) error {
+		if err := mergeCopiedIssue(ctx, q, repository.FullName, number, row.ID); err != nil {
+			return err
+		}
 		set, err := q.SetIssueNumber(ctx, store.SetIssueNumberParams{
 			Number:   sql.NullInt64{Int64: number, Valid: true},
 			GithubID: githubID,
@@ -309,6 +312,38 @@ func (e *Engine) addIssueCreatedNumber(ctx context.Context, repository github.Re
 	}
 	e.publish(Change{Workstreams: true})
 	return nil
+}
+
+// mergeCopiedIssue deletes the row that a copy added for the number of the repository before the send of the create
+// found its number. The row of the create issueID keeps its fields. It takes the blockers, children and changes of the
+// copied row that it has not.
+func mergeCopiedIssue(ctx context.Context, q *store.Queries, repository string, number, issueID int64) error {
+	copied, err := q.GetCopiedIssue(ctx, store.GetCopiedIssueParams{Repository: repository, Number: number})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := q.MoveBlockersOfIssue(ctx, store.MoveBlockersOfIssueParams{ToIssue: issueID, FromIssue: copied.ID}); err != nil {
+		return err
+	}
+	if err := q.MoveBlockedByIssue(ctx, store.MoveBlockedByIssueParams{ToIssue: issueID, FromIssue: copied.ID}); err != nil {
+		return err
+	}
+	if err := q.DeleteBlockersOfMergedIssue(ctx, copied.ID); err != nil {
+		return err
+	}
+	if err := q.MoveChildIssues(ctx, store.MoveChildIssuesParams{ToIssue: sql.NullInt64{Int64: issueID, Valid: true}, FromIssue: sql.NullInt64{Int64: copied.ID, Valid: true}}); err != nil {
+		return err
+	}
+	if err := q.MoveIssueChanges(ctx, store.MoveIssueChangesParams{ToIssue: sql.NullInt64{Int64: issueID, Valid: true}, FromIssue: sql.NullInt64{Int64: copied.ID, Valid: true}}); err != nil {
+		return err
+	}
+	if err := q.DeleteIssueChanges(ctx, sql.NullInt64{Int64: copied.ID, Valid: true}); err != nil {
+		return err
+	}
+	return q.DeleteIssueRow(ctx, copied.ID)
 }
 
 // sendNewIssue sends the remaining pending outgoing changes of issueID under the already held item mutex.
