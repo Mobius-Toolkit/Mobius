@@ -672,14 +672,18 @@ func sendAgainRecord(item store.InboxItem) string {
 	return fmt.Sprintf("You sent the failed message \"%s\" again.", start)
 }
 
-// itemRecord gives the Record "You <verb> <object>." for the chat of item. The object is its pull request or its issue
-// with the title, or the name of item when it has none.
+// itemRecord gives the Record "You <verb> <item> of <object>." for the chat of item. The object is its pull request or its
+// issue with the title. The Record has no object when item has neither. An item of an issue with the title of that issue
+// names only the object.
 func (e *Engine) itemRecord(ctx context.Context, verb string, item store.InboxItem) Record {
 	name, links := e.itemObject(ctx, item)
-	if name == "" {
+	switch {
+	case name == "":
 		return recordIn(fmt.Sprintf("You %s %s.", verb, itemName(item)), inboxChat(item))
+	case item.PullRequest == 0 && item.Title != "" && strings.HasSuffix(name, item.Title):
+		return recordIn(fmt.Sprintf("You %s %s.", verb, name), inboxChat(item)).withLinks(links...)
 	}
-	return recordIn(fmt.Sprintf("You %s %s.", verb, name), inboxChat(item)).withLinks(links...)
+	return recordIn(fmt.Sprintf("You %s %s of %s.", verb, itemName(item), name), inboxChat(item)).withLinks(links...)
 }
 
 // itemName names item in a Record: its title in quotes, else the word "item" with its reason in quotes.

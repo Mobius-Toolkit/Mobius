@@ -101,6 +101,21 @@ func TestTheRecordOfTheMergeLinksThePullRequest(t *testing.T) {
 	})
 }
 
+func TestTheRecordOfTheDismissOfAnItemOfAPullRequestNamesTheItemAndLinksThePullRequest(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, item := readyToMerge(t, fake, "")
+
+	if status, body := dismissItem(t, server, item.ID); status != http.StatusOK {
+		t.Fatalf("status = %d: %s", status, body)
+	}
+
+	requireLinkedRecords(t, server, leadChat, linkedRecord{
+		`You dismissed "Add plan model" of PR #42 Add plan model.`,
+		[]apiLink{{Text: "PR #42 Add plan model", Kind: "pull_request", Repository: shop, Number: 42}},
+	})
+}
+
 func TestTheRecordOfTheCloseOfAWorkstreamLinksTheWorkstream(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)

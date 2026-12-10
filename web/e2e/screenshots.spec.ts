@@ -5463,7 +5463,7 @@ test("screenshots", async ({ page }) => {
   await page.getByRole("dialog").getByRole("button", { name: "Send", exact: true }).click();
   expect((await inboxAnswered).status()).toBe(200);
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await skipNotice(page, noticeOf(page, "You answered #7."));
+  await skipNotice(page, noticeOf(page, 'You answered "Add plan prices" of #7.'));
   await page.request.delete(`/e2e/inbox-items/${inboxQuestionId}`);
   await fixRecordTimes(page);
   await page.evaluate(clearDrafts);

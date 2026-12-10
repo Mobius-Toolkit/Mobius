@@ -506,7 +506,7 @@ func TestTheOwnerDismissesAnItemOfAnotherKindWithTheRecordOfTheTitle(t *testing.
 	if dismissedAt, doneAt := todoTimes(t, server, "plan.currency"); dismissedAt.Valid || doneAt.Valid {
 		t.Errorf("dismissed_at = %v, done_at = %v", dismissedAt, doneAt)
 	}
-	waitForRecords(t, server, leadChat, "You set the Autopilot level to Off.", "You dismissed PR #42 "+ready.Title+".")
+	waitForRecords(t, server, leadChat, "You set the Autopilot level to Off.", `You dismissed "`+ready.Title+`" of PR #42 `+ready.Title+".")
 }
 
 func TestTheReviewerMarksANeedAsAfterMergeAndTheNeedRowAndTheTodoRowKeepTheMark(t *testing.T) {
