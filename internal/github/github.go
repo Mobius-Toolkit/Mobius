@@ -94,28 +94,31 @@ type Repository struct {
 // reads its token one time for each command, and a long command must not outlive the token.
 const agentTokenLife = 30 * time.Minute
 
-// agentTokens are the sources of the tokens of Token and ReadToken in one installation.
+// agentTokens are the sources of the tokens of Token and ReadToken in one installation. The write source also signs
+// the requests of the Client of the repository.
 type agentTokens struct {
 	write *tokenSource
 	read  *tokenSource
 }
 
-// tokenSource keeps the transport of one installation token, and replaces it when less than agentTokenLife is left.
-// Only the callers of Token and ReadToken use this transport. The Client of the repository uses another transport,
-// so a replace never takes its token.
+// tokenSource keeps the transport of one installation token, and replaces it when the token has less life than the
+// caller needs. Each call that reads the token of the transport goes through the source, and the mutex of the source
+// guards the read of its expiry.
 type tokenSource struct {
 	mu           sync.Mutex
 	newTransport func() *ghinstallation.Transport
 	transport    *ghinstallation.Transport
 }
 
-func (s *tokenSource) token(ctx context.Context) (string, error) {
+// token gives a token with at least life of life left. The transport keeps its token when the token is valid for the
+// life, and renews it in place when less than one minute is left. Else a new transport replaces it.
+func (s *tokenSource) token(ctx context.Context, life time.Duration) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.transport != nil {
-		if expires, _, err := s.transport.Expiry(); err == nil && time.Until(expires) >= agentTokenLife {
+		if expires, _, err := s.transport.Expiry(); err != nil || time.Until(expires) >= life {
 			return s.transport.Token(ctx)
 		}
 	}
@@ -128,16 +131,32 @@ func (s *tokenSource) token(ctx context.Context) (string, error) {
 	return token, nil
 }
 
+// RoundTrip signs req with the token of the source. A request needs a token that is valid now, so a token with less
+// than agentTokenLife left stays.
+func (s *tokenSource) RoundTrip(req *http.Request) (*http.Response, error) {
+	token, err := s.token(req.Context(), 0)
+	if err != nil {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, err
+	}
+	signed := req.Clone(req.Context())
+	signed.Header.Set("Authorization", "token "+token)
+	return http.DefaultTransport.RoundTrip(signed)
+}
+
 // Token gives an installation token of the repository. The gh of the Lead and the git commands of Mobius use it. It is
-// valid for 30 more minutes or longer.
+// valid for 30 more minutes or longer. The Client of the repository uses the same token source, so it gets the new token
+// at once.
 func (r Repository) Token(ctx context.Context) (string, error) {
-	return r.tokens.write.token(ctx)
+	return r.tokens.write.token(ctx, agentTokenLife)
 }
 
 // ReadToken gives a token of the installation of the repository that can only read. The gh of the roles other than the
 // Lead uses it. It is valid for 30 more minutes or longer.
 func (r Repository) ReadToken(ctx context.Context) (string, error) {
-	return r.tokens.read.token(ctx)
+	return r.tokens.read.token(ctx, agentTokenLife)
 }
 
 // New gives the GitHub of apiURL (for example https://api.github.com) and webURL (for example https://github.com).
@@ -578,12 +597,13 @@ func (g *GitHub) installationTransport(appTransport *ghinstallation.AppsTranspor
 	defer g.mu.Unlock()
 	cache, ok := g.caches[id]
 	if !ok {
-		cache = newETagTransport(ghinstallation.NewFromAppsTransport(appTransport, id))
+		write := &tokenSource{newTransport: func() *ghinstallation.Transport {
+			return ghinstallation.NewFromAppsTransport(appTransport, id)
+		}}
+		cache = newETagTransport(write)
 		g.caches[id] = cache
 		g.agentTokens[id] = agentTokens{
-			write: &tokenSource{newTransport: func() *ghinstallation.Transport {
-				return ghinstallation.NewFromAppsTransport(appTransport, id)
-			}},
+			write: write,
 			read: &tokenSource{newTransport: func() *ghinstallation.Transport {
 				read := ghinstallation.NewFromAppsTransport(appTransport, id)
 				read.InstallationTokenOptions = &gogithub88.InstallationTokenOptions{Permissions: &gogithub88.InstallationPermissions{
