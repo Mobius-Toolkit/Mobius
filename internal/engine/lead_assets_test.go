@@ -104,7 +104,7 @@ func TestReadIssueGivesTheMarkOfAnAttachmentOfACommentAndNoImageBlock(t *testing
 	if strings.Contains(got, "image image/") {
 		t.Errorf("the tool result has an image block: %s", got)
 	}
-	if data, err := os.ReadFile(path); err != nil || string(data) != string(mockup) {
+	if data, err := os.ReadFile(assetFile(dataDir, assetID(1)+".png")); err != nil || string(data) != string(mockup) {
 		t.Errorf("the file = %q, %v", data, err)
 	}
 }
