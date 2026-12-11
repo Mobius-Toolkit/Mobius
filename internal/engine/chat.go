@@ -1437,7 +1437,13 @@ func (e *Engine) chat(c *chat, a *Agent, first item) error {
 				} else if stale {
 					continue
 				}
-				prompt = "# Event\n\n" + next.event.Payload
+				files := assetFiles{}
+				if err := e.downloadEventAssets(ctx, *next.event, files); err != nil {
+					return err
+				}
+				if prompt, images, err = markPrompt("# Event\n\n"+next.event.Payload, files, nil); err != nil {
+					return err
+				}
 			}
 			if quiet, err = e.quietEvents(ctx, c.key); err != nil {
 				return err
@@ -2177,7 +2183,8 @@ func (e *Engine) firstPrompt(ctx context.Context, key ChatKey, harness config.Ha
 	if err != nil {
 		return "", nil, "repository", err
 	}
-	lead, maintenance, skills, err := e.leadContext(ctx, repository, key.Workstream)
+	files := assetFiles{}
+	lead, maintenance, skills, err := e.leadContext(ctx, repository, key.Workstream, files)
 	if err != nil {
 		return "", nil, "lead context", err
 	}
@@ -2195,6 +2202,9 @@ func (e *Engine) firstPrompt(ctx context.Context, key ChatKey, harness config.Ha
 		text = first.event.Payload
 		if first.event.ChatMessage.Valid {
 			before = first.event.ChatMessage.Int64
+		}
+		if err := e.downloadEventAssets(ctx, *first.event, files); err != nil {
+			return "", nil, "attachments", err
 		}
 	}
 	requests, err := e.openRequests(ctx, key)
@@ -2228,7 +2238,11 @@ func (e *Engine) firstPrompt(ctx context.Context, key ChatKey, harness config.Ha
 			fetchLine += "\n\n"
 		}
 	}
-	return fmt.Sprintf("%s\n%s%s%s%s%s%s%s# %s\n\n%s", leadPrompt, rules, sections, lead, requests, history, quietEventsText(quiet), fetchLine, heading, text), images, "", nil
+	prompt, images, err := markPrompt(fmt.Sprintf("%s\n%s%s%s%s%s%s%s# %s\n\n%s", leadPrompt, rules, sections, lead, requests, history, quietEventsText(quiet), fetchLine, heading, text), files, images)
+	if err != nil {
+		return "", nil, "attachments", err
+	}
+	return prompt, images, "", nil
 }
 
 // leadFetchLine gives the prompt line that names the commit of origin/defaultBranch of repository.
@@ -2280,9 +2294,12 @@ func (e *Engine) fetchLeadTurn(ctx context.Context, key ChatKey) string {
 
 // leadContext gives the Brief, the memory and the task list of the Workstream, and tells if the Workstream is a
 // maintenance Workstream and if it is a skills Workstream.
-func (e *Engine) leadContext(ctx context.Context, repository github.Repository, workstream int64) (string, bool, bool, error) {
+func (e *Engine) leadContext(ctx context.Context, repository github.Repository, workstream int64, files assetFiles) (string, bool, bool, error) {
 	row, err := e.brief(ctx, repository.FullName, workstream)
 	if err != nil {
+		return "", false, false, err
+	}
+	if err := e.downloadAssets(ctx, repository, issueItem(workstream), row.Body, files); err != nil {
 		return "", false, false, err
 	}
 	memory, err := readMemory(leadDir(e.config.DataDir, repository.FullName, workstream))

@@ -294,3 +294,35 @@ func assetImages(paths []string) ([]Image, error) {
 	}
 	return images, nil
 }
+
+// downloadEventAssets downloads the attachments of the comment of event into files. An event with no comment has none.
+func (e *Engine) downloadEventAssets(ctx context.Context, event store.LeadEvent, files assetFiles) error {
+	if !event.Comment.Valid {
+		return nil
+	}
+	name := event.IssueRepository
+	if name == "" {
+		name = event.Repository
+	}
+	repository, ok := e.github.Repository(name)
+	if !ok {
+		return nil
+	}
+	item := commentItem(event.Comment.Int64)
+	if event.Review.Bool {
+		item = reviewCommentItem(event.Comment.Int64)
+	}
+	return e.downloadAssets(ctx, repository, item, event.Payload, files)
+}
+
+// markPrompt replaces each link of files in prompt with its mark, and adds the images of the marked files to images.
+// It keeps each image of images. The result has at most maxImageBlocks images.
+func markPrompt(prompt string, files assetFiles, images []Image) (string, []Image, error) {
+	marked, paths := files.mark(prompt)
+	found, err := assetImages(paths)
+	if err != nil {
+		return "", nil, err
+	}
+	room := max(0, maxImageBlocks-len(images))
+	return marked, append(images, found[:min(len(found), room)]...), nil
+}
