@@ -294,6 +294,9 @@ type FakeGitHub struct {
 	signedURLs                               map[string]signedURL
 	signedLife                               time.Duration
 	expiredAssetReads, assetReads, htmlReads int
+	// htmlFailure and assetFailure are the statuses that a read with body_html and a request of a signed URL give. 0 gives
+	// no failure.
+	htmlFailure, assetFailure int
 }
 
 // A grant is a user code or a refresh token: the login of the user and the App index.

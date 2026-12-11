@@ -1402,6 +1402,9 @@ func (g *FakeGitHub) getIssue(w http.ResponseWriter, r *http.Request) {
 		message(w, http.StatusForbidden, "Forbidden")
 		return
 	}
+	if g.refusedHTML(w, r) {
+		return
+	}
 	if key, ok := g.issue(w, r); ok {
 		result := g.issueJSON(key)
 		if wantsHTML(r) {

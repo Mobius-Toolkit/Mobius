@@ -36,6 +36,13 @@ const (
 // assetFiles maps the link of each attachment that Mobius downloaded to the path of its file.
 type assetFiles map[string]string
 
+// assetError is a failed download of the attachments of a text. The text itself was read.
+type assetError struct{ err error }
+
+func (a *assetError) Error() string { return "download the attachments: " + a.err.Error() }
+
+func (a *assetError) Unwrap() error { return a.err }
+
 // attachment is a link to an attachment of GitHub in a text. name is "" for a link of the form assets/<id>.
 type attachment struct {
 	link, id, name string
@@ -80,6 +87,13 @@ func (e *Engine) attachments(text string) []attachment {
 // the URL works only for a short time, so the download follows the read of the HTML at once. A link with no usable
 // signed URL stays out of files. A nil files makes no download.
 func (e *Engine) downloadAssets(ctx context.Context, repository github.Repository, item, text string, files assetFiles) error {
+	if err := e.fetchAssets(ctx, repository, item, text, files); err != nil {
+		return &assetError{err}
+	}
+	return nil
+}
+
+func (e *Engine) fetchAssets(ctx context.Context, repository github.Repository, item, text string, files assetFiles) error {
 	if files == nil {
 		return nil
 	}
@@ -326,4 +340,39 @@ func assetImages(paths []string) ([]Image, error) {
 		}
 	}
 	return images, nil
+}
+
+// downloadEventAssets downloads the attachments of the comment of event into files. An event with no comment has none.
+// An attachment is extra data of a prompt, so a failed download is only logged, and its link stays in the text.
+func (e *Engine) downloadEventAssets(ctx context.Context, event store.LeadEvent, files assetFiles) {
+	if !event.Comment.Valid {
+		return
+	}
+	name := event.IssueRepository
+	if name == "" {
+		name = event.Repository
+	}
+	repository, ok := e.github.Repository(name)
+	if !ok {
+		return
+	}
+	item := commentItem(event.Comment.Int64)
+	if event.Review.Bool {
+		item = reviewCommentItem(event.Comment.Int64)
+	}
+	if err := e.downloadAssets(ctx, repository, item, event.Payload, files); err != nil {
+		log.Printf("the attachments of %s %s: %v", repository.FullName, item, err)
+	}
+}
+
+// markPrompt replaces each link of files in prompt with its mark, and adds the images of the marked files to images.
+// It keeps each image of images. The result has at most maxImageBlocks images.
+func markPrompt(prompt string, files assetFiles, images []Image) (string, []Image, error) {
+	marked, paths := files.mark(prompt)
+	found, err := assetImages(paths)
+	if err != nil {
+		return "", nil, err
+	}
+	room := max(0, maxImageBlocks-len(images))
+	return marked, append(images, found[:min(len(found), room)]...), nil
 }

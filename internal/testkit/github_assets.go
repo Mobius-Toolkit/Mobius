@@ -73,6 +73,30 @@ func (g *FakeGitHub) BodyHTMLReads() int {
 	return g.htmlReads
 }
 
+// FailBodyHTML makes each read with body_html answer status. The status 0 stops the failure.
+func (g *FakeGitHub) FailBodyHTML(status int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.htmlFailure = status
+}
+
+// FailAssetReads makes each request of a signed URL answer status. The status 0 stops the failure.
+func (g *FakeGitHub) FailAssetReads(status int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.assetFailure = status
+}
+
+// refusedHTML answers a read with body_html with the status of FailBodyHTML, and tells if it did. The caller must hold
+// the lock.
+func (g *FakeGitHub) refusedHTML(w http.ResponseWriter, r *http.Request) bool {
+	if g.htmlFailure == 0 || !wantsHTML(r) {
+		return false
+	}
+	message(w, g.htmlFailure, "Failed")
+	return true
+}
+
 // wantsHTML tells if the media type of r asks for the field body_html.
 func wantsHTML(r *http.Request) bool {
 	accept := r.Header.Get("Accept")
@@ -117,6 +141,10 @@ func (g *FakeGitHub) signedAsset(w http.ResponseWriter, r *http.Request) {
 	defer g.mu.Unlock()
 	if r.Header.Get("Authorization") != "" {
 		g.t.Errorf("the route of a signed URL got a token")
+	}
+	if g.assetFailure != 0 {
+		message(w, g.assetFailure, "Failed")
+		return
 	}
 	url, ok := g.signedURLs[r.URL.Query().Get("jwt")]
 	if !ok || url.id != r.PathValue("id") {
@@ -165,6 +193,9 @@ func (g *FakeGitHub) singleItems(next http.Handler) http.Handler {
 func (g *FakeGitHub) getIssueComment(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.refusedHTML(w, r) {
+		return
+	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	for key, found := range g.issues {
 		for _, comment := range found.comments {
@@ -189,6 +220,9 @@ func (g *FakeGitHub) getIssueComment(w http.ResponseWriter, r *http.Request) {
 func (g *FakeGitHub) getReviewComment(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.refusedHTML(w, r) {
+		return
+	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	for key, found := range g.issues {
 		for _, comment := range found.reviewComments {
@@ -212,6 +246,9 @@ func (g *FakeGitHub) getReviewComment(w http.ResponseWriter, r *http.Request) {
 func (g *FakeGitHub) getReview(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.refusedHTML(w, r) {
+		return
+	}
 	key, ok := g.issue(w, r)
 	if !ok {
 		return
