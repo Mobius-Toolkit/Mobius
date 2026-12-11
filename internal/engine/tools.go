@@ -1096,6 +1096,12 @@ func (e *Engine) readIssueTool(ctx context.Context, _ caller, repository github.
 	}
 	files := assetFiles{}
 	text, err := e.readIssue(ctx, repository, input.N, files)
+	var failed *assetError
+	if errors.As(err, &failed) {
+		log.Printf("read_issue of %s#%d: %v", repository.FullName, input.N, err)
+		files = nil
+		text, err = e.readIssue(ctx, repository, input.N, nil)
+	}
 	if err != nil {
 		return "", err
 	}

@@ -1438,9 +1438,7 @@ func (e *Engine) chat(c *chat, a *Agent, first item) error {
 					continue
 				}
 				files := assetFiles{}
-				if err := e.downloadEventAssets(ctx, *next.event, files); err != nil {
-					return err
-				}
+				e.downloadEventAssets(ctx, *next.event, files)
 				if prompt, images, err = markPrompt("# Event\n\n"+next.event.Payload, files, nil); err != nil {
 					return err
 				}
@@ -2203,9 +2201,7 @@ func (e *Engine) firstPrompt(ctx context.Context, key ChatKey, harness config.Ha
 		if first.event.ChatMessage.Valid {
 			before = first.event.ChatMessage.Int64
 		}
-		if err := e.downloadEventAssets(ctx, *first.event, files); err != nil {
-			return "", nil, "attachments", err
-		}
+		e.downloadEventAssets(ctx, *first.event, files)
 	}
 	requests, err := e.openRequests(ctx, key)
 	if err != nil {
@@ -2300,7 +2296,7 @@ func (e *Engine) leadContext(ctx context.Context, repository github.Repository, 
 		return "", false, false, err
 	}
 	if err := e.downloadAssets(ctx, repository, issueItem(workstream), row.Body, files); err != nil {
-		return "", false, false, err
+		log.Printf("the attachments of the Brief of %s#%d: %v", repository.FullName, workstream, err)
 	}
 	memory, err := readMemory(leadDir(e.config.DataDir, repository.FullName, workstream))
 	if err != nil {

@@ -142,3 +142,47 @@ func TestNoSignedURLAndNoTokenReachTheLeadPromptTheToolResultOrTheChatMessage(t 
 		t.Errorf("a download used an expired signed URL")
 	}
 }
+
+func TestAFailedDownloadKeepsTheLinksAndTheLeadStillGetsTheEventTurnAndReadIssue(t *testing.T) {
+	t.Parallel()
+	for name, fail := range map[string]func(*testkit.FakeGitHub){
+		"the HTML of the item": func(fake *testkit.FakeGitHub) { fake.FailBodyHTML(500) },
+		"the signed URL":       func(fake *testkit.FakeGitHub) { fake.FailAssetReads(500) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fake := testkit.NewFakeGitHub(t)
+			fake.AddAsset(assetID(1), pngData("brief"))
+			fake.AddAsset(assetID(2), pngData("event"))
+			fake.AddAsset(assetID(3), pngData("comment"))
+			briefLink, eventLink, commentLink := fake.AssetURL(assetID(1)), fake.AssetURL(assetID(2)), fake.AssetURL(assetID(3))
+			workstreamIssue(fake, "Ship loyalty plans.\n\n![brief]("+briefLink+")")
+			fake.AddIssue(shop, 41, "Plan API")
+			fake.AddSubIssue(shop, 12, 41)
+			fake.AddComment(shop, 41, "owner", "![comment]("+commentLink+")")
+			fail(fake)
+			server, _ := connectScript(t, fake, imageReading+options+call("read_issue", `{ repository = "owner/shop", n = 41 }`), keepSessionOpen)
+
+			fake.AddComment(shop, 12, "owner", "![event]("+eventLink+")")
+
+			testkit.WaitFor(t, func() bool { return eventDelivered(t, server) })
+			session := chatSessions(t, server, leadChat, engine.LeadRole)[0]
+			prompt := leadPrompts(t, server)[0]
+			got := reply(t, server, session.ID)
+			marked := regexp.MustCompile(`\[attachment [0-9]+: /`)
+			if marked.MatchString(prompt) || marked.MatchString(got) {
+				t.Errorf("a failed download gave a mark: %s\n%s", prompt, got)
+			}
+			for _, want := range []string{briefLink, eventLink} {
+				if !strings.Contains(prompt, want) {
+					t.Errorf("the prompt has no link %q: %s", want, prompt)
+				}
+			}
+			for _, want := range []string{"owner/shop#41 Plan API (issue, open)", commentLink} {
+				if !strings.Contains(got, want) {
+					t.Errorf("the tool result has no %q: %s", want, got)
+				}
+			}
+		})
+	}
+}
