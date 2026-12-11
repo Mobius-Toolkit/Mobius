@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit/testserver"
@@ -269,5 +271,33 @@ func TestALinkWithAPathInItsNameWritesNoFileOutsideTheFolder(t *testing.T) {
 	entries, err := os.ReadDir(folder)
 	if err != nil || len(entries) != 1 {
 		t.Errorf("the folder = %v, %v; want only the image", entries, err)
+	}
+}
+
+func TestAnExpiredSignedURLLeavesTheLinkInTheTextAndDoesNotStopTheRound(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	fake.AddAsset(assetID(1), pngData("mockup"))
+	fake.SetSignedURLLife(-time.Second)
+	server, dataDir := imageServer(t, fake, commits)
+	link := fake.AssetURL(assetID(1))
+	body := "Plans have a price.\n\n![mockup](" + link + ")"
+	fake.SetBody(shop, 41, body)
+	waitForIssueBody(t, server, body)
+
+	firstRound(t, server, fake)
+
+	prompt, answer := firstPrompt(t, server, 1)
+	if !strings.Contains(prompt, link) || strings.Contains(prompt, "[attachment 1:") {
+		t.Errorf("the prompt does not keep the link: %s", prompt)
+	}
+	if strings.Contains(answer, "image image/") {
+		t.Errorf("the agent got an image block: %s", answer)
+	}
+	if _, err := os.Stat(assetFile(dataDir, assetID(1)+".png")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the file of the image exists: %v", err)
+	}
+	if fake.ExpiredAssetReads() == 0 {
+		t.Errorf("no download used the signed URL")
 	}
 }
