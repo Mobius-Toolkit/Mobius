@@ -25,11 +25,9 @@ type leadRole struct {
 
 var leadRoles = []leadRole{
 	{
-		name: "Researcher",
-		role: engine.ResearcherRole,
-		connect: func(t *testing.T, fake *testkit.FakeGitHub, lead string) (*testserver.Server, string) {
-			return connectResearch(t, fake, lead)
-		},
+		name:    "Researcher",
+		role:    engine.ResearcherRole,
+		connect: connectResearch,
 		start: func(text string) string {
 			return fmt.Sprintf("[[prompts]]\nwhen = \"# Researcher message\"\nreply = [\"Seen\"]\n\n[[prompts]]\nwhen = \"Start the role now.\"\ncall = { tool = \"start_researcher\", arguments = { repository = \"owner/shop\", question = %q } }\n", text)
 		},
@@ -65,7 +63,7 @@ func roleAnswer(t *testing.T, server *testserver.Server, role string) (string, s
 }
 
 // addKnownAsset puts the file of an attachment in the folder of the Workstream repository, as an earlier download did.
-func addKnownAsset(t *testing.T, dataDir, name string, data []byte) string {
+func addKnownAsset(t *testing.T, dataDir, name string, data []byte) {
 	t.Helper()
 	path := assetFile(dataDir, name)
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
@@ -74,7 +72,6 @@ func addKnownAsset(t *testing.T, dataDir, name string, data []byte) string {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return path
 }
 
 func TestTheResearcherAndTheOperatorGetTheImagesOfTheBriefAsBlocksAndMarks(t *testing.T) {
