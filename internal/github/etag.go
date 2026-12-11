@@ -25,7 +25,8 @@ type etagEntry struct {
 // etagTransport sends each GET request as a conditional request when it has the ETag of the URL.
 // GitHub does not count a 304 answer against the rate limit, and the caller gets the kept response.
 // The key of an entry is the URL with the Accept header, because one URL can give different bodies.
-// A request that has an If-None-Match header, and a request of another method, pass unchanged.
+// A request that has an If-None-Match header or a Cache-Control header, and a request of another method, pass
+// unchanged.
 type etagTransport struct {
 	base http.RoundTripper
 
@@ -38,7 +39,7 @@ func newETagTransport(base http.RoundTripper) *etagTransport {
 }
 
 func (t *etagTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if req.Method != http.MethodGet || req.Header.Get("If-None-Match") != "" {
+	if req.Method != http.MethodGet || req.Header.Get("If-None-Match") != "" || req.Header.Get("Cache-Control") != "" {
 		return t.base.RoundTrip(req)
 	}
 	key := req.URL.String() + "\n" + req.Header.Get("Accept")

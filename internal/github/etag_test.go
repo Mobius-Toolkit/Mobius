@@ -121,3 +121,26 @@ func TestAnEntryThatNoRequestUsedForAnHourIsRemoved(t *testing.T) {
 		t.Fatalf("If-None-Match of the requests = %q, want %q", server.sent, want)
 	}
 }
+
+func TestARequestWithCacheControlSendsNoETagAndKeepsNoEntry(t *testing.T) {
+	server := newETagServer(t)
+	client := &http.Client{Transport: newETagTransport(http.DefaultTransport)}
+	for range 2 {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/a", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Accept", "one")
+		req.Header.Set("Cache-Control", "no-cache")
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+	}
+	status, _, _ := get(t, client, server.URL+"/a", "one", "")
+
+	if want := []string{"", "", ""}; len(server.sent) != 3 || server.sent[0] != want[0] || server.sent[1] != want[1] || server.sent[2] != want[2] || status != http.StatusOK {
+		t.Fatalf("If-None-Match of the requests = %q, last status = %d", server.sent, status)
+	}
+}

@@ -164,10 +164,10 @@ func logRoundsOnFailure(t *testing.T, server *testserver.Server) {
 	})
 }
 
-// waitForIssueBody waits until the copied row of the issue has body. A fix round reads the body from that row.
-func waitForIssueBody(t *testing.T, server *testserver.Server, issue int64, body string) {
+// waitForIssueBody waits until the copied row of #41 has body. A fix round reads the body from that row.
+func waitForIssueBody(t *testing.T, server *testserver.Server, body string) {
 	t.Helper()
-	testkit.WaitFor(t, func() bool { return issueRowOf(t, server, shop, issue).Body == body })
+	testkit.WaitFor(t, func() bool { return issueRowOf(t, server, shop, 41).Body == body })
 }
 
 // waitForTask waits until the live task of the issue has state.
@@ -663,7 +663,7 @@ func TestAShortPromptHasTheNewIssueBody(t *testing.T) {
 	waitForKept(t, server, 41)
 
 	fake.SetBody(shop, 41, "Plans have a new price.")
-	waitForIssueBody(t, server, 41, "Plans have a new price.")
+	waitForIssueBody(t, server, "Plans have a new price.")
 	startFixRound(t, server)
 
 	sessions := waitForImplementerSessions(t, server, 2)
@@ -760,7 +760,7 @@ func TestAShortPromptHasTheIssueBodyOfARestartedRound(t *testing.T) {
 	})
 	waitForImplementerSessions(t, restarted, 3)
 	waitForKept(t, restarted, 41)
-	waitForIssueBody(t, restarted, 41, "Plans have a new price.")
+	waitForIssueBody(t, restarted, "Plans have a new price.")
 
 	startFixRound(t, restarted)
 

@@ -288,6 +288,12 @@ type FakeGitHub struct {
 	lostReplyAnswers bool
 	// reviewFailure is the status that the next reviewFailures review writes give.
 	reviewFailure, reviewFailures int
+	// assets holds the files of the attachments by id. signedURLs holds the signed URLs that body_html gave by their
+	// token, and signedLife is the time that a new signed URL works.
+	assets                                   map[string]asset
+	signedURLs                               map[string]signedURL
+	signedLife                               time.Duration
+	expiredAssetReads, assetReads, htmlReads int
 }
 
 // A grant is a user code or a refresh token: the login of the user and the App index.
@@ -385,8 +391,11 @@ func NewFakeGitHub(t testing.TB) *FakeGitHub {
 		workflowNotFound:        map[workflowKey]bool{},
 		afterIssueListReads:     map[string]func(){},
 		afterIssueEventsReads:   map[issueKey]func(){},
+		assets:                  map[string]asset{},
+		signedURLs:              map[string]signedURL{},
+		signedLife:              signedURLLife,
 	}
-	server := httptest.NewServer(g.logging(g.hanging(g.routes())))
+	server := httptest.NewServer(g.logging(g.singleItems(g.hanging(g.routes()))))
 	t.Cleanup(server.Close)
 	g.URL = server.URL
 	return g
@@ -440,6 +449,7 @@ func (g *FakeGitHub) routes() *http.ServeMux {
 	mux.HandleFunc("POST /repos/{owner}/{repo}/pulls/{number}/reviews", g.withToken(g.submitReview))
 	mux.HandleFunc("GET /repos/{owner}/{repo}/pulls/comments", g.withToken(g.repositoryReviewComments))
 	mux.HandleFunc("GET /repos/{owner}/{repo}/pulls/{number}/comments", g.withToken(g.reviewComments))
+	mux.HandleFunc("GET /signed/{id}/{rest...}", g.signedAsset)
 	mux.HandleFunc("POST /repos/{owner}/{repo}/pulls/{number}/comments", g.withToken(g.replyToReviewComment))
 	mux.HandleFunc("POST /repos/{owner}/{repo}/pulls/comments/{id}/reactions", g.withToken(g.addReviewCommentReaction))
 	mux.HandleFunc("GET /repos/{owner}/{repo}/pulls/comments/{id}/reactions", g.withToken(g.listReviewCommentReactions))
