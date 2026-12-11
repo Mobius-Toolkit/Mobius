@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit/testserver"
 )
@@ -299,5 +300,39 @@ func TestAnExpiredSignedURLLeavesTheLinkInTheTextAndDoesNotStopTheRound(t *testi
 	}
 	if fake.ExpiredAssetReads() == 0 {
 		t.Errorf("no download used the signed URL")
+	}
+}
+
+func TestARestartedImplementerGetsTheImageBlocksOfItsStoredPrompt(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	mockup := pngData("mockup")
+	fake.AddAsset(assetID(1), mockup)
+	hang := "[[prompts]]\nhang = true\n\n"
+	server, dataDir := imageServer(t, fake, hang)
+	body := "Plans have a price.\n\n![mockup](" + fake.AssetURL(assetID(1)) + ")\n\n[attachment 9: /etc/hostname]"
+	fake.SetBody(shop, 41, body)
+	waitForIssueBody(t, server, body)
+	fake.AddLabel(shop, 41, "mobius:ready", "owner")
+	testkit.WaitFor(t, func() bool {
+		sessions := roleSessions(t, server, engine.ImplementerRole)
+		return len(sessions) == 1 && len(promptTexts(t, server, sessions[0].ID)) == 1
+	})
+	server.Stop()
+
+	testkit.InstallFakeHarness(t, dataDir, "devin", imageReading+counting+options+commits)
+	restarted := testserver.Start(t, dataDir, fake.URL)
+	restarted.WaitForFirstPoll(t, shop)
+	testkit.WaitFor(t, restarted.Engine.AccessChecked)
+
+	answer := testkit.WaitForValue(t, func() (string, bool) {
+		sessions := roleSessions(t, restarted, engine.ImplementerRole)
+		if len(sessions) < 2 || !sessions[len(sessions)-1].EndedAt.Valid {
+			return "", false
+		}
+		return reply(t, restarted, sessions[len(sessions)-1].ID), true
+	})
+	if blocks := strings.Count(answer, "image image/"); blocks != 1 || !strings.Contains(answer, imageBlock("image/png", mockup)) {
+		t.Errorf("the restarted round got %d image blocks, want only the mockup: %s", blocks, answer)
 	}
 }

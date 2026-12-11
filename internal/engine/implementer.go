@@ -953,7 +953,7 @@ func (e *Engine) restartImplementer(repository github.Repository, task store.Tas
 			return false, err
 		}
 		// The prompt comes from worker_input, so the texts of the Brief and of the issue that the session gets are
-		// unknown. A later short prompt sends them again.
+		// unknown. A later short prompt sends them again. The marks of the prompt give its attachments.
 		j = job{
 			task:          task,
 			title:         j.title,
@@ -961,6 +961,7 @@ func (e *Engine) restartImplementer(repository github.Repository, task store.Tas
 			pullRequest:   pullRequest,
 			conflictRound: task.Worker.String == conflictRoundWorker,
 			prompt:        task.WorkerInput.String,
+			attachments:   markedPaths(e.config.DataDir, task.WorkerInput.String),
 			parent:        parent,
 		}
 		return true, nil

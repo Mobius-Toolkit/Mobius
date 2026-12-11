@@ -253,6 +253,22 @@ func (files assetFiles) mark(text string) (string, []string) {
 	return marked, paths
 }
 
+var markPattern = regexp.MustCompile(`\[attachment [0-9]+: ([^\]\n]+)\]`)
+
+// markedPaths gives the paths of the marks of a stored prompt, in the order of their first place. A path outside the
+// directory of the files of the attachments is absent, because the text of a person can have a mark of its own.
+func markedPaths(dataDir, prompt string) []string {
+	root := filepath.Join(dataDir, assetsDir) + string(filepath.Separator)
+	var paths []string
+	for _, match := range markPattern.FindAllStringSubmatch(prompt, -1) {
+		path := filepath.Clean(match[1])
+		if strings.HasPrefix(path, root) && !slices.Contains(paths, path) {
+			paths = append(paths, path)
+		}
+	}
+	return paths
+}
+
 // assetImages reads the image blocks of a prompt from the files at paths, in their order. It leaves out a file that is
 // no PNG, JPEG, GIF or WebP image, and a file above maxImageBlockSize. It stops at maxImageBlocks images.
 func assetImages(paths []string) ([]Image, error) {
