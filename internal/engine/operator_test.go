@@ -55,7 +55,7 @@ func connectOperatorWith(t *testing.T, fake *testkit.FakeGitHub, script string, 
 	fake.AddLabel(shop, 12, "mobius:workstream", "owner")
 	fake.SetBody(shop, 12, "Ship loyalty plans to all shops.")
 	dataDir := t.TempDir()
-	testkit.InstallFakeHarness(t, dataDir, "claude-agent-acp", options+script)
+	testkit.InstallFakeHarness(t, dataDir, "claude-agent-acp", imageReading+options+script)
 	cfg := testserver.Config(t, dataDir)
 	cfg.LeadIdleTimeout = 30 * time.Second
 	adjust(cfg)
