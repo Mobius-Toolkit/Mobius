@@ -52,7 +52,7 @@ func connectResearcher(t *testing.T, fake *testkit.FakeGitHub, lead, researcher 
 	fake.SetBody(shop, 12, "Ship loyalty plans to all shops.")
 	dataDir := t.TempDir()
 	testkit.InstallFakeHarness(t, dataDir, "claude-agent-acp", options+lead)
-	testkit.InstallFakeHarness(t, dataDir, "agy_acp_server", options+researcher)
+	testkit.InstallFakeHarness(t, dataDir, "agy_acp_server", imageReading+options+researcher)
 	cfg := testserver.Config(t, dataDir)
 	cfg.LeadIdleTimeout = 30 * time.Second
 	server := startServerWith(t, fake, cfg, "")

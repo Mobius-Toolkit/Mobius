@@ -83,21 +83,9 @@ func (e *Engine) downloadAssets(ctx context.Context, repository github.Repositor
 	if files == nil {
 		return nil
 	}
-	dir := filepath.Join(e.config.DataDir, assetsDir, repository.Owner(), repository.Name())
-	var missing []attachment
-	for _, found := range e.attachments(text) {
-		if _, ok := files[found.link]; ok {
-			continue
-		}
-		path, err := existingAsset(dir, found.id)
-		if err != nil {
-			return err
-		}
-		if path == "" {
-			missing = append(missing, found)
-			continue
-		}
-		files[found.link] = path
+	missing, err := e.knownAssets(repository, text, files)
+	if err != nil {
+		return err
 	}
 	if len(missing) == 0 {
 		return nil
@@ -110,6 +98,7 @@ func (e *Engine) downloadAssets(ctx context.Context, repository github.Repositor
 	if err != nil {
 		return err
 	}
+	dir := assetDir(e.config.DataDir, repository)
 	urls := e.signedURLs(page)
 	for _, found := range missing {
 		path, err := downloadAsset(ctx, dir, found, urls)
@@ -125,16 +114,60 @@ func (e *Engine) downloadAssets(ctx context.Context, repository github.Repositor
 	return nil
 }
 
+func assetDir(dataDir string, repository github.Repository) string {
+	return filepath.Join(dataDir, assetsDir, repository.Owner(), repository.Name())
+}
+
+// knownAssets adds the link and the file path of each attachment of GitHub in text that the directory of repository
+// has to files, and gives the attachments that it does not have.
+func (e *Engine) knownAssets(repository github.Repository, text string, files assetFiles) ([]attachment, error) {
+	dir := assetDir(e.config.DataDir, repository)
+	var missing []attachment
+	for _, found := range e.attachments(text) {
+		if _, ok := files[found.link]; ok {
+			continue
+		}
+		path, err := existingAsset(dir, found.id)
+		if err != nil {
+			return nil, err
+		}
+		if path == "" {
+			missing = append(missing, found)
+			continue
+		}
+		files[found.link] = path
+	}
+	return missing, nil
+}
+
+// downloadBriefText downloads the attachments of the body of the Workstream issue into files.
+func (e *Engine) downloadBriefText(ctx context.Context, workstreamRepository string, workstream int64, body string, files assetFiles) error {
+	repository, ok := e.github.Repository(workstreamRepository)
+	if !ok {
+		return nil
+	}
+	return e.downloadAssets(ctx, repository, issueItem(workstream), body, files)
+}
+
+// findLeadAssets adds to files the attachments in text that the directory of the Workstream repository already has.
+// The text comes from the Lead, so no GitHub item owns it and Mobius downloads nothing for it.
+func (e *Engine) findLeadAssets(workstreamRepository, text string, files assetFiles) error {
+	repository, ok := e.github.Repository(workstreamRepository)
+	if !ok {
+		return nil
+	}
+	_, err := e.knownAssets(repository, text, files)
+	return err
+}
+
 // downloadBriefAssets downloads the attachments of the Brief and of the Project of the task into files.
 func (e *Engine) downloadBriefAssets(ctx context.Context, task store.Task, files assetFiles) error {
 	brief, err := e.brief(ctx, task.WorkstreamRepository, task.Workstream)
 	if err != nil {
 		return err
 	}
-	if repository, ok := e.github.Repository(task.WorkstreamRepository); ok {
-		if err := e.downloadAssets(ctx, repository, issueItem(task.Workstream), brief.Body, files); err != nil {
-			return err
-		}
+	if err := e.downloadBriefText(ctx, task.WorkstreamRepository, task.Workstream, brief.Body, files); err != nil {
+		return err
 	}
 	project, err := e.queries.GetIssueProject(ctx, store.GetIssueProjectParams{Repository: task.Repository, Number: task.Issue})
 	if errors.Is(err, sql.ErrNoRows) {

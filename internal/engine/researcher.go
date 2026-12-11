@@ -221,13 +221,20 @@ func (e *Engine) researchTurn(ctx context.Context, a *Agent, id int64, question 
 	if err := e.addCopy(ctx, repository, a.spec.Dir); err != nil {
 		return "", err
 	}
+	files := assetFiles{}
 	briefSection := ""
 	if a.spec.Workstream != 0 {
 		row, err := e.brief(ctx, a.spec.WorkstreamRepository, a.spec.Workstream)
 		if err != nil {
 			return "", err
 		}
+		if err := e.downloadBriefText(ctx, a.spec.WorkstreamRepository, a.spec.Workstream, row.Body, files); err != nil {
+			return "", err
+		}
 		briefSection = "# Brief\n\n" + row.Body + "\n\n"
+	}
+	if err := e.findLeadAssets(a.spec.WorkstreamRepository, question, files); err != nil {
+		return "", err
 	}
 	sections, _, err := e.repositorySections(ctx, repository, ResearcherRole)
 	if err != nil {
@@ -236,10 +243,15 @@ func (e *Engine) researchTurn(ctx context.Context, a *Agent, id int64, question 
 	if err := a.open(ctx); err != nil {
 		return "", err
 	}
-	prompt := fmt.Sprintf("%s\n%s%s# Question\n\n%s", researcherPrompt, sections, briefSection, question)
+	prompt, attachments := files.mark(fmt.Sprintf("%s\n%s%s# Question\n\n%s", researcherPrompt, sections, briefSection, question))
+	images, err := assetImages(attachments)
+	if err != nil {
+		return "", err
+	}
 	taken := ""
 	for {
-		err := a.Prompt(ctx, prompt, nil)
+		err := a.Prompt(ctx, prompt, images)
+		images = nil
 		if err == nil {
 			err = a.waitBackground(ctx, backgroundPrompt)
 		}
