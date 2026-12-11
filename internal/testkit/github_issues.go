@@ -148,6 +148,8 @@ type issueJSON struct {
 	// GitHub gives no dependency summary for a pull request.
 	IssueDependenciesSummary *dependenciesJSON `json:"issue_dependencies_summary,omitempty"`
 	SubIssuesSummary         *subIssuesJSON    `json:"sub_issues_summary,omitempty"`
+	// BodyHTML is the rendered body. Only the route of one issue gives it, for the media type html+json or full+json.
+	BodyHTML string `json:"body_html,omitempty"`
 }
 
 type subIssuesJSON struct {
@@ -1401,7 +1403,11 @@ func (g *FakeGitHub) getIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if key, ok := g.issue(w, r); ok {
-		writeJSON(w, http.StatusOK, g.issueJSON(key))
+		result := g.issueJSON(key)
+		if wantsHTML(r) {
+			result.BodyHTML = g.bodyHTML(result.Body)
+		}
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 

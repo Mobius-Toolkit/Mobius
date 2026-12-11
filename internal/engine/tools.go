@@ -1094,7 +1094,7 @@ func (e *Engine) readIssueTool(ctx context.Context, _ caller, repository github.
 	if input.N < 1 {
 		return "", refuse("n must be 1 or more.")
 	}
-	return e.readIssue(ctx, repository, input.N)
+	return e.readIssue(ctx, repository, input.N, nil)
 }
 
 // createIssue creates an issue in repository below the issue input.Parent, which is the Workstream issue of c or an issue

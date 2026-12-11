@@ -62,6 +62,11 @@ type job struct {
 	prompt  string
 	// first is the first prompt of the attempt. It is the short prompt when the attempt continues the kept session.
 	first string
+	// assets are the files of the attachments in the texts of the job. attachments are the paths of the files that
+	// prompt names with a mark, and firstAttachments are those of first, in the order of the marks.
+	assets           assetFiles
+	attachments      []string
+	firstAttachments []string
 	// cont tells that the round can continue the kept session of the task.
 	cont bool
 	// reused tells that the attempt continues the kept session, so it does not open a Harness.
@@ -170,7 +175,11 @@ func (e *Engine) startImplementer(ctx context.Context, repository github.Reposit
 	if err != nil {
 		return "", err
 	}
-	text, err := e.readIssue(ctx, repository, number)
+	files := assetFiles{}
+	if err := e.downloadBriefAssets(ctx, task, files); err != nil {
+		return "", err
+	}
+	text, err := e.readIssue(ctx, repository, number, files)
 	if err != nil {
 		return "", err
 	}
@@ -190,12 +199,15 @@ func (e *Engine) startImplementer(ctx context.Context, repository github.Reposit
 	if err := e.closeQuestionItems(ctx, repository.FullName, number); err != nil {
 		log.Printf("close the question of %s#%d: %v", repository.FullName, number, err)
 	}
+	prompt, attachments := files.mark(fmt.Sprintf("%s\n%s# Brief\n\n%s\n\n%s# Issue\n\n%s\n# Lead instructions\n\n%s", implementerPrompt, sections, brief, project, text, instructions))
 	j := job{
 		task:        task,
 		title:       issue.GetTitle(),
 		branch:      task.Branch.String,
 		pullRequest: pullRequest,
-		prompt:      fmt.Sprintf("%s\n%s# Brief\n\n%s\n\n%s# Issue\n\n%s\n# Lead instructions\n\n%s", implementerPrompt, sections, brief, project, text, instructions),
+		prompt:      prompt,
+		assets:      files,
+		attachments: attachments,
 		brief:       brief,
 		project:     project,
 		issueBody:   issue.GetBody(),
@@ -747,7 +759,14 @@ func (e *Engine) fixRound(ctx context.Context, repository github.Repository, r r
 	if err != nil {
 		return err
 	}
-	comments, err := e.readPullRequestComments(ctx, repository, int64(r.pullRequest.GetNumber()))
+	files := assetFiles{}
+	if err := e.downloadBriefAssets(ctx, r.task, files); err != nil {
+		return err
+	}
+	if err := e.downloadAssets(ctx, repository, issueItem(r.task.Issue), issue.GetBody(), files); err != nil {
+		return err
+	}
+	comments, err := e.readPullRequestComments(ctx, repository, int64(r.pullRequest.GetNumber()), files)
 	if err != nil {
 		return err
 	}
@@ -773,13 +792,16 @@ func (e *Engine) fixRound(ctx context.Context, repository github.Repository, r r
 	openReviewItems := !r.failedCheck &&
 		(r.cause == reviewCause || r.cause == leadCause || r.cause == judgeCause) &&
 		r.items != "" && r.items != finishTheIssue
+	prompt, attachments := files.mark(fmt.Sprintf("%s\n%s# Brief\n\n%s\n\n%s# Issue\n\n#%d %s\n\n%s\n\n%s\n%s# Open items\n%s",
+		implementerPrompt, sections, brief, project, r.task.Issue, issue.GetTitle(), issue.GetBody(), comments, reportPrompt(r.task.Report), r.items))
 	j := job{
 		task:        r.task,
 		title:       r.title,
 		branch:      r.task.Branch.String,
 		pullRequest: r.pullRequest,
-		prompt: fmt.Sprintf("%s\n%s# Brief\n\n%s\n\n%s# Issue\n\n#%d %s\n\n%s\n\n%s\n%s# Open items\n%s",
-			implementerPrompt, sections, brief, project, r.task.Issue, issue.GetTitle(), issue.GetBody(), comments, reportPrompt(r.task.Report), r.items),
+		prompt:      prompt,
+		assets:      files,
+		attachments: attachments,
 		cont:        true,
 		items:       r.items,
 		brief:       brief,
@@ -846,7 +868,14 @@ func (e *Engine) conflictRound(ctx context.Context, repository github.Repository
 	if err != nil {
 		return err
 	}
-	comments, err := e.readPullRequestComments(ctx, repository, int64(pullRequest.GetNumber()))
+	files := assetFiles{}
+	if err := e.downloadBriefAssets(ctx, task, files); err != nil {
+		return err
+	}
+	if err := e.downloadAssets(ctx, repository, issueItem(task.Issue), issue.GetBody(), files); err != nil {
+		return err
+	}
+	comments, err := e.readPullRequestComments(ctx, repository, int64(pullRequest.GetNumber()), files)
 	if err != nil {
 		return err
 	}
@@ -871,18 +900,21 @@ func (e *Engine) conflictRound(ctx context.Context, repository github.Repository
 	defer func() {
 		err = errors.Join(err, e.dismissReadyForReview(ctx, task, task.State))
 	}()
+	prompt, attachments := files.mark(fmt.Sprintf("%s\n%s# Brief\n\n%s\n\n%s# Issue\n\n#%d %s\n\n%s\n\n%s\n# Base branch\n\norigin/%s\n\nMerge the base branch and remove the conflicts. Make no other change.",
+		implementerPrompt, sections, brief, project, task.Issue, issue.GetTitle(), issue.GetBody(), comments, repository.DefaultBranch))
 	j := job{
 		task:          task,
 		title:         issue.GetTitle(),
 		branch:        task.Branch.String,
 		pullRequest:   pullRequest,
 		conflictRound: true,
-		prompt: fmt.Sprintf("%s\n%s# Brief\n\n%s\n\n%s# Issue\n\n#%d %s\n\n%s\n\n%s\n# Base branch\n\norigin/%s\n\nMerge the base branch and remove the conflicts. Make no other change.",
-			implementerPrompt, sections, brief, project, task.Issue, issue.GetTitle(), issue.GetBody(), comments, repository.DefaultBranch),
-		brief:     brief,
-		project:   project,
-		issueBody: issue.GetBody(),
-		parent:    parent,
+		prompt:        prompt,
+		assets:        files,
+		attachments:   attachments,
+		brief:         brief,
+		project:       project,
+		issueBody:     issue.GetBody(),
+		parent:        parent,
 	}
 	if err := e.setWorker(ctx, task.ID, conflictRoundWorker, j.prompt); err != nil {
 		return err
@@ -921,7 +953,7 @@ func (e *Engine) restartImplementer(repository github.Repository, task store.Tas
 			return false, err
 		}
 		// The prompt comes from worker_input, so the texts of the Brief and of the issue that the session gets are
-		// unknown. A later short prompt sends them again.
+		// unknown. A later short prompt sends them again. The marks of the prompt give its attachments.
 		j = job{
 			task:          task,
 			title:         j.title,
@@ -929,6 +961,7 @@ func (e *Engine) restartImplementer(repository github.Repository, task store.Tas
 			pullRequest:   pullRequest,
 			conflictRound: task.Worker.String == conflictRoundWorker,
 			prompt:        task.WorkerInput.String,
+			attachments:   markedPaths(e.config.DataDir, task.WorkerInput.String),
 			parent:        parent,
 		}
 		return true, nil
@@ -1045,7 +1078,7 @@ func (e *Engine) queueAgain(ctx context.Context, task int64) (bool, error) {
 func (e *Engine) implementer(ctx context.Context, j *job) error {
 	task := j.task
 	j.reused = false
-	j.first = j.prompt
+	j.first, j.firstAttachments = j.prompt, j.attachments
 	spec := Spec{
 		Role:                 ImplementerRole,
 		Organization:         owner(task.Repository),
@@ -1083,7 +1116,7 @@ func (e *Engine) implementer(ctx context.Context, j *job) error {
 				afterContinue(a)
 			}
 			j.reused = true
-			j.first = shortPrompt(*j, kept)
+			j.first, j.firstAttachments = shortPrompt(*j, kept)
 			if j.report != "" {
 				a.report = j.report
 			}
@@ -1167,9 +1200,10 @@ func (e *Engine) implementer(ctx context.Context, j *job) error {
 	})
 }
 
-// shortPrompt gives the first prompt of a round that continues the kept session. It has only the open items, and the
-// Brief, the Project, the issue, the pull request comments or the report when they changed since the earlier round.
-func shortPrompt(j job, kept *keptSession) string {
+// shortPrompt gives the first prompt of a round that continues the kept session, and the paths of the files that it
+// names with a mark. It has only the open items, and the Brief, the Project, the issue, the pull request comments or the
+// report when they changed since the earlier round. Thus it has only the attachments of these texts.
+func shortPrompt(j job, kept *keptSession) (string, []string) {
 	var text strings.Builder
 	text.WriteString("# Open items\n")
 	text.WriteString(j.items)
@@ -1189,7 +1223,7 @@ func shortPrompt(j job, kept *keptSession) string {
 	if j.report != kept.report {
 		fmt.Fprintf(&text, "\n# Report\n\n%s\n\nThis report replaces the report that the earlier round read.\n", j.report)
 	}
-	return text.String()
+	return j.assets.mark(text.String())
 }
 
 // keepImplementer ends the row of the done round and keeps its Harness process for the next round of the task. The
@@ -1487,11 +1521,16 @@ func (e *Engine) initWorktree(ctx context.Context, a *Agent, j *job) (string, er
 // no fault of the code, so it counts as an attempt and runs again with no prompt.
 func (e *Engine) turnsAndChecks(ctx context.Context, a *Agent, j *job) (*result, string, error) {
 	prompt := j.first
+	images, err := assetImages(j.firstAttachments)
+	if err != nil {
+		return nil, "", err
+	}
 	attempts := 1
 	timedOut := false
 	for {
 		if !timedOut {
-			err := a.Prompt(ctx, prompt, nil)
+			err := a.Prompt(ctx, prompt, images)
+			images = nil
 			if err == nil {
 				err = a.waitBackground(ctx, implementerBackgroundPrompt)
 			}
