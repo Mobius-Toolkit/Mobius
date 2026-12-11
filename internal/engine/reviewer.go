@@ -372,18 +372,29 @@ func (e *Engine) reviewRound(ctx context.Context, a *Agent, j *reviewJob, task s
 		return err
 	}
 	trusted := func(login string) bool { return e.TrustedAuthor(repository.AppSlug, login) }
-	reviewComments, err := repository.ReviewComments(ctx, number)
+	files := assetFiles{}
+	if err := e.downloadBriefAssets(ctx, task, files); err != nil {
+		return err
+	}
+	if err := e.downloadAssets(ctx, repository, issueItem(task.Issue), issue.GetBody(), files); err != nil {
+		return err
+	}
+	reviewThreads, err := e.reviewThreads(ctx, repository, number, trusted, files)
 	if err != nil {
 		return err
 	}
 	j.body = issue.GetBody()
 	j.report = reportText(task)
-	prompt := fmt.Sprintf("%s\n%s# Brief\n\n%s\n\n%s# Issue\n\n#%d %s\n\n%s\n\n# Pull request\n\n#%d %s\n\n# Report\n\n%s\n\n# Commits\n\nBase commit: %s\nHead commit: %s\n\nThe changes are `git diff %s %s`.\n\n# Review threads\n%s",
-		reviewerPrompt, sections, brief, project, task.Issue, issue.GetTitle(), issue.GetBody(), j.pullRequest.GetNumber(), j.pullRequest.GetHTMLURL(), j.report, base, j.head, base, j.head, threads(reviewComments, trusted))
+	prompt, attachments := files.mark(fmt.Sprintf("%s\n%s# Brief\n\n%s\n\n%s# Issue\n\n#%d %s\n\n%s\n\n# Pull request\n\n#%d %s\n\n# Report\n\n%s\n\n# Commits\n\nBase commit: %s\nHead commit: %s\n\nThe changes are `git diff %s %s`.\n\n# Review threads\n%s",
+		reviewerPrompt, sections, brief, project, task.Issue, issue.GetTitle(), issue.GetBody(), j.pullRequest.GetNumber(), j.pullRequest.GetHTMLURL(), j.report, base, j.head, base, j.head, reviewThreads))
+	images, err := assetImages(attachments)
+	if err != nil {
+		return err
+	}
 	if err := a.open(ctx); err != nil {
 		return err
 	}
-	if err := a.Prompt(ctx, prompt, nil); err != nil {
+	if err := a.Prompt(ctx, prompt, images); err != nil {
 		return err
 	}
 	if err := a.waitBackground(ctx, backgroundPrompt); err != nil {

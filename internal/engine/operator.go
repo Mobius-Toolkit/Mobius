@@ -146,6 +146,13 @@ func (e *Engine) operateTurn(ctx context.Context, repository github.Repository, 
 	if err != nil {
 		return "", err
 	}
+	files := assetFiles{}
+	if err := e.downloadBriefText(ctx, repository.FullName, a.spec.Workstream, row.Body, files); err != nil {
+		return "", err
+	}
+	if err := e.findLeadAssets(repository.FullName, text, files); err != nil {
+		return "", err
+	}
 	memory, err := readMemory(a.spec.Dir)
 	if err != nil {
 		return "", err
@@ -157,9 +164,14 @@ func (e *Engine) operateTurn(ctx context.Context, repository github.Repository, 
 	if memory = strings.TrimSpace(memory); memory != "" {
 		memorySection = "# MEMORY.md\n\n" + memory + "\n\n"
 	}
-	prompt := fmt.Sprintf("%s\n# Brief\n\n%s\n\n%s%s# Text\n\n%s", operatorPrompt, row.Body, memorySection, directory, text)
+	prompt, attachments := files.mark(fmt.Sprintf("%s\n# Brief\n\n%s\n\n%s%s# Text\n\n%s", operatorPrompt, row.Body, memorySection, directory, text))
+	images, err := assetImages(attachments)
+	if err != nil {
+		return "", err
+	}
 	for {
-		err := a.Prompt(ctx, prompt, nil)
+		err := a.Prompt(ctx, prompt, images)
+		images = nil
 		if err == nil {
 			err = a.waitBackground(ctx, backgroundPrompt)
 		}
