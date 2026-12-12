@@ -124,6 +124,34 @@ func imagesText(count int) string {
 	return fmt.Sprintf("%d images", count)
 }
 
+// chatImageName gives the name that the Lead uses for the image at position of the chat message.
+func chatImageName(message int64, position int) string {
+	return fmt.Sprintf("chat-image %d/%d", message, position)
+}
+
+// namedImagesText gives the count of images as text, with the names that the Lead gives to the tools, for example
+// "1 image: chat-image 4711/0".
+func namedImagesText(message int64, count int) string {
+	names := make([]string, count)
+	for position := range names {
+		names[position] = chatImageName(message, position)
+	}
+	return imagesText(count) + ": " + strings.Join(names, ", ")
+}
+
+// withImagesLine gives text with the line "[<count> images: <names>]" of the images of the chat message after it. It gives
+// text when the message has no image.
+func (e *Engine) withImagesLine(text string, message int64) (string, error) {
+	count, err := e.ImageCount(message)
+	if err != nil || count == 0 {
+		return text, err
+	}
+	if text != "" {
+		text += "\n"
+	}
+	return text + "[" + namedImagesText(message, count) + "]", nil
+}
+
 // imagesNote gives the text that tells an agent with no image support about the images of a prompt. It follows text.
 func imagesNote(text string, count int) string {
 	note := fmt.Sprintf("[The Owner attached %s. This agent cannot read images.]", imagesText(count))

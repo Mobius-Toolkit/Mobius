@@ -321,9 +321,9 @@ func TestEditIssueBodyRefusesABadCallAndChangesNothing(t *testing.T) {
 		{"body and replacements", map[string]any{"body": "New", "replacements": []map[string]string{{"old": "alpha", "new": "x"}}},
 			"Give no body with replacements."},
 		{"none", map[string]any{"body": "", "replacements": []map[string]string{}},
-			"Give at least one of title, body and replacements."},
+			"Give at least one of title, body, replacements and images."},
 		{"empty title only", map[string]any{"title": ""},
-			"Give at least one of title, body and replacements."},
+			"Give at least one of title, body, replacements and images."},
 		{"refusal after a valid replacement", map[string]any{"replacements": []map[string]string{{"old": "alpha", "new": "beta"}, {"old": "beta", "new": "x"}}},
 			"The old text \"beta\" of replacement 2 occurs 3 times in the body of owner/shop#41. It must occur one time."},
 	} {

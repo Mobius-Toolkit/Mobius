@@ -43,9 +43,11 @@ func (a *assetError) Error() string { return "download the attachments: " + a.er
 
 func (a *assetError) Unwrap() error { return a.err }
 
-// attachment is a link to an attachment of GitHub in a text. name is "" for a link of the form assets/<id>.
+// attachment is a link to an attachment of GitHub in a text, or the name of a chat image (see chatImageName). name is ""
+// for a link of the form assets/<id>. The id of a chat image is its file name without the extension.
 type attachment struct {
 	link, id, name string
+	chat           bool
 }
 
 // issueItem, commentItem, reviewItem and reviewCommentItem give the API path of an item that has a text, relative to
@@ -62,9 +64,11 @@ func reviewCommentItem(id int64) string { return fmt.Sprintf("pulls/comments/%d"
 
 const assetIDPattern = `[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9]+`
 
-// attachments gives the links of the attachments of GitHub in text. A link with an id that is no UUID and no number, and
-// a link with a file name that is long, has a leading dot or has a path separator, is absent: its file could land
-// outside the directory of its repository.
+var chatImagePattern = regexp.MustCompile(`chat-image ([0-9]+)/([0-9]+)`)
+
+// attachments gives the links of the attachments of GitHub in text, and then the names of the chat images. A link with
+// an id that is no UUID and no number, and a link with a file name that is long, has a leading dot or has a path
+// separator, is absent: its file could land outside the directory of its repository.
 func (e *Engine) attachments(text string) []attachment {
 	pattern := regexp.MustCompile(regexp.QuoteMeta(e.github.WebURL()) + `/user-attachments/(?:assets/(` + assetIDPattern + `)|files/([0-9]+)/([^\x00-\x20/\\)\]>"'<]+))`)
 	var found []attachment
@@ -77,6 +81,12 @@ func (e *Engine) attachments(text string) []attachment {
 			continue
 		}
 		found = append(found, link)
+	}
+	for _, match := range chatImagePattern.FindAllStringSubmatch(text, -1) {
+		link := attachment{link: match[0], id: chatImageID(match[1], match[2]), chat: true}
+		if !slices.ContainsFunc(found, func(other attachment) bool { return other.link == link.link }) {
+			found = append(found, link)
+		}
 	}
 	return found
 }
@@ -146,7 +156,9 @@ func (e *Engine) knownAssets(repository github.Repository, text string, files as
 			return nil, err
 		}
 		if path == "" {
-			missing = append(missing, found)
+			if !found.chat {
+				missing = append(missing, found)
+			}
 			continue
 		}
 		files[found.link] = path

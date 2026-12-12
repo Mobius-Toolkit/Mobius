@@ -2196,6 +2196,11 @@ func (e *Engine) firstPrompt(ctx context.Context, key ChatKey, harness config.Ha
 		if text, err = promptText(*first.message); err != nil {
 			return "", nil, "first prompt", err
 		}
+		if first.message.Author == ownerAuthor || first.message.Author == approvalAuthor {
+			if text, err = e.withImagesLine(text, first.message.ID); err != nil {
+				return "", nil, "first prompt", err
+			}
+		}
 	} else {
 		text = first.event.Payload
 		if first.event.ChatMessage.Valid {
@@ -2446,7 +2451,11 @@ func (e *Engine) history(ctx context.Context, key ChatKey, before int64, skip ma
 		if err != nil {
 			return "", err
 		}
-		if message.Author == ownerAuthor || message.Author == approvalAuthor {
+		if (message.Author == ownerAuthor || message.Author == approvalAuthor) && key.Workstream != 0 {
+			if text, err = e.withImagesLine(text, message.ID); err != nil {
+				return "", err
+			}
+		} else if message.Author == ownerAuthor || message.Author == approvalAuthor {
 			count, err := e.ImageCount(message.ID)
 			if err != nil {
 				return "", err
@@ -2473,6 +2482,11 @@ func (e *Engine) messagePrompt(message store.ChatMessage) (string, []Image, erro
 	if message.Author == ownerAuthor || message.Author == approvalAuthor {
 		if images, err = e.messageImages(message.ID); err != nil {
 			return "", nil, err
+		}
+		if message.Workstream != 0 {
+			if text, err = e.withImagesLine(text, message.ID); err != nil {
+				return "", nil, err
+			}
 		}
 	}
 	if message.Author == ownerAuthor {
