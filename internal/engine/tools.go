@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -1115,6 +1116,7 @@ func (e *Engine) readIssueTool(ctx context.Context, _ caller, repository github.
 	if err != nil {
 		return "", err
 	}
+	maps.DeleteFunc(files, func(link, _ string) bool { return chatImageNamePattern.MatchString(link) })
 	text, _ = files.mark(text)
 	return text, nil
 }

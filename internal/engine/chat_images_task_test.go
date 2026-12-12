@@ -224,3 +224,36 @@ func TestTheImplementerAndTheReviewerGetTheChatImageOfTheirIssueAsABlockAndAMark
 		t.Errorf("the Reviewer got %d image blocks, want only the chat image: %s", blocks, answer)
 	}
 }
+
+func TestAFullBodyFromReadIssueKeepsTheChatImageForTheImplementer(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, dataDir := reviewerImageServer(t, fake, noFinding+leadStarts)
+	message, images := sendMockups(t, server)
+	start(t, server, leadSpec(t))
+	callTool := mcpCaller(t, dataDir)
+	name := imageNames(message)[0]
+	callTool("edit_issue_body", map[string]any{"repository": "owner/shop", "n": 41, "images": []string{name}})
+	section := "## Images\n\n- " + name
+	body := "Plans have a price.\n\n" + section
+	waitForIssueBody(t, server, body)
+
+	read := callTool("read_issue", map[string]any{"repository": "owner/shop", "n": 41})
+
+	if !strings.Contains(read, section) || strings.Contains(read, "[attachment") {
+		t.Fatalf("read_issue = %q, want the section %q and no mark", read, section)
+	}
+	callTool("edit_issue_body", map[string]any{"repository": "owner/shop", "n": 41, "body": "Plans have a price in cents.\n\n" + read[strings.Index(read, section):][:len(section)]})
+	waitForIssueBody(t, server, "Plans have a price in cents.\n\n"+section)
+	callTool("edit_issue_body", map[string]any{"repository": "owner/shop", "n": 41, "images": []string{name}})
+	if got := storedBody(t, server, 41); got != "Plans have a price in cents.\n\n"+section {
+		t.Errorf("issues.body = %q", got)
+	}
+
+	firstRound(t, server, fake)
+
+	_, answer := firstPrompt(t, server, 1)
+	if blocks := strings.Count(answer, "image image/"); blocks != 1 || !strings.Contains(answer, imageBlock("image/png", images[0].Data)) {
+		t.Errorf("the Implementer got %d image blocks, want only the chat image: %s", blocks, answer)
+	}
+}
