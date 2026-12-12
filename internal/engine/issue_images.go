@@ -13,7 +13,7 @@ import (
 )
 
 var (
-	chatImageNamePattern = regexp.MustCompile(`^` + chatImagePattern.String() + `$`)
+	chatImageNamePattern = regexp.MustCompile(`^chat-image (0|[1-9][0-9]*)/(0|[1-9][0-9]*)$`)
 	imagesHeading        = regexp.MustCompile(`(?m)^## Images[ \t]*$`)
 	nextHeading          = regexp.MustCompile(`(?m)^## `)
 )

@@ -3,11 +3,13 @@ package engine_test
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/engine"
+	"github.com/Mobius-Toolkit/Mobius/internal/store"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit/testserver"
 )
@@ -160,6 +162,8 @@ func TestAToolRefusesAnImageNameWithTheWrongFormOrWithNoChatImageAndChangesNothi
 	for _, c := range []struct{ name, image, want string }{
 		{"wrong form", "mockup.png", `"mockup.png" is not a chat image name. A name has the form chat-image <message id>/<position>.`},
 		{"no position", fmt.Sprintf("chat-image %d", message), fmt.Sprintf(`"chat-image %d" is not a chat image name. A name has the form chat-image <message id>/<position>.`, message)},
+		{"leading zero in the position", fmt.Sprintf("chat-image %d/01", message), fmt.Sprintf(`"chat-image %d/01" is not a chat image name. A name has the form chat-image <message id>/<position>.`, message)},
+		{"leading zero in the message id", fmt.Sprintf("chat-image 0%d/0", message), fmt.Sprintf(`"chat-image 0%d/0" is not a chat image name. A name has the form chat-image <message id>/<position>.`, message)},
 		{"no message", "chat-image 999/0", `"chat-image 999/0" names no chat image.`},
 		{"no position in the message", fmt.Sprintf("chat-image %d/2", message), fmt.Sprintf(`"chat-image %d/2" names no chat image.`, message)},
 	} {
@@ -207,7 +211,7 @@ func TestTheImplementerAndTheReviewerGetTheChatImageOfTheirIssueAsABlockAndAMark
 
 	firstRound(t, server, fake)
 
-	mark := "[attachment 1: " + assetFile(dataDir, fmt.Sprintf("chat-%d-0.png", message)) + "]"
+	mark := name + " [attachment 1: " + assetFile(dataDir, fmt.Sprintf("chat-%d-0.png", message)) + "]"
 	block := imageBlock("image/png", images[0].Data)
 	prompt, answer := firstPrompt(t, server, 1)
 	if want := "- " + mark; !strings.Contains(prompt, want) {
@@ -257,5 +261,45 @@ func TestAFullBodyFromReadIssueKeepsTheChatImageForTheImplementer(t *testing.T) 
 	_, answer := firstPrompt(t, server, 1)
 	if blocks := strings.Count(answer, "image image/"); blocks != 1 || !strings.Contains(answer, imageBlock("image/png", images[0].Data)) {
 		t.Errorf("the Implementer got %d image blocks, want only the chat image: %s", blocks, answer)
+	}
+}
+
+func TestThePromptOfALeadSessionKeepsTheNameOfAChatImageThatTheBriefHas(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, dataDir := connectWith(t, fake, "[[prompts]]\nreply = [\"Seen\"]\n", withUIURL)
+	fake.AddIssue(shop, 41, "Plan table")
+	fake.SetBody(shop, 41, "Goal")
+	fake.AddSubIssue(shop, 12, 41)
+	start(t, server, leadSpec(t))
+	testkit.WaitFor(t, func() bool { return storedBody(t, server, 41) == "Goal" })
+	callTool := mcpCaller(t, dataDir)
+	message, _ := sendMockups(t, server)
+	waitForChatSession(t, server, leadChat, engine.LeadRole, func(session store.Session) bool {
+		return session.EndedAt.Valid && slices.ContainsFunc(promptTexts(t, server, session.ID), func(prompt string) bool { return strings.Contains(prompt, "Mockups.") })
+	})
+	name := imageNames(message)[0]
+	callTool("edit_issue_body", map[string]any{"repository": "owner/shop", "n": 41, "images": []string{name}})
+	brief := "Ship loyalty plans.\n\nMockup: " + name
+	fake.SetBody(shop, 12, brief)
+	testkit.WaitFor(t, func() bool {
+		return slices.ContainsFunc(workstreams(t, server), func(found workstream) bool { return found.Number == 12 && found.Brief == brief })
+	})
+
+	prompt := testkit.WaitForValue(t, func() (string, bool) {
+		for _, session := range chatSessions(t, server, leadChat, engine.LeadRole) {
+			for _, prompt := range promptTexts(t, server, session.ID) {
+				if strings.Contains(prompt, "# Chat history") && strings.Contains(prompt, "[attachment 1:") {
+					return prompt, true
+				}
+			}
+		}
+		return "", false
+	})
+	mark := name + " [attachment 1: " + assetFile(dataDir, fmt.Sprintf("chat-%d-0.png", message)) + "]"
+	for _, want := range []string{"):\nMockups.\n[2 images: " + mark + ", " + imageNames(message)[1] + "]\n\n", "Mockup: " + mark} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("the prompt has no %q: %s", want, prompt)
+		}
 	}
 }

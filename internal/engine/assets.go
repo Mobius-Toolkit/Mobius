@@ -64,6 +64,8 @@ func reviewCommentItem(id int64) string { return fmt.Sprintf("pulls/comments/%d"
 
 const assetIDPattern = `[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9]+`
 
+// chatImagePattern matches the name of a chat image, and a name with a leading zero in a number. It takes each digit
+// of a number, so a name never matches the start of a longer name. chatImageNamePattern tells the valid names.
 var chatImagePattern = regexp.MustCompile(`chat-image ([0-9]+)/([0-9]+)`)
 
 // attachments gives the links of the attachments of GitHub in text, and then the names of the chat images. A link with
@@ -84,6 +86,9 @@ func (e *Engine) attachments(text string) []attachment {
 	}
 	for _, match := range chatImagePattern.FindAllStringSubmatch(text, -1) {
 		link := attachment{link: match[0], id: chatImageID(match[1], match[2]), chat: true}
+		if !chatImageNamePattern.MatchString(link.link) {
+			continue
+		}
 		if !slices.ContainsFunc(found, func(other attachment) bool { return other.link == link.link }) {
 			found = append(found, link)
 		}
@@ -289,25 +294,37 @@ func writeAsset(ctx context.Context, dir string, found attachment, signed string
 	return path, os.Rename(file.Name(), path)
 }
 
-// mark replaces each link of files in text with the mark "[attachment N: <path>]". N counts from 1 in the order of the
-// first place of each file in text. It gives the text and the paths in the order of the marks.
+// mark replaces each link of files in text with the mark "[attachment N: <path>]". A chat image name stays, and the mark
+// follows it after a space. N counts from 1 in the order of the first place of each file in text. It gives the text and
+// the paths in the order of the marks.
 func (files assetFiles) mark(text string) (string, []string) {
 	if len(files) == 0 {
 		return text, nil
 	}
 	links := slices.SortedFunc(maps.Keys(files), func(a, b string) int { return len(b) - len(a) })
-	for i, link := range links {
-		links[i] = regexp.QuoteMeta(link)
+	patterns := make([]string, 0, len(links)+1)
+	for _, link := range links {
+		if !chatImageNamePattern.MatchString(link) {
+			patterns = append(patterns, regexp.QuoteMeta(link))
+		}
 	}
+	patterns = append(patterns, chatImagePattern.String())
 	var paths []string
-	marked := regexp.MustCompile(strings.Join(links, "|")).ReplaceAllStringFunc(text, func(link string) string {
-		path := files[link]
+	marked := regexp.MustCompile(strings.Join(patterns, "|")).ReplaceAllStringFunc(text, func(link string) string {
+		path, ok := files[link]
+		if !ok {
+			return link
+		}
 		number := slices.Index(paths, path) + 1
 		if number == 0 {
 			paths = append(paths, path)
 			number = len(paths)
 		}
-		return fmt.Sprintf("[attachment %d: %s]", number, path)
+		mark := fmt.Sprintf("[attachment %d: %s]", number, path)
+		if chatImageNamePattern.MatchString(link) {
+			return link + " " + mark
+		}
+		return mark
 	})
 	return marked, paths
 }
