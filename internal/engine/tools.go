@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -212,8 +213,9 @@ func (e *Engine) roleTools(c caller) []mcp.Tool {
 						"required":    []string{"harness", "model", "effort"},
 						"properties":  implementerSettingProperties,
 					},
+					"images": imagesProperty,
 				},
-				e.createIssue), "implementer"),
+				e.createIssue), "implementer", "images"),
 			e.createProjectTool(c),
 			tool(e, c, "close_project",
 				"Close a Project of the Workstream as completed. Mobius posts the report as a comment on the Project issue and closes it. It refuses an issue that is not a Project of this Workstream, a Project with an open sub-issue, a Project with a recurring task, and an evergreen Project.",
@@ -241,7 +243,7 @@ func (e *Engine) roleTools(c caller) []mcp.Tool {
 				},
 				e.setImplementerBinding),
 			withOptional(taskTool(e, c, "edit_issue_body",
-				"Set the title of a task issue of the Workstream, set its full body, or make exact replacements in its stored body. Give at least one of title, body and replacements. Give no body with replacements. Mobius stores the title and the body in the database and writes them to GitHub. It writes the body with the link line of the Lead chat. To change a part of the body, use replacements with the text of read_issue as old. Mobius refuses the call and changes nothing when an old text does not occur exactly one time.",
+				"Set the title of a task issue of the Workstream, set its full body, make exact replacements in its stored body, or add chat images to it. Give at least one of title, body, replacements and images. Give no body with replacements. Mobius stores the title and the body in the database and writes them to GitHub. It writes the body with the link line of the Lead chat. To change a part of the body, use replacements with the text of read_issue as old. Mobius refuses the call and changes nothing when an old text does not occur exactly one time. Mobius applies body or replacements first, and then adds the lines of images to the section ## Images. A full body must keep that section.",
 				map[string]any{
 					"repository": repositoryProperty,
 					"n":          map[string]any{"type": "integer", "minimum": 1, "description": "The number of the task issue."},
@@ -259,8 +261,9 @@ func (e *Engine) roleTools(c caller) []mcp.Tool {
 							},
 						},
 					},
+					"images": imagesProperty,
 				},
-				e.editIssueBody), "title", "body", "replacements"),
+				e.editIssueBody), "title", "body", "replacements", "images"),
 			taskTool(e, c, "update_blockers",
 				"Set the open blockers of an existing issue of the Workstream. Mobius adds each issue of blocked_by that is not a blocker yet, and removes each open blocker that is not in blocked_by. It refuses a blocker that closes a cycle of blockers. Read the current blockers with list_tasks first. An empty blocked_by removes each open blocker. A second call with the same list changes nothing.",
 				map[string]any{
@@ -623,6 +626,12 @@ func (e *Engine) createProjectTool(c caller) mcp.Tool {
 
 var repositoryProperty = map[string]any{"type": "string", "minLength": 1, "description": "The full name of the repository (owner/name) of the issue."}
 
+var imagesProperty = map[string]any{
+	"type":        "array",
+	"items":       map[string]any{"type": "string", "minLength": 1},
+	"description": "Optional. The images of Owner messages that the task gets, each as the name chat-image <message id>/<position>. Mobius copies each image for the agents of the task, and adds a line for it to the section ## Images of the issue body. It refuses the call and changes nothing when a name has the wrong form or names no image.",
+}
+
 var codeRepositoryProperty = map[string]any{"type": "string", "minLength": 1, "description": "The full name of the repository of the code (owner/name) in the organization of the chat."}
 
 // repositoryInput is the repository input of a tool that acts on an issue in any repository of the organization.
@@ -908,6 +917,7 @@ type leadIssueInput struct {
 	Parent      string                   `json:"parent"`
 	BlockedBy   []string                 `json:"blocked_by"`
 	Implementer *implementerSettingInput `json:"implementer"`
+	Images      []string                 `json:"images"`
 }
 
 // implementerSettingProperties are the properties of an Implementer setting in the input of a Lead tool.
@@ -958,6 +968,7 @@ type editIssueBodyInput struct {
 	Title        string            `json:"title"`
 	Body         string            `json:"body"`
 	Replacements []bodyReplacement `json:"replacements"`
+	Images       []string          `json:"images"`
 }
 
 type bodyReplacement struct {
@@ -1105,6 +1116,7 @@ func (e *Engine) readIssueTool(ctx context.Context, _ caller, repository github.
 	if err != nil {
 		return "", err
 	}
+	maps.DeleteFunc(files, func(link, _ string) bool { return chatImageNamePattern.MatchString(link) })
 	text, _ = files.mark(text)
 	return text, nil
 }
@@ -1187,6 +1199,10 @@ func (e *Engine) createLeadIssue(ctx context.Context, c caller, repository githu
 			return "", err
 		}
 	}
+	images, err := e.copyChatImages(repository, input.Images)
+	if err != nil {
+		return "", err
+	}
 	mark, err := e.mark(ctx, c, repository.FullName)
 	if err != nil {
 		return "", err
@@ -1213,7 +1229,7 @@ func (e *Engine) createLeadIssue(ctx context.Context, c caller, repository githu
 		}
 		c.agent.clearLeadIssue(key, claimed)
 	}
-	issueID, createID, err := e.addIssueToCreate(ctx, repository, issueRef{workstream.FullName, c.workstream}, input.Title, input.Body, mark, parentAdd, resolved, labels, setting, false, false, nil)
+	issueID, createID, err := e.addIssueToCreate(ctx, repository, issueRef{workstream.FullName, c.workstream}, input.Title, withImageLines(input.Body, images), mark, parentAdd, resolved, labels, setting, false, false, nil)
 	if err != nil {
 		c.agent.finishLeadIssue(key, claimed, 0)
 		return "", err
@@ -1554,8 +1570,8 @@ func (e *Engine) editIssueBody(ctx context.Context, c caller, repository github.
 	if input.N < 1 {
 		return "", refuse("n must be 1 or more.")
 	}
-	if input.Title == "" && input.Body == "" && len(input.Replacements) == 0 {
-		return "", refuse("Give at least one of title, body and replacements.")
+	if input.Title == "" && input.Body == "" && len(input.Replacements) == 0 && len(input.Images) == 0 {
+		return "", refuse("Give at least one of title, body, replacements and images.")
 	}
 	if input.Body != "" && len(input.Replacements) > 0 {
 		return "", refuse("Give no body with replacements.")
@@ -1590,7 +1606,11 @@ func (e *Engine) editIssueBody(ctx context.Context, c caller, repository github.
 	if !row.Workstream.Valid || !strings.EqualFold(row.WorkstreamRepository.String, c.repository) || row.WorkstreamNumber.Int64 != c.workstream {
 		return "", refuse("%s#%d is not in this Workstream.", repository.FullName, input.N)
 	}
-	changes, err := e.setIssueText(ctx, repository, row.ID, input)
+	images, err := e.copyChatImages(repository, input.Images)
+	if err != nil {
+		return "", err
+	}
+	changes, err := e.setIssueText(ctx, repository, row.ID, input, images)
 	if err != nil {
 		return "", err
 	}
@@ -1632,8 +1652,9 @@ type textChange struct {
 }
 
 // setIssueText stores the title of input on the issue row id, and the body of input or the result of its replacements in
-// the stored body. It adds an outgoing change for each part that input sets, in one transaction, then sends each at once.
-func (e *Engine) setIssueText(ctx context.Context, repository github.Repository, id int64, input editIssueBodyInput) ([]textChange, error) {
+// the stored body, with the lines of images in its section "## Images". It adds an outgoing change for each part that
+// input sets, in one transaction, then sends each at once.
+func (e *Engine) setIssueText(ctx context.Context, repository github.Repository, id int64, input editIssueBodyInput, images []imageLine) ([]textChange, error) {
 	e.copyWrite.Lock()
 	var changes []textChange
 	err := e.inTx(ctx, func(q *store.Queries) error {
@@ -1651,7 +1672,7 @@ func (e *Engine) setIssueText(ctx context.Context, repository github.Repository,
 			return refuse("%s#%d is not in this Workstream.", row.Repository, row.Number.Int64)
 		}
 		body := input.Body
-		if len(input.Replacements) > 0 {
+		if input.Body == "" {
 			body = row.Body
 			for i, r := range input.Replacements {
 				if r.Old == "" {
@@ -1673,8 +1694,8 @@ func (e *Engine) setIssueText(ctx context.Context, repository github.Repository,
 			}
 			changes = append(changes, textChange{part: "title", id: changeID})
 		}
-		if input.Body != "" || len(input.Replacements) > 0 {
-			clean := runner.WithoutMark(e.WithoutChatLink(row.WorkstreamRepository.String, row.WorkstreamNumber.Int64, withoutWriteMarker(body)))
+		if input.Body != "" || len(input.Replacements) > 0 || len(images) > 0 {
+			clean := withImageLines(runner.WithoutMark(e.WithoutChatLink(row.WorkstreamRepository.String, row.WorkstreamNumber.Int64, withoutWriteMarker(body))), images)
 			if _, err := q.SetIssueBody(ctx, store.SetIssueBodyParams{Body: clean, ID: id}); err != nil {
 				return err
 			}

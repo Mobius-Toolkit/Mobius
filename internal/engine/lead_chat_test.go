@@ -1610,8 +1610,14 @@ func TestAQueuedOwnerMessageKeepsItsImages(t *testing.T) {
 	if got, want := reply(t, server, session.ID), "After the stop"+imageReply(pngImage); got != want {
 		t.Errorf("reply = %q, want %q", got, want)
 	}
-	if got := promptTexts(t, server, session.ID); got[1] != noTodos {
-		t.Errorf("prompts = %q", got)
+	var message int64
+	for _, m := range chatView(t, server, leadChat).Messages {
+		if m.Author == "Owner" && m.Text == "" {
+			message = m.ID
+		}
+	}
+	if got, want := promptTexts(t, server, session.ID)[1], fmt.Sprintf("%s[1 image: chat-image %d/0]", noTodos, message); got != want {
+		t.Errorf("prompt = %q, want %q", got, want)
 	}
 }
 
@@ -1623,7 +1629,9 @@ func TestAnAgentThatCannotReadImagesGetsATextNote(t *testing.T) {
 	sendChatImages(t, server, leadChat, "Fix this screen", []engine.Image{pngImage, jpegImage})
 
 	session := endedChatSession(t, server, 0)
-	if got, want := promptTexts(t, server, session.ID)[0], "Fix this screen\n\n[The Owner attached 2 images. This agent cannot read images.]"; !strings.HasSuffix(got, want) {
+	message := chatView(t, server, leadChat).Messages[0].ID
+	want := fmt.Sprintf("Fix this screen\n[2 images: chat-image %d/0, chat-image %d/1]\n\n[The Owner attached 2 images. This agent cannot read images.]", message, message)
+	if got := promptTexts(t, server, session.ID)[0]; !strings.HasSuffix(got, want) {
 		t.Errorf("prompt = %q", got)
 	}
 	if got := reply(t, server, session.ID); got != "Seen" {

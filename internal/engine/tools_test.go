@@ -228,7 +228,8 @@ func TestOptionalParametersAreNotRequiredInTheSchema(t *testing.T) {
 			leadSpec(t),
 			map[string][]string{
 				"ask":                   {"questions"},
-				"create_issue":          {"implementer"},
+				"create_issue":          {"implementer", "images"},
+				"edit_issue_body":       {"title", "body", "replacements", "images"},
 				"create_recurring_task": {"project"},
 				"propose_skill":         {"repository"},
 				"start_operator":        {"recurring_task"},
