@@ -6,7 +6,7 @@ import { answerDraftKey } from "@/lib/draft";
 import { buttonClass } from "@/ui/button";
 import { arrowUpIcon, banIcon, checkIcon, spinnerIcon } from "@/ui/icons";
 import { Message, toGotAnswerComposerMessage } from "./message";
-import { hasNote, type Model } from "./model";
+import { hasNote, hasSelection, type Model } from "./model";
 import type { InboxItem } from "./schemas";
 
 type H = HtmlBuilder<Message>;
@@ -55,7 +55,7 @@ export function renderPanelComposer(
 ): Html {
   const action = item.action;
   const note = hasNote(item);
-  const selected = Object.values(model.selectedOptions).some((options) => options.length > 0);
+  const selected = hasSelection(model);
   const decide = Boolean(action);
   const running = model.trayRunning[item.id];
   const busy = model.requesting.includes(item.id) || running !== undefined;

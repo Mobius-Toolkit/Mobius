@@ -88,6 +88,7 @@ export const TodoListTarget = Schema.Struct({
   pullRequest: Schema.Number,
 });
 export const Selection = Schema.Record(Schema.Number, Schema.mutable(Schema.Array(Schema.Number)));
+export const OtherTexts = Schema.Record(Schema.Number, Schema.String);
 export const TrayRunning = Schema.Literals(["action", "dismiss", "merge"]);
 
 export type ChatMessage = typeof ChatMessage.Type;

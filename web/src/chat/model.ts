@@ -12,6 +12,7 @@ import {
   type DraftInboxItem,
   Failure,
   InboxItem,
+  OtherTexts,
   Panel,
   Selection,
   TodoListTarget,
@@ -61,6 +62,25 @@ export const hasNote = (item: InboxItem) =>
   item.todo !== null ||
   item.kind === InboxItemKind.owner_action ||
   item.kind === InboxItemKind.stopped;
+
+// The index of the option "Other" that the sheet adds after the options of each question.
+export const otherOption = -1;
+
+// The selected options of a question. "Other" with an empty text is no selection.
+export function chosenOptions(
+  model: Pick<Model, "selectedOptions" | "otherTexts">,
+  question: number,
+) {
+  return (model.selectedOptions[question] ?? []).filter(
+    (option) => option !== otherOption || (model.otherTexts[question] ?? "").trim() !== "",
+  );
+}
+
+export function hasSelection(model: Pick<Model, "selectedOptions" | "otherTexts">) {
+  return Object.keys(model.selectedOptions).some(
+    (question) => chosenOptions(model, Number(question)).length > 0,
+  );
+}
 
 export function draftInboxItem(item: InboxItem): DraftInboxItem {
   const { reference, link } = itemReference(item);
@@ -154,6 +174,7 @@ const ChatModelSchema = Schema.Struct({
   closedPanel: Schema.NullOr(Panel),
   activePanel: Schema.NullOr(Panel),
   selectedOptions: Selection,
+  otherTexts: OtherTexts,
   // The field of the open answer panel. A request error stays in its sendError.
   answerComposer: Schema.NullOr(Composer.Model),
   answerErrorAwaitsRow: Schema.Boolean,
@@ -239,6 +260,7 @@ export function initialModel(flags: Flags): Model {
     closedPanel: null,
     activePanel: null,
     selectedOptions: {},
+    otherTexts: {},
     answerComposer: null,
     answerErrorAwaitsRow: false,
     requesting: [],

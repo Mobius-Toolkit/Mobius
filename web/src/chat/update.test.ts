@@ -16,6 +16,7 @@ import {
   cardOwner,
   dialogOwner,
   initialModel,
+  otherOption,
   quoteLabel,
   retryDelays,
   type Model,
@@ -95,6 +96,15 @@ function createPanelModel(
 }
 
 const submitted = toGotAnswerComposerMessage(ComposerFixture.sendSubmitted);
+
+const toggle = (state: Model, questionIndex: number, optionIndex: number) =>
+  update(
+    state,
+    Message.OptionToggled({ questionIndex, optionIndex, multiple: questionIndex === 1 }),
+  ).model;
+const typed = (state: Model, questionIndex: number, text: string) =>
+  update(state, Message.OtherTextChanged({ questionIndex, text })).model;
+const answerOf = (state: Model) => update(state, submitted).commands?.[0]?.args;
 
 const noParts = { images: [], inboxItems: [], selections: [], voice: false, voiceSeconds: 0 };
 
@@ -1747,6 +1757,76 @@ describe("chat update story tests", () => {
 
       const nothing = update(createPanelModel(asked), submitted);
       expect(nothing.commands ?? []).toEqual([]);
+    });
+
+    describe("the option Other", () => {
+      const options = [
+        { title: "Ten", details: "" },
+        { title: "Twenty", details: "" },
+      ];
+      const asked = createInboxItem({
+        id: 14,
+        questions: [
+          { text: "How many?", multiple: false, options },
+          { text: "Which checks?", multiple: true, options },
+        ],
+      });
+      it("clears the other option in a single choice, and is cleared by another option", () => {
+        const base = createPanelModel(asked);
+
+        const other = toggle(toggle(base, 0, 1), 0, otherOption);
+        expect(other.selectedOptions[0]).toEqual([otherOption]);
+
+        expect(toggle(other, 0, 0).selectedOptions[0]).toEqual([0]);
+        expect(toggle(other, 0, otherOption).selectedOptions[0]).toEqual([]);
+      });
+
+      it("toggles like each other option in a multiple choice", () => {
+        const base = createPanelModel(asked);
+
+        const both = toggle(toggle(base, 1, 0), 1, otherOption);
+        expect(both.selectedOptions[1]).toEqual([0, otherOption]);
+        expect(toggle(both, 1, otherOption).selectedOptions[1]).toEqual([0]);
+      });
+
+      it("writes the trimmed text as the last line of the block of the question", () => {
+        let state = createPanelModel(asked);
+        state = toggle(state, 0, otherOption);
+        state = typed(state, 0, "  Fifteen  ");
+        state = toggle(toggle(toggle(state, 1, otherOption), 1, 1), 1, 0);
+        state = typed(state, 1, "Format");
+
+        expect(answerOf(state)).toMatchObject({
+          answer: "How many?\n- Other: Fifteen\n\nWhich checks?\n- Ten\n- Twenty\n- Other: Format",
+        });
+      });
+
+      it("counts an empty or blank Other as no selection", () => {
+        const empty = toggle(createPanelModel(asked), 0, otherOption);
+        expect(answerOf(empty)).toBeUndefined();
+
+        const blank = typed(empty, 0, "   ");
+        expect(answerOf(blank)).toBeUndefined();
+
+        const withOption = toggle(toggle(blank, 1, otherOption), 1, 0);
+        expect(answerOf(withOption)).toMatchObject({ answer: "Which checks?\n- Ten" });
+      });
+
+      it("sends an answer with only the text of Other, and clears the texts with the panel", () => {
+        const state = typed(toggle(createPanelModel(asked), 0, otherOption), 0, "Fifteen");
+        expect(answerOf(state)).toMatchObject({ answer: "How many?\n- Other: Fifteen" });
+
+        expect(update(state, Message.OpenDetailsPanel({ item: asked })).model.otherTexts).toEqual(
+          {},
+        );
+        expect(
+          update(state, Message.OpenAnswerPanel({ item: createInboxItem({ id: 15 }) })).model
+            .otherTexts,
+        ).toEqual({});
+        expect(update(state, Message.OpenAnswerPanel({ item: asked })).model.otherTexts).toEqual({
+          0: "Fifteen",
+        });
+      });
     });
 
     it("gives the panel the field of its own item", () => {
