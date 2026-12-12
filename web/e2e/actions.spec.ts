@@ -571,6 +571,49 @@ test("the Owner sends only the selected options", async ({ page }) => {
   await expect.poll(() => ownerTexts(page)).toContain("Which store?\n- SQLite");
 });
 
+test("the Owner answers with the option Other and its text", async ({ page }) => {
+  await openChat(page);
+
+  await ask(page, askStore);
+  await expect(waiting(page, 1)).toBeVisible(agentTimeout);
+  await answer(page, storeQuestion);
+
+  const store = panel(page).getByRole("group", { name: storeQuestion });
+  const checks = panel(page).getByRole("group", { name: checksQuestion });
+  const send = panel(page).getByRole("button", { name: "Send" });
+  await expect(option(store, "Other")).toHaveAttribute("aria-pressed", "false");
+  await expect(option(checks, "Other")).toHaveAttribute("aria-pressed", "false");
+  await expect(store.getByRole("textbox", { name: "Other" })).toHaveCount(0);
+
+  await option(store, "Other").click();
+  const storeOther = store.getByRole("textbox", { name: "Other" });
+  await expect(storeOther).toBeFocused();
+  await expect(send).toBeDisabled();
+  await storeOther.fill("Files in a folder");
+  await expect(send).toBeEnabled();
+
+  await option(store, "SQLite").click();
+  await expect(store.getByRole("textbox", { name: "Other" })).toHaveCount(0);
+  await option(store, "Other").click();
+  await expect(storeOther).toHaveValue("Files in a folder");
+
+  await option(checks, "Lint").click();
+  await option(checks, "Other").click();
+  const checksOther = checks.getByRole("textbox", { name: "Other" });
+  await expect(checksOther).toBeFocused();
+  await checksOther.fill("Spelling");
+  await expect(option(store, "SQLite")).toHaveAttribute("aria-pressed", "false");
+  await expect(option(checks, "Lint")).toHaveAttribute("aria-pressed", "true");
+
+  await send.click();
+  await expect(panel(page)).toBeHidden();
+  await expect
+    .poll(() => ownerTexts(page))
+    .toContain(
+      "Which store?\n- Other: Files in a folder\n\nWhich checks?\n- Lint\n- Other: Spelling",
+    );
+});
+
 test("a question with no questions shows no option and sends the typed text", async ({ page }) => {
   await openChat(page);
 

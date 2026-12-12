@@ -548,8 +548,9 @@ var questionsProperty = map[string]any{
 			"text":     map[string]any{"type": "string", "minLength": 1, "description": "The question."},
 			"multiple": map[string]any{"type": "boolean", "description": "True lets the Owner select more than one option. The default is false."},
 			"options": map[string]any{
-				"type":     "array",
-				"minItems": 2,
+				"type":        "array",
+				"minItems":    2,
+				"description": "The options of the question. The question sheet always adds a last option \"Other\" with a text field, so do not add an option \"Other\".",
 				"items": map[string]any{
 					"type":     "object",
 					"required": []string{"title"},

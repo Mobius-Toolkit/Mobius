@@ -44,10 +44,13 @@ import {
 type Running = "action" | "dismiss" | "merge";
 import {
   authorLabel,
+  chosenOptions,
   countsAsUnread,
   hasNote,
+  hasSelection,
   isMissingWorkstream,
   itemReference,
+  otherOption,
   retryDelays,
   todoRowOf,
   upsert,
@@ -240,29 +243,25 @@ function partsOf(composer: Composer.Model) {
   };
 }
 
-function hasSelection(model: Model) {
-  return Object.values(model.selectedOptions).some((options) => options.length > 0);
-}
-
-// The answer has one block for each question with a selected option, and then the note.
-function selectionText(selected: Record<number, number[]>, item: InboxItem, note: string) {
+// The answer has one block for each question with a selected option, and then the note. The line of "Other" is the
+// last line of its block.
+function selectionText(model: Model, item: InboxItem, note: string) {
   return [
     ...item.questions.flatMap((question, index) => {
-      const lines = question.options
-        .filter((_, option) => selected[index]?.includes(option))
-        .map((option) => `- ${option.title}`);
+      const chosen = chosenOptions(model, index);
+      const lines = [
+        ...question.options
+          .filter((_, option) => chosen.includes(option))
+          .map((option) => `- ${option.title}`),
+        ...(chosen.includes(otherOption) ? [`- Other: ${model.otherTexts[index]?.trim()}`] : []),
+      ];
       return lines.length > 0 ? [[question.text, ...lines].join("\n")] : [];
     }),
     ...(note.trim() ? [note] : []),
   ].join("\n\n");
 }
 
-function answerCommands(
-  model: Model,
-  item: InboxItem,
-  composer: Composer.Model,
-  selected: Record<number, number[]>,
-) {
+function answerCommands(model: Model, item: InboxItem, composer: Composer.Model) {
   const text = composer.draftText;
   const parts = partsOf(composer);
   const target = {
@@ -288,7 +287,7 @@ function answerCommands(
     AnswerInboxItem({
       ...target,
       ...parts,
-      answer: selectionText(selected, item, text),
+      answer: selectionText(model, item, text),
     }),
   ];
 }
@@ -359,6 +358,7 @@ function showError(before: Model, after: Model, id: number, error: string, await
       ? newAnswerComposer(after, panel.item, error)
       : withSendError(after.answerComposer, error),
     selectedOptions: opensAgain ? {} : after.selectedOptions,
+    otherTexts: opensAgain ? {} : after.otherTexts,
     answerErrorAwaitsRow: awaitsRow,
   };
 }
@@ -394,7 +394,7 @@ const submitAnswer: Update.Step<Model, Message> = (model) => {
       requesting: [...requestingOf(model), panel.item.id],
       answerComposer: withSendError(composer, ""),
     },
-    commands: answerCommands(model, panel.item, composer, model.selectedOptions),
+    commands: answerCommands(model, panel.item, composer),
   };
 };
 
@@ -956,6 +956,7 @@ function step(model: Model, message: Message): StepReturn {
             workstreamTitle,
           },
           selectedOptions: sameAnswerPanel ? model.selectedOptions : {},
+          otherTexts: sameAnswerPanel ? model.otherTexts : {},
           answerComposer: sameAnswerPanel
             ? withSendError(model.answerComposer, "")
             : newAnswerComposer(model, inboxItem),
@@ -980,6 +981,7 @@ function step(model: Model, message: Message): StepReturn {
             fromTray,
           },
           selectedOptions: {},
+          otherTexts: {},
           showRemovedText: false,
           briefActionBrief: "",
           recurringActionText: "",
@@ -1144,6 +1146,12 @@ function step(model: Model, message: Message): StepReturn {
         },
       };
     },
+
+    OtherTextChanged: ({ questionIndex, text }) => ({
+      model: { ...model, otherTexts: { ...model.otherTexts, [questionIndex]: text } },
+    }),
+
+    CompletedFocusOther: () => ({ model }),
 
     GotAnswerComposerMessage: ({ message: composerMsg }) => foldAnswerComposer(model, composerMsg),
 

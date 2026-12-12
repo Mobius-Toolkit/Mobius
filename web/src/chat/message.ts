@@ -75,6 +75,8 @@ export const Message = defineMessageUnion({
     optionIndex: Schema.Number,
     multiple: Schema.Boolean,
   },
+  OtherTextChanged: { questionIndex: Schema.Number, text: Schema.String },
+  CompletedFocusOther: {},
   AnswerCompleted: { id: Schema.Number, error: Schema.String },
   ActionDecided: { decision: Schema.String },
   ActionCompleted: { id: Schema.Number, action: PendingAction },

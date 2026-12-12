@@ -4979,6 +4979,39 @@ test("screenshots", async ({ page }) => {
     },
     () => page.keyboard.press("Escape"),
   );
+  const other = (name: string) => group(name).getByRole("textbox", { name: "Other" });
+  const selectOther = (name: string, text: string) => async () => {
+    await row(storeQuestion).getByRole("button", { name: "Answer" }).click();
+    await option(name, "Other").click();
+    await other(name).fill(text);
+    await other(name).scrollIntoViewIfNeeded();
+  };
+  await screenshot(
+    page,
+    "answer-other-single",
+    "/chat",
+    (device) => [
+      ...approvalReady(device, "4"),
+      group(storeQuestion).getByRole("button", { name: "Other", pressed: true }),
+      other(storeQuestion),
+      chatEnd,
+    ],
+    selectOther(storeQuestion, "Files in a folder"),
+    () => page.keyboard.press("Escape"),
+  );
+  await screenshot(
+    page,
+    "answer-other-multiple",
+    "/chat",
+    (device) => [
+      ...approvalReady(device, "4"),
+      group(checksQuestion).getByRole("button", { name: "Other", pressed: true }),
+      other(checksQuestion),
+      chatEnd,
+    ],
+    selectOther(checksQuestion, "Spelling"),
+    () => page.keyboard.press("Escape"),
+  );
   const noted = page.getByText("The answer is noted.", { exact: true });
   const notedBefore = await noted.count();
   await row(storeQuestion).getByRole("button", { name: "Answer" }).click();

@@ -25,6 +25,7 @@ import {
   triangleAlertIcon,
 } from "@/ui/icons";
 import { defineDialogMount, renderDialog } from "@/ui/dialog";
+import { inputClass } from "@/ui/input";
 import { defineRouterLink } from "@/ui/link";
 import { beginMarkdownRender, renderMarkdown, shieldEquals } from "@/ui/markdown";
 import * as Composer from "@/composer";
@@ -50,6 +51,7 @@ import {
   isMissingWorkstream,
   itemReference,
   type Model,
+  otherOption,
   quoteLabel,
   taskOfLink,
   type TaskRef,
@@ -1294,8 +1296,19 @@ function renderOutcome(h: H, label: string, text: string): Html {
   );
 }
 
-// The options of a question as buttons. A click selects or clears an option. In a single choice, a click on an option
-// clears the other option.
+const FocusOther = Mount.define("FocusOther", {
+  messages: [Message.CompletedFocusOther],
+  execute: ({ element }) =>
+    Effect.sync(() => {
+      if (element instanceof HTMLElement) {
+        element.focus();
+      }
+      return Message.CompletedFocusOther();
+    }),
+});
+
+// The options of a question as buttons, and the last option "Other" with a text field. A click selects or clears an
+// option. In a single choice, a click on an option clears the other option.
 function renderOptions(
   h: H,
   model: Model,
@@ -1304,6 +1317,30 @@ function renderOptions(
   input: boolean,
 ): Html {
   const selected = model.selectedOptions[index] ?? [];
+  const toggle = (position: number) =>
+    input
+      ? [
+          h.OnClick(
+            Message.OptionToggled({
+              questionIndex: index,
+              optionIndex: position,
+              multiple: question.multiple,
+            }),
+          ),
+        ]
+      : [];
+  const mark = (on: boolean) =>
+    h.span([
+      h.AriaHidden(true),
+      h.Class(
+        cn(
+          "mt-0.5 size-4 shrink-0 border",
+          question.multiple ? "rounded-sm" : "rounded-full",
+          on ? "border-primary bg-primary" : "border-input",
+        ),
+      ),
+    ]);
+  const otherOn = selected.includes(otherOption);
   return h.div(
     [h.Role("group"), h.AriaLabel(question.text), h.Class("grid gap-2")],
     [
@@ -1331,29 +1368,10 @@ function renderOptions(
                 on && "border-primary",
               ),
             ),
-            ...(input
-              ? [
-                  h.OnClick(
-                    Message.OptionToggled({
-                      questionIndex: index,
-                      optionIndex: position,
-                      multiple: question.multiple,
-                    }),
-                  ),
-                ]
-              : []),
+            ...toggle(position),
           ],
           [
-            h.span([
-              h.AriaHidden(true),
-              h.Class(
-                cn(
-                  "mt-0.5 size-4 shrink-0 border",
-                  question.multiple ? "rounded-sm" : "rounded-full",
-                  on ? "border-primary bg-primary" : "border-input",
-                ),
-              ),
-            ]),
+            mark(on),
             h.span(
               [h.Class("grid min-w-0 gap-0.5")],
               [
@@ -1369,6 +1387,40 @@ function renderOptions(
           ],
         );
       }),
+      h.div(
+        [
+          h.Key("option-other"),
+          h.Class(cn("grid gap-2 rounded-lg border p-3", otherOn && "border-primary")),
+        ],
+        [
+          h.button(
+            [
+              h.Type("button"),
+              h.Attribute("aria-pressed", String(otherOn)),
+              h.Class("flex w-full items-start gap-3 text-left"),
+              ...toggle(otherOption),
+            ],
+            [mark(otherOn), h.span([h.Class("wrap-anywhere")], ["Other"])],
+          ),
+          otherOn
+            ? h.div(
+                [h.Class("pl-7")],
+                [
+                  h.input([
+                    h.Key("other-text"),
+                    h.Type("text"),
+                    h.AriaLabel("Other"),
+                    h.Autocomplete("off"),
+                    h.Value(model.otherTexts[index] ?? ""),
+                    h.OnInput((text) => Message.OtherTextChanged({ questionIndex: index, text })),
+                    h.OnMount(FocusOther()),
+                    h.Class(inputClass()),
+                  ]),
+                ],
+              )
+            : h.empty,
+        ],
+      ),
     ],
   );
 }
