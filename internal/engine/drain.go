@@ -231,15 +231,35 @@ func (e *Engine) seal() DrainEnd {
 }
 
 // closePaused closes the Harness of each session that waits for the end of a pause, because the Harness process goes
-// on after the exec of the restart. The restart must be sure, because a closed session cannot send a prompt.
+// on after the exec of the restart. The restart must be sure, because a closed session cannot send a prompt. The exec
+// ends the turn of such a chat session with no answer, so closePaused clears the delivery time of its message of the
+// Owner. Then the first session of the new program gets the message.
 func (e *Engine) closePaused() {
 	d := &e.drain
 	d.mu.Lock()
 	waiting := slices.Clone(d.uncounted)
 	d.mu.Unlock()
 	for _, a := range waiting {
+		if id := e.unansweredMessage(a); id != 0 {
+			if err := e.undeliverMessage(context.Background(), id); err != nil {
+				log.Printf("clear the delivery time of message %d before the restart: %v", id, err)
+			}
+		}
 		a.closeHarness()
 	}
+}
+
+// unansweredMessage gives the id of the message of the Owner or of an approval that the turn of the chat session a
+// runs, or 0.
+func (e *Engine) unansweredMessage(a *Agent) int64 {
+	e.chatsMu.Lock()
+	defer e.chatsMu.Unlock()
+	for _, c := range e.chats {
+		if c.agent == a && c.current != nil && c.current.message != nil && (c.current.message.Author == ownerAuthor || c.current.message.Author == approvalAuthor) {
+			return c.current.message.ID
+		}
+	}
+	return 0
 }
 
 // abortDrain ends a sealed drain when the restart fails. It gives the Approval messages that storeChat held while
