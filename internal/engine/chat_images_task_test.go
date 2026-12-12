@@ -243,7 +243,9 @@ func TestAFullBodyFromReadIssueKeepsTheChatImageForTheImplementer(t *testing.T) 
 	if !strings.Contains(read, section) || strings.Contains(read, "[attachment") {
 		t.Fatalf("read_issue = %q, want the section %q and no mark", read, section)
 	}
-	callTool("edit_issue_body", map[string]any{"repository": "owner/shop", "n": 41, "body": "Plans have a price in cents.\n\n" + read[strings.Index(read, section):][:len(section)]})
+	_, fromSection, _ := strings.Cut(read, section)
+	copied := section + strings.SplitN(fromSection, "\n", 2)[0]
+	callTool("edit_issue_body", map[string]any{"repository": "owner/shop", "n": 41, "body": "Plans have a price in cents.\n\n" + copied})
 	waitForIssueBody(t, server, "Plans have a price in cents.\n\n"+section)
 	callTool("edit_issue_body", map[string]any{"repository": "owner/shop", "n": 41, "images": []string{name}})
 	if got := storedBody(t, server, 41); got != "Plans have a price in cents.\n\n"+section {
