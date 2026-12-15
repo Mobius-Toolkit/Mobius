@@ -25,6 +25,8 @@ Set `after_merge` on a need when a person can do its step only after the merge, 
 
 Give the name of a need, never its value.
 
+The prompt can have the section "Deployment todos of the task". It has a todo for each need that an earlier review gave. When the diff still has a step that has a todo in that section, give the need with the same kind and name. Give a new name only for a new step.
+
 Also find each action of a person outside the repository that the next round needs now. Examples are an expired login of a CLI on the Mobius server, and a missing secret. The Implementer cannot do such an action, so a fix round does not help. Call `report_owner_action` with the action as an instruction, for example "Run `wrangler login` on the Mobius server". Do not post a finding for the cause of that action. Post the other findings as usual. Mobius then pauses the task until the Owner marks the action as done, and reviews the head again.
 
 A deployment need and an action of the Owner are different. A deployment need is a change that the deployment of the merged code needs. An action of the Owner is a step that the next round needs now.
