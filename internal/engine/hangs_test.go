@@ -86,9 +86,12 @@ func TestTheRetryPromptOfAnImplementerTellsItToCallCannotDo(t *testing.T) {
 }
 
 func TestATurnThatSendsUpdatesGetsNoRetryPrompt(t *testing.T) {
-	shortHang(t)
+	// The turn must start and send each busy update within the hang time, also on a loaded runner.
+	before := *engine.HangTimeout
+	*engine.HangTimeout = 2 * time.Second
+	t.Cleanup(func() { *engine.HangTimeout = before })
 	fake := testkit.NewFakeGitHub(t)
-	server, _ := connect(t, fake, "[[prompts]]\nbusy = \"1s\"\nreply = [\"Done\"]\n")
+	server, _ := connect(t, fake, "[[prompts]]\nbusy = \"3s\"\nreply = [\"Done\"]\n")
 
 	session := run(t, server, leadSpec(t), "Plan the loyalty API")
 
@@ -140,9 +143,13 @@ func TestAnImplementerThatChecksItsWorkLongerThanTheHangTimeGetsNoRetryPrompt(t 
 }
 
 func TestASessionThatWaitsForASlotLongerThanTheHangTimeGetsNoRetryPrompt(t *testing.T) {
-	shortHang(t)
+	// The first turn must start and send each busy update within the hang time, also on a loaded runner, while the
+	// second session waits longer than the hang time.
+	before := *engine.HangTimeout
+	*engine.HangTimeout = 2 * time.Second
+	t.Cleanup(func() { *engine.HangTimeout = before })
 	fake := testkit.NewFakeGitHub(t)
-	server, _ := connectWith(t, fake, "[[prompts]]\nwhen = \"Work\"\nbusy = \"1s\"\n", func(cfg *config.Config) { cfg.Roles.Implementer.Max = 1 })
+	server, _ := connectWith(t, fake, "[[prompts]]\nwhen = \"Work\"\nbusy = \"3s\"\n", func(cfg *config.Config) { cfg.Roles.Implementer.Max = 1 })
 	first := start(t, server, implementerSpec(t, server, fake, 41))
 	working := make(chan error, 1)
 	go func() { working <- first.Prompt(t.Context(), "Work", nil) }()
