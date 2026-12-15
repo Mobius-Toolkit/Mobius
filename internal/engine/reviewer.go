@@ -383,10 +383,14 @@ func (e *Engine) reviewRound(ctx context.Context, a *Agent, j *reviewJob, task s
 	if err != nil {
 		return err
 	}
+	todos, err := e.deploymentTodosSection(ctx, task.ID)
+	if err != nil {
+		return err
+	}
 	j.body = issue.GetBody()
 	j.report = reportText(task)
-	prompt, attachments := files.mark(fmt.Sprintf("%s\n%s# Brief\n\n%s\n\n%s# Issue\n\n#%d %s\n\n%s\n\n# Pull request\n\n#%d %s\n\n# Report\n\n%s\n\n# Commits\n\nBase commit: %s\nHead commit: %s\n\nThe changes are `git diff %s %s`.\n\n# Review threads\n%s",
-		reviewerPrompt, sections, brief, project, task.Issue, issue.GetTitle(), issue.GetBody(), j.pullRequest.GetNumber(), j.pullRequest.GetHTMLURL(), j.report, base, j.head, base, j.head, reviewThreads))
+	prompt, attachments := files.mark(fmt.Sprintf("%s\n%s# Brief\n\n%s\n\n%s# Issue\n\n#%d %s\n\n%s\n\n# Pull request\n\n#%d %s\n\n# Report\n\n%s\n\n%s# Commits\n\nBase commit: %s\nHead commit: %s\n\nThe changes are `git diff %s %s`.\n\n# Review threads\n%s",
+		reviewerPrompt, sections, brief, project, task.Issue, issue.GetTitle(), issue.GetBody(), j.pullRequest.GetNumber(), j.pullRequest.GetHTMLURL(), j.report, todos, base, j.head, base, j.head, reviewThreads))
 	images, err := assetImages(attachments)
 	if err != nil {
 		return err
@@ -414,6 +418,32 @@ func (e *Engine) reviewRound(ctx context.Context, a *Agent, j *reviewJob, task s
 	action := a.ownerAction
 	a.mu.Unlock()
 	return e.endReview(ctx, repository, j, a.id, action)
+}
+
+// deploymentTodosSection gives the section "# Deployment todos of the task" of the Reviewer prompt: a line for each
+// todo of the task. It gives an empty text when the task has no todo.
+func (e *Engine) deploymentTodosSection(ctx context.Context, task int64) (string, error) {
+	todos, err := e.queries.ListDeploymentTodos(ctx, task)
+	if err != nil || len(todos) == 0 {
+		return "", err
+	}
+	var b strings.Builder
+	b.WriteString("# Deployment todos of the task\n\n")
+	for _, todo := range todos {
+		mandatory, afterMerge, err := e.TodoMarks(ctx, todo)
+		if err != nil {
+			return "", err
+		}
+		state := "open"
+		if todo.DoneAt.Valid {
+			state = "done"
+		} else if todo.DismissedAt.Valid {
+			state = "dismissed"
+		}
+		fmt.Fprintf(&b, "- %s: %s (%s, %s)\n", todo.Kind, todo.Name, todoMarksText(mandatory, afterMerge), state)
+	}
+	b.WriteString("\n")
+	return b.String(), nil
 }
 
 // requireDeploymentNeeds sends the Reviewer one more prompt when its turn made no valid report_deployment_needs
