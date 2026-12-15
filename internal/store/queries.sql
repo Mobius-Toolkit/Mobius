@@ -2076,11 +2076,14 @@ SELECT * FROM deployment_todos WHERE task = ? ORDER BY id;
 -- name: GetDeploymentTodoOfItem :one
 SELECT * FROM deployment_todos WHERE inbox_item = ?;
 
+-- name: GetDeploymentTodo :one
+SELECT * FROM deployment_todos WHERE id = ?;
+
 -- name: SetDeploymentTodoDone :exec
 UPDATE deployment_todos SET note = ?, done_at = ? WHERE id = ?;
 
 -- name: SetDeploymentTodoDismissed :exec
-UPDATE deployment_todos SET dismissed_at = ? WHERE id = ?;
+UPDATE deployment_todos SET note = ?, dismissed_at = ? WHERE id = ?;
 
 -- name: SetDeploymentTodoMandatory :exec
 UPDATE deployment_todos SET mandatory = ? WHERE id = ?;

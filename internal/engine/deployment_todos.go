@@ -224,16 +224,7 @@ func (e *Engine) DoneInboxItem(ctx context.Context, id int64, note string, attac
 	if err := e.queries.SetDeploymentTodoDone(ctx, store.SetDeploymentTodoDoneParams{Note: note, DoneAt: sql.NullString{String: now(), Valid: true}, ID: todo.ID}); err != nil {
 		return store.InboxItem{}, Record{}, err
 	}
-	if err := e.writeTodosOfItem(ctx, item, todo); err != nil {
-		return store.InboxItem{}, Record{}, err
-	}
-	if err := e.closeTodoStep(ctx, item, todo); err != nil {
-		return store.InboxItem{}, Record{}, err
-	}
-	if err := e.publishReadyItemsOfTodo(ctx, item); err != nil {
-		return store.InboxItem{}, Record{}, err
-	}
-	if err := e.Dismiss(ctx, id); err != nil {
+	if err := e.finishTodo(ctx, item, todo); err != nil {
 		return store.InboxItem{}, Record{}, err
 	}
 	e.addTodosClosedEvent(ctx, item)
@@ -292,7 +283,7 @@ func (e *Engine) openTodosSection(ctx context.Context, workstreamRepository stri
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "- %s (%s), PR %s\n", item.Title, todoMarksText(mandatory, afterMerge), eventRef(item.WorkstreamRepository, item.Repository, item.PullRequest))
+		fmt.Fprintf(&b, "- todo %d: %s (%s), PR %s\n", todo.ID, item.Title, todoMarksText(mandatory, afterMerge), eventRef(item.WorkstreamRepository, item.Repository, item.PullRequest))
 	}
 	b.WriteString("\n")
 	return b.String(), nil
@@ -419,21 +410,95 @@ func (e *Engine) dismissTodo(ctx context.Context, item store.InboxItem) (Record,
 	if err := e.queries.SetDeploymentTodoDismissed(ctx, store.SetDeploymentTodoDismissedParams{DismissedAt: sql.NullString{String: now(), Valid: true}, ID: todo.ID}); err != nil {
 		return Record{}, err
 	}
-	if err := e.writeTodosOfItem(ctx, item, todo); err != nil {
-		return Record{}, err
-	}
-	if err := e.closeTodoStep(ctx, item, todo); err != nil {
-		return Record{}, err
-	}
-	if err := e.publishReadyItemsOfTodo(ctx, item); err != nil {
-		return Record{}, err
-	}
-	if err := e.Dismiss(ctx, item.ID); err != nil {
+	if err := e.finishTodo(ctx, item, todo); err != nil {
 		return Record{}, err
 	}
 	e.addTodosClosedEvent(ctx, item)
 	name, links := e.itemObject(ctx, item)
 	return recordIn(fmt.Sprintf("You dismissed the todo \"%s\" of %s.", item.Title, name), inboxChat(item)).withLinks(links...), nil
+}
+
+// finishTodo acts after the store of the close of the todo: it writes the todos section, runs closeTodoStep, sends the
+// open ready for review Inbox items of the task to the listeners again, and dismisses the item.
+func (e *Engine) finishTodo(ctx context.Context, item store.InboxItem, todo store.DeploymentTodo) error {
+	if err := e.writeTodosOfItem(ctx, item, todo); err != nil {
+		return err
+	}
+	if err := e.closeTodoStep(ctx, item, todo); err != nil {
+		return err
+	}
+	if err := e.publishReadyItemsOfTodo(ctx, item); err != nil {
+		return err
+	}
+	return e.Dismiss(ctx, item.ID)
+}
+
+type closeTodoInput struct {
+	Todo   int64  `json:"todo"`
+	Action string `json:"action"`
+	Note   string `json:"note"`
+}
+
+// closeTodoTool closes the open todo of the Workstream of the Lead as the Owner does, with the note of the Lead. It adds
+// no todos_closed event, because the Lead closed the todo. It adds a Record to the chat of the Inbox item.
+func (e *Engine) closeTodoTool(ctx context.Context, c caller, _ github.Repository, input closeTodoInput) (string, error) {
+	if input.Action != "done" && input.Action != "dismiss" {
+		return "", refuse("action must be done or dismiss.")
+	}
+	if empty(input.Note) {
+		return "", refuse("note must not be empty.")
+	}
+	todo, err := e.queries.GetDeploymentTodo(ctx, input.Todo)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", refuse("No todo has the ID %d.", input.Todo)
+	}
+	if err != nil {
+		return "", err
+	}
+	item, err := e.queries.GetInboxItem(ctx, todo.InboxItem)
+	if err != nil {
+		return "", err
+	}
+	if item.WorkstreamRepository != c.repository || item.Workstream != c.workstream {
+		return "", refuse("The todo %d is not a todo of this Workstream.", input.Todo)
+	}
+	if item.DismissedAt.Valid {
+		return "", refuse("The todo %d is closed.", input.Todo)
+	}
+	mandatory, _, err := e.TodoMarks(ctx, todo)
+	if err != nil {
+		return "", err
+	}
+	if input.Action == "dismiss" && mandatory {
+		return "", refuse("A mandatory todo cannot be dismissed. Mark it as done.")
+	}
+	ctx = context.WithoutCancel(ctx)
+	closedAt := sql.NullString{String: now(), Valid: true}
+	name, links := e.itemObject(ctx, item)
+	var text string
+	if input.Action == "done" {
+		err = e.queries.SetDeploymentTodoDone(ctx, store.SetDeploymentTodoDoneParams{Note: input.Note, DoneAt: closedAt, ID: todo.ID})
+		text = fmt.Sprintf("The Lead marked the todo \"%s\" of %s as done: %s", item.Title, name, input.Note)
+	} else {
+		err = e.queries.SetDeploymentTodoDismissed(ctx, store.SetDeploymentTodoDismissedParams{Note: input.Note, DismissedAt: closedAt, ID: todo.ID})
+		text = fmt.Sprintf("The Lead dismissed the todo \"%s\" of %s: %s", item.Title, name, input.Note)
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := e.finishTodo(ctx, item, todo); err != nil {
+		return "", err
+	}
+	e.AddRecord(ctx, recordIn(text, inboxChat(item)).withLinks(links...))
+	open, err := e.queries.ListOpenTodoItems(ctx, store.ListOpenTodoItemsParams{WorkstreamRepository: c.repository, Workstream: c.workstream})
+	if err != nil {
+		return "", err
+	}
+	result := fmt.Sprintf("Closed the todo %d.", todo.ID)
+	if len(open) == 0 {
+		result += " No todo of the Workstream is open."
+	}
+	return result, nil
 }
 
 // publishReadyItemsOfTodo runs publishReadyItems for the live task of the issue of the todo Inbox item. It does nothing

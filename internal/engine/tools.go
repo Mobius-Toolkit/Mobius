@@ -111,6 +111,14 @@ func (e *Engine) roleTools(c caller) []mcp.Tool {
 					"n":          map[string]any{"type": "integer", "minimum": 1, "description": "The number of the task issue."},
 				},
 				e.clearOwnerAction),
+			tool(e, c, "close_todo",
+				"Close an open deployment todo of this Workstream after you checked the step. Use action done when the step is done, or dismiss when the step is not necessary. A mandatory todo cannot be dismissed. The note is your proof of the check: Mobius stores it on the todo and adds it to the chat. The close has the same effect as the Complete or Dismiss button of the Owner: it can start the merge. The todo ID is in the section \"# Open todos\" of your prompt. It refuses an unknown todo, a todo of another Workstream and a closed todo.",
+				map[string]any{
+					"todo":   map[string]any{"type": "integer", "minimum": 1, "description": "The ID of the todo, from the section \"# Open todos\"."},
+					"action": map[string]any{"type": "string", "enum": []string{"done", "dismiss"}, "description": "done marks the todo as done. dismiss dismisses an optional todo."},
+					"note":   map[string]any{"type": "string", "minLength": 1, "description": "What you checked, as the proof of the close."},
+				},
+				e.closeTodoTool),
 			taskTool(e, c, "approve_pull_request",
 				"Approve the pull request of a task that waits for the Lead approval. Mobius posts the report as a comment on the pull request, sets the Mobius check to success, and adds the \"ready for review\" Inbox item for the Owner. The item links to the comment. It removes the draft status, but the pull request stays a draft while a blocking deployment todo is open.",
 				map[string]any{

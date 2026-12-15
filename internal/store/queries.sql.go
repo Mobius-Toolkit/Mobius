@@ -3827,6 +3827,31 @@ func (q *Queries) GetCreateChange(ctx context.Context, workstream sql.NullInt64)
 	return id, err
 }
 
+const getDeploymentTodo = `-- name: GetDeploymentTodo :one
+SELECT id, task, inbox_item, kind, name, path, line, reason, mandatory, note, done_at, dismissed_at, after_merge FROM deployment_todos WHERE id = ?
+`
+
+func (q *Queries) GetDeploymentTodo(ctx context.Context, id int64) (DeploymentTodo, error) {
+	row := q.db.QueryRowContext(ctx, getDeploymentTodo, id)
+	var i DeploymentTodo
+	err := row.Scan(
+		&i.ID,
+		&i.Task,
+		&i.InboxItem,
+		&i.Kind,
+		&i.Name,
+		&i.Path,
+		&i.Line,
+		&i.Reason,
+		&i.Mandatory,
+		&i.Note,
+		&i.DoneAt,
+		&i.DismissedAt,
+		&i.AfterMerge,
+	)
+	return i, err
+}
+
 const getDeploymentTodoOfItem = `-- name: GetDeploymentTodoOfItem :one
 SELECT id, task, inbox_item, kind, name, path, line, reason, mandatory, note, done_at, dismissed_at, after_merge FROM deployment_todos WHERE inbox_item = ?
 `
@@ -12665,16 +12690,17 @@ func (q *Queries) SetCopiedTreeData(ctx context.Context, arg SetCopiedTreeDataPa
 }
 
 const setDeploymentTodoDismissed = `-- name: SetDeploymentTodoDismissed :exec
-UPDATE deployment_todos SET dismissed_at = ? WHERE id = ?
+UPDATE deployment_todos SET note = ?, dismissed_at = ? WHERE id = ?
 `
 
 type SetDeploymentTodoDismissedParams struct {
+	Note        string
 	DismissedAt sql.NullString
 	ID          int64
 }
 
 func (q *Queries) SetDeploymentTodoDismissed(ctx context.Context, arg SetDeploymentTodoDismissedParams) error {
-	_, err := q.db.ExecContext(ctx, setDeploymentTodoDismissed, arg.DismissedAt, arg.ID)
+	_, err := q.db.ExecContext(ctx, setDeploymentTodoDismissed, arg.Note, arg.DismissedAt, arg.ID)
 	return err
 }
 

@@ -85,7 +85,7 @@ func TestTheFirstPromptOfALeadSessionListsTheOpenTodosOfTheWorkstreamAndNotTheDo
 	if !strings.Contains(prompt, "# Brief") {
 		t.Fatalf("prompt = %s", prompt)
 	}
-	if got := openTodosOf(t, prompt); got != "- plan.region (optional, after merge), PR #42" {
+	if got := openTodosOf(t, prompt); got != "- todo 3: plan.region (optional, after merge), PR #42" {
 		t.Errorf("open todos = %q", got)
 	}
 	inOrder(t, prompt, "# Task list\n\n", "# Open todos\n\n", "# Recurring tasks\n\n")
@@ -120,7 +120,7 @@ func TestALeadPromptForALaterMessageOfTheSameSessionListsATodoThatMobiusAddedAft
 	if got := openTodosOf(t, first); got != "No todo is open." {
 		t.Errorf("first open todos = %q", got)
 	}
-	if got := openTodosOf(t, later); got != "- PLAN_API_KEY (mandatory), PR #42" {
+	if got := openTodosOf(t, later); got != "- todo 1: PLAN_API_KEY (mandatory), PR #42" {
 		t.Errorf("later open todos = %q", got)
 	}
 }
