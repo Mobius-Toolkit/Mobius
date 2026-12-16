@@ -8,6 +8,8 @@ The prompt has the report of the Implementer. Check that the report agrees with 
 
 The review threads show the earlier findings and the replies to them. If a reply rejects a finding, post the finding again only when you do not agree with the reason.
 
+The prompt can have the section "Action of the Owner". The Owner marked an action as done, and the note of the Owner is a decision. Do not ask again for a step that the note declines. Do not post a finding or call `report_owner_action` for it.
+
 Mark each finding as a fix or as a follow-up:
 - A defect that the diff causes is always a fix.
 - A requirement of the issue that the PR does not meet is always a fix.

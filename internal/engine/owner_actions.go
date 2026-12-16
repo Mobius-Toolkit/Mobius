@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -229,7 +230,8 @@ func (e *Engine) clearOwnerAction(ctx context.Context, c caller, repository gith
 	return fmt.Sprintf("Cleared the action of #%d. Mobius started the step %s.", input.N, action.Next), nil
 }
 
-// closeOwnerAction sets done_at on the action after its step started, dismisses its item and adds the Owner message.
+// closeOwnerAction sets done_at on the action after its step started, dismisses its item and adds the Owner message. For
+// the next steps review and fix_round, the Lead gets a note. The dispatch event of implementer has the note.
 func (e *Engine) closeOwnerAction(ctx context.Context, item store.InboxItem, action store.OwnerAction, note string, attachments Attachments) (store.InboxItem, error) {
 	if err := e.queries.SetOwnerActionDone(ctx, store.SetOwnerActionDoneParams{DoneAt: sql.NullString{String: now(), Valid: true}, ID: action.ID}); err != nil {
 		return store.InboxItem{}, err
@@ -237,7 +239,11 @@ func (e *Engine) closeOwnerAction(ctx context.Context, item store.InboxItem, act
 	if err := e.Dismiss(ctx, item.ID); err != nil {
 		return store.InboxItem{}, err
 	}
-	e.addInboxOwnerNote(ctx, item, note, attachments)
+	if action.Next != "implementer" && !empty(note) {
+		e.postInboxOwnerMessage(ctx, item, note, attachments)
+	} else {
+		e.addInboxOwnerNote(ctx, item, note, attachments)
+	}
 	return e.queries.GetInboxItem(ctx, item.ID)
 }
 
@@ -260,10 +266,14 @@ func (e *Engine) startAfterOwnerAction(ctx context.Context, task store.Task, act
 		return err
 	}
 	task.ReviewRounds, task.FixRounds, task.WorkerRestarts = 0, 0, 0
+	action.Note = strings.TrimSpace(note)
+	if err := e.queries.SetOwnerActionNote(ctx, store.SetOwnerActionNoteParams{Note: action.Note, ID: action.ID}); err != nil {
+		return err
+	}
 	if action.Next == "implementer" {
 		text := fmt.Sprintf("%s action of the Owner done of %s \"%s\": %s", time.Now().UTC().Format(timeFormat), taskEventRef(task, task.Issue), issue.GetTitle(), action.Action)
-		if !empty(note) {
-			text += "\nNote of the Owner: " + strings.TrimSpace(note)
+		if action.Note != "" {
+			text += "\nNote of the Owner: " + action.Note
 		}
 		moved, err := e.redispatch(ctx, issue, task, text, commentRef{})
 		if err == nil && !moved {
@@ -279,17 +289,19 @@ func (e *Engine) startAfterOwnerAction(ctx context.Context, task store.Task, act
 		return err
 	}
 	if action.Next == "fix_round" {
+		defer e.holdWorker(task.ID)()
 		moved, err := e.continueTask(ctx, repository, issue.GetTitle(), task, pullRequest, "owner_action")
 		if err == nil && !moved {
 			return refuse("The task does not wait for this action.")
 		}
 		return err
 	}
-	return e.reviewAgain(ctx, repository, issue, task, pullRequest)
+	return e.reviewAgain(ctx, repository, issue, task, pullRequest, action)
 }
 
-// reviewAgain queues a review of the current head of the pull request of the task in owner_action.
-func (e *Engine) reviewAgain(ctx context.Context, repository github.Repository, issue *gh.Issue, task store.Task, pullRequest *gh.PullRequest) error {
+// reviewAgain queues a review of the current head of the pull request of the task in owner_action. The Worker input
+// names the action, so the prompt of each start of that review has its note.
+func (e *Engine) reviewAgain(ctx context.Context, repository github.Repository, issue *gh.Issue, task store.Task, pullRequest *gh.PullRequest, action store.OwnerAction) error {
 	parent, err := e.restartParent(ctx, task, ReviewerRole)
 	if err != nil {
 		return err
@@ -306,11 +318,42 @@ func (e *Engine) reviewAgain(ctx context.Context, repository github.Repository, 
 	if queued == 0 {
 		return refuse("The task does not wait for this action.")
 	}
-	if err := e.setTaskWorker(ctx, store.SetTaskWorkerParams{Worker: sql.NullString{String: ReviewerRole, Valid: true}, ID: task.ID}); err != nil {
+	if err := e.setTaskWorker(ctx, store.SetTaskWorkerParams{Worker: sql.NullString{String: ReviewerRole, Valid: true}, WorkerInput: sql.NullString{String: ownerActionWorkerInput + strconv.FormatInt(action.ID, 10), Valid: true}, ID: task.ID}); err != nil {
 		return err
 	}
 	e.runReviewer(reviewJob{task: task, title: issue.GetTitle(), pullRequest: pullRequest, head: head, parent: parent})
 	return nil
+}
+
+// ownerActionWorkerInput starts the Worker input of a Reviewer that an action of the Owner started. The rest is the id of
+// the action.
+const ownerActionWorkerInput = "owner_action:"
+
+// ownerActionSection gives the prompt section with the action and the note of the Owner. It is empty when the action
+// has no note.
+func ownerActionSection(action store.OwnerAction) string {
+	if action.Note == "" {
+		return ""
+	}
+	return fmt.Sprintf("# Action of the Owner\n\n%s\n\nNote of the Owner: %s\n\n", action.Action, action.Note)
+}
+
+// reviewerOwnerActionSection gives ownerActionSection for the action that started the review of task. A review that
+// no action started has no section.
+func (e *Engine) reviewerOwnerActionSection(ctx context.Context, task store.Task) (string, error) {
+	id, found := strings.CutPrefix(task.WorkerInput.String, ownerActionWorkerInput)
+	if !found || task.Worker.String != ReviewerRole {
+		return "", nil
+	}
+	number, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return "", err
+	}
+	action, err := e.queries.GetOwnerAction(ctx, number)
+	if err != nil {
+		return "", err
+	}
+	return ownerActionSection(action), nil
 }
 
 // closeOwnerActions sets done_at on each open owner action of the task, and dismisses its Inbox item. The task ended
