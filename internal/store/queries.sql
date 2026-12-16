@@ -2370,6 +2370,12 @@ INSERT INTO owner_actions (task, inbox_item, role, action, next, created_at) VAL
 -- name: GetOwnerActionOfItem :one
 SELECT * FROM owner_actions WHERE inbox_item = ?;
 
+-- name: GetOwnerAction :one
+SELECT * FROM owner_actions WHERE id = ?;
+
+-- name: SetOwnerActionNote :exec
+UPDATE owner_actions SET note = ? WHERE id = ?;
+
 -- name: SetOwnerActionDone :exec
 UPDATE owner_actions SET done_at = ? WHERE id = ?;
 

@@ -53,6 +53,8 @@ type job struct {
 	conflictRound bool
 	// reviewItems tells that the job is a fix round with open review items.
 	reviewItems bool
+	// ownerAction is the prompt section of the action of the Owner that started the round, or "".
+	ownerAction string
 	// replied tells that the round posted a reply in a review thread or a conversation comment.
 	replied bool
 	// repliedThreads are the first comments of the review threads that the round replied to.
@@ -138,6 +140,8 @@ type round struct {
 	// failedCheck tells that the round is for a failed check run. Only such a round goes before a new task in the queue.
 	failedCheck bool
 	cause       roundCause
+	// ownerAction is the prompt section of the action of the Owner that started the round. It is empty for another round.
+	ownerAction string
 }
 
 // roundCause tells what started a fix round. The title of the Mobius check run shows it.
@@ -792,8 +796,8 @@ func (e *Engine) fixRound(ctx context.Context, repository github.Repository, r r
 	openReviewItems := !r.failedCheck &&
 		(r.cause == reviewCause || r.cause == leadCause || r.cause == judgeCause) &&
 		r.items != "" && r.items != finishTheIssue
-	prompt, attachments := files.mark(fmt.Sprintf("%s\n%s# Brief\n\n%s\n\n%s# Issue\n\n#%d %s\n\n%s\n\n%s\n%s# Open items\n%s",
-		implementerPrompt, sections, brief, project, r.task.Issue, issue.GetTitle(), issue.GetBody(), comments, reportPrompt(r.task.Report), r.items))
+	prompt, attachments := files.mark(fmt.Sprintf("%s\n%s# Brief\n\n%s\n\n%s# Issue\n\n#%d %s\n\n%s\n\n%s\n%s%s# Open items\n%s",
+		implementerPrompt, sections, brief, project, r.task.Issue, issue.GetTitle(), issue.GetBody(), comments, reportPrompt(r.task.Report), r.ownerAction, r.items))
 	j := job{
 		task:        r.task,
 		title:       r.title,
@@ -811,6 +815,7 @@ func (e *Engine) fixRound(ctx context.Context, repository github.Repository, r r
 		report:      r.task.Report,
 		parent:      r.parent,
 		reviewItems: openReviewItems,
+		ownerAction: r.ownerAction,
 	}
 	worker := ImplementerRole
 	if r.failedCheck {
@@ -1205,6 +1210,7 @@ func (e *Engine) implementer(ctx context.Context, j *job) error {
 // report when they changed since the earlier round. Thus it has only the attachments of these texts.
 func shortPrompt(j job, kept *keptSession) (string, []string) {
 	var text strings.Builder
+	text.WriteString(j.ownerAction)
 	text.WriteString("# Open items\n")
 	text.WriteString(j.items)
 	text.WriteString("\nIf your change makes your report wrong, call `submit_report` with the full new report.\n")

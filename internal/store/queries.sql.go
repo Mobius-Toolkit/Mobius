@@ -5261,8 +5261,29 @@ func (q *Queries) GetOutgoingChange(ctx context.Context, id int64) (OutgoingChan
 	return i, err
 }
 
+const getOwnerAction = `-- name: GetOwnerAction :one
+SELECT id, task, inbox_item, role, "action", next, created_at, done_at, note FROM owner_actions WHERE id = ?
+`
+
+func (q *Queries) GetOwnerAction(ctx context.Context, id int64) (OwnerAction, error) {
+	row := q.db.QueryRowContext(ctx, getOwnerAction, id)
+	var i OwnerAction
+	err := row.Scan(
+		&i.ID,
+		&i.Task,
+		&i.InboxItem,
+		&i.Role,
+		&i.Action,
+		&i.Next,
+		&i.CreatedAt,
+		&i.DoneAt,
+		&i.Note,
+	)
+	return i, err
+}
+
 const getOwnerActionOfItem = `-- name: GetOwnerActionOfItem :one
-SELECT id, task, inbox_item, role, "action", next, created_at, done_at FROM owner_actions WHERE inbox_item = ?
+SELECT id, task, inbox_item, role, "action", next, created_at, done_at, note FROM owner_actions WHERE inbox_item = ?
 `
 
 func (q *Queries) GetOwnerActionOfItem(ctx context.Context, inboxItem int64) (OwnerAction, error) {
@@ -5277,6 +5298,7 @@ func (q *Queries) GetOwnerActionOfItem(ctx context.Context, inboxItem int64) (Ow
 		&i.Next,
 		&i.CreatedAt,
 		&i.DoneAt,
+		&i.Note,
 	)
 	return i, err
 }
@@ -9623,7 +9645,7 @@ func (q *Queries) ListOpenLeadQuestions(ctx context.Context, arg ListOpenLeadQue
 }
 
 const listOpenOwnerActionsOfTask = `-- name: ListOpenOwnerActionsOfTask :many
-SELECT id, task, inbox_item, role, "action", next, created_at, done_at FROM owner_actions WHERE task = ? AND done_at IS NULL ORDER BY id
+SELECT id, task, inbox_item, role, "action", next, created_at, done_at, note FROM owner_actions WHERE task = ? AND done_at IS NULL ORDER BY id
 `
 
 func (q *Queries) ListOpenOwnerActionsOfTask(ctx context.Context, task int64) ([]OwnerAction, error) {
@@ -9644,6 +9666,7 @@ func (q *Queries) ListOpenOwnerActionsOfTask(ctx context.Context, task int64) ([
 			&i.Next,
 			&i.CreatedAt,
 			&i.DoneAt,
+			&i.Note,
 		); err != nil {
 			return nil, err
 		}
@@ -13267,6 +13290,20 @@ type SetOwnerActionDoneParams struct {
 
 func (q *Queries) SetOwnerActionDone(ctx context.Context, arg SetOwnerActionDoneParams) error {
 	_, err := q.db.ExecContext(ctx, setOwnerActionDone, arg.DoneAt, arg.ID)
+	return err
+}
+
+const setOwnerActionNote = `-- name: SetOwnerActionNote :exec
+UPDATE owner_actions SET note = ? WHERE id = ?
+`
+
+type SetOwnerActionNoteParams struct {
+	Note string
+	ID   int64
+}
+
+func (q *Queries) SetOwnerActionNote(ctx context.Context, arg SetOwnerActionNoteParams) error {
+	_, err := q.db.ExecContext(ctx, setOwnerActionNote, arg.Note, arg.ID)
 	return err
 }
 

@@ -1325,6 +1325,16 @@ func (e *Engine) continueTask(ctx context.Context, repository github.Repository,
 			return false, err
 		}
 	}
+	ownerAction := ""
+	if from == "owner_action" {
+		actions, err := e.queries.ListOpenOwnerActionsOfTask(ctx, task.ID)
+		if err != nil {
+			return false, err
+		}
+		if len(actions) > 0 {
+			ownerAction = ownerActionSection(actions[0])
+		}
+	}
 	start, startErr := e.queries.GetIssueStart(ctx, store.GetIssueStartParams{Repository: task.Repository, Number: task.Issue})
 	if startErr != nil && !errors.Is(startErr, sql.ErrNoRows) {
 		return false, startErr
@@ -1341,7 +1351,7 @@ func (e *Engine) continueTask(ctx context.Context, repository github.Repository,
 		if ci != "" {
 			cause = ciCause
 		}
-		err = e.fixRound(ctx, repository, round{task: task, title: title, pullRequest: pullRequest, counts: true, items: items, parent: parent, failedCheck: ci != "", cause: cause})
+		err = e.fixRound(ctx, repository, round{task: task, title: title, pullRequest: pullRequest, counts: true, items: items, parent: parent, failedCheck: ci != "", cause: cause, ownerAction: ownerAction})
 	}
 	if err != nil {
 		_, stateErr := e.setTaskState(ctx, store.SetTaskStateParams{State: from, ID: task.ID, FromState: to})

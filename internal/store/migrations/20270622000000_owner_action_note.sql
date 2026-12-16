@@ -1,0 +1,1 @@
+ALTER TABLE owner_actions ADD COLUMN note TEXT NOT NULL DEFAULT '';

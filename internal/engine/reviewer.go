@@ -387,10 +387,14 @@ func (e *Engine) reviewRound(ctx context.Context, a *Agent, j *reviewJob, task s
 	if err != nil {
 		return err
 	}
+	ownerAction, err := e.reviewerOwnerActionSection(ctx, task)
+	if err != nil {
+		return err
+	}
 	j.body = issue.GetBody()
 	j.report = reportText(task)
-	prompt, attachments := files.mark(fmt.Sprintf("%s\n%s# Brief\n\n%s\n\n%s# Issue\n\n#%d %s\n\n%s\n\n# Pull request\n\n#%d %s\n\n# Report\n\n%s\n\n%s# Commits\n\nBase commit: %s\nHead commit: %s\n\nThe changes are `git diff %s %s`.\n\n# Review threads\n%s",
-		reviewerPrompt, sections, brief, project, task.Issue, issue.GetTitle(), issue.GetBody(), j.pullRequest.GetNumber(), j.pullRequest.GetHTMLURL(), j.report, todos, base, j.head, base, j.head, reviewThreads))
+	prompt, attachments := files.mark(fmt.Sprintf("%s\n%s# Brief\n\n%s\n\n%s# Issue\n\n#%d %s\n\n%s\n\n# Pull request\n\n#%d %s\n\n# Report\n\n%s\n\n%s# Commits\n\nBase commit: %s\nHead commit: %s\n\nThe changes are `git diff %s %s`.\n\n%s# Review threads\n%s",
+		reviewerPrompt, sections, brief, project, task.Issue, issue.GetTitle(), issue.GetBody(), j.pullRequest.GetNumber(), j.pullRequest.GetHTMLURL(), j.report, todos, base, j.head, base, j.head, ownerAction, reviewThreads))
 	images, err := assetImages(attachments)
 	if err != nil {
 		return err

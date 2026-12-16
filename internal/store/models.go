@@ -325,6 +325,7 @@ type OwnerAction struct {
 	Next      string
 	CreatedAt string
 	DoneAt    sql.NullString
+	Note      string
 }
 
 type PendingAction struct {
