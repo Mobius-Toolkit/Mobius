@@ -3,6 +3,7 @@ import { Context, Effect, FileSystem, Layer, Path, Schedule, Schema } from "effe
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { makeFakeGitHub } from "./FakeGitHub.ts";
+import { makeFakeGo } from "./FakeGo.ts";
 import { makeFakeModel } from "./FakeModel.ts";
 import { testDatabase } from "./testDatabase.ts";
 import { freeAddress, installFakeWhisper } from "./whisperKit.ts";
@@ -33,6 +34,8 @@ export const makeTestServer = Effect.fn("makeTestServer")(function* (settings: T
   const address = yield* freeAddress;
   const draftAddress = yield* freeAddress;
   const github = yield* makeFakeGitHub;
+  const goSocket = path.join(directory, "go.sock");
+  const go = yield* makeFakeGo(goSocket);
 
   const process = yield* spawner
     .spawn(
@@ -42,6 +45,8 @@ export const makeTestServer = Effect.fn("makeTestServer")(function* (settings: T
           MOBIUS_SOCKET: socket,
           MOBIUS_AGENT_PATH: bin,
           MOBIUS_GITHUB_API_URL: github.url,
+          MOBIUS_GO_SOCKET: goSocket,
+          MOBIUS_UI_URL: "https://mobius.example.com",
           MOBIUS_POLL_SECONDS: "30",
           MOBIUS_HOUSEKEEPER_SECONDS: "3600",
           MOBIUS_WHISPER_MODELS_URL: model.url,
@@ -73,6 +78,7 @@ export const makeTestServer = Effect.fn("makeTestServer")(function* (settings: T
     socket,
     client,
     process,
+    go: go.calls,
     whisper: {
       program,
       bin,

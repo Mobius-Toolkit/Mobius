@@ -541,14 +541,15 @@ func (a *Agent) startHarness(ctx context.Context) error {
 	}
 	var servers []runner.MCPServer
 	if spec.Role == OperatorRole {
-		selected, err := e.WorkstreamMcpServers(ctx, spec.Repository, spec.Workstream)
+		ids, err := e.workstreamMcpServerIDs(ctx, spec.Repository, spec.Workstream)
 		if err != nil {
 			return err
 		}
-		if err := e.withMcpTokens(ctx, selected); err != nil {
-			return err
+		if len(ids) > 0 {
+			if servers, err = e.operatorMcpServers(ctx, spec.Repository, spec.Workstream); err != nil {
+				return err
+			}
 		}
-		servers = runnerMcpServers(selected)
 	}
 	starting, err := e.setQueueWait(ctx, a.id, queueWait{waitHarnessStart, "starts " + runner.Program(a.binding.Harness)})
 	if err != nil {

@@ -168,7 +168,9 @@ func serve(configPath string) error {
 	}
 	bunSocket := filepath.Join(cfg.DataDir, "bun.sock")
 	githubAPI := "https://api.github.com"
-	bunServer, err := bun.Start(bunPath, dbPath, bunSocket, githubAPI, runner.AgentPath(cfg.DataDir, path), cfg.PollInterval, cfg.HousekeeperInterval, engine.Release)
+	goSocket := filepath.Join(cfg.DataDir, "go.sock")
+	bunServer, err := bun.Start(bunPath, dbPath, bunSocket, githubAPI, runner.AgentPath(cfg.DataDir, path), cfg.PollInterval, cfg.HousekeeperInterval, engine.Release,
+		"MOBIUS_GO_SOCKET="+goSocket, "MOBIUS_UI_URL="+cfg.UIURL)
 	if err != nil {
 		return err
 	}
@@ -193,6 +195,12 @@ func serve(configPath string) error {
 		Path: path,
 	})
 	e.SetBun(bunServer)
+	e.SetBunSocket(bunSocket)
+	stopGoSocket, err := api.ServeGoSocket(e, goSocket)
+	if err != nil {
+		return err
+	}
+	defer stopGoSocket()
 	e.ReadHarnessChoices(ctx)
 	if err := e.Recover(ctx); err != nil {
 		return err

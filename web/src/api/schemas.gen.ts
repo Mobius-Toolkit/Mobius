@@ -1051,30 +1051,6 @@ export const LoginBody = S.Struct({
 
 
 /**
- * McpOAuthCallback is the page where an authorization server sends the browser after the Owner allows or refuses the connection of an MCP server. It sends the browser to the page of the MCP servers with the result.
- */
-export const McpOAuthCallbackQueryParams = S.Struct({
-  "code": S.optional(S.String).annotate({ description: 'Code is the authorization code' }),
-  "state": S.optional(S.String).annotate({ description: 'State is the state of the flow' }),
-  "iss": S.optional(S.String).annotate({ description: 'Iss is the issuer of the authorization server' }),
-  "error": S.optional(S.String).annotate({ description: 'Error is the error code that the authorization server sends when the Owner does not allow the connection' })
-})
-
-
-/**
- * McpOAuthClient returns the Client ID Metadata Document of Mobius. It needs no device login, because an authorization server reads it. It returns 404 when the config has no ui_url.
- */
-export const McpOAuthClientResponse = S.Struct({
-  "client_id": S.String.annotate({ description: 'ClientID is the URL of this document' }),
-  "client_name": S.String.annotate({ description: 'ClientName is the name that the authorization page shows' }),
-  "grant_types": S.Array(S.String).annotate({ description: 'GrantTypes are the grant types of Mobius' }),
-  "redirect_uris": S.Array(S.String).annotate({ description: 'RedirectURIs are the callback URLs of Mobius' }),
-  "response_types": S.Array(S.String).annotate({ description: 'ResponseTypes are the response types of Mobius' }),
-  "token_endpoint_auth_method": S.String.annotate({ description: 'TokenEndpointAuthMethod is none, because Mobius is a public client' })
-}).annotate({ description: 'McpOAuthClientDocument is the Client ID Metadata Document of Mobius.' })
-
-
-/**
  * ListNeedsHuman returns the open issues of trusted authors with mobius:needs-human or mobius:question in the trees of all Workstreams, from the local copy of GitHub, by repository, Workstream and number.
  */
 export const ListNeedsHumanResponse = S.Struct({
@@ -1109,148 +1085,6 @@ export const GetNetworkResponse = S.Struct({
 export const ListOrganizationsResponse = S.Struct({
   "data": S.Array(S.String).annotate({ description: 'Data is the payload of the response' })
 }).annotate({ description: 'Envelope is the body of each success response.' })
-
-
-/**
- * ListMcpServers returns the MCP servers of the organization in name order, with the names of the headers and of the environment variables and with no secret value.
- */
-export const ListMcpServersParams = S.Struct({
-  "organization": S.String.annotate({ description: 'Organization is the owner of the repositories' })
-})
-
-export const ListMcpServersResponse = S.Struct({
-  "data": S.Array(S.Struct({
-  "args": S.Array(S.String).annotate({ description: 'Args are the arguments of the command of a stdio server' }),
-  "command": S.String.annotate({ description: 'Command is the command of a stdio server, and empty for an http server' }),
-  "env": S.Array(S.Struct({
-  "name": S.String.annotate({ description: 'Name is the name of the header or of the environment variable' })
-}).annotate({ description: 'McpPairName is the name of a header or of an environment variable of an MCP server. The API never gives its value.' })).annotate({ description: 'Env are the environment variables of a stdio server' }),
-  "headers": S.Array(S.Struct({
-  "name": S.String.annotate({ description: 'Name is the name of the header or of the environment variable' })
-}).annotate({ description: 'McpPairName is the name of a header or of an environment variable of an MCP server. The API never gives its value.' })).annotate({ description: 'Headers are the headers of an http server' }),
-  "id": S.Number.annotate({ description: 'ID is the id of the server' }),
-  "kind": S.Literals(['http', 'stdio']).annotate({ description: 'Kind is http or stdio' }),
-  "name": S.String.annotate({ description: 'Name is the name of the server, unique in the organization' }),
-  "oauth": S.Literals(['none', 'connected', 'reconnect']).annotate({ description: 'OAuth is none (no token), connected (a token) or reconnect (the server needs a new connect)' }),
-  "oauthReason": S.String.annotate({ description: 'OAuthReason is the reason that the server needs a new connect, and empty when OAuth is not reconnect' }),
-  "url": S.String.annotate({ description: 'URL is the address of an http server, and empty for a stdio server' })
-}).annotate({ description: 'McpServer is an MCP server of an organization.' })).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
-
-
-/**
- * AddMcpServer adds an MCP server to the organization. It returns 422 with the reason when a field fails a check, and 409 when another server of the organization has the name.
- */
-export const AddMcpServerParams = S.Struct({
-  "organization": S.String.annotate({ description: 'Organization is the owner of the repositories' })
-})
-
-export const AddMcpServerBody = S.Struct({
-  "args": S.optional(S.Array(S.String)).annotate({ description: 'Args are the arguments of the command. An http server ignores them.' }),
-  "command": S.optional(S.String).annotate({ description: 'Command is the command of a stdio server. An http server ignores it.' }),
-  "env": S.optional(S.Array(S.Struct({
-  "name": S.optional(S.String).annotate({ description: 'Name is the name of the header or of the environment variable' }),
-  "value": S.optional(S.String).annotate({ description: 'Value is the secret value' })
-}).annotate({ description: 'McpPair is a header or an environment variable that the Owner sends. An empty value keeps the stored value of the same name when the Owner changes a server.' }))).annotate({ description: 'Env are the environment variables of a stdio server. An http server ignores them.' }),
-  "headers": S.optional(S.Array(S.Struct({
-  "name": S.optional(S.String).annotate({ description: 'Name is the name of the header or of the environment variable' }),
-  "value": S.optional(S.String).annotate({ description: 'Value is the secret value' })
-}).annotate({ description: 'McpPair is a header or an environment variable that the Owner sends. An empty value keeps the stored value of the same name when the Owner changes a server.' }))).annotate({ description: 'Headers are the headers of an http server. A stdio server ignores them.' }),
-  "kind": S.optional(S.String).annotate({ description: 'Kind is http or stdio' }),
-  "name": S.optional(S.String).annotate({ description: 'Name has only letters, digits, - and _, and is not mobius' }),
-  "url": S.optional(S.String).annotate({ description: 'URL is the absolute http or https address of an http server. A stdio server ignores it.' })
-}).annotate({ description: 'McpServerBody is the body of a request that adds or changes an MCP server.' })
-
-
-/**
- * ChangeMcpServer replaces an MCP server of the organization. A header or an environment variable with an empty value keeps the stored value of the same name. It returns 404 for an id that is not a server of the organization, 422 with the reason when a field fails a check, and 409 when another server of the organization has the name.
- */
-export const ChangeMcpServerParams = S.Struct({
-  "organization": S.String.annotate({ description: 'Organization is the owner of the repositories' }),
-  "id": S.Number.annotate({ description: 'ID is the id of the server' })
-})
-
-export const ChangeMcpServerBody = S.Struct({
-  "args": S.optional(S.Array(S.String)).annotate({ description: 'Args are the arguments of the command. An http server ignores them.' }),
-  "command": S.optional(S.String).annotate({ description: 'Command is the command of a stdio server. An http server ignores it.' }),
-  "env": S.optional(S.Array(S.Struct({
-  "name": S.optional(S.String).annotate({ description: 'Name is the name of the header or of the environment variable' }),
-  "value": S.optional(S.String).annotate({ description: 'Value is the secret value' })
-}).annotate({ description: 'McpPair is a header or an environment variable that the Owner sends. An empty value keeps the stored value of the same name when the Owner changes a server.' }))).annotate({ description: 'Env are the environment variables of a stdio server. An http server ignores them.' }),
-  "headers": S.optional(S.Array(S.Struct({
-  "name": S.optional(S.String).annotate({ description: 'Name is the name of the header or of the environment variable' }),
-  "value": S.optional(S.String).annotate({ description: 'Value is the secret value' })
-}).annotate({ description: 'McpPair is a header or an environment variable that the Owner sends. An empty value keeps the stored value of the same name when the Owner changes a server.' }))).annotate({ description: 'Headers are the headers of an http server. A stdio server ignores them.' }),
-  "kind": S.optional(S.String).annotate({ description: 'Kind is http or stdio' }),
-  "name": S.optional(S.String).annotate({ description: 'Name has only letters, digits, - and _, and is not mobius' }),
-  "url": S.optional(S.String).annotate({ description: 'URL is the absolute http or https address of an http server. A stdio server ignores it.' })
-}).annotate({ description: 'McpServerBody is the body of a request that adds or changes an MCP server.' })
-
-export const ChangeMcpServerResponse = S.Struct({
-  "data": S.Struct({
-  "args": S.Array(S.String).annotate({ description: 'Args are the arguments of the command of a stdio server' }),
-  "command": S.String.annotate({ description: 'Command is the command of a stdio server, and empty for an http server' }),
-  "env": S.Array(S.Struct({
-  "name": S.String.annotate({ description: 'Name is the name of the header or of the environment variable' })
-}).annotate({ description: 'McpPairName is the name of a header or of an environment variable of an MCP server. The API never gives its value.' })).annotate({ description: 'Env are the environment variables of a stdio server' }),
-  "headers": S.Array(S.Struct({
-  "name": S.String.annotate({ description: 'Name is the name of the header or of the environment variable' })
-}).annotate({ description: 'McpPairName is the name of a header or of an environment variable of an MCP server. The API never gives its value.' })).annotate({ description: 'Headers are the headers of an http server' }),
-  "id": S.Number.annotate({ description: 'ID is the id of the server' }),
-  "kind": S.Literals(['http', 'stdio']).annotate({ description: 'Kind is http or stdio' }),
-  "name": S.String.annotate({ description: 'Name is the name of the server, unique in the organization' }),
-  "oauth": S.Literals(['none', 'connected', 'reconnect']).annotate({ description: 'OAuth is none (no token), connected (a token) or reconnect (the server needs a new connect)' }),
-  "oauthReason": S.String.annotate({ description: 'OAuthReason is the reason that the server needs a new connect, and empty when OAuth is not reconnect' }),
-  "url": S.String.annotate({ description: 'URL is the address of an http server, and empty for a stdio server' })
-}).annotate({ description: 'Data is the payload of the response' }),
-  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
-}).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
-
-
-/**
- * DeleteMcpServer deletes an MCP server of the organization and removes it from the selection of each Workstream. It returns 404 for an id that is not a server of the organization.
- */
-export const DeleteMcpServerParams = S.Struct({
-  "organization": S.String.annotate({ description: 'Organization is the owner of the repositories' }),
-  "id": S.Number.annotate({ description: 'ID is the id of the server' })
-})
-
-export const DeleteMcpServerResponse = S.Struct({
-  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
-}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
-
-
-/**
- * StartMcpOAuth starts the OAuth flow of an http MCP server and returns the authorization URL. It returns 404 for an id that is not a server of the organization, and 422 with the reason when the flow cannot start.
- */
-export const StartMcpOAuthParams = S.Struct({
-  "organization": S.String.annotate({ description: 'Organization is the owner of the repositories' }),
-  "id": S.Number.annotate({ description: 'ID is the id of the server' })
-})
-
-export const StartMcpOAuthBody = S.Struct({
-  "clientId": S.optional(S.String).annotate({ description: 'ClientID is the client ID that the Owner got from the authorization server, or empty' }),
-  "clientSecret": S.optional(S.String).annotate({ description: 'ClientSecret is the secret of that client, or empty for a public client' })
-})
-
-export const StartMcpOAuthResponse = S.Struct({
-  "data": S.Struct({
-  "url": S.String.annotate({ description: 'URL is the authorization page that the browser of the Owner opens' })
-}).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
-
-
-/**
- * DisconnectMcpOAuth removes the OAuth flow and the tokens of an MCP server. It returns 404 for an id that is not a server of the organization.
- */
-export const DisconnectMcpOAuthParams = S.Struct({
-  "organization": S.String.annotate({ description: 'Organization is the owner of the repositories' }),
-  "id": S.Number.annotate({ description: 'ID is the id of the server' })
-})
-
-export const DisconnectMcpOAuthResponse = S.Struct({
-  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
-}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**
@@ -2070,24 +1904,6 @@ export const ClearWorkstreamLeadParams = S.Struct({
 })
 
 export const ClearWorkstreamLeadResponse = S.Struct({
-  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
-}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
-
-
-/**
- * SetWorkstreamMcpServers replaces the MCP servers that the Owner selected for the Workstream. It returns 404 when the issue is not an open Workstream of the local copy, and 422 for an id of a server of another organization.
- */
-export const SetWorkstreamMcpServersParams = S.Struct({
-  "owner": S.String.annotate({ description: 'Owner is the owner of the repository' }),
-  "name": S.String.annotate({ description: 'Name is the name of the repository' }),
-  "number": S.Number.annotate({ description: 'Number is the number of the issue' })
-})
-
-export const SetWorkstreamMcpServersBody = S.Struct({
-  "ids": S.optional(S.Array(S.Number)).annotate({ description: 'IDs are the ids of the selected servers' })
-})
-
-export const SetWorkstreamMcpServersResponse = S.Struct({
   "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
 }).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 

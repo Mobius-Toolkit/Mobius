@@ -18,9 +18,10 @@ import (
 const maxMessageBody = 4*5*1024*1024 + 1024*1024
 
 // Routes registers the API routes below /api/ on mux.
-// Each route but POST /api/login and GET /api/mcp-oauth/client needs the cookie of a device login.
-// The routes below /api/usage, /api/devices and /api/voice, and GET /api/agents/{id}/transcript, are routes of the Bun
-// server program on the Unix socket bunSocket.
+// Each route but POST /api/login needs the cookie of a device login.
+// The routes below /api/usage, /api/devices and /api/voice, GET /api/agents/{id}/transcript, the routes of the MCP
+// servers and GET /api/mcp-oauth/callback and /api/mcp-oauth/client are routes of the Bun server program on the Unix
+// socket bunSocket. GET /api/mcp-oauth/client needs no device login, because an authorization server reads it.
 func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github.GitHub, e *engine.Engine, bunSocket string) *stdlib.Router {
 	h := &handlers{queries: queries, auth: a, github: gh, engine: e}
 	routes := http.NewServeMux()
@@ -104,21 +105,12 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	r.Get("/api/github/apps", h.ListGitHubApps, loggedIn("github")...)
 	r.Post("/api/github/manifest", h.CreateManifestForm, loggedIn("github")...)
 	r.Get("/api/organizations", h.ListOrganizations, loggedIn("github")...)
-	r.Get("/api/organizations/{organization}/mcp-servers", h.ListMcpServers, loggedIn("mcp-servers")...)
-	ownerAction(e, r.Post, "/api/organizations/{organization}/mcp-servers", h.AddMcpServer, append(loggedIn("mcp-servers"), api.WithStatus(http.StatusCreated), api.WithErrorResponses(http.StatusConflict, http.StatusUnprocessableEntity))...)
-	ownerAction(e, r.Put, "/api/organizations/{organization}/mcp-servers/{id}", h.ChangeMcpServer, append(loggedIn("mcp-servers"), api.WithErrorResponses(http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity))...)
-	ownerActionNoBody(e, r.Delete, "/api/organizations/{organization}/mcp-servers/{id}", h.DeleteMcpServer, append(loggedIn("mcp-servers"), api.WithErrorResponses(http.StatusNotFound))...)
-	r.Post("/api/organizations/{organization}/mcp-servers/{id}/oauth", h.StartMcpOAuth, append(loggedIn("mcp-servers"), api.WithErrorResponses(http.StatusNotFound, http.StatusUnprocessableEntity))...)
-	ownerActionNoBody(e, r.Delete, "/api/organizations/{organization}/mcp-servers/{id}/oauth", h.DisconnectMcpOAuth, append(loggedIn("mcp-servers"), api.WithErrorResponses(http.StatusNotFound))...)
-	ownerActionNoBody(e, r.Put, "/api/workstreams/{owner}/{name}/{number}/mcp-servers", h.SetWorkstreamMcpServers, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusNotFound, http.StatusUnprocessableEntity))...)
 	r.Get("/api/checkup", h.GetCheckup, loggedIn("checkup")...)
 	r.Get("/api/checkup/tools", h.GetCheckupTools, loggedIn("checkup")...)
 	ownerAction(e, r.Post, "/api/checkup/tools/upgrade", h.UpgradeCheckupTool, append(loggedIn("checkup"), api.WithErrorResponses(http.StatusConflict))...)
 	ownerAction(e, r.Put, "/api/checkup/tools/auto-upgrade", h.SetToolAutoUpgrade, append(loggedIn("checkup"), api.WithErrorResponses(http.StatusConflict))...)
 	ownerAction(e, r.Put, "/api/checkup/issue-repository", h.SetIssueRepository, append(loggedIn("checkup"), api.WithErrorResponses(http.StatusConflict, http.StatusUnprocessableEntity))...)
 	ownerActionNoBody(e, r.Post, "/api/checkup/fix", h.FixLabels, loggedIn("checkup")...)
-	r.Get("/api/mcp-oauth/callback", h.McpOAuthCallback, redirect("mcp-servers")...)
-	r.Get("/api/mcp-oauth/client", h.McpOAuthClient, api.WithTags("mcp-servers"), api.WithErrorResponses(http.StatusNotFound))
 	r.Get("/api/github/manifest-callback", h.ManifestCallback, redirect("github")...)
 	r.Get("/api/github/user-callback", h.UserCallback, redirect("github")...)
 	var bunRelease func() (string, bool)
@@ -131,6 +123,16 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 		mux.Handle(path+"/", bun)
 	}
 	mux.Handle("GET /api/agents/{id}/transcript", bun)
+	for _, pattern := range []string{
+		"/api/organizations/{organization}/mcp-servers",
+		"/api/organizations/{organization}/mcp-servers/{id}",
+		"/api/organizations/{organization}/mcp-servers/{id}/oauth",
+		"PUT /api/workstreams/{owner}/{name}/{number}/mcp-servers",
+		"GET /api/mcp-oauth/callback",
+	} {
+		mux.Handle(pattern, bun)
+	}
+	mux.Handle("GET /api/mcp-oauth/client", bunProxy(bunSocket, bunRelease))
 	mux.Handle("/api/", h.guard(limitBodies(routes)))
 	return r
 }

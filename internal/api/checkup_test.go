@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -278,7 +279,7 @@ func TestTheCheckupShowsTheOneRepositoryOfTheAppAsTheDefaultIssueRepository(t *t
 
 func putIssueRepository(t *testing.T, server *testserver.Server, repository string) (int, string) {
 	t.Helper()
-	return mcpRequest(t, server, http.MethodPut, "/api/checkup/issue-repository", `{"organization": "owner", "repository": "`+repository+`"}`)
+	return putJSON(t, server, http.MethodPut, "/api/checkup/issue-repository", `{"organization": "owner", "repository": "`+repository+`"}`)
 }
 
 func TestTheOwnerChoosesTheIssueRepositoryAndAnotherChoiceReplacesIt(t *testing.T) {
@@ -532,4 +533,23 @@ func TestTheAutoUpgradeNeedsTheOnField(t *testing.T) {
 	if reply.StatusCode != http.StatusBadRequest {
 		t.Errorf("status = %d", reply.StatusCode)
 	}
+}
+
+func putJSON(t *testing.T, server *testserver.Server, method, path, body string) (int, string) {
+	t.Helper()
+	request, err := http.NewRequestWithContext(t.Context(), method, server.URL+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	reply, err := server.Client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reply.Body.Close() }()
+	text, err := io.ReadAll(reply.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reply.StatusCode, string(text)
 }

@@ -15,14 +15,13 @@ import (
 )
 
 // recordExempt holds the routes that change state and need no Record: the login, the messages and the state of the
-// chat of the Owner, and the routes that only start a GitHub or an OAuth flow.
+// chat of the Owner, and the routes that only start a GitHub flow.
 var recordExempt = []string{
 	"POST /api/login",
 	"POST /api/chat/messages",
 	"POST /api/chat/stop",
 	"POST /api/chat/seen",
 	"POST /api/github/manifest",
-	"POST /api/organizations/{organization}/mcp-servers/{id}/oauth",
 }
 
 type plainResponse struct {

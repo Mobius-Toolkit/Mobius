@@ -242,10 +242,6 @@ type Engine struct {
 	curatorsMu sync.Mutex
 	// curators holds each repository with a Curator that runs. The value tells that one more Curator waits.
 	curators map[string]bool
-	// mcpRefreshesMu guards mcpRefreshes.
-	mcpRefreshesMu sync.Mutex
-	// mcpRefreshes holds the refresh state of each OAuth MCP server, by the id of the server.
-	mcpRefreshes map[int64]*mcpRefresh
 	// diagnosersMu guards diagnosers.
 	diagnosersMu sync.Mutex
 	// diagnosers holds each repository with a Diagnoser worker that runs.
@@ -261,6 +257,8 @@ type Engine struct {
 	upgradeDone   chan struct{}
 	// bun is the running Bun server program, or nil. The upgrade stops it before the restart.
 	bun *bun.Server
+	// bunSocket is the Unix socket where the Bun server program serves its internal API, or nil.
+	bunSocket atomic.Pointer[string]
 }
 
 // Agents is the setup of the agent sessions.
@@ -287,6 +285,16 @@ func (e *Engine) SetClock(clock func() time.Time) {
 // SetBun tells the engine the Bun server program that the upgrade stops before the restart.
 func (e *Engine) SetBun(server *bun.Server) {
 	e.bun = server
+}
+
+// SetBunSocket sets the Unix socket where the Bun server program serves its internal API.
+func (e *Engine) SetBunSocket(path string) {
+	e.bunSocket.Store(&path)
+}
+
+// PublishWorkstreams tells the clients that the Workstreams changed.
+func (e *Engine) PublishWorkstreams() {
+	e.publish(Change{Workstreams: true})
 }
 
 // BunRelease gives the release tag reported by the Bun server program, and tells whether it has been read.
@@ -343,7 +351,6 @@ func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engi
 		researchers:        map[int64]*Agent{},
 		operators:          map[int64]*Agent{},
 		curators:           map[string]bool{},
-		mcpRefreshes:       map[int64]*mcpRefresh{},
 		diagnosers:         map[string]bool{},
 		listeners:          map[chan Change]bool{},
 	}
