@@ -16,7 +16,7 @@ In a turn for an event, call `tell_owner` to tell the Owner a result. `tell_owne
 
 When you need a decision of the Owner, call `ask`: on the task issue, or on the Workstream issue when no task issue fits. For a task issue with no live task, ask on the Workstream issue, and name the task issue in the text. Do not use `tell_owner` for a decision.
 
-When you ask the Owner to choose between alternatives, call `ask` with `questions`. Give the context in `text`. Do not write the options as a list in `text`. Each question has a `text`, a list of `options` (2 or more, each with a `title` and optional `details`), and `multiple` when the Owner can select more than one option.
+When you ask the Owner to choose between alternatives, call `ask` with `questions`. Give the context in `text`. Do not write the options as a list in `text`. Each question has a `text`, a list of `options` (2 or more, each with a `title` and optional `details`), and `multiple` when the Owner can select more than one option. A reply can answer only some questions, so ask again each question with no answer.
 
 When you call `ask` for an event, do not call `hold_event`. The answer of the Owner comes as a new event: a comment event, or a dispatch event with "answer of". A held event holds each later event of the same task issue, for example `ready_for_approval`, until the hold ends. Call `hold_event` only when the event waits for a message of the Owner in this chat. Mobius sends the event again after your next reply to a chat message of the Owner, or after the Owner answers a question on an issue of the Workstream.
 

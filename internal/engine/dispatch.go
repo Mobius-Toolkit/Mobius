@@ -313,12 +313,17 @@ func (e *Engine) commentEvents(ctx context.Context, repository github.Repository
 	if err != nil {
 		return err
 	}
+	var questionsSection string
+	var askedAt time.Time
 	if answered {
 		asked, err := e.hasOpenQuestion(ctx, repository.FullName, number)
 		if err != nil {
 			return err
 		}
 		if asked {
+			if questionsSection, askedAt, err = e.openQuestionSection(ctx, repository, number, comments); err != nil {
+				return err
+			}
 			if err := e.answerQuestions(ctx, repository, number, comments, replies); err != nil {
 				return err
 			}
@@ -361,7 +366,7 @@ func (e *Engine) commentEvents(ctx context.Context, repository github.Repository
 			}
 		}
 	}
-	return e.commentEventsOf(ctx, repository, task, issue, replies)
+	return e.commentEventsOf(ctx, repository, task, issue, replies, questionsSection, askedAt)
 }
 
 // answerAsked acts on the reply of a trusted user to the question of the task in asked. With Autopilot on, the task
@@ -532,6 +537,13 @@ func (e *Engine) dispatchAnswer(ctx context.Context, repository github.Repositor
 		replies.WriteString("\n\n" + chatAnswerPrefix + "\n\n" + quote(item.Answer))
 	}
 	text := eventText(time.Now(), "answer of", taskEventRef(task, task.Issue), issue, actor, issue.GetBody()) + replies.String()
+	if len(trusted) > 0 {
+		section, err := askQuestionsSection(item.Questions)
+		if err != nil {
+			return err
+		}
+		text += section
+	}
 	_, err = e.redispatch(ctx, issue, task, text, newest)
 	return err
 }
@@ -584,12 +596,17 @@ func (e *Engine) workstreamCommentEvents(ctx context.Context, repository github.
 	if err := acknowledge(ctx, repository, events); err != nil {
 		return err
 	}
-	if answered && workstream == number {
+	var questionsSection string
+	var askedAt time.Time
+	if answered && workstreamRepository == repository.FullName && workstream == number {
 		asked, err := e.hasOpenQuestion(ctx, repository.FullName, number)
 		if err != nil {
 			return err
 		}
 		if asked {
+			if questionsSection, askedAt, err = e.openQuestionSection(ctx, repository, number, comments); err != nil {
+				return err
+			}
 			if err := e.answerQuestions(ctx, repository, number, comments, events); err != nil {
 				return err
 			}
@@ -608,6 +625,9 @@ func (e *Engine) workstreamCommentEvents(ctx context.Context, repository github.
 	}
 	for _, comment := range events {
 		text := eventText(comment.GetCreatedAt().Time, "comment on", eventRef(workstreamRepository, repository.FullName, number), issue, comment.GetUser().GetLogin(), comment.GetBody())
+		if questionsSection != "" && comment.GetCreatedAt().After(askedAt) {
+			text += questionsSection
+		}
 		link := taskLink
 		if !eventIssue.Valid {
 			link = workstreamLink
@@ -712,11 +732,11 @@ func (e *Engine) pullRequestComments(ctx context.Context, repository github.Repo
 		return err
 	}
 	for _, comment := range open {
-		if err := e.addCommentEvent(ctx, task, pullRequest, commentRef{comment.GetID(), true}, comment.GetCreatedAt().Time, "review comment on", comment.GetUser().GetLogin(), comment.GetBody()); err != nil {
+		if err := e.addCommentEvent(ctx, task, pullRequest, commentRef{comment.GetID(), true}, comment.GetCreatedAt().Time, "review comment on", comment.GetUser().GetLogin(), comment.GetBody(), ""); err != nil {
 			return err
 		}
 	}
-	return e.commentEventsOf(ctx, repository, task, pullRequest, replies)
+	return e.commentEventsOf(ctx, repository, task, pullRequest, replies, "", time.Time{})
 }
 
 func laterOf(a, b time.Time) time.Time {
@@ -765,12 +785,16 @@ func (e *Engine) newComments(ctx context.Context, repository github.Repository, 
 // commentEventsOf adds a comment event for the Lead for each comment on the issue or the pull request of the task, and
 // the reaction of an agent that gets the comment. The event gives the state of the task, so the Lead can tell the Owner
 // the next step.
-func (e *Engine) commentEventsOf(ctx context.Context, repository github.Repository, task store.Task, issue *gh.Issue, comments []*gh.IssueComment) error {
+func (e *Engine) commentEventsOf(ctx context.Context, repository github.Repository, task store.Task, issue *gh.Issue, comments []*gh.IssueComment, questionsSection string, askedAt time.Time) error {
 	if err := acknowledge(ctx, repository, comments); err != nil {
 		return err
 	}
 	for _, comment := range comments {
-		if err := e.addCommentEvent(ctx, task, issue, commentRef{id: comment.GetID()}, comment.GetCreatedAt().Time, "comment on", comment.GetUser().GetLogin(), comment.GetBody()); err != nil {
+		extra := ""
+		if questionsSection != "" && comment.GetCreatedAt().After(askedAt) {
+			extra = questionsSection
+		}
+		if err := e.addCommentEvent(ctx, task, issue, commentRef{id: comment.GetID()}, comment.GetCreatedAt().Time, "comment on", comment.GetUser().GetLogin(), comment.GetBody(), extra); err != nil {
 			return err
 		}
 	}
@@ -778,14 +802,56 @@ func (e *Engine) commentEventsOf(ctx context.Context, repository github.Reposito
 }
 
 // addCommentEvent adds a comment event for the Lead of the Workstream of the task. what tells the kind of comment.
-func (e *Engine) addCommentEvent(ctx context.Context, task store.Task, issue *gh.Issue, comment commentRef, at time.Time, what, author, body string) error {
-	text := eventText(at, what, taskEventRef(task, int64(issue.GetNumber())), issue, author, body) + fmt.Sprintf("\n\nThe state of the task of %s is %s.", taskEventRef(task, task.Issue), task.State)
+func (e *Engine) addCommentEvent(ctx context.Context, task store.Task, issue *gh.Issue, comment commentRef, at time.Time, what, author, body, extra string) error {
+	text := eventText(at, what, taskEventRef(task, int64(issue.GetNumber())), issue, author, body) + extra + fmt.Sprintf("\n\nThe state of the task of %s is %s.", taskEventRef(task, task.Issue), task.State)
 	link := taskLink
 	if int64(issue.GetNumber()) != task.Issue {
 		link = pullLink
 	}
 	_, issueLink := eventName(task.WorkstreamRepository, task.Repository, int64(issue.GetNumber()), issue.GetTitle(), link)
 	return e.addCommentLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "comment", text, comment, issueLink)
+}
+
+// openQuestionSection returns the questions section and the question time of the newest open question Inbox item of the
+// issue number of repository, or an empty text when the item has fewer than 2 questions.
+func (e *Engine) openQuestionSection(ctx context.Context, repository github.Repository, number int64, comments []*gh.IssueComment) (string, time.Time, error) {
+	items, err := e.openIssueItems(ctx, repository.FullName, number, questionKind)
+	if err != nil || len(items) == 0 {
+		return "", time.Time{}, err
+	}
+	item := items[len(items)-1]
+	section, err := askQuestionsSection(item.Questions)
+	if err != nil || section == "" {
+		return "", time.Time{}, err
+	}
+	askedAt, err := e.questionAskedAt(ctx, repository, item, comments)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return section, askedAt, nil
+}
+
+// askQuestionsSection gives the section that lists each question of an ask with 2 or more questions, and tells the
+// Lead to ask again each question that the reply does not answer. It gives an empty text for no questions or 1
+// question.
+func askQuestionsSection(stored string) (string, error) {
+	if stored == "" {
+		return "", nil
+	}
+	var questions []Question
+	if err := json.Unmarshal([]byte(stored), &questions); err != nil {
+		return "", err
+	}
+	if len(questions) < 2 {
+		return "", nil
+	}
+	var section strings.Builder
+	section.WriteString("\n\n## Questions of the ask\n")
+	for i, question := range questions {
+		fmt.Fprintf(&section, "\n%d. %s", i+1, strings.TrimSpace(question.Text))
+	}
+	section.WriteString("\n\nAsk again each question that the reply does not answer, in one `ask`.")
+	return section.String(), nil
 }
 
 // trustedUser tells if login is a trusted user.

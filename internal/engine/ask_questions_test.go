@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
@@ -135,5 +136,199 @@ reply = ["Seen"]
 	}
 	if items := inbox(t, server); len(items) != 0 {
 		t.Errorf("inbox = %+v", items)
+	}
+}
+
+func TestAGitHubReplyToAnAskWithTwoQuestionsOnADispatchedTaskGivesTheQuestionsInTheAnswerEvent(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, _ := connect(t, fake, `
+[[prompts]]
+when = "answer of #41"
+reply = ["Seen"]
+
+[[prompts]]
+when = "dispatch of #41"
+call = { tool = "ask", arguments = { repository = "owner/shop", n = 41, text = "Two choices.", questions = [
+  { text = "Which unit?", options = [{ title = "Cents" }, { title = "Dollars" }] },
+  { text = "Which plans?", options = [{ title = "Free" }, { title = "Pro" }] },
+] } }
+
+[[prompts]]
+reply = ["Seen"]
+`)
+	dispatchTask(fake, 41, "Add plan model")
+	testkit.WaitFor(t, func() bool {
+		return slices.Contains(fake.Labels(shop, 41), "mobius:question") && len(fake.Comments(shop, 41)) == 1
+	})
+
+	fake.AddComment(shop, 41, "owner", "Use cents.")
+
+	prompt := waitForLeadPrompt(t, server, ` answer of #41 "Add plan model" by @owner:`)
+	want := "> Use cents.\n\n## Questions of the ask\n\n1. Which unit?\n2. Which plans?\n\nAsk again each question that the reply does not answer, in one `ask`."
+	if !strings.HasSuffix(prompt, want) {
+		t.Errorf("prompt = %q\nwant suffix %q", prompt, want)
+	}
+}
+
+func TestAGitHubReplyToAnAskWithTwoQuestionsOnTheWorkstreamIssueGivesTheQuestionsInTheCommentEvent(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, _ := connect(t, fake, `
+[[prompts]]
+when = "comment on #12"
+reply = ["Seen"]
+
+[[prompts]]
+when = "Ask choices"
+call = { tool = "ask", arguments = { repository = "owner/shop", n = 12, text = "Two choices.", questions = [
+  { text = "Which unit?", options = [{ title = "Cents" }, { title = "Dollars" }] },
+  { text = "Which plans?", options = [{ title = "Free" }, { title = "Pro" }] },
+] } }
+
+[[prompts]]
+reply = ["Seen"]
+`)
+	sendChat(t, server, leadChat, "Ask choices")
+	testkit.WaitFor(t, func() bool {
+		return slices.Contains(fake.Labels(shop, 12), "mobius:question") && len(fake.Comments(shop, 12)) == 1
+	})
+
+	fake.AddComment(shop, 12, "owner", "Use cents.")
+
+	prompt := waitForLeadPrompt(t, server, ` comment on #12 "Integrate loyalty plans" by @owner:`)
+	want := "> Use cents.\n\n## Questions of the ask\n\n1. Which unit?\n2. Which plans?\n\nAsk again each question that the reply does not answer, in one `ask`."
+	if !strings.HasSuffix(prompt, want) {
+		t.Errorf("prompt = %q\nwant suffix %q", prompt, want)
+	}
+
+	fake.AddComment(shop, 12, "owner", "Also add a note.")
+
+	later := waitForLeadPrompt(t, server, "> Also add a note.")
+	if !strings.HasSuffix(later, "> Also add a note.") {
+		t.Errorf("later comment event = %q", later)
+	}
+}
+
+func TestAGitHubReplyToAnAskWithNoQuestionsKeepsTheEventTextOfToday(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, _ := connect(t, fake, `
+[[prompts]]
+when = "answer of #41"
+reply = ["Seen"]
+
+[[prompts]]
+when = "dispatch of #41"
+call = { tool = "ask", arguments = { repository = "owner/shop", n = 41, text = "Cents or dollars?" } }
+
+[[prompts]]
+reply = ["Seen"]
+`)
+	dispatchTask(fake, 41, "Add plan model")
+	testkit.WaitFor(t, func() bool {
+		return slices.Contains(fake.Labels(shop, 41), "mobius:question") && len(fake.Comments(shop, 41)) == 1
+	})
+
+	fake.AddComment(shop, 41, "owner", "Use cents.")
+
+	prompt := waitForLeadPrompt(t, server, ` answer of #41 "Add plan model" by @owner:`)
+	if !strings.HasSuffix(prompt, "> Use cents.") {
+		t.Errorf("prompt = %q", prompt)
+	}
+}
+
+func TestAGitHubReplyToAnAskWithOneQuestionKeepsTheEventTextOfToday(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, _ := connect(t, fake, `
+[[prompts]]
+when = "comment on #12"
+reply = ["Seen"]
+
+[[prompts]]
+when = "Ask one choice"
+call = { tool = "ask", arguments = { repository = "owner/shop", n = 12, text = "One choice.", questions = [
+  { text = "Which unit?", options = [{ title = "Cents" }, { title = "Dollars" }] },
+] } }
+
+[[prompts]]
+reply = ["Seen"]
+`)
+	sendChat(t, server, leadChat, "Ask one choice")
+	testkit.WaitFor(t, func() bool {
+		return slices.Contains(fake.Labels(shop, 12), "mobius:question") && len(fake.Comments(shop, 12)) == 1
+	})
+
+	fake.AddComment(shop, 12, "owner", "Use cents.")
+
+	prompt := waitForLeadPrompt(t, server, ` comment on #12 "Integrate loyalty plans" by @owner:`)
+	if !strings.HasSuffix(prompt, "> Use cents.") {
+		t.Errorf("prompt = %q", prompt)
+	}
+}
+
+func TestCloseQuestionWithTwoQuestionsKeepsTheEventTextOfToday(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, _ := connect(t, fake, `
+[[prompts]]
+when = "answer of #41"
+reply = ["Seen"]
+
+[[prompts]]
+when = "Dollars were chosen"
+call = { tool = "close_question", arguments = { repository = "owner/shop", n = 41, answer = "Dollars." } }
+
+[[prompts]]
+when = "dispatch of #41"
+call = { tool = "ask", arguments = { repository = "owner/shop", n = 41, text = "Two choices.", questions = [
+  { text = "Which unit?", options = [{ title = "Cents" }, { title = "Dollars" }] },
+  { text = "Which plans?", options = [{ title = "Free" }, { title = "Pro" }] },
+] } }
+
+[[prompts]]
+reply = ["Seen"]
+`)
+	dispatchTask(fake, 41, "Add plan model")
+	testkit.WaitFor(t, func() bool {
+		return slices.Contains(fake.Labels(shop, 41), "mobius:question") && len(fake.Comments(shop, 41)) == 1
+	})
+
+	sendChat(t, server, leadChat, "Dollars were chosen")
+
+	prompt := waitForLeadPrompt(t, server, ` answer of #41 "Add plan model"`)
+	if !strings.HasSuffix(prompt, "> Dollars.") {
+		t.Errorf("prompt = %q", prompt)
+	}
+}
+
+func TestAGitHubReplyToAnAskWithTwoQuestionsOnATaskInApprovalGivesTheQuestionsInTheCommentEvent(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	ask := `[[prompts]]
+when = "comment on #41"
+reply = ["Seen"]
+
+[[prompts]]
+when = "Ask #41"
+call = { tool = "ask", arguments = { repository = "owner/shop", n = 41, text = "Two choices.", questions = [
+  { text = "Which unit?", options = [{ title = "Cents" }, { title = "Dollars" }] },
+  { text = "Which plans?", options = [{ title = "Free" }, { title = "Pro" }] },
+] } }
+
+`
+	server, _ := connectTask(t, fake, ask+leadApproves+leadStarts, commits, noChange)
+	fake.AddLabel(shop, 41, "mobius:ready", "owner")
+	waitForReadyEvents(t, fake, server, 1)
+	sendChat(t, server, leadChat, "Ask #41")
+	waitForChat(t, server, leadChat, "Lead", "Asked on #41.")
+
+	fake.AddComment(shop, 41, "owner", "Use cents.")
+
+	prompt := waitForLeadPrompt(t, server, ` comment on #41 "Add plan model" by @owner:`)
+	want := "> Use cents.\n\n## Questions of the ask\n\n1. Which unit?\n2. Which plans?\n\nAsk again each question that the reply does not answer, in one `ask`.\n\nThe state of the task of #41 is approval."
+	if !strings.HasSuffix(prompt, want) {
+		t.Errorf("prompt = %q\nwant suffix %q", prompt, want)
 	}
 }
