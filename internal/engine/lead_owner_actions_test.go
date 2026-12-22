@@ -141,7 +141,6 @@ func TestTheLeadClearsItsActionOnATaskInApprovalAndAReviewerReviewsTheHeadAgain(
 	item := waitForItem(t, server, "owner action")
 	testkit.WaitFor(t, func() bool { return taskState(t, server) == "owner_action" })
 	reviewers := len(roleSessions(t, server, engine.ReviewerRole))
-	reopenSentinel(fake)
 
 	sendChat(t, server, leadChat, "Clear #41")
 
@@ -170,7 +169,6 @@ func TestTheLeadClearsAnActionOfTheReviewerAndANewReviewerReviewsTheCurrentHead(
 	t.Parallel()
 	server, fake, item := pausedTask(t, secondAction+findingAndAction+leadMarks)
 	reviewers := len(roleSessions(t, server, engine.ReviewerRole))
-	reopenSentinel(fake)
 
 	sendChat(t, server, leadChat, "Clear #41")
 
