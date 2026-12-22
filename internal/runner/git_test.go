@@ -65,7 +65,7 @@ func TestRemoveWorktreeRemovesTheWorktreeThatAKilledAddLeft(t *testing.T) {
 			}
 			gitIn(t, source, "init", "--initial-branch=main")
 			gitIn(t, source, "commit", "--allow-empty", "-m", "first")
-			bare := bareDir(dataDir, "acme/shop")
+			bare := BareDir(dataDir, "acme/shop")
 			gitIn(t, dataDir, "clone", "--bare", source, bare)
 			dir := filepath.Join(dataDir, "worktree")
 			tt.leave(t, bare, dir)
@@ -95,7 +95,7 @@ func TestAddWorktreeUsesThePathOfAWorktreeWhoseDirectoryWasRemoved(t *testing.T)
 	}
 	gitIn(t, source, "init", "--initial-branch=main")
 	gitIn(t, source, "commit", "--allow-empty", "-m", "first")
-	bare := bareDir(dataDir, "acme/shop")
+	bare := BareDir(dataDir, "acme/shop")
 	gitIn(t, dataDir, "clone", "--bare", source, bare)
 	if err := worktreeConfig(t.Context(), dataDir, bare); err != nil {
 		t.Fatal(err)
@@ -146,7 +146,7 @@ func TestFetchFailsAfterTheStallLimitOfAStalledClone(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > 20*time.Second {
 		t.Errorf("elapsed = %v", elapsed)
 	}
-	if _, err := os.Stat(bareDir(dataDir, "acme/shop")); !os.IsNotExist(err) {
+	if _, err := os.Stat(BareDir(dataDir, "acme/shop")); !os.IsNotExist(err) {
 		t.Errorf("stat bare = %v, want not exist", err)
 	}
 }
@@ -162,7 +162,7 @@ func TestFetchFailsAfterTheStallLimitOfAStalledFetchAndLeavesNoLock(t *testing.T
 	if err := Fetch(context.Background(), dataDir, "acme/shop", source, ""); err != nil {
 		t.Fatal(err)
 	}
-	bare := bareDir(dataDir, "acme/shop")
+	bare := BareDir(dataDir, "acme/shop")
 	gitIn(t, bare, "remote", "set-url", "origin", stalledServer(t))
 	shortStall(t)
 
@@ -242,7 +242,7 @@ func TestPullAbortsAMergeWithConflicts(t *testing.T) {
 	write(source, "base\n")
 	gitIn(t, source, "add", ".")
 	gitIn(t, source, "commit", "-m", "first")
-	gitIn(t, dataDir, "clone", "--bare", source, bareDir(dataDir, "acme/shop"))
+	gitIn(t, dataDir, "clone", "--bare", source, BareDir(dataDir, "acme/shop"))
 	worktree := filepath.Join(dataDir, "worktree")
 	if err := AddDetachedWorktree(context.Background(), dataDir, "acme/shop", worktree, "main"); err != nil {
 		t.Fatal(err)
@@ -493,7 +493,7 @@ func TestStartBranchKeepsTheCommitThatAPersonPushedFirst(t *testing.T) {
 	if got := gitOutput(t, remote, "rev-parse", "main"); got != pushed {
 		t.Errorf("main of the remote = %s, want %s", got, pushed)
 	}
-	if got := gitOutput(t, bareDir(dataDir, "acme/shop"), "rev-parse", "origin/main"); got != pushed {
+	if got := gitOutput(t, BareDir(dataDir, "acme/shop"), "rev-parse", "origin/main"); got != pushed {
 		t.Errorf("origin/main = %s, want %s", got, pushed)
 	}
 }
@@ -547,7 +547,7 @@ func TestChangedLinesGivesTheLinesOfThePullRequestAcrossACleanMergeOfAChangeOfAn
 	gitIn(t, source, "switch", "feature")
 	gitIn(t, source, "merge", "--no-edit", "main")
 	newHead := gitOutput(t, source, "rev-parse", "HEAD")
-	gitIn(t, dataDir, "clone", "--bare", source, bareDir(dataDir, "acme/shop"))
+	gitIn(t, dataDir, "clone", "--bare", source, BareDir(dataDir, "acme/shop"))
 	ctx := context.Background()
 
 	old, err := ChangedLines(ctx, dataDir, "acme/shop", oldMain, oldHead)
