@@ -66,7 +66,7 @@ func TestAWorkerThatDiesStartsAgainAfterAGrowingWait(t *testing.T) {
 	lines := transcript(t, server, tree(t, server)[0].Session.ID)
 	last := lines[len(lines)-1]
 	// The Transcript shows the real error of the Harness.
-	if last.Kind != "error" || !strings.Contains(last.Text, "peer disconnected") || tree(t, server)[0].Session.EndReason.String != "failed" {
+	if last.Kind != "error" || !strings.Contains(last.Text, "ACP connection closed") || tree(t, server)[0].Session.EndReason.String != "failed" {
 		t.Errorf("last line = %+v", last)
 	}
 }
