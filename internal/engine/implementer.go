@@ -1167,8 +1167,7 @@ func (e *Engine) implementer(ctx context.Context, j *job) error {
 	case checkFailed:
 		return e.handOver(ended, task, j.title, fmt.Sprintf(".mobius/check failed %d times. Mobius pushed the work, set the Mobius check to failure, and added mobius:needs-human. The last output ends with these lines:\n\n```\n%s\n```", e.config.MaxCheckAttempts, r.text), stopNotice{
 			reason: "Local check failed",
-			text:   fmt.Sprintf("The local check .mobius/check failed %d times. Mobius pushed the work.", e.config.MaxCheckAttempts),
-			output: fmt.Sprintf("The last output ends with these lines:\n\n```\n%s\n```", r.text),
+			text:   fmt.Sprintf("The local check .mobius/check failed %d times. Mobius pushed the work. The last output ends with these lines:\n\n```\n%s\n```", e.config.MaxCheckAttempts, r.text),
 			next:   "Read the output of the check. Fix the cause, then Resume.",
 		})
 	case notMerged:

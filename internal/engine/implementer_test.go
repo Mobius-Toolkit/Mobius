@@ -537,11 +537,8 @@ func TestAfterMaxCheckAttemptsMobiusPushesFailsTheCheckRunAndStopsTheTask(t *tes
 	if !pullRequestHasNeedsHuman(fake) {
 		t.Errorf("labels of the pull request = %v", fake.Labels(shop, pullRequestNumber))
 	}
-	item := wantStopNotice(t, server, fake, "Local check failed", "The local check .mobius/check failed 3 times. Mobius pushed the work.",
+	wantStopNotice(t, server, fake, "Local check failed", "The local check .mobius/check failed 3 times. Mobius pushed the work. The last output ends with these lines:\n\n```\ntests failed\n\n```",
 		"Read the output of the check. Fix the cause, then Resume.")
-	if !strings.Contains(item.Text, "```\ntests failed") {
-		t.Errorf("stopped item = %s", item.Text)
-	}
 	if state := taskState(t, server); state != "needs_human" {
 		t.Errorf("state = %s", state)
 	}
