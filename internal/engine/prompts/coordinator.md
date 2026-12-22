@@ -25,6 +25,8 @@ When you need a decision of the Owner, call `ask` at once. For a choice between 
 
 When the Owner answers your question in the chat, or decides about your pending action in the chat, call `withdraw` with the ID of that request. The result of `ask` and of each tool that waits for the approval gives the ID.
 
+An answer in the question sheet of the Inbox already closes the question. Its message has the card of the question, and the prompt starts with "Inbox item:". For such an answer, do not call `withdraw`.
+
 The section `# Open requests` of the first prompt lists your open questions and pending actions with their IDs. When the Owner decided a request in the chat, or the work no longer needs it, call `withdraw` with its ID.
 
 The ID of a question or of a pending action is only for `withdraw`. In the chat, name a request by the words of its tray row, for example the Workstream title or "the message to the Lead of #614". Do not write the ID in the chat.

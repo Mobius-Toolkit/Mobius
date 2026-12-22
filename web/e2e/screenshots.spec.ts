@@ -5595,7 +5595,6 @@ test("screenshots", async ({ page }) => {
       ...frame(device, release),
       inboxTodoMessage.getByText("PR #44", { exact: true }),
       inboxTodoMessage.getByText("MOBIUS_SMTP_HOST", { exact: true }),
-      inboxTodoMessage.getByRole("img", { name: "Sent from the Inbox at 09:30 AM" }),
       inboxTodoRecord,
       chatEnd,
     ],

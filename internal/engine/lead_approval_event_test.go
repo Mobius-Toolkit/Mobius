@@ -3,6 +3,7 @@ package engine_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -91,6 +92,25 @@ func TestANewCommitOnTheDefaultBranchThenALeadEventGivesTheCommitInTheBareCloneA
 	}
 }
 
+func TestTheFetchLineOfALeadEventGivesThePathOfTheBareCloneAndThePathExists(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, dataDir := connectTask(t, fake, leadStarts, commits, longGrace)
+	sha := checksHead(t, server, fake)
+
+	fake.AddCheckRun(shop, checkRun("build", sha, "completed", "success"))
+
+	prompt := waitForLeadPrompt(t, server, " ready for Lead approval of #41 \"Add plan model\"")
+	bare := runner.BareDir(dataDir, shop)
+	want := fmt.Sprintf("Read its files with `git --git-dir=%s show origin/main:<file>`.", bare)
+	if !strings.Contains(prompt, want) {
+		t.Errorf("prompt missing %q: %s", want, prompt)
+	}
+	if _, err := os.Stat(bare); err != nil {
+		t.Errorf("bare clone path does not exist: %v", err)
+	}
+}
+
 func TestAFailedFetchRunsTheTurnWithNoFetchLineInItsPrompt(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
@@ -118,5 +138,21 @@ func TestAFailedFetchRunsTheTurnWithNoFetchLineInItsPrompt(t *testing.T) {
 	wantCommit := fmt.Sprintf("origin/main is at %.8s.", head(t, fake, "main"))
 	if !strings.Contains(nextPrompt, wantCommit) {
 		t.Errorf("prompt missing commit line %q: %s", wantCommit, nextPrompt)
+	}
+}
+
+func TestAPullRequestWithNoChangedFileGivesTheLineThatTellsTheLeadToCloseTheTask(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	emptyScript := "[[prompts]]\n" +
+		"shell = '''git commit -q --allow-empty -m \"Change nothing $(basename $PWD)\"'''\n"
+	server, _ := connectTask(t, fake, leadStarts, emptyScript, longGrace)
+	sha := checksHead(t, server, fake)
+	fake.AddCheckRun(shop, checkRun("build", sha, "completed", "success"))
+
+	prompt := waitForLeadPrompt(t, server, " ready for Lead approval of #41 \"Add plan model\"")
+	want := "Changed files (0): the pull request changes no file, so `main` already has its change. Call `close_task` with this reason, and do not approve."
+	if !strings.Contains(prompt, want) {
+		t.Errorf("prompt missing %q: %s", want, prompt)
 	}
 }
