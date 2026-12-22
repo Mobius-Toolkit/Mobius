@@ -1549,14 +1549,16 @@ test("a recording keeps its duration in the card, in the queue and in the reques
   await expect(voiceCard(page)).toContainText("Recording 0:02");
   await stop(page).click();
   await expect(removeVoice(page)).toBeVisible();
-  await expect(voiceCard(page)).toContainText(/^Voice 0:0[12]/);
+  await expect(voiceCard(page)).toContainText(/^Voice 0:\d\d/);
   await expect(voiceCard(page)).toContainText("red roses");
+  const seconds = Number(/^Voice 0:(\d\d)/.exec((await voiceCard(page).textContent()) ?? "")?.[1]);
+  expect(seconds).toBeGreaterThanOrEqual(2);
   await send(page).click();
   await expect.poll(() => bodies.length).toBe(1);
-  expect(bodies[0]).toMatch(/name="voiceSeconds"\r\n\r\n[12]\r\n/);
+  expect(bodies[0]).toContain(`name="voiceSeconds"\r\n\r\n${seconds}\r\n`);
   const bubble = page.getByRole("main").locator("[data-queued]");
   await expect(bubble.getByRole("group", { name: "Voice recording" })).toContainText(
-    /Voice 0:0[12]/,
+    `Voice 0:${String(seconds).padStart(2, "0")}`,
   );
   await expect(removeVoice(page)).toHaveCount(0);
 });
