@@ -352,12 +352,25 @@ func (e *Engine) roleTools(c caller) []mcp.Tool {
 					"text":   map[string]any{"type": "string", "minLength": 1, "description": "The SHA of the fix commit, an answer, a follow-up link, or a reason to reject. Do not write an acknowledgement."},
 				},
 				e.holdReply),
-			tool(e, c, "submit_report",
-				"Give the report of the pull request: the cause, the test results, the measurements, the changed screens, the upgrade step, and each item of the Done list with the change or the test that meets it. Each call replaces the earlier report, so give the full report each time. Mobius writes the report in the description of the pull request at the end of the turn. The report has at most 20,000 characters.",
+			withOptional(tool(e, c, "submit_report",
+				"Give the report of the pull request: the cause, the test results, the measurements, the changed screens, the upgrade step, and each item of the Done list with the change or the test that meets it. Give exactly one of report and replacements. In the first round, give the full report. In a later round, use replacements for the changed parts, or give the full report. A full report replaces the earlier report. Replacements apply in their order to the stored report, and each old text must occur exactly one time at its turn. Mobius refuses the call and changes nothing when an old text does not occur one time. Mobius writes the report in the description of the pull request at the end of the turn. The report has at most 20,000 characters.",
 				map[string]any{
-					"report": map[string]any{"type": "string", "minLength": 1, "description": "The full report, as Markdown."},
+					"report": map[string]any{"type": "string", "minLength": 1, "description": "Optional. The full report, as Markdown."},
+					"replacements": map[string]any{
+						"type":        "array",
+						"minItems":    1,
+						"description": "Optional. Exact replacements in the stored report.",
+						"items": map[string]any{
+							"type":     "object",
+							"required": []string{"old", "new"},
+							"properties": map[string]any{
+								"old": map[string]any{"type": "string", "description": "The text to replace."},
+								"new": map[string]any{"type": "string", "description": "The new text. An empty text removes the old text."},
+							},
+						},
+					},
 				},
-				e.submitReport),
+				e.submitReport), "report", "replacements"),
 		}
 	case ReviewerRole:
 		return []mcp.Tool{
