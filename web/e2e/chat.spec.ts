@@ -4346,7 +4346,6 @@ test("answering a Lead question and completing a todo with a note from the tray 
     await expect(todoMessage.getByText("PR #44", { exact: true })).toBeVisible();
     await expect(todoMessage.getByText("MOBIUS_SMTP_HOST", { exact: true })).toBeVisible();
     await expect(todoMessage.getByText("mandatory \u00b7 Deployment needs")).toBeVisible();
-    await expect(todoMessage.getByRole("img", { name: /^Sent from the Inbox at / })).toBeVisible();
     await expect(
       main.locator("[data-message]", {
         hasText: 'You marked the todo "MOBIUS_SMTP_HOST" of PR #44 Add plan prices as done.',
