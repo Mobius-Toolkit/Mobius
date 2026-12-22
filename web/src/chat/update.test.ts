@@ -833,13 +833,13 @@ describe("chat update story tests", () => {
   });
 
   describe("brief diff and answer panel logic", () => {
-    it("fetches action brief when opening answer panel for pending edit_brief", () => {
+    it("fetches action brief when opening answer panel for pending edit_workstream", () => {
       const base = createTestModel();
       const item = createInboxItem({
         id: 101,
         kind: "approval",
         action: createPendingAction({
-          tool: "edit_brief",
+          tool: "edit_workstream",
           role: "lead",
           arguments: [{ name: "brief", value: "Updated brief text", labels: [] }],
         }),

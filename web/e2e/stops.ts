@@ -128,7 +128,7 @@ export const leadActionItem = {
   action: {
     id: 78,
     role: "lead",
-    tool: "edit_brief",
+    tool: "edit_workstream",
     arguments: [{ name: "text", value: "Keep the prices in cents.", labels: [] }],
     state: "pending",
     error: "",

@@ -109,8 +109,8 @@ func (e *Engine) approvedToolOf(c caller, name string) (mcp.Tool, bool) {
 		return e.tellCuratorTool(c), true
 	case name == "move_task" && lead:
 		return e.moveTaskTool(c), true
-	case name == "edit_brief" && lead:
-		return e.editBriefTool(c), true
+	case name == "edit_workstream" && lead:
+		return e.editWorkstreamTool(c), true
 	case name == "create_recurring_task" && lead:
 		return e.createRecurringTaskTool(c), true
 	case name == "update_recurring_task" && lead:
@@ -190,19 +190,22 @@ func (e *Engine) moveTaskTool(c caller) mcp.Tool {
 		e.moveTask)
 }
 
-func (e *Engine) editBriefTool(c caller) mcp.Tool {
-	return approvedTool(e, c, e.callerRepository, "edit_brief",
-		"Change the Brief of this Workstream: set the body of the Workstream issue. Call it at once with the full new Brief and the reason. The tool returns at once, and Mobius changes the Brief only after the Owner approves it. The result arrives later as an Approval message. A new call replaces the waiting action of this tool, and the result names the replaced action."+approvedActionRule,
+func (e *Engine) editWorkstreamTool(c caller) mcp.Tool {
+	tool := approvedTool(e, c, e.callerRepository, "edit_workstream",
+		"Change this Workstream: set the Brief (the body of the Workstream issue), the title of the Workstream issue, or both. Call it at once with the full new Brief or the new title, and the reason. The tool returns at once, and Mobius changes the Workstream only after the Owner approves it. The result arrives later as an Approval message. A new call replaces the waiting action of this tool, and the result names the replaced action."+approvedActionRule,
 		map[string]any{
-			"brief":  map[string]any{"type": "string", "minLength": 1, "description": "The full new Brief."},
-			"reason": map[string]any{"type": "string", "minLength": 1, "description": "Why the Brief must change."},
+			"brief":  map[string]any{"type": "string", "minLength": 1, "description": "The full new Brief. Leave it out to keep the Brief."},
+			"title":  map[string]any{"type": "string", "minLength": 1, "description": "The new title of the Workstream issue. Leave it out to keep the title."},
+			"reason": map[string]any{"type": "string", "minLength": 1, "description": "Why the Workstream must change."},
 		},
-		func(ctx context.Context, repository github.Repository, _ editBriefInput) (string, error) {
+		func(ctx context.Context, repository github.Repository, input editWorkstreamInput) (string, error) {
 			name, err := e.workstreamName(ctx, repository.FullName, c.workstream)
-			return "Change the Brief of " + name, err
+			return "Change " + changedParts(input) + " of " + name, err
 		},
-		checkEditBrief,
-		e.editBrief)
+		checkEditWorkstream,
+		e.editWorkstream)
+	tool.Optional = []string{"brief", "title"}
+	return tool
 }
 
 const recurringToolRules = "The cron expression has five fields (minute, hour, day of month, month, day of week) and uses the local time zone of the Mobius server. Call it at once. The tool returns at once, and Mobius changes the recurring tasks only after the Owner approves it. The result arrives later as an Approval message. Call it only when the Owner asks for it in the chat."
@@ -279,7 +282,7 @@ var argumentOrder = map[string][]string{
 	"create_recurring_task": {"text", "cron"},
 	"create_workstream":     {"title", "labels", "brief"},
 	"delete_recurring_task": {"id"},
-	"edit_brief":            {"reason", "brief"},
+	"edit_workstream":       {"reason", "title", "brief"},
 	"message_lead":          {"workstream", "text"},
 	"move_task":             {"repository", "n", "workstream"},
 	"tell_curator":          {"repository", "text"},
@@ -656,7 +659,7 @@ func (e *Engine) ApproveAction(ctx context.Context, id int64, message string, at
 	return action, decisionRecord(action, item, "approved", message), errors.Join(dismissErr, e.postResult(ctx, action, withMessage(text, message), attachments))
 }
 
-// ActionBrief gives the current Brief of the Workstream of the edit_brief action id, read from workstreams. It returns
+// ActionBrief gives the current Brief of the Workstream of the edit_workstream action id, read from workstreams. It returns
 // ErrNoAction for an action that does not exist, and a refusal for an action of another tool.
 func (e *Engine) ActionBrief(ctx context.Context, id int64) (string, error) {
 	action, err := e.queries.GetPendingAction(ctx, id)
@@ -666,7 +669,7 @@ func (e *Engine) ActionBrief(ctx context.Context, id int64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if action.Tool != "edit_brief" {
+	if action.Tool != "edit_workstream" {
 		return "", refuse("This action does not change a Brief.")
 	}
 	repository, err := e.callerRepository(ctx, actionCaller(action))

@@ -64,7 +64,7 @@ function fetchesOf(item: InboxItem) {
   if (action?.state !== "pending") {
     return [];
   }
-  if (action.tool === "edit_brief") {
+  if (action.tool === "edit_workstream") {
     return [FetchActionBrief({ actionId: action.id })];
   }
   if (action.tool === "update_recurring_task" || action.tool === "delete_recurring_task") {

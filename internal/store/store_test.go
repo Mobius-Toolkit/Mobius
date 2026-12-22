@@ -2011,3 +2011,26 @@ func TestTheInboxItemLookupMigrationAddsTheIndex(t *testing.T) {
 		t.Errorf("plan = %q, %v", plan, err)
 	}
 }
+
+func TestTheEditWorkstreamMigrationRenamesTheToolOfAWaitingAction(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mobius.db")
+	db := openBefore(t, path, 20270622000000)
+	if _, err := db.Exec(`INSERT INTO pending_actions (organization, repository, workstream, issue, role, tool, arguments, state, time)
+		VALUES ('owner', 'owner/shop', 12, 0, 'lead', 'edit_brief', '{"brief":"B.","reason":"R."}', 'pending', '2026-10-04T10:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+
+	var tool string
+	if err := db.QueryRow("SELECT tool FROM pending_actions").Scan(&tool); err != nil || tool != "edit_workstream" {
+		t.Errorf("tool = %q, %v", tool, err)
+	}
+}

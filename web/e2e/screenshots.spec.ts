@@ -5185,7 +5185,7 @@ test("screenshots", async ({ page }) => {
   );
   const briefKey = await answerDraftKeyOf(
     page,
-    (item) => item.action?.tool === "edit_brief" && item.action.state === "pending",
+    (item) => item.action?.tool === "edit_workstream" && item.action.state === "pending",
   );
   await screenshot(
     page,

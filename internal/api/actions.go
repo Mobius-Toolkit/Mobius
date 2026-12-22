@@ -38,7 +38,7 @@ type PendingAction struct {
 	Message string `gork:"message"`
 	// Time is the time of the call
 	Time time.Time `gork:"time"`
-	// OldBrief is the Brief that the approval of edit_brief overwrote, with no Lead chat link. It is empty for the
+	// OldBrief is the Brief that the approval of edit_workstream overwrote, with no Lead chat link. It is empty for the
 	// other tools, for a pending action, and for an action of an older release
 	OldBrief string `gork:"oldBrief"`
 	// OldRecurringText is the text of the recurring task that the approval of update_recurring_task or
@@ -175,7 +175,7 @@ type GetActionBriefRequest struct {
 	}
 }
 
-// ActionBrief is the current Brief of the Workstream of an edit_brief action.
+// ActionBrief is the current Brief of the Workstream of an edit_workstream action.
 type ActionBrief struct {
 	// Brief is the body of the Workstream issue now, with no Lead chat link line and no white space at the end
 	Brief string `gork:"brief"`
@@ -186,7 +186,7 @@ type GetActionBriefResponse struct {
 	Body Envelope[ActionBrief]
 }
 
-// GetActionBrief reads the Workstream issue of an edit_brief action from GitHub. It returns 404 for an unknown
+// GetActionBrief reads the Workstream issue of an edit_workstream action from GitHub. It returns 404 for an unknown
 // action, and 409 for an action of another tool.
 func (h *handlers) GetActionBrief(ctx context.Context, req GetActionBriefRequest) (*GetActionBriefResponse, error) {
 	brief, err := h.engine.ActionBrief(ctx, req.Path.ID)

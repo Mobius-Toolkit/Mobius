@@ -123,7 +123,7 @@ export async function restoreBrief(page: Page) {
         "/api/inbox",
       );
       const pending = inbox.data.find(
-        (item) => item.action?.tool === "edit_brief" && item.action.state === "pending",
+        (item) => item.action?.tool === "edit_workstream" && item.action.state === "pending",
       );
       id = pending?.action?.id ?? 0;
       return id;

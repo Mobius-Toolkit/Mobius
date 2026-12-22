@@ -101,7 +101,7 @@
     },
     "/api/actions/{id}/brief": {
       "get": {
-        "description": "GetActionBrief reads the Workstream issue of an edit_brief action from GitHub. It returns 404 for an unknown action, and 409 for an action of another tool.",
+        "description": "GetActionBrief reads the Workstream issue of an edit_workstream action from GitHub. It returns 404 for an unknown action, and 409 for an action of another tool.",
         "operationId": "GetActionBrief",
         "parameters": [
           {
@@ -5961,7 +5961,7 @@
         "required": [
           "brief"
         ],
-        "description": "ActionBrief is the current Brief of the Workstream of an edit_brief action."
+        "description": "ActionBrief is the current Brief of the Workstream of an edit_workstream action."
       },
       "ActionEnvelope_AnsweredComment": {
         "type": "object",
@@ -9257,7 +9257,7 @@
           },
           "oldBrief": {
             "type": "string",
-            "description": "OldBrief is the Brief that the approval of edit_brief overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release"
+            "description": "OldBrief is the Brief that the approval of edit_workstream overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release"
           },
           "oldRecurringCron": {
             "type": "string",

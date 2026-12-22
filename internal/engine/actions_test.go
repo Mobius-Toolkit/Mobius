@@ -551,7 +551,11 @@ func TestTheCoordinatorCallsTellCuratorAndTheCuratorGetsTheRequestOnlyAfterTheOw
 }
 
 func callEditBrief(when, brief, reason string) string {
-	return fmt.Sprintf("[[prompts]]\nwhen = %q\ncall = { tool = \"edit_brief\", arguments = { brief = %q, reason = %q } }\n\n", when, brief, reason)
+	return fmt.Sprintf("[[prompts]]\nwhen = %q\ncall = { tool = \"edit_workstream\", arguments = { brief = %q, reason = %q } }\n\n", when, brief, reason)
+}
+
+func callEditWorkstream(when, brief, title string) string {
+	return fmt.Sprintf("[[prompts]]\nwhen = %q\ncall = { tool = \"edit_workstream\", arguments = { brief = %q, title = %q, reason = \"The scope changed.\" } }\n\n", when, brief, title)
 }
 
 func briefOf(t *testing.T, server *testserver.Server, number int64) string {
@@ -659,11 +663,55 @@ func TestEditBriefRefusesAnEmptyBriefAtTheCall(t *testing.T) {
 
 	session := run(t, server, leadSpec(t), "Change it.")
 
-	if got, want := reply(t, server, session), "error: brief and reason must not be empty."; got != want {
+	if got, want := reply(t, server, session), "error: brief or title must not be empty."; got != want {
 		t.Errorf("reply = %q, want %q", got, want)
 	}
 	if rows := actionRows(t, server); len(rows) != 0 {
 		t.Errorf("actions = %+v", rows)
+	}
+}
+
+func TestAnApprovedEditWorkstreamWithOnlyATitleChangesTheTitleAndKeepsTheBrief(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, _ := connect(t, fake, approvalSeen+callEditWorkstream("Rename it.", "", "Loyalty and gift cards")+seenScript)
+	_, oldBrief := fake.Issue(shop, 12)
+
+	run(t, server, leadSpec(t), "Rename it.")
+	action := waitForActions(t, server, 1)[0]
+	items := itemsOf(t, server, "approval")
+	if len(items) != 1 || items[0].Title != "Change the title of #12 Integrate loyalty plans" {
+		t.Errorf("items = %+v", items)
+	}
+	done := decided(t, server, action.ID, "approve", "")
+
+	if done.State != "done" || done.Result != "Changed the title of #12 Integrate loyalty plans." {
+		t.Errorf("action = %+v", done)
+	}
+	if title, body := fake.Issue(shop, 12); title != "Loyalty and gift cards" || body != oldBrief {
+		t.Errorf("title = %q, body = %q", title, body)
+	}
+	for _, found := range workstreams(t, server) {
+		if found.Number == 12 && found.Title != "Loyalty and gift cards" {
+			t.Errorf("title = %q", found.Title)
+		}
+	}
+}
+
+func TestAnApprovedEditWorkstreamWithABriefAndATitleChangesBoth(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, _ := connect(t, fake, approvalSeen+callEditWorkstream("Change both.", "Ship gift cards.", "Gift cards")+seenScript)
+
+	run(t, server, leadSpec(t), "Change both.")
+	action := waitForActions(t, server, 1)[0]
+	done := decided(t, server, action.ID, "approve", "")
+
+	if done.State != "done" || done.Result != "Changed the Brief and the title of #12 Integrate loyalty plans." {
+		t.Errorf("action = %+v", done)
+	}
+	if title, body := fake.Issue(shop, 12); title != "Gift cards" || body != "Ship gift cards." {
+		t.Errorf("title = %q, body = %q", title, body)
 	}
 }
 
