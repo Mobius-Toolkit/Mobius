@@ -2257,7 +2257,7 @@ func (e *Engine) leadFetchLine(ctx context.Context, repository github.Repository
 		log.Printf("rev-parse of %s for the Lead failed: %v", repository.FullName, err)
 		return ""
 	}
-	return fmt.Sprintf("Mobius fetched the bare clone of %s at %s: origin/%s is at %.8s.", repository.FullName, e.timeNow().UTC().Format(timeFormat), repository.DefaultBranch, commit)
+	return fmt.Sprintf("Mobius fetched the bare clone of %s at %s: origin/%s is at %.8s. Read its files with `git --git-dir=%s show origin/%s:<file>`.", repository.FullName, e.timeNow().UTC().Format(timeFormat), repository.DefaultBranch, commit, runner.BareDir(e.config.DataDir, repository.FullName), repository.DefaultBranch)
 }
 
 // leadTurnLines gives the prompt lines of a turn of a Workstream chat for an event or an Owner message: the fetch line
