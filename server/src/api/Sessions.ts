@@ -62,7 +62,9 @@ export const SteerSession = Schema.Struct({ text: Schema.String, startTimeout: S
 
 export const SteeredSession = Schema.Struct({ injected: Schema.Boolean });
 
+// open is the first event of the updates stream, so the HTTP server writes the response headers before the agent writes any event.
 export const SessionEvent = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("open") }),
   Schema.Struct({ type: Schema.Literal("update"), params: Schema.Json, late: Schema.Boolean }),
   Schema.Struct({
     type: Schema.Literal("auth"),

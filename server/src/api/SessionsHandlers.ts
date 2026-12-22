@@ -7,6 +7,8 @@ import { SessionEvent } from "./Sessions.ts";
 
 const encodeEvent = Schema.encodeEffect(Schema.fromJsonString(SessionEvent));
 
+const openEvent: typeof SessionEvent.Type = { type: "open" };
+
 export const SessionsHandlers = HttpApiBuilder.group(
   Api,
   "sessions",
@@ -26,7 +28,8 @@ export const SessionsHandlers = HttpApiBuilder.group(
         runner.events(params.id).pipe(
           Effect.map((events) =>
             HttpServerResponse.stream(
-              events.pipe(
+              Stream.make(openEvent).pipe(
+                Stream.concat(events),
                 Stream.mapEffect((event) => encodeEvent(event).pipe(Effect.orDie)),
                 Stream.map((line) => `${line}\n`),
                 Stream.encodeText,

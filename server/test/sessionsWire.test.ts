@@ -1,9 +1,11 @@
 import { assert, layer } from "@effect/vitest";
-import { Effect, Fiber, FileSystem, Schedule, Schema } from "effect";
+import { Effect, Fiber, FileSystem, Queue, Schedule, Schema, Stream } from "effect";
 import { HttpClientResponse } from "effect/http";
+import type { SessionEvent } from "../src/api/Sessions.ts";
 import { TestServer } from "./testServer.ts";
 import {
   agentServer,
+  decodeEvent,
   events,
   Failure,
   messageText,
@@ -226,6 +228,39 @@ layer(agentServer(), { excludeTestServices: true })(
           const started = yield* startSession(cwd);
           yield* prompt(started.id, "Go.");
           yield* close(started.id);
+        }),
+    );
+
+    it.effect(
+      "give the open event before the agent writes any event, and keep reading the updates",
+      () =>
+        Effect.gen(function* () {
+          const cwd = yield* workDirectory;
+          const started = yield* startSession(cwd);
+          const server = yield* TestServer;
+          const seen = yield* Queue.unbounded<typeof SessionEvent.Type>();
+          const reader = yield* Effect.forkChild(
+            server.client.get(`/internal/sessions/${started.id}/updates`).pipe(
+              Effect.flatMap((response) =>
+                response.stream.pipe(
+                  Stream.decodeText(),
+                  Stream.splitLines,
+                  Stream.mapEffect((line) => decodeEvent(line)),
+                  Stream.tap((event) => Queue.offer(seen, event)),
+                  Stream.takeUntil((event) => event.type === "end"),
+                  Stream.runDrain,
+                ),
+              ),
+            ),
+          );
+          const first = yield* Queue.take(seen).pipe(Effect.timeout("2 seconds"));
+          assert.deepStrictEqual(first, { type: "open" });
+          const result = yield* prompt(started.id, "Call list_tasks.");
+          const next = yield* Queue.take(seen).pipe(Effect.timeout("2 seconds"));
+          assert.strictEqual(next.type, "update");
+          assert.isAbove(result.updates, 0);
+          yield* close(started.id);
+          yield* Fiber.interrupt(reader);
         }),
     );
   },

@@ -72,9 +72,9 @@ export const steer = Effect.fn("steer")(function* (id: string, text: string) {
   return yield* HttpClientResponse.schemaBodyJson(SteeredSession)(response);
 });
 
-const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(SessionEvent));
+export const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(SessionEvent));
 
-// The first count events of the updates route of the session.
+// The first count session events of the updates route of the session, ignoring the initial open event.
 export const events = Effect.fn("events")(function* (id: string, count: number) {
   const server = yield* TestServer;
   const response = yield* server.client.get(`/internal/sessions/${id}/updates`);
@@ -82,6 +82,7 @@ export const events = Effect.fn("events")(function* (id: string, count: number) 
     Stream.decodeText(),
     Stream.splitLines,
     Stream.mapEffect((line) => decodeEvent(line)),
+    Stream.filter((event) => event.type !== "open"),
     Stream.take(count),
     Stream.runCollect,
   );
