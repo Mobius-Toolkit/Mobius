@@ -305,7 +305,7 @@ reply = ["Asked"]
 	}
 }
 
-func TestDoneOfATodoWithAnAttachmentAddsOneMessageThatTheAgentGetsAndDoneWithOnlyANoteStaysDisplayOnly(t *testing.T) {
+func TestDoneOfATodoWithAnAttachmentAddsOneMessageThatTheAgentGets(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {
 		name  string
@@ -315,7 +315,7 @@ func TestDoneOfATodoWithAnAttachmentAddsOneMessageThatTheAgentGetsAndDoneWithOnl
 		{"an image", []formPart{pngPart}, true},
 		{"a selection", []formPart{textPart("selections", inboxSelectionPart)}, true},
 		{"an Inbox item", []formPart{textPart("inboxItems", itemCardPart)}, true},
-		{"only a note", nil, false},
+		{"only a note", nil, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()

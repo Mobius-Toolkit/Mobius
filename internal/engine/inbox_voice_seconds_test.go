@@ -60,7 +60,7 @@ func TestTheDoneNoteOfATodoWithAnImageKeepsTheVoiceSecondsInTheStoredChatMessage
 	}
 }
 
-func TestTheDoneNoteOfATodoWithOnlyTextAndVoiceKeepsTheVoiceSecondsInTheStoredDisplayOnlyMessage(t *testing.T) {
+func TestTheDoneNoteOfATodoWithOnlyTextAndVoiceKeepsTheVoiceSecondsInTheStoredMessage(t *testing.T) {
 	t.Parallel()
 	server := approvableWith(t, testkit.NewFakeGitHub(t), "off", true, mandatoryNeed)
 	sendChat(t, server, leadChat, "Approve #41")
@@ -73,7 +73,7 @@ func TestTheDoneNoteOfATodoWithOnlyTextAndVoiceKeepsTheVoiceSecondsInTheStoredDi
 	if status != http.StatusOK {
 		t.Fatalf("status = %d: %s", status, body)
 	}
-	if got := count(t, server, "SELECT voice_seconds FROM chat_messages WHERE author = 'Owner' AND text = 'Set in prod.' AND voice = 1 AND display_only = 1"); got != 5 {
+	if got := count(t, server, "SELECT voice_seconds FROM chat_messages WHERE author = 'Owner' AND text = 'Set in prod.' AND voice = 1 AND display_only = 0"); got != 5 {
 		t.Errorf("voice seconds = %d, want 5", got)
 	}
 }
