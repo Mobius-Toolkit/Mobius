@@ -106,11 +106,6 @@ func workstreamRecord(format, repository string, number int64, title string) Rec
 	return recordIn(fmt.Sprintf(format, name), leadChat(repository, number)).withLinks(workstreamLink(name, repository, number))
 }
 
-// mcpServerRecord gives the Record "You <verb> the MCP server <name>." for the Coordinator chat of organization.
-func mcpServerRecord(verb, name, organization string) Record {
-	return recordIn(fmt.Sprintf("You %s the MCP server %s.", verb, name), ChatKey{Organization: organization}).withLinks(mcpServerLink(name))
-}
-
 func taskLink(name, repository string, number int64) ChatLink {
 	return ChatLink{Text: name, Kind: linkTask, Repository: repository, Number: number}
 }
@@ -125,10 +120,6 @@ func workstreamLink(name, repository string, number int64) ChatLink {
 
 func recurringLink(name string, id int64) ChatLink {
 	return ChatLink{Text: name, Kind: linkRecurring, Number: id}
-}
-
-func mcpServerLink(name string) ChatLink {
-	return ChatLink{Text: name, Kind: linkMCPServer, Name: name}
 }
 
 func roleLink(text, role string) ChatLink {

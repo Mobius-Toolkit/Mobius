@@ -2382,95 +2382,14 @@ UPDATE owner_actions SET done_at = ? WHERE id = ?;
 -- name: ListOpenOwnerActionsOfTask :many
 SELECT * FROM owner_actions WHERE task = ? AND done_at IS NULL ORDER BY id;
 
--- name: AddMcpServer :one
-INSERT INTO mcp_servers (organization, name, kind, url, headers, command, args, env, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING *;
-
--- name: ListMcpServers :many
-SELECT * FROM mcp_servers
-WHERE organization = ?
-ORDER BY name;
-
--- name: GetMcpServer :one
-SELECT * FROM mcp_servers
-WHERE id = ? AND organization = ?;
-
--- name: GetMcpServerByID :one
-SELECT * FROM mcp_servers WHERE id = ?;
-
--- name: UpdateMcpServer :one
-UPDATE mcp_servers
-SET name = ?, kind = ?, url = ?, headers = ?, command = ?, args = ?, env = ?, updated_at = ?
-WHERE id = ? AND organization = ?
-RETURNING *;
-
--- name: DeleteMcpServer :execrows
-DELETE FROM mcp_servers WHERE id = ? AND organization = ?;
-
 -- name: ListWorkstreamMcpServers :many
 SELECT s.* FROM mcp_servers s
 JOIN workstream_mcp_servers w ON w.server = s.id
 WHERE w.repository = ? AND w.workstream = ?
 ORDER BY s.name;
 
--- name: AddWorkstreamMcpServer :exec
-INSERT INTO workstream_mcp_servers (repository, workstream, server) VALUES (?, ?, ?);
-
 -- name: DeleteWorkstreamMcpServers :exec
 DELETE FROM workstream_mcp_servers WHERE repository = ? AND workstream = ?;
-
--- name: GetMcpServerOAuth :one
-SELECT * FROM mcp_server_oauth WHERE server = ?;
-
--- name: ListMcpServerOAuth :many
-SELECT o.* FROM mcp_server_oauth o
-JOIN mcp_servers s ON s.id = o.server
-WHERE s.organization = ?;
-
--- name: GetMcpServerOAuthByState :one
-SELECT * FROM mcp_server_oauth WHERE state = ? AND state <> '';
-
--- name: StartMcpServerOAuth :exec
-INSERT INTO mcp_server_oauth (
-    server, client_id, client_secret, issuer, token_endpoint, resource, scope, state, code_verifier, flow_started_at,
-    access_token, refresh_token, expires_at, failure, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', NULL, '', ?)
-ON CONFLICT (server) DO UPDATE SET
-    client_id = excluded.client_id, client_secret = excluded.client_secret, issuer = excluded.issuer,
-    token_endpoint = excluded.token_endpoint, resource = excluded.resource, scope = excluded.scope,
-    state = excluded.state, code_verifier = excluded.code_verifier, flow_started_at = excluded.flow_started_at,
-    updated_at = excluded.updated_at;
-
--- name: StoreMcpServerOAuthTokens :exec
-UPDATE mcp_server_oauth
-SET access_token = ?, refresh_token = ?, expires_at = ?, state = '', code_verifier = '', flow_started_at = NULL,
-    failure = '', updated_at = ?
-WHERE server = ? AND state = ?;
-
--- name: StoreMcpServerOAuthRefresh :exec
-UPDATE mcp_server_oauth
-SET access_token = sqlc.arg(access_token), refresh_token = sqlc.arg(refresh_token), expires_at = sqlc.arg(expires_at), updated_at = sqlc.arg(updated_at)
-WHERE server = sqlc.arg(server) AND access_token = sqlc.arg(current_access_token) AND refresh_token = sqlc.arg(current_refresh_token);
-
--- name: FailMcpServerOAuthToken :exec
-UPDATE mcp_server_oauth SET failure = ?, updated_at = ? WHERE server = ? AND access_token = ?;
-
--- name: ClearMcpServerOAuthTokens :exec
-UPDATE mcp_server_oauth SET access_token = '', refresh_token = '', expires_at = NULL WHERE server = ?;
-
--- name: FailMcpServerOAuth :exec
-UPDATE mcp_server_oauth
-SET state = '', code_verifier = '', flow_started_at = NULL, failure = ?, updated_at = ?
-WHERE server = ? AND state = ?;
-
--- name: EndMcpServerOAuthFlow :exec
-UPDATE mcp_server_oauth
-SET state = '', code_verifier = '', flow_started_at = NULL, updated_at = ?
-WHERE server = ? AND state = ?;
-
--- name: DeleteMcpServerOAuth :exec
-DELETE FROM mcp_server_oauth WHERE server = ?;
 
 -- name: GetIssueRepositoryChoice :one
 SELECT repository FROM issue_repositories WHERE organization = ?;

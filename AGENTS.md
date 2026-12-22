@@ -60,13 +60,14 @@ The web client is one Foldkit application (`Runtime.makeApplication` in `web/src
 
 ## Server parts
 
-The server moves from Go to Bun with Effect, part by part. Two processes run: the Go program `mobius` is the host, and the Bun program `mobius-bun` serves the moved routes. Go starts the Bun program on the Unix socket `<data_dir>/bun.sock`, and it sends the requests of the moved routes to that socket after the device login check. The proxy drops an incoming `X-Mobius-Device` header, and it sets that header to the id of the device login. Go gives the Bun program the PATH of the agent environment in `MOBIUS_AGENT_PATH`, and the interval of the Housekeeper in whole seconds in `MOBIUS_HOUSEKEEPER_SECONDS`.
+The server moves from Go to Bun with Effect, part by part. Two processes run: the Go program `mobius` is the host, and the Bun program `mobius-bun` serves the moved routes. Go starts the Bun program on the Unix socket `<data_dir>/bun.sock`, and it sends the requests of the moved routes to that socket after the device login check. The proxy drops an incoming `X-Mobius-Device` header, and it sets that header to the id of the device login. Go gives the Bun program the PATH of the agent environment in `MOBIUS_AGENT_PATH`, and the interval of the Housekeeper in whole seconds in `MOBIUS_HOUSEKEEPER_SECONDS`. Go serves its internal API on the Unix socket `<data_dir>/go.sock` and gives the path to the Bun program in `MOBIUS_GO_SOCKET`. The routes `/internal/publish` (the change `Workstreams`) and `/internal/records` (the Record line of an Owner action) are for the Bun program only. Go also gives the `ui_url` of the config in `MOBIUS_UI_URL`. The Bun program serves `POST /internal/operator-mcp-servers` on `bun.sock` for Go, and the proxy sends no public request to `/internal/`.
 
 | Part | Where | Process |
 |---|---|---|
 | Usage routes (`/api/usage`, `/api/usage/times`, `/api/usage/skills`, `/api/usage/quality`) | `server/src/Usage.ts`, `server/src/api/Usage.ts` | Bun |
 | Device list and logout (`/api/devices`) | `server/src/Devices.ts`, `server/src/api/Devices.ts` | Bun |
 | Voice (`/api/voice`, the two whisper-server processes) | `server/src/Voice.ts`, `server/src/voice/`, `server/src/api/Voice.ts` | Bun |
+| MCP server config and MCP OAuth (`/api/organizations/{organization}/mcp-servers`, `/api/workstreams/{owner}/{name}/{number}/mcp-servers`, `/api/mcp-oauth`) | `server/src/McpServers.ts`, `server/src/McpOAuth.ts`, `server/src/GoSocket.ts`, `server/src/api/McpServers.ts` | Bun |
 | Transcript read (`GET /api/agents/{id}/transcript`) | `server/src/Transcript.ts`, `server/src/transcript/Line.ts`, `server/src/api/Agents.ts` | Bun |
 | GitHub client of the Bun server (Apps, installation tokens, repository list, ETag cache) | `server/src/GitHub.ts` | Bun |
 | Housekeeper: the removal of the directories that nothing owns, the delete of the branches of merged pull requests | `server/src/Housekeeper.ts` | Bun |
@@ -81,7 +82,7 @@ The server moves from Go to Bun with Effect, part by part. Two processes run: th
 - A task issue of another Workstream names the owner process of the code that it changes.
 - A part moves in one pull request that adds the Bun code and removes the Go code. No rule exists in two copies. A client or a pure helper is no rule.
 - A part moves with its tests. The tests move to TypeScript, and the fake area that they need moves to the TypeScript test kit (`server/test/`) in the same pull request. The Go tests keep the Go fakes for the parts that stay in Go.
-- Each moved route has an Effect `HttpApi` definition in `server/src/api/` that the server and the web client share. The definition imports no server code, because `web` imports it (`server/api`, `server/api/usage`, `server/api/devices`, `server/api/voice`, `server/api/agents`). The web client calls the route with `HttpApiClient`.
+- Each moved route has an Effect `HttpApi` definition in `server/src/api/` that the server and the web client share. The definition imports no server code, because `web` imports it (`server/api`, `server/api/usage`, `server/api/devices`, `server/api/voice`, `server/api/agents`, `server/api/mcp-servers`). The web client calls the route with `HttpApiClient`.
 - Only Go runs the migrations until the host swap. The Bun program opens `mobius.db` and does not take `mobius.lock`.
 
 ## Effect rules of the server

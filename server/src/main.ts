@@ -3,14 +3,27 @@ import { Layer } from "effect";
 import { Database } from "./Database.ts";
 import { Devices } from "./Devices.ts";
 import { GitHub } from "./GitHub.ts";
+import { GoSocket } from "./GoSocket.ts";
 import { Housekeeper } from "./Housekeeper.ts";
+import { McpOAuth } from "./McpOAuth.ts";
+import { McpServers } from "./McpServers.ts";
 import { HttpServerLayer } from "./Http.ts";
 import { Transcript } from "./Transcript.ts";
 import { Usage } from "./Usage.ts";
 import { Voice } from "./Voice.ts";
 
 const Application = Layer.mergeAll(
-  HttpServerLayer.pipe(Layer.provide([Usage.layer, Devices.layer, Voice.layer, Transcript.layer])),
+  HttpServerLayer.pipe(
+    Layer.provide([
+      Usage.layer,
+      Devices.layer,
+      Voice.layer,
+      Transcript.layer,
+      McpServers.layer,
+      McpOAuth.layer,
+    ]),
+    Layer.provide(GoSocket.layer),
+  ),
   Housekeeper.schedule.pipe(Layer.provide(Housekeeper.layer), Layer.provide(GitHub.layer)),
 ).pipe(Layer.provide(Database.layer), Layer.provide([BunServices.layer, BunHttpClient.layer]));
 

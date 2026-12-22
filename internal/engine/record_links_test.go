@@ -188,21 +188,6 @@ func TestTheRecordOfAnImplementerBindingLinksTheRoleImplementer(t *testing.T) {
 	})
 }
 
-func TestTheRecordOfAnMCPServerLinksTheServer(t *testing.T) {
-	t.Parallel()
-	server, _ := connect(t, testkit.NewFakeGitHub(t), usageTurn)
-	body := `{"name":"files","kind":"stdio","command":"files-server","args":[],"env":[]}`
-
-	if status, text := send(t, server, http.MethodPost, "/api/organizations/owner/mcp-servers", body); status != http.StatusCreated {
-		t.Fatalf("status = %d: %s", status, text)
-	}
-
-	requireLinkedRecords(t, server, coordinatorChat, linkedRecord{
-		"You added the MCP server files.",
-		[]apiLink{{Text: "files", Kind: "mcp_server", Name: "files"}},
-	})
-}
-
 // Serial: upgradeServer changes the environment.
 func TestTheRecordOfAToolUpgradeSwitchLinksTheCheckup(t *testing.T) {
 	prefix := t.TempDir()

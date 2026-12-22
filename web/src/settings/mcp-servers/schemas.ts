@@ -1,7 +1,7 @@
 import { Schema } from "effect";
-import { ListMcpServersResponse } from "@/api/schemas.gen";
+import { McpServer } from "server/api/mcp-servers";
 
-export const McpServer = ListMcpServersResponse.fields.data.value;
+export { McpServer };
 
 export const Kind = Schema.Literals(["http", "stdio"]);
 

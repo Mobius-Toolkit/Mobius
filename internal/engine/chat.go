@@ -120,7 +120,6 @@ const (
 	linkPullRequest = "pull_request"
 	linkWorkstream  = "workstream"
 	linkRecurring   = "recurring"
-	linkMCPServer   = "mcp_server"
 	linkRole        = "role"
 	linkCheckup     = "checkup"
 )

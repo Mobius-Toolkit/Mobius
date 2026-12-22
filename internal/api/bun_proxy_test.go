@@ -73,6 +73,14 @@ var bunRoutes = []struct{ method, target string }{
 	{http.MethodPost, "/api/voice/recordings/abc/finish"},
 	{http.MethodGet, "/api/voice/conversions/abc"},
 	{http.MethodGet, "/api/agents/1/transcript?before=5"},
+	{http.MethodGet, "/api/organizations/owner/mcp-servers"},
+	{http.MethodPost, "/api/organizations/owner/mcp-servers"},
+	{http.MethodPut, "/api/organizations/owner/mcp-servers/1"},
+	{http.MethodDelete, "/api/organizations/owner/mcp-servers/1"},
+	{http.MethodPost, "/api/organizations/owner/mcp-servers/1/oauth"},
+	{http.MethodDelete, "/api/organizations/owner/mcp-servers/1/oauth"},
+	{http.MethodPut, "/api/workstreams/owner/shop/12/mcp-servers"},
+	{http.MethodGet, "/api/mcp-oauth/callback?state=s&code=c"},
 }
 
 func TestDeviceAndVoiceRoutesNeedADeviceLoginAndDoNotReachTheBunProgramWithout(t *testing.T) {
@@ -191,6 +199,28 @@ func TestUsageRoutesGoToTheBunProgramWithADeviceLogin(t *testing.T) {
 		if got := <-reached; got != (seen{want.Path, want.RawQuery}) {
 			t.Errorf("%s: the Bun program got %+v, want path %q and query %q", target, got, want.Path, want.RawQuery)
 		}
+	}
+}
+
+func TestTheClientDocumentOfMcpOAuthGoesToTheBunProgramWithNoDeviceLoginAndWithNoDeviceHeader(t *testing.T) {
+	type seen struct {
+		path    string
+		devices []string
+	}
+	reached := make(chan seen, 1)
+	socket := serveBun(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached <- seen{r.URL.Path, r.Header.Values(deviceHeader)}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	mux, _, _ := newMuxBun(t, socket)
+
+	rec := request(t, mux, http.MethodGet, "/api/mcp-oauth/client", "", http.Header{deviceHeader: {"999"}})
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNoContent)
+	}
+	if got := <-reached; got.path != "/api/mcp-oauth/client" || len(got.devices) != 0 {
+		t.Errorf("the Bun program got %+v, want no device header", got)
 	}
 }
 

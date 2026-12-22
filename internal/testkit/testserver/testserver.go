@@ -172,6 +172,7 @@ func start(t testing.TB, cfg *config.Config, githubURL string, dismissMissing bo
 		<-stopped
 	}
 	t.Cleanup(stop)
+	e.SetBunSocket(bunSocket(dataDir))
 	mux := http.NewServeMux()
 	api.Routes(mux, queries, a, gh, e, bunSocket(dataDir))
 	// The session cookie is Secure, and a cookie jar sends a Secure cookie only over HTTPS.
@@ -198,20 +199,27 @@ func bunSocket(dataDir string) string {
 }
 
 // StartBun starts the Bun server program that MOBIUS_BUN names, with the database and the socket that the routes of the
-// server use, the GitHub API at githubURL and the poll interval and Housekeeper interval of cfg, and waits until it
-// answers. A server of Start has no Bun server program, so its routes below /api/usage, /api/devices and /api/voice
+// server use, the GitHub API at githubURL, the ui_url and the poll interval and Housekeeper interval of cfg, and the
+// internal API of server on go.sock, and waits until it answers. A server of Start has no Bun server program, so its routes below /api/usage, /api/devices and /api/voice
 // and its route GET /api/agents/{id}/transcript answer 502. The program finds whisper-server only in the directory harnesses of the data directory and listens for it
 // on free addresses, so a test never starts a real whisper-server or reads the addresses of the running Mobius. The
 // program stops at the end of the test.
-func StartBun(t testing.TB, cfg *config.Config, githubURL string) {
+func StartBun(t testing.TB, server *Server, cfg *config.Config, githubURL string) {
 	t.Helper()
 	dataDir := cfg.DataDir
 	path, err := bun.Path()
 	if err != nil {
 		t.Fatal(err)
 	}
+	goSocket := filepath.Join(dataDir, "go.sock")
+	stopGoSocket, err := api.ServeGoSocket(server.Engine, goSocket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stopGoSocket)
 	program, err := bun.Start(path, filepath.Join(dataDir, "mobius.db"), bunSocket(dataDir), githubURL, filepath.Join(dataDir, "harnesses"),
-		cfg.PollInterval, cfg.HousekeeperInterval, "", "MOBIUS_WHISPER_ADDRESS="+testkit.FreeAddress(t), "MOBIUS_WHISPER_DRAFT_ADDRESS="+testkit.FreeAddress(t))
+		cfg.PollInterval, cfg.HousekeeperInterval, "", "MOBIUS_WHISPER_ADDRESS="+testkit.FreeAddress(t), "MOBIUS_WHISPER_DRAFT_ADDRESS="+testkit.FreeAddress(t),
+		"MOBIUS_GO_SOCKET="+goSocket, "MOBIUS_UI_URL="+cfg.UIURL)
 	if err != nil {
 		t.Fatal(err)
 	}

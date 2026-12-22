@@ -267,24 +267,6 @@ type McpServer struct {
 	UpdatedAt    string
 }
 
-type McpServerOauth struct {
-	Server        int64
-	ClientID      string
-	ClientSecret  string
-	Issuer        string
-	TokenEndpoint string
-	Resource      string
-	Scope         string
-	State         string
-	CodeVerifier  string
-	FlowStartedAt sql.NullString
-	AccessToken   string
-	RefreshToken  string
-	ExpiresAt     sql.NullString
-	Failure       string
-	UpdatedAt     string
-}
-
 type MissingWorkstreamDismissal struct {
 	Organization string
 	Kind         string

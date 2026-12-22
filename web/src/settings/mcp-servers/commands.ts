@@ -1,15 +1,10 @@
 import { Effect, Schema } from "effect";
 import { Command } from "foldkit";
+import { FetchHttpClient } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
+import { Api } from "server/api";
+import { mcpFailures } from "@/lib/mcpFailure";
 import { pushUrl } from "@/lib/navigation";
-import {
-  addMcpServer,
-  changeMcpServer,
-  deleteMcpServer,
-  disconnectMcpOAuth,
-  listMcpServers,
-  startMcpOAuth,
-} from "@/api/api.gen";
-import { answer, request } from "@/lib/effects";
 import { showNotice, showRecord } from "@/lib/notice";
 import { Message } from "./message";
 import { Body } from "./schemas";
@@ -21,23 +16,23 @@ const bodyOf = (body: Body) => ({
   env: [...body.env],
 });
 
+const client = HttpApiClient.make(Api).pipe(Effect.map((api) => api.mcpServers));
+
 export const FetchServers = Command.define("FetchServers", {
   args: { organization: Schema.String },
   messages: [Message.ServersLoaded, Message.LoginRequired, Message.ServersFailed],
   execute: ({ organization }) =>
-    request(() => listMcpServers(organization)).pipe(
-      Effect.map((res) => {
-        if (res.status === 401) {
-          return Message.LoginRequired();
-        }
-        if (res.status !== 200) {
-          return Message.ServersFailed({ error: res.data.error });
-        }
-        return Message.ServersLoaded({ servers: res.data.data });
-      }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(Message.ServersFailed({ error: error.message })),
+    client.pipe(
+      Effect.flatMap((api) => api.listMcpServers({ params: { organization } })),
+      Effect.map((res) => Message.ServersLoaded({ servers: res.data })),
+      Effect.catchTags(
+        mcpFailures(
+          () => Message.LoginRequired(),
+          (error) => Message.ServersFailed({ error }),
+          "The server cannot read the MCP servers.",
+        ),
       ),
+      Effect.provide(FetchHttpClient.layer),
     ),
 });
 
@@ -45,20 +40,22 @@ export const AddServer = Command.define("AddServer", {
   args: { organization: Schema.String, body: Body },
   messages: [Message.ServerSaved, Message.SheetLoginRequired, Message.SaveFailed],
   execute: ({ organization, body }) =>
-    request(() => addMcpServer(organization, bodyOf(body))).pipe(
-      Effect.map((res) => {
-        if (res.status === 401) {
-          return Message.SheetLoginRequired();
-        }
-        if (res.status !== 201) {
-          return Message.SaveFailed({ error: res.data.error });
-        }
-        showRecord(res.data.record);
-        return Message.ServerSaved({ server: res.data.data });
-      }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(Message.SaveFailed({ error: error.message })),
+    client.pipe(
+      Effect.flatMap((api) =>
+        api.addMcpServer({ params: { organization }, payload: bodyOf(body) }),
       ),
+      Effect.map((res) => {
+        showRecord(res.record);
+        return Message.ServerSaved({ server: res.data });
+      }),
+      Effect.catchTags(
+        mcpFailures(
+          () => Message.SheetLoginRequired(),
+          (error) => Message.SaveFailed({ error }),
+          "The server cannot save the MCP server.",
+        ),
+      ),
+      Effect.provide(FetchHttpClient.layer),
     ),
 });
 
@@ -66,20 +63,22 @@ export const ChangeServer = Command.define("ChangeServer", {
   args: { organization: Schema.String, id: Schema.Number, body: Body },
   messages: [Message.ServerSaved, Message.SheetLoginRequired, Message.SaveFailed],
   execute: ({ organization, id, body }) =>
-    request(() => changeMcpServer(organization, id, bodyOf(body))).pipe(
-      Effect.map((res) => {
-        if (res.status === 401) {
-          return Message.SheetLoginRequired();
-        }
-        if (res.status !== 200) {
-          return Message.SaveFailed({ error: res.data.error });
-        }
-        showRecord(res.data.record);
-        return Message.ServerSaved({ server: res.data.data });
-      }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(Message.SaveFailed({ error: error.message })),
+    client.pipe(
+      Effect.flatMap((api) =>
+        api.changeMcpServer({ params: { organization, id }, payload: bodyOf(body) }),
       ),
+      Effect.map((res) => {
+        showRecord(res.record);
+        return Message.ServerSaved({ server: res.data });
+      }),
+      Effect.catchTags(
+        mcpFailures(
+          () => Message.SheetLoginRequired(),
+          (error) => Message.SaveFailed({ error }),
+          "The server cannot save the MCP server.",
+        ),
+      ),
+      Effect.provide(FetchHttpClient.layer),
     ),
 });
 
@@ -87,11 +86,21 @@ export const DeleteServer = Command.define("DeleteServer", {
   args: { organization: Schema.String, id: Schema.Number },
   messages: [Message.ServerDeleted, Message.SheetLoginRequired, Message.DeleteFailed],
   execute: ({ organization, id }) =>
-    answer(() => deleteMcpServer(organization, id), {
-      done: () => Message.ServerDeleted({ id }),
-      login: Message.SheetLoginRequired,
-      failed: (error) => Message.DeleteFailed({ error }),
-    }),
+    client.pipe(
+      Effect.flatMap((api) => api.deleteMcpServer({ params: { organization, id } })),
+      Effect.map((res) => {
+        showRecord(res.record);
+        return Message.ServerDeleted({ id });
+      }),
+      Effect.catchTags(
+        mcpFailures(
+          () => Message.SheetLoginRequired(),
+          (error) => Message.DeleteFailed({ error }),
+          "The server cannot delete the MCP server.",
+        ),
+      ),
+      Effect.provide(FetchHttpClient.layer),
+    ),
 });
 
 export const StartOAuth = Command.define("StartOAuth", {
@@ -103,19 +112,19 @@ export const StartOAuth = Command.define("StartOAuth", {
   },
   messages: [Message.OAuthStarted, Message.SheetLoginRequired, Message.OAuthFailed],
   execute: ({ organization, id, clientId, clientSecret }) =>
-    request(() => startMcpOAuth(organization, id, { clientId, clientSecret })).pipe(
-      Effect.map((res) => {
-        if (res.status === 401) {
-          return Message.SheetLoginRequired();
-        }
-        if (res.status !== 200) {
-          return Message.OAuthFailed({ error: res.data.error });
-        }
-        return Message.OAuthStarted({ url: res.data.data.url });
-      }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(Message.OAuthFailed({ error: error.message })),
+    client.pipe(
+      Effect.flatMap((api) =>
+        api.startMcpOAuth({ params: { organization, id }, payload: { clientId, clientSecret } }),
       ),
+      Effect.map((res) => Message.OAuthStarted({ url: res.data.url })),
+      Effect.catchTags(
+        mcpFailures(
+          () => Message.SheetLoginRequired(),
+          (error) => Message.OAuthFailed({ error }),
+          "The server cannot start the connection.",
+        ),
+      ),
+      Effect.provide(FetchHttpClient.layer),
     ),
 });
 
@@ -123,11 +132,21 @@ export const DisconnectOAuth = Command.define("DisconnectOAuth", {
   args: { organization: Schema.String, id: Schema.Number },
   messages: [Message.OAuthDisconnected, Message.SheetLoginRequired, Message.OAuthFailed],
   execute: ({ organization, id }) =>
-    answer(() => disconnectMcpOAuth(organization, id), {
-      done: () => Message.OAuthDisconnected({ id }),
-      login: Message.SheetLoginRequired,
-      failed: (error) => Message.OAuthFailed({ error }),
-    }),
+    client.pipe(
+      Effect.flatMap((api) => api.disconnectMcpOAuth({ params: { organization, id } })),
+      Effect.map((res) => {
+        showRecord(res.record);
+        return Message.OAuthDisconnected({ id });
+      }),
+      Effect.catchTags(
+        mcpFailures(
+          () => Message.SheetLoginRequired(),
+          (error) => Message.OAuthFailed({ error }),
+          "The server cannot disconnect the MCP server.",
+        ),
+      ),
+      Effect.provide(FetchHttpClient.layer),
+    ),
 });
 
 export const Redirect = Command.define("Redirect", {

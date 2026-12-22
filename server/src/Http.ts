@@ -6,6 +6,7 @@ import { Database } from "./Database.ts";
 import { AgentsHandlers } from "./api/AgentsHandlers.ts";
 import { Api, HealthResponse } from "./api/Api.ts";
 import { DevicesHandlers } from "./api/DevicesHandlers.ts";
+import { McpServersHandlers, OperatorServersHandlers } from "./api/McpServersHandlers.ts";
 import { QueryErrorsLayer, UsageHandlers } from "./api/UsageHandlers.ts";
 import { RequestLimitsLayer, VoiceHandlers } from "./api/VoiceHandlers.ts";
 
@@ -29,7 +30,15 @@ export const InternalHandlers = HttpApiBuilder.group(
 );
 
 const Routes = HttpApiBuilder.layer(Api).pipe(
-  Layer.provide([InternalHandlers, UsageHandlers, DevicesHandlers, VoiceHandlers, AgentsHandlers]),
+  Layer.provide([
+    InternalHandlers,
+    UsageHandlers,
+    DevicesHandlers,
+    VoiceHandlers,
+    AgentsHandlers,
+    McpServersHandlers,
+    OperatorServersHandlers,
+  ]),
   Layer.provide([QueryErrorsLayer, RequestLimitsLayer]),
 );
 

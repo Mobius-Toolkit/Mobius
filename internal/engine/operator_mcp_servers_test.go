@@ -2,11 +2,17 @@ package engine_test
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
@@ -56,35 +62,96 @@ func serverNames(servers []sentServer) []string {
 	return names
 }
 
-// selectServers adds the stdio server "files" and the http server "makeadir" to the organization, and selects them for
-// the Workstream #12.
+// fakeBun is the internal route of the Bun server program that gives the servers of an Operator.
+type fakeBun struct {
+	mu       sync.Mutex
+	requests []string
+	status   int
+	answer   string
+}
+
+func (f *fakeBun) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.requests)
+}
+
+// serveBunServers makes the engine of server ask a fake Bun server program for the servers of an Operator. The program
+// answers with servers, or with status and answer when status is not 0.
+func serveBunServers(t *testing.T, server *testserver.Server, servers []engine.McpServer) *fakeBun {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"servers": servers})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeBun{status: http.StatusOK, answer: string(body)}
+	dir, err := os.MkdirTemp("", "bun")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "bun.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /internal/operator-mcp-servers", func(w http.ResponseWriter, r *http.Request) {
+		request, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		fake.mu.Lock()
+		fake.requests = append(fake.requests, string(request))
+		status, answer := fake.status, fake.answer
+		fake.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, answer)
+	})
+	bunServer := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = bunServer.Serve(listener) }()
+	t.Cleanup(func() { _ = bunServer.Close() })
+	server.Engine.SetBunSocket(socket)
+	return fake
+}
+
+// bunServers are the servers that the Bun server program gives for the Workstream #12: the http server "makeadir" and the
+// stdio server "files".
+var bunServers = []engine.McpServer{
+	{
+		Name: "makeadir", Kind: "http", URL: "https://makeadir.example.com/mcp",
+		Headers: []engine.McpPair{{Name: "Authorization", Value: headerValue}}, Args: []string{}, Env: []engine.McpPair{},
+	},
+	{
+		Name: "files", Kind: "stdio", Command: "files-server", Args: []string{"--root", "/data"}, Headers: []engine.McpPair{},
+		Env: []engine.McpPair{{Name: "KEY", Value: envValue}},
+	},
+}
+
+// selectServers selects a server of the organization for the Workstream #12, as the Bun server program stores it.
 func selectServers(t *testing.T, server *testserver.Server) {
 	t.Helper()
-	ctx := t.Context()
-	files, _, err := server.Engine.AddMcpServer(ctx, "owner", engine.McpServer{
-		Name: "files", Kind: "stdio", Command: "files-server", Args: []string{"--root", "/data"},
-		Env: []engine.McpPair{{Name: "KEY", Value: envValue}},
-	})
+	result, err := server.DB.Exec(`INSERT INTO mcp_servers (organization, name, kind, url, headers, command, args, env, updated_at)
+		VALUES ('owner', 'files', 'stdio', '', '[]', 'files-server', '[]', '[]', '2026-12-01T10:00:00Z')`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	site, _, err := server.Engine.AddMcpServer(ctx, "owner", engine.McpServer{
-		Name: "makeadir", Kind: "http", URL: "https://makeadir.example.com/mcp",
-		Headers: []engine.McpPair{{Name: "Authorization", Value: headerValue}},
-	})
+	id, err := result.LastInsertId()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := server.Engine.SetWorkstreamMcpServers(ctx, shop, 12, []int64{files.ID, site.ID}); err != nil {
+	if _, err := server.DB.Exec("INSERT INTO workstream_mcp_servers (repository, workstream, server) VALUES (?, 12, ?)", shop, id); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestAnOperatorGetsTheSelectedMcpServersAfterMobiusWithTheHttpServerFirst(t *testing.T) {
+func TestAnOperatorGetsTheServersOfTheBunProgramAfterMobius(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
 	server, dataDir := connectOperator(t, fake, operatorLead+operatorWork)
 	selectServers(t, server)
+	bun := serveBunServers(t, server, bunServers)
 
 	sendChat(t, server, leadChat, "Start the operator.")
 
@@ -100,18 +167,25 @@ func TestAnOperatorGetsTheSelectedMcpServersAfterMobiusWithTheHttpServerFirst(t 
 	if files.Command != "files-server" || !slices.Equal(files.Args, []string{"--root", "/data"}) || !slices.Equal(files.Env, []engine.McpPair{{Name: "KEY", Value: envValue}}) {
 		t.Errorf("files = %+v", files)
 	}
+	if bun.count() != 1 || bun.requests[0] != `{"repository":"owner/shop","workstream":12}` {
+		t.Errorf("requests = %q, want one for owner/shop #12", bun.requests)
+	}
 }
 
-func TestAnOperatorOfAWorkstreamWithNoSelectionGetsOnlyMobius(t *testing.T) {
+func TestAnOperatorOfAWorkstreamWithNoSelectionGetsOnlyMobiusAndMakesNoBunCall(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
 	server, dataDir := connectOperator(t, fake, operatorLead+operatorWork)
+	bun := serveBunServers(t, server, bunServers)
 
 	sendChat(t, server, leadChat, "Start the operator.")
 
 	endedOperators(t, server, 1)
 	if names := serverNames(sentServers(t, dataDir)); !slices.Equal(names, []string{"mobius"}) {
 		t.Errorf("servers = %v", names)
+	}
+	if bun.count() != 0 {
+		t.Errorf("requests = %q, want none", bun.requests)
 	}
 }
 
@@ -120,12 +194,13 @@ func TestTheNextOperatorGetsTheSelectionThatTheOwnerChanged(t *testing.T) {
 	fake := testkit.NewFakeGitHub(t)
 	server, dataDir := connectOperator(t, fake, operatorLead+operatorWork)
 	selectServers(t, server)
+	bun := serveBunServers(t, server, bunServers)
 	sendChat(t, server, leadChat, "Start the operator.")
 	endedOperators(t, server, 1)
 	if names := serverNames(sentServers(t, dataDir)); !slices.Equal(names, []string{"mobius", "makeadir", "files"}) {
 		t.Fatalf("servers of the first Operator = %v", names)
 	}
-	if _, err := server.Engine.SetWorkstreamMcpServers(t.Context(), shop, 12, nil); err != nil {
+	if _, err := server.DB.Exec("DELETE FROM workstream_mcp_servers"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -135,6 +210,29 @@ func TestTheNextOperatorGetsTheSelectionThatTheOwnerChanged(t *testing.T) {
 	if names := serverNames(sentServers(t, dataDir)); !slices.Equal(names, []string{"mobius"}) {
 		t.Errorf("servers = %v", names)
 	}
+	if bun.count() != 1 {
+		t.Errorf("requests = %q, want only the first", bun.requests)
+	}
+}
+
+func TestAnOperatorDoesNotStartWhenTheBunProgramRefusesTheServers(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, _ := connectOperator(t, fake, operatorLead+operatorWork)
+	selectServers(t, server)
+	bun := serveBunServers(t, server, nil)
+	const reason = "the MCP server files needs a new Connect: The authorization server refused the refresh token."
+	bun.mu.Lock()
+	bun.status, bun.answer = http.StatusUnprocessableEntity, `{"error":"`+reason+`"}`
+	bun.mu.Unlock()
+
+	sendChat(t, server, leadChat, "Start the operator.")
+
+	session := endedOperators(t, server, 1)[0]
+	if session.EndReason.String != "failed" {
+		t.Errorf("session = %+v", session)
+	}
+	waitForLeadPrompt(t, server, fmt.Sprintf("Report of the Operator %d:\n\nThe Operator %d failed: %s", session.ID, session.ID, reason))
 }
 
 func TestALeadAndAResearcherOfAWorkstreamWithSelectedServersGetOnlyMobius(t *testing.T) {
@@ -154,6 +252,7 @@ when = "Ping"
 reply = ["Pong"]
 `, quickResearcher)
 	selectServers(t, server)
+	bun := serveBunServers(t, server, bunServers)
 
 	sendChat(t, server, leadChat, "Ping")
 	sendChat(t, server, leadChat, "Start the researcher.")
@@ -174,6 +273,9 @@ reply = ["Pong"]
 			t.Errorf("%s: servers = %v", filepath.Base(file), names)
 		}
 	}
+	if bun.count() != 0 {
+		t.Errorf("requests = %q, want none", bun.requests)
+	}
 }
 
 func TestTheTranscriptAndTheReportOfAnOperatorHaveNoHeaderValueAndNoEnvValue(t *testing.T) {
@@ -181,6 +283,7 @@ func TestTheTranscriptAndTheReportOfAnOperatorHaveNoHeaderValueAndNoEnvValue(t *
 	fake := testkit.NewFakeGitHub(t)
 	server, dataDir := connectOperator(t, fake, operatorLead+operatorWork)
 	selectServers(t, server)
+	serveBunServers(t, server, bunServers)
 
 	sendChat(t, server, leadChat, "Start the operator.")
 

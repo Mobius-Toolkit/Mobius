@@ -809,52 +809,6 @@ func (q *Queries) AddLeadEvent(ctx context.Context, arg AddLeadEventParams) (int
 	return id, err
 }
 
-const addMcpServer = `-- name: AddMcpServer :one
-INSERT INTO mcp_servers (organization, name, kind, url, headers, command, args, env, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, organization, name, kind, url, headers, command, args, env, updated_at
-`
-
-type AddMcpServerParams struct {
-	Organization string
-	Name         string
-	Kind         string
-	Url          string
-	HeaderList   string
-	Command      string
-	Args         string
-	Env          string
-	UpdatedAt    string
-}
-
-func (q *Queries) AddMcpServer(ctx context.Context, arg AddMcpServerParams) (McpServer, error) {
-	row := q.db.QueryRowContext(ctx, addMcpServer,
-		arg.Organization,
-		arg.Name,
-		arg.Kind,
-		arg.Url,
-		arg.HeaderList,
-		arg.Command,
-		arg.Args,
-		arg.Env,
-		arg.UpdatedAt,
-	)
-	var i McpServer
-	err := row.Scan(
-		&i.ID,
-		&i.Organization,
-		&i.Name,
-		&i.Kind,
-		&i.Url,
-		&i.HeaderList,
-		&i.Command,
-		&i.Args,
-		&i.Env,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const addMemoryVersion = `-- name: AddMemoryVersion :exec
 INSERT INTO memory_versions (repository, file, time, author, reason, text) VALUES (?, ?, ?, ?, ?, ?)
 `
@@ -1687,21 +1641,6 @@ func (q *Queries) AddWorkstream(ctx context.Context, arg AddWorkstreamParams) (i
 	return result.RowsAffected()
 }
 
-const addWorkstreamMcpServer = `-- name: AddWorkstreamMcpServer :exec
-INSERT INTO workstream_mcp_servers (repository, workstream, server) VALUES (?, ?, ?)
-`
-
-type AddWorkstreamMcpServerParams struct {
-	Repository string
-	Workstream int64
-	Server     int64
-}
-
-func (q *Queries) AddWorkstreamMcpServer(ctx context.Context, arg AddWorkstreamMcpServerParams) error {
-	_, err := q.db.ExecContext(ctx, addWorkstreamMcpServer, arg.Repository, arg.Workstream, arg.Server)
-	return err
-}
-
 const addWorkstreamToCreate = `-- name: AddWorkstreamToCreate :one
 INSERT INTO workstreams (repository, title, body, state, created_at, autopilot, auto_merge, evergreen, maintenance, skills, creator_workstream)
 VALUES (?1, ?2, ?3, 'open', ?4, 0, 0,
@@ -1937,15 +1876,6 @@ func (q *Queries) ClearIssueStart(ctx context.Context, arg ClearIssueStartParams
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const clearMcpServerOAuthTokens = `-- name: ClearMcpServerOAuthTokens :exec
-UPDATE mcp_server_oauth SET access_token = '', refresh_token = '', expires_at = NULL WHERE server = ?
-`
-
-func (q *Queries) ClearMcpServerOAuthTokens(ctx context.Context, server int64) error {
-	_, err := q.db.ExecContext(ctx, clearMcpServerOAuthTokens, server)
-	return err
 }
 
 const clearPendingActionAwaitsNumber = `-- name: ClearPendingActionAwaitsNumber :exec
@@ -2511,32 +2441,6 @@ DELETE FROM issues WHERE id = ? AND number IS NULL
 
 func (q *Queries) DeleteIssueToCreate(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, deleteIssueToCreate, id)
-	return err
-}
-
-const deleteMcpServer = `-- name: DeleteMcpServer :execrows
-DELETE FROM mcp_servers WHERE id = ? AND organization = ?
-`
-
-type DeleteMcpServerParams struct {
-	ID           int64
-	Organization string
-}
-
-func (q *Queries) DeleteMcpServer(ctx context.Context, arg DeleteMcpServerParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteMcpServer, arg.ID, arg.Organization)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const deleteMcpServerOAuth = `-- name: DeleteMcpServerOAuth :exec
-DELETE FROM mcp_server_oauth WHERE server = ?
-`
-
-func (q *Queries) DeleteMcpServerOAuth(ctx context.Context, server int64) error {
-	_, err := q.db.ExecContext(ctx, deleteMcpServerOAuth, server)
 	return err
 }
 
@@ -3109,23 +3013,6 @@ func (q *Queries) EndIssueTriage(ctx context.Context, arg EndIssueTriageParams) 
 	return result.RowsAffected()
 }
 
-const endMcpServerOAuthFlow = `-- name: EndMcpServerOAuthFlow :exec
-UPDATE mcp_server_oauth
-SET state = '', code_verifier = '', flow_started_at = NULL, updated_at = ?
-WHERE server = ? AND state = ?
-`
-
-type EndMcpServerOAuthFlowParams struct {
-	UpdatedAt string
-	Server    int64
-	State     string
-}
-
-func (q *Queries) EndMcpServerOAuthFlow(ctx context.Context, arg EndMcpServerOAuthFlowParams) error {
-	_, err := q.db.ExecContext(ctx, endMcpServerOAuthFlow, arg.UpdatedAt, arg.Server, arg.State)
-	return err
-}
-
 const endSession = `-- name: EndSession :one
 UPDATE sessions SET ended_at = ?, end_reason = ?, queue_reason = NULL, queue_wait = NULL WHERE id = ?
 RETURNING id, role, harness, model, repository, workstream, acp_session_id, started_at, ended_at, end_reason, queue_reason, organization, issue, parent, effort, workstream_repository, continued, context_used, context_size, queue_wait
@@ -3223,50 +3110,6 @@ func (q *Queries) FailChatMessage(ctx context.Context, arg FailChatMessageParams
 		&i.Links,
 	)
 	return i, err
-}
-
-const failMcpServerOAuth = `-- name: FailMcpServerOAuth :exec
-UPDATE mcp_server_oauth
-SET state = '', code_verifier = '', flow_started_at = NULL, failure = ?, updated_at = ?
-WHERE server = ? AND state = ?
-`
-
-type FailMcpServerOAuthParams struct {
-	Failure   string
-	UpdatedAt string
-	Server    int64
-	State     string
-}
-
-func (q *Queries) FailMcpServerOAuth(ctx context.Context, arg FailMcpServerOAuthParams) error {
-	_, err := q.db.ExecContext(ctx, failMcpServerOAuth,
-		arg.Failure,
-		arg.UpdatedAt,
-		arg.Server,
-		arg.State,
-	)
-	return err
-}
-
-const failMcpServerOAuthToken = `-- name: FailMcpServerOAuthToken :exec
-UPDATE mcp_server_oauth SET failure = ?, updated_at = ? WHERE server = ? AND access_token = ?
-`
-
-type FailMcpServerOAuthTokenParams struct {
-	Failure     string
-	UpdatedAt   string
-	Server      int64
-	AccessToken string
-}
-
-func (q *Queries) FailMcpServerOAuthToken(ctx context.Context, arg FailMcpServerOAuthTokenParams) error {
-	_, err := q.db.ExecContext(ctx, failMcpServerOAuthToken,
-		arg.Failure,
-		arg.UpdatedAt,
-		arg.Server,
-		arg.AccessToken,
-	)
-	return err
 }
 
 const failPendingAction = `-- name: FailPendingAction :one
@@ -4601,110 +4444,6 @@ func (q *Queries) GetMaintenanceWorkstream(ctx context.Context, repository strin
 	var number int64
 	err := row.Scan(&number)
 	return number, err
-}
-
-const getMcpServer = `-- name: GetMcpServer :one
-SELECT id, organization, name, kind, url, headers, command, args, env, updated_at FROM mcp_servers
-WHERE id = ? AND organization = ?
-`
-
-type GetMcpServerParams struct {
-	ID           int64
-	Organization string
-}
-
-func (q *Queries) GetMcpServer(ctx context.Context, arg GetMcpServerParams) (McpServer, error) {
-	row := q.db.QueryRowContext(ctx, getMcpServer, arg.ID, arg.Organization)
-	var i McpServer
-	err := row.Scan(
-		&i.ID,
-		&i.Organization,
-		&i.Name,
-		&i.Kind,
-		&i.Url,
-		&i.HeaderList,
-		&i.Command,
-		&i.Args,
-		&i.Env,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getMcpServerByID = `-- name: GetMcpServerByID :one
-SELECT id, organization, name, kind, url, headers, command, args, env, updated_at FROM mcp_servers WHERE id = ?
-`
-
-func (q *Queries) GetMcpServerByID(ctx context.Context, id int64) (McpServer, error) {
-	row := q.db.QueryRowContext(ctx, getMcpServerByID, id)
-	var i McpServer
-	err := row.Scan(
-		&i.ID,
-		&i.Organization,
-		&i.Name,
-		&i.Kind,
-		&i.Url,
-		&i.HeaderList,
-		&i.Command,
-		&i.Args,
-		&i.Env,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getMcpServerOAuth = `-- name: GetMcpServerOAuth :one
-SELECT server, client_id, client_secret, issuer, token_endpoint, resource, scope, state, code_verifier, flow_started_at, access_token, refresh_token, expires_at, failure, updated_at FROM mcp_server_oauth WHERE server = ?
-`
-
-func (q *Queries) GetMcpServerOAuth(ctx context.Context, server int64) (McpServerOauth, error) {
-	row := q.db.QueryRowContext(ctx, getMcpServerOAuth, server)
-	var i McpServerOauth
-	err := row.Scan(
-		&i.Server,
-		&i.ClientID,
-		&i.ClientSecret,
-		&i.Issuer,
-		&i.TokenEndpoint,
-		&i.Resource,
-		&i.Scope,
-		&i.State,
-		&i.CodeVerifier,
-		&i.FlowStartedAt,
-		&i.AccessToken,
-		&i.RefreshToken,
-		&i.ExpiresAt,
-		&i.Failure,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getMcpServerOAuthByState = `-- name: GetMcpServerOAuthByState :one
-SELECT server, client_id, client_secret, issuer, token_endpoint, resource, scope, state, code_verifier, flow_started_at, access_token, refresh_token, expires_at, failure, updated_at FROM mcp_server_oauth WHERE state = ? AND state <> ''
-`
-
-func (q *Queries) GetMcpServerOAuthByState(ctx context.Context, state string) (McpServerOauth, error) {
-	row := q.db.QueryRowContext(ctx, getMcpServerOAuthByState, state)
-	var i McpServerOauth
-	err := row.Scan(
-		&i.Server,
-		&i.ClientID,
-		&i.ClientSecret,
-		&i.Issuer,
-		&i.TokenEndpoint,
-		&i.Resource,
-		&i.Scope,
-		&i.State,
-		&i.CodeVerifier,
-		&i.FlowStartedAt,
-		&i.AccessToken,
-		&i.RefreshToken,
-		&i.ExpiresAt,
-		&i.Failure,
-		&i.UpdatedAt,
-	)
-	return i, err
 }
 
 const getMemoryVersion = `-- name: GetMemoryVersion :one
@@ -8777,91 +8516,6 @@ func (q *Queries) ListLiveTasks(ctx context.Context, repository string) ([]Task,
 			&i.ReviewHead,
 			&i.ReviewBody,
 			&i.ReviewReport,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listMcpServerOAuth = `-- name: ListMcpServerOAuth :many
-SELECT o.server, o.client_id, o.client_secret, o.issuer, o.token_endpoint, o.resource, o.scope, o.state, o.code_verifier, o.flow_started_at, o.access_token, o.refresh_token, o.expires_at, o.failure, o.updated_at FROM mcp_server_oauth o
-JOIN mcp_servers s ON s.id = o.server
-WHERE s.organization = ?
-`
-
-func (q *Queries) ListMcpServerOAuth(ctx context.Context, organization string) ([]McpServerOauth, error) {
-	rows, err := q.db.QueryContext(ctx, listMcpServerOAuth, organization)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []McpServerOauth
-	for rows.Next() {
-		var i McpServerOauth
-		if err := rows.Scan(
-			&i.Server,
-			&i.ClientID,
-			&i.ClientSecret,
-			&i.Issuer,
-			&i.TokenEndpoint,
-			&i.Resource,
-			&i.Scope,
-			&i.State,
-			&i.CodeVerifier,
-			&i.FlowStartedAt,
-			&i.AccessToken,
-			&i.RefreshToken,
-			&i.ExpiresAt,
-			&i.Failure,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listMcpServers = `-- name: ListMcpServers :many
-SELECT id, organization, name, kind, url, headers, command, args, env, updated_at FROM mcp_servers
-WHERE organization = ?
-ORDER BY name
-`
-
-func (q *Queries) ListMcpServers(ctx context.Context, organization string) ([]McpServer, error) {
-	rows, err := q.db.QueryContext(ctx, listMcpServers, organization)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []McpServer
-	for rows.Next() {
-		var i McpServer
-		if err := rows.Scan(
-			&i.ID,
-			&i.Organization,
-			&i.Name,
-			&i.Kind,
-			&i.Url,
-			&i.HeaderList,
-			&i.Command,
-			&i.Args,
-			&i.Env,
-			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -14115,49 +13769,6 @@ func (q *Queries) SetWorkstreamTitle(ctx context.Context, arg SetWorkstreamTitle
 	return result.RowsAffected()
 }
 
-const startMcpServerOAuth = `-- name: StartMcpServerOAuth :exec
-INSERT INTO mcp_server_oauth (
-    server, client_id, client_secret, issuer, token_endpoint, resource, scope, state, code_verifier, flow_started_at,
-    access_token, refresh_token, expires_at, failure, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', NULL, '', ?)
-ON CONFLICT (server) DO UPDATE SET
-    client_id = excluded.client_id, client_secret = excluded.client_secret, issuer = excluded.issuer,
-    token_endpoint = excluded.token_endpoint, resource = excluded.resource, scope = excluded.scope,
-    state = excluded.state, code_verifier = excluded.code_verifier, flow_started_at = excluded.flow_started_at,
-    updated_at = excluded.updated_at
-`
-
-type StartMcpServerOAuthParams struct {
-	Server        int64
-	ClientID      string
-	ClientSecret  string
-	Issuer        string
-	TokenEndpoint string
-	Resource      string
-	Scope         string
-	State         string
-	CodeVerifier  string
-	FlowStartedAt sql.NullString
-	UpdatedAt     string
-}
-
-func (q *Queries) StartMcpServerOAuth(ctx context.Context, arg StartMcpServerOAuthParams) error {
-	_, err := q.db.ExecContext(ctx, startMcpServerOAuth,
-		arg.Server,
-		arg.ClientID,
-		arg.ClientSecret,
-		arg.Issuer,
-		arg.TokenEndpoint,
-		arg.Resource,
-		arg.Scope,
-		arg.State,
-		arg.CodeVerifier,
-		arg.FlowStartedAt,
-		arg.UpdatedAt,
-	)
-	return err
-}
-
 const startSession = `-- name: StartSession :one
 UPDATE sessions SET started_at = ?, queue_reason = NULL, queue_wait = NULL WHERE id = ?
 RETURNING id, role, harness, model, repository, workstream, acp_session_id, started_at, ended_at, end_reason, queue_reason, organization, issue, parent, effort, workstream_repository, continued, context_used, context_size, queue_wait
@@ -14267,63 +13878,6 @@ func (q *Queries) StopTask(ctx context.Context, id int64) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const storeMcpServerOAuthRefresh = `-- name: StoreMcpServerOAuthRefresh :exec
-UPDATE mcp_server_oauth
-SET access_token = ?1, refresh_token = ?2, expires_at = ?3, updated_at = ?4
-WHERE server = ?5 AND access_token = ?6 AND refresh_token = ?7
-`
-
-type StoreMcpServerOAuthRefreshParams struct {
-	AccessToken         string
-	RefreshToken        string
-	ExpiresAt           sql.NullString
-	UpdatedAt           string
-	Server              int64
-	CurrentAccessToken  string
-	CurrentRefreshToken string
-}
-
-func (q *Queries) StoreMcpServerOAuthRefresh(ctx context.Context, arg StoreMcpServerOAuthRefreshParams) error {
-	_, err := q.db.ExecContext(ctx, storeMcpServerOAuthRefresh,
-		arg.AccessToken,
-		arg.RefreshToken,
-		arg.ExpiresAt,
-		arg.UpdatedAt,
-		arg.Server,
-		arg.CurrentAccessToken,
-		arg.CurrentRefreshToken,
-	)
-	return err
-}
-
-const storeMcpServerOAuthTokens = `-- name: StoreMcpServerOAuthTokens :exec
-UPDATE mcp_server_oauth
-SET access_token = ?, refresh_token = ?, expires_at = ?, state = '', code_verifier = '', flow_started_at = NULL,
-    failure = '', updated_at = ?
-WHERE server = ? AND state = ?
-`
-
-type StoreMcpServerOAuthTokensParams struct {
-	AccessToken  string
-	RefreshToken string
-	ExpiresAt    sql.NullString
-	UpdatedAt    string
-	Server       int64
-	State        string
-}
-
-func (q *Queries) StoreMcpServerOAuthTokens(ctx context.Context, arg StoreMcpServerOAuthTokensParams) error {
-	_, err := q.db.ExecContext(ctx, storeMcpServerOAuthTokens,
-		arg.AccessToken,
-		arg.RefreshToken,
-		arg.ExpiresAt,
-		arg.UpdatedAt,
-		arg.Server,
-		arg.State,
-	)
-	return err
 }
 
 const trimRecurringTaskRuns = `-- name: TrimRecurringTaskRuns :exec
@@ -14447,55 +14001,6 @@ func (q *Queries) UpdateImplementerBinding(ctx context.Context, arg UpdateImplem
 		arg.ID,
 	)
 	return err
-}
-
-const updateMcpServer = `-- name: UpdateMcpServer :one
-UPDATE mcp_servers
-SET name = ?, kind = ?, url = ?, headers = ?, command = ?, args = ?, env = ?, updated_at = ?
-WHERE id = ? AND organization = ?
-RETURNING id, organization, name, kind, url, headers, command, args, env, updated_at
-`
-
-type UpdateMcpServerParams struct {
-	Name         string
-	Kind         string
-	Url          string
-	HeaderList   string
-	Command      string
-	Args         string
-	Env          string
-	UpdatedAt    string
-	ID           int64
-	Organization string
-}
-
-func (q *Queries) UpdateMcpServer(ctx context.Context, arg UpdateMcpServerParams) (McpServer, error) {
-	row := q.db.QueryRowContext(ctx, updateMcpServer,
-		arg.Name,
-		arg.Kind,
-		arg.Url,
-		arg.HeaderList,
-		arg.Command,
-		arg.Args,
-		arg.Env,
-		arg.UpdatedAt,
-		arg.ID,
-		arg.Organization,
-	)
-	var i McpServer
-	err := row.Scan(
-		&i.ID,
-		&i.Organization,
-		&i.Name,
-		&i.Kind,
-		&i.Url,
-		&i.HeaderList,
-		&i.Command,
-		&i.Args,
-		&i.Env,
-		&i.UpdatedAt,
-	)
-	return i, err
 }
 
 const updateRecurringTask = `-- name: UpdateRecurringTask :one
