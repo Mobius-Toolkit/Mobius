@@ -31,6 +31,7 @@ const action = (overrides: Partial<PendingAction>): PendingAction => ({
   result: "",
   message: "",
   oldBrief: "",
+  oldTitle: "",
   oldRecurringText: "",
   oldRecurringCron: "",
   sender: null,

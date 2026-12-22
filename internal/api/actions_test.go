@@ -13,7 +13,7 @@ func TestAnActionGivesTheStoredOldBrief(t *testing.T) {
 	exec(t, db, `INSERT INTO inbox_items (id, kind, organization, repository, workstream_repository, workstream, issue, text, link, time) VALUES
 		(1, 'approval', 'owner', 'owner/shop', 'owner/shop', 12, 0, '', '', '2026-10-04T10:00:00Z')`)
 	exec(t, db, `INSERT INTO pending_actions (id, organization, repository, workstream, issue, role, tool, arguments, state, time, inbox_item, old_brief) VALUES
-		(1, 'owner', 'owner/shop', 12, 0, 'lead', 'edit_brief', '{"brief":"New.","reason":"Why."}', 'done', '2026-10-04T10:00:00Z', 1, 'Old.')`)
+		(1, 'owner', 'owner/shop', 12, 0, 'lead', 'edit_workstream', '{"brief":"New.","reason":"Why."}', 'done', '2026-10-04T10:00:00Z', 1, 'Old.')`)
 
 	found := listedActions(t, mux)[1]
 
@@ -27,7 +27,7 @@ func TestAnActionGivesItsArgumentsInTheOrderOfItsTool(t *testing.T) {
 	exec(t, db, `INSERT INTO inbox_items (id, kind, organization, repository, workstream_repository, workstream, issue, text, link, time) VALUES
 		(1, 'approval', 'owner', 'owner/shop', 'owner/shop', 12, 0, '', '', '2026-10-04T10:00:00Z')`)
 	exec(t, db, `INSERT INTO pending_actions (id, organization, repository, workstream, issue, role, tool, arguments, state, time, inbox_item) VALUES
-		(1, 'owner', 'owner/shop', 12, 0, 'lead', 'edit_brief', '{"brief":"New.","reason":"Why."}', 'pending', '2026-10-04T10:00:00Z', 1)`)
+		(1, 'owner', 'owner/shop', 12, 0, 'lead', 'edit_workstream', '{"brief":"New.","reason":"Why."}', 'pending', '2026-10-04T10:00:00Z', 1)`)
 
 	var names []string
 	for _, argument := range listedActions(t, mux)[1].Arguments {
@@ -126,7 +126,7 @@ func TestAnActionGivesTheStoredOldTextAndCronOfItsRecurringTask(t *testing.T) {
 		(2, 'approval', 'owner', 'owner/shop', 'owner/shop', 12, 0, '', '', '2026-10-04T10:00:01Z')`)
 	exec(t, db, `INSERT INTO pending_actions (id, organization, repository, workstream, issue, role, tool, arguments, state, time, inbox_item, old_recurring_text, old_recurring_cron) VALUES
 		(1, 'owner', 'owner/shop', 12, 0, 'lead', 'update_recurring_task', '{"id":3,"text":"New.","cron":"0 9 * * *"}', 'done', '2026-10-04T10:00:00Z', 1, 'Old.', '0 8 * * *'),
-		(2, 'owner', 'owner/shop', 12, 0, 'lead', 'edit_brief', '{"brief":"New.","reason":"Why."}', 'pending', '2026-10-04T10:00:01Z', 2, '', '')`)
+		(2, 'owner', 'owner/shop', 12, 0, 'lead', 'edit_workstream', '{"brief":"New.","reason":"Why."}', 'pending', '2026-10-04T10:00:01Z', 2, '', '')`)
 
 	actions := listedActions(t, mux)
 
@@ -174,7 +174,7 @@ func TestTheRecurringTaskOfAnUnknownActionOrATaskThatDoesNotExistGives404AndOfAn
 		(2, 'approval', 'owner', 'owner/shop', 'owner/shop', 12, 0, '', '', '2026-10-04T10:00:01Z')`)
 	exec(t, db, `INSERT INTO pending_actions (id, organization, repository, workstream, issue, role, tool, arguments, state, time, inbox_item) VALUES
 		(1, 'owner', 'owner/shop', 12, 0, 'lead', 'delete_recurring_task', '{"id":4}', 'pending', '2026-10-04T10:00:00Z', 1),
-		(2, 'owner', 'owner/shop', 12, 0, 'lead', 'edit_brief', '{"brief":"New.","reason":"Why."}', 'pending', '2026-10-04T10:00:01Z', 2)`)
+		(2, 'owner', 'owner/shop', 12, 0, 'lead', 'edit_workstream', '{"brief":"New.","reason":"Why."}', 'pending', '2026-10-04T10:00:01Z', 2)`)
 
 	for id, want := range map[string]int{"9": http.StatusNotFound, "1": http.StatusNotFound, "2": http.StatusConflict} {
 		recorder := httptest.NewRecorder()

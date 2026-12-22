@@ -646,7 +646,7 @@ const removedSwitch = (scope: Locator) => scope.getByRole("switch", { name: "Sho
 const decoration = (mark: Locator) =>
   mark.first().evaluate((el) => getComputedStyle(el).textDecorationLine);
 
-test("the panel of an edit_brief action shows the changes", async ({ page }) => {
+test("the panel of an edit_workstream action shows the changes", async ({ page }) => {
   await openLeadChat(page);
   await sendToLead(page, editBrief);
   await expect(waiting(page, 1)).toBeVisible(agentTimeout);
@@ -686,13 +686,14 @@ test("the panel of an edit_brief action shows the changes", async ({ page }) => 
   await expect(removedText(dialog)).toHaveCount(0);
 });
 
-test("the panel of an edit_brief action shows a change in inline code as a full old line and a full new line", async ({
+test("the panel of an edit_workstream action shows a change in inline code as a full old line and a full new line", async ({
   page,
 }) => {
   await page.route("**/api/actions/*/brief", (route) =>
     route.fulfill({
       json: {
         data: {
+          title: "Early renewals",
           brief:
             "**Goal**\nLet customers renew a plan with `renew_old` early.\n\n**Scope**\n- Add a button to the renewal page.",
         },
@@ -723,11 +724,14 @@ test("the panel of an edit_brief action shows a change in inline code as a full 
   await expect(dialog).not.toContainText("~~");
 });
 
-test("the panel of an edit_brief action shows no removed rule as Markdown", async ({ page }) => {
+test("the panel of an edit_workstream action shows no removed rule as Markdown", async ({
+  page,
+}) => {
   await page.route("**/api/actions/*/brief", (route) =>
     route.fulfill({
       json: {
         data: {
+          title: "Early renewals",
           brief:
             "**Goal**\nLet customers renew a plan two months early.\n---\n\n**Scope**\n- Add a button to the renewal page.\n\n**Limits**\n- Do not change the price of a plan.",
         },
@@ -745,13 +749,14 @@ test("the panel of an edit_brief action shows no removed rule as Markdown", asyn
   await expect(dialog.locator("h2", { hasText: "Let customers" })).toHaveCount(0);
 });
 
-test("the panel of an edit_brief action shows no removed fenced code as Markdown", async ({
+test("the panel of an edit_workstream action shows no removed fenced code as Markdown", async ({
   page,
 }) => {
   await page.route("**/api/actions/*/brief", (route) =>
     route.fulfill({
       json: {
         data: {
+          title: "Early renewals",
           brief:
             "**Goal**\nLet customers renew a plan two months early.\n\n```sh\n# install deps\npnpm install *.tgz\n```\n\n**Scope**\n- Add a button to the renewal page.\n\n**Limits**\n- Do not change the price of a plan.",
         },
@@ -770,13 +775,14 @@ test("the panel of an edit_brief action shows no removed fenced code as Markdown
   await expect(dialog).not.toContainText("pnpm install");
 });
 
-test("the panel of an edit_brief action keeps the cells of a table row with the marks", async ({
+test("the panel of an edit_workstream action keeps the cells of a table row with the marks", async ({
   page,
 }) => {
   await page.route("**/api/actions/*/brief", (route) =>
     route.fulfill({
       json: {
         data: {
+          title: "Early renewals",
           brief:
             "**Goal**\nShow a table.\n\n| Plan | Months |\n| --- | --- |\n| Basic | one |\n| Old | four |",
         },
@@ -801,13 +807,14 @@ test("the panel of an edit_brief action keeps the cells of a table row with the 
   await expect(dialog).not.toContainText("~~");
 });
 
-test("the panel of an edit_brief action keeps a removed block apart from the next block", async ({
+test("the panel of an edit_workstream action keeps a removed block apart from the next block", async ({
   page,
 }) => {
   await page.route("**/api/actions/*/brief", (route) =>
     route.fulfill({
       json: {
         data: {
+          title: "Early renewals",
           brief:
             "**Goal**\nShow a rule.\n\nRemoved text.\n\n---\n\n| X | Y |\n| --- | --- |\n| 1 | 2 |\n\nKeep text.",
         },
@@ -834,13 +841,14 @@ test("the panel of an edit_brief action keeps a removed block apart from the nex
   await expect(dialog).not.toContainText("~~");
 });
 
-test("the panel of an edit_brief action keeps a removed last section apart from the list above it", async ({
+test("the panel of an edit_workstream action keeps a removed last section apart from the list above it", async ({
   page,
 }) => {
   await page.route("**/api/actions/*/brief", (route) =>
     route.fulfill({
       json: {
         data: {
+          title: "Early renewals",
           brief:
             "**Goal**\nLet customers renew a plan two months early.\n\n**Scope**\n- Add a button to the renewal page.\n\n**Limits**\n- Do not change the price of a plan.\n- Do not remove the old renewal page.\n\n**Removed title**\n- Removed child.",
         },
@@ -863,12 +871,17 @@ test("the panel of an edit_brief action keeps a removed last section apart from 
   await expect(dialog).not.toContainText("~~");
 });
 
-test("the panel of an edit_brief action keeps a removed paragraph apart from an added rule", async ({
+test("the panel of an edit_workstream action keeps a removed paragraph apart from an added rule", async ({
   page,
 }) => {
   await page.route("**/api/actions/*/brief", (route) =>
     route.fulfill({
-      json: { data: { brief: "**Goal**\nShow a rule.\n\nOld text.\n\nKeep text." } },
+      json: {
+        data: {
+          title: "Early renewals",
+          brief: "**Goal**\nShow a rule.\n\nOld text.\n\nKeep text.",
+        },
+      },
     }),
   );
   await openLeadChat(page);
@@ -885,12 +898,17 @@ test("the panel of an edit_brief action keeps a removed paragraph apart from an 
   await expect(dialog).not.toContainText("~~");
 });
 
-test("the panel of an edit_brief action keeps a rewritten line in the paragraph of its title", async ({
+test("the panel of an edit_workstream action keeps a rewritten line in the paragraph of its title", async ({
   page,
 }) => {
   await page.route("**/api/actions/*/brief", (route) =>
     route.fulfill({
-      json: { data: { brief: "**Goal**\nLet customers renew early.\n\n---\n\nKeep text." } },
+      json: {
+        data: {
+          title: "Early renewals",
+          brief: "**Goal**\nLet customers renew early.\n\n---\n\nKeep text.",
+        },
+      },
     }),
   );
   await openLeadChat(page);
@@ -908,12 +926,14 @@ test("the panel of an edit_brief action keeps a rewritten line in the paragraph 
   await expect(dialog).not.toContainText("~~");
 });
 
-test("the panel of an edit_brief action keeps a plain line apart from the list item that it replaces", async ({
+test("the panel of an edit_workstream action keeps a plain line apart from the list item that it replaces", async ({
   page,
 }) => {
   await page.route("**/api/actions/*/brief", (route) =>
     route.fulfill({
-      json: { data: { brief: "**Goal**\nShow a rule.\n\n---\n\n- Keep text." } },
+      json: {
+        data: { title: "Early renewals", brief: "**Goal**\nShow a rule.\n\n---\n\n- Keep text." },
+      },
     }),
   );
   await openLeadChat(page);
@@ -930,7 +950,7 @@ test("the panel of an edit_brief action keeps a plain line apart from the list i
   await expect(dialog).not.toContainText("~~");
 });
 
-test("an edit_brief action that comes while the first read of the Inbox runs stays in the tray", async ({
+test("an edit_workstream action that comes while the first read of the Inbox runs stays in the tray", async ({
   page,
 }) => {
   const gate = { open: () => {} };
@@ -961,14 +981,14 @@ test("an edit_brief action that comes while the first read of the Inbox runs sta
   await expect(waiting(page, 1)).toBeVisible();
 });
 
-test("the panel of an edit_brief action reads the Brief again each time it opens", async ({
+test("the panel of an edit_workstream action reads the Brief again each time it opens", async ({
   page,
 }) => {
   let briefs = "**Goal**\nLet customers renew a plan three months early.";
   let reads = 0;
   await page.route("**/api/actions/*/brief", (route) => {
     reads++;
-    return route.fulfill({ json: { data: { brief: briefs } } });
+    return route.fulfill({ json: { data: { title: "Early renewals", brief: briefs } } });
   });
   await openLeadChat(page);
   await sendToLead(page, editBrief);
@@ -991,7 +1011,7 @@ test("the panel of an edit_brief action reads the Brief again each time it opens
   expect(reads).toBe(2);
 });
 
-test("the panel of an edit_brief action shows the full Brief when the read fails", async ({
+test("the panel of an edit_workstream action shows the full Brief when the read fails", async ({
   page,
 }) => {
   await page.route("**/api/actions/*/brief", (route) =>
@@ -1009,7 +1029,7 @@ test("the panel of an edit_brief action shows the full Brief when the read fails
   await expect(addedText(dialog)).toHaveCount(0);
 });
 
-test("the read-only dialog of a done edit_brief action shows the changes, and the full Brief with no old Brief", async ({
+test("the read-only dialog of a done edit_workstream action shows the changes, and the full Brief with no old Brief", async ({
   page,
 }) => {
   await openLeadChat(page);
@@ -1053,7 +1073,7 @@ test("the read-only dialog of a done edit_brief action shows the changes, and th
         data: { messages: { action: { tool: string; oldBrief: string } | null }[] };
       };
       for (const message of body.data.messages) {
-        if (message.action?.tool === "edit_brief") {
+        if (message.action?.tool === "edit_workstream") {
           message.action.oldBrief = "";
         }
       }
@@ -1072,7 +1092,7 @@ test("the read-only dialog of a done edit_brief action shows the changes, and th
   }
 });
 
-test("the Owner approves an edit_brief action with an image, and the request carries it", async ({
+test("the Owner approves an edit_workstream action with an image, and the request carries it", async ({
   page,
 }) => {
   await openLeadChat(page);
@@ -1280,7 +1300,7 @@ for (const [device, viewport] of [
   test.describe(`a quote of an Inbox item on a ${device}`, () => {
     test.use({ viewport });
 
-    test("a selection in the changes of an edit_brief action goes into the note field of its dialog", async ({
+    test("a selection in the changes of an edit_workstream action goes into the note field of its dialog", async ({
       page,
     }) => {
       await openLeadChat(page);
@@ -1318,7 +1338,7 @@ for (const [device, viewport] of [
       await expect(dialog).toBeHidden();
     });
 
-    test("a selection in the changes of an edit_brief action on the Inbox screen goes into the note field", async ({
+    test("a selection in the changes of an edit_workstream action on the Inbox screen goes into the note field", async ({
       page,
     }) => {
       await openLeadChat(page);

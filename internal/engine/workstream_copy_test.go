@@ -592,7 +592,7 @@ func TestTheBriefInTheTableHasNoLinkLineOfTheLeadChat(t *testing.T) {
 	approveNext(t, server, 1)
 
 	if got := copiedWorkstreams(t, server); !reflect.DeepEqual(got, []copiedWorkstream{{12, "Integrate loyalty plans", "Brief of the tiers", false}}) {
-		t.Errorf("workstreams after edit_brief = %+v", got)
+		t.Errorf("workstreams after edit_workstream = %+v", got)
 	}
 	if _, body := fake.Issue(shop, 12); body != "Brief of the tiers\n\n"+link {
 		t.Errorf("body on GitHub = %q", body)

@@ -64,7 +64,7 @@ function fetchesOf(item: InboxItem) {
   if (action?.state !== "pending") {
     return [];
   }
-  if (action.tool === "edit_brief") {
+  if (action.tool === "edit_workstream") {
     return [FetchActionBrief({ actionId: action.id })];
   }
   if (action.tool === "update_recurring_task" || action.tool === "delete_recurring_task") {
@@ -963,6 +963,7 @@ function step(model: Model, message: Message): StepReturn {
           answerErrorAwaitsRow: false,
           showRemovedText: false,
           briefActionBrief: "",
+          briefActionTitle: "",
           recurringActionText: "",
           recurringActionCron: "",
         },
@@ -984,6 +985,7 @@ function step(model: Model, message: Message): StepReturn {
           otherTexts: {},
           showRemovedText: false,
           briefActionBrief: "",
+          briefActionTitle: "",
           recurringActionText: "",
           recurringActionCron: "",
         },
@@ -999,6 +1001,7 @@ function step(model: Model, message: Message): StepReturn {
         todoList: todoRowOf(model.trayItems, model.todoList) ? model.todoList : null,
         showRemovedText: false,
         briefActionBrief: "",
+        briefActionTitle: "",
         recurringActionText: "",
         recurringActionCron: "",
       },
@@ -1011,10 +1014,11 @@ function step(model: Model, message: Message): StepReturn {
       },
     }),
 
-    ActionBriefFetched: ({ brief }) => ({
+    ActionBriefFetched: ({ brief, title }) => ({
       model: {
         ...model,
         briefActionBrief: brief,
+        briefActionTitle: title,
       },
     }),
 
@@ -1112,6 +1116,7 @@ function step(model: Model, message: Message): StepReturn {
             todoList: todoRowOf(model.trayItems, model.todoList) ? model.todoList : null,
             showRemovedText: ownActive ? false : model.showRemovedText,
             briefActionBrief: ownActive ? "" : model.briefActionBrief,
+            briefActionTitle: ownActive ? "" : model.briefActionTitle,
             recurringActionText: ownActive ? "" : model.recurringActionText,
             recurringActionCron: ownActive ? "" : model.recurringActionCron,
           },

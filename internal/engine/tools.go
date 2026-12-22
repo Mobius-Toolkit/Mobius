@@ -313,7 +313,7 @@ func (e *Engine) roleTools(c caller) []mcp.Tool {
 			e.createWorkstreamTool(c),
 			e.moveTaskTool(c),
 			e.messageLeadTool(c),
-			e.editBriefTool(c),
+			e.editWorkstreamTool(c),
 			e.createRecurringTaskTool(c),
 			e.updateRecurringTaskTool(c),
 			e.deleteRecurringTaskTool(c),
@@ -1016,8 +1016,9 @@ type moveIssueInput struct {
 	Workstream int64  `json:"workstream"`
 }
 
-type editBriefInput struct {
+type editWorkstreamInput struct {
 	Brief  string `json:"brief"`
+	Title  string `json:"title"`
 	Reason string `json:"reason"`
 }
 
@@ -2572,29 +2573,64 @@ func (e *Engine) moveTreeNodeToWorkstream(ctx context.Context, issueRepo string,
 	return err
 }
 
-func checkEditBrief(_ caller, input editBriefInput) error {
-	if empty(input.Brief) || empty(input.Reason) {
-		return refuse("brief and reason must not be empty.")
+func checkEditWorkstream(_ caller, input editWorkstreamInput) error {
+	if empty(input.Brief) && empty(input.Title) {
+		return refuse("brief or title must not be empty.")
+	}
+	if empty(input.Reason) {
+		return refuse("reason must not be empty.")
 	}
 	return nil
 }
 
-func (e *Engine) editBrief(ctx context.Context, c caller, repository github.Repository, input editBriefInput) (string, error) {
-	if err := checkEditBrief(c, input); err != nil {
+func changedParts(input editWorkstreamInput) string {
+	switch {
+	case empty(input.Title):
+		return "the Brief"
+	case empty(input.Brief):
+		return "the title"
+	}
+	return "the Brief and the title"
+}
+
+func (e *Engine) editWorkstream(ctx context.Context, c caller, repository github.Repository, input editWorkstreamInput) (string, error) {
+	if err := checkEditWorkstream(c, input); err != nil {
 		return "", err
 	}
 	name, err := e.workstreamName(ctx, repository.FullName, c.workstream)
 	if err != nil {
 		return "", err
 	}
+	row, err := e.queries.GetWorkstream(ctx, store.GetWorkstreamParams{Repository: repository.FullName, Number: c.workstream})
+	if err != nil {
+		return "", err
+	}
+	if row.State != "open" {
+		return "", refuse("The issue is not an open Workstream.")
+	}
+	text := "Changed " + changedParts(input) + " of " + name + "."
 	if action, approved := ctx.Value(approvedRun{}).(int64); approved {
-		old, err := e.currentBrief(ctx, repository, c.workstream)
+		oldBrief, oldTitle, err := e.currentWorkstream(ctx, repository, c.workstream)
 		if err != nil {
 			return "", err
 		}
-		if err := e.queries.SetPendingActionOldBrief(ctx, store.SetPendingActionOldBriefParams{OldBrief: old, ID: action}); err != nil {
+		if empty(input.Brief) {
+			oldBrief = ""
+		}
+		if empty(input.Title) {
+			oldTitle = ""
+		}
+		if err := e.queries.SetPendingActionOldWorkstream(ctx, store.SetPendingActionOldWorkstreamParams{OldBrief: oldBrief, OldTitle: oldTitle, ID: action}); err != nil {
 			return "", err
 		}
+	}
+	if !empty(input.Title) {
+		if err := e.setTitle(ctx, repository, c.workstream, input.Title); err != nil {
+			return "", err
+		}
+	}
+	if empty(input.Brief) {
+		return text, nil
 	}
 	id, err := e.setBrief(ctx, repository, c.workstream, input.Brief)
 	if err != nil {
@@ -2603,7 +2639,7 @@ func (e *Engine) editBrief(ctx context.Context, c caller, repository github.Repo
 	if id == 0 {
 		return "", refuse("The issue is not an open Workstream.")
 	}
-	return e.sentOrLater(ctx, id, fmt.Sprintf("Changed the Brief of %s.", name), fmt.Sprintf("Changed the Brief of %s. Mobius writes it to GitHub later.", name))
+	return e.sentOrLater(ctx, id, text, text+" Mobius writes the Brief to GitHub later.")
 }
 
 // recurringTimes gives the next 3 times of the cron expression in the local time zone, with the zone name. It refuses
@@ -2848,16 +2884,16 @@ func (e *Engine) withMark(ctx context.Context, c caller, repository, body string
 	return runner.WithMark(body, mark), nil
 }
 
-// currentBrief reads the Brief of the Workstream from workstreams.
-func (e *Engine) currentBrief(ctx context.Context, repository github.Repository, workstream int64) (string, error) {
+// currentWorkstream reads the Brief and the title of the Workstream from workstreams.
+func (e *Engine) currentWorkstream(ctx context.Context, repository github.Repository, workstream int64) (string, string, error) {
 	row, err := e.queries.GetWorkstream(ctx, store.GetWorkstreamParams{Repository: repository.FullName, Number: workstream})
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", refuse("The Workstream issue does not exist.")
+		return "", "", refuse("The Workstream issue does not exist.")
 	}
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return row.Body, nil
+	return row.Body, row.Title, nil
 }
 
 func (e *Engine) reportFinished(ctx context.Context, c caller, repository github.Repository, _ noInput) (string, error) {

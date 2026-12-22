@@ -11,7 +11,7 @@ func TestActionArgumentsFollowTheOrderOfTheTool(t *testing.T) {
 		tool, arguments string
 		want            []string
 	}{
-		{"edit_brief", `{"brief":"B.","reason":"R."}`, []string{"reason", "brief"}},
+		{"edit_workstream", `{"brief":"B.","reason":"R."}`, []string{"reason", "brief"}},
 		{"create_workstream", `{"brief":"B.","labels":["a"],"title":"T"}`, []string{"title", "labels", "brief"}},
 		{"create_workstream", `{"extra":1,"brief":"B.","title":"T"}`, []string{"title", "brief", "extra"}},
 		{"move_task", `{"workstream":3,"n":7,"repository":"o/r"}`, []string{"repository", "n", "workstream"}},

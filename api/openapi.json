@@ -101,7 +101,7 @@
     },
     "/api/actions/{id}/brief": {
       "get": {
-        "description": "GetActionBrief reads the Workstream issue of an edit_brief action from GitHub. It returns 404 for an unknown action, and 409 for an action of another tool.",
+        "description": "GetActionBrief reads the Workstream issue of an edit_workstream action from GitHub. It returns 404 for an unknown action, and 409 for an action of another tool.",
         "operationId": "GetActionBrief",
         "parameters": [
           {
@@ -5956,12 +5956,17 @@
           "brief": {
             "type": "string",
             "description": "Brief is the body of the Workstream issue now, with no Lead chat link line and no white space at the end"
+          },
+          "title": {
+            "type": "string",
+            "description": "Title is the title of the Workstream issue now"
           }
         },
         "required": [
+          "title",
           "brief"
         ],
-        "description": "ActionBrief is the current Brief of the Workstream of an edit_brief action."
+        "description": "ActionBrief is the current Brief and title of the Workstream of an edit_workstream action."
       },
       "ActionEnvelope_AnsweredComment": {
         "type": "object",
@@ -9257,7 +9262,7 @@
           },
           "oldBrief": {
             "type": "string",
-            "description": "OldBrief is the Brief that the approval of edit_brief overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release"
+            "description": "OldBrief is the Brief that the approval of edit_workstream overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release"
           },
           "oldRecurringCron": {
             "type": "string",
@@ -9266,6 +9271,10 @@
           "oldRecurringText": {
             "type": "string",
             "description": "OldRecurringText is the text of the recurring task that the approval of update_recurring_task or delete_recurring_task changed or deleted. It is empty for the other tools and for a pending action"
+          },
+          "oldTitle": {
+            "type": "string",
+            "description": "OldTitle is the title that the approval of edit_workstream overwrote. It is empty for the other tools, for a pending action, and when the call gave no title"
           },
           "result": {
             "type": "string",
@@ -9322,6 +9331,7 @@
           "result",
           "message",
           "time",
+          "oldTitle",
           "oldBrief",
           "oldRecurringText",
           "oldRecurringCron",

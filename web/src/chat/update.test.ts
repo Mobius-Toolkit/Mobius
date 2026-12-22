@@ -163,6 +163,7 @@ function createPendingAction(overrides: Partial<PendingAction> = {}): PendingAct
     error: "",
     message: "",
     oldBrief: "",
+    oldTitle: "",
     oldRecurringText: "",
     oldRecurringCron: "",
     result: "",
@@ -833,13 +834,13 @@ describe("chat update story tests", () => {
   });
 
   describe("brief diff and answer panel logic", () => {
-    it("fetches action brief when opening answer panel for pending edit_brief", () => {
+    it("fetches action brief when opening answer panel for pending edit_workstream", () => {
       const base = createTestModel();
       const item = createInboxItem({
         id: 101,
         kind: "approval",
         action: createPendingAction({
-          tool: "edit_brief",
+          tool: "edit_workstream",
           role: "lead",
           arguments: [{ name: "brief", value: "Updated brief text", labels: [] }],
         }),
@@ -857,7 +858,7 @@ describe("chat update story tests", () => {
         StoryCommand.expectExact(FetchActionBrief({ actionId: 42 })),
         StoryCommand.resolve(
           FetchActionBrief,
-          Message.ActionBriefFetched({ brief: "Old brief content" }),
+          Message.ActionBriefFetched({ brief: "Old brief content", title: "" }),
         ),
         message(toGotAnswerComposerMessage(ComposerFixture.draftReceived(createDraft("")))),
         model((m) => {
@@ -888,9 +889,12 @@ describe("chat update story tests", () => {
       story(
         update,
         given(base),
-        message(Message.ActionBriefFetched({ brief: "Fetched brief from server" })),
+        message(
+          Message.ActionBriefFetched({ brief: "Fetched brief from server", title: "Old title" }),
+        ),
         model((m) => {
           expect(m.briefActionBrief).toBe("Fetched brief from server");
+          expect(m.briefActionTitle).toBe("Old title");
         }),
         StoryCommand.expectNone(),
       );

@@ -28,11 +28,13 @@ export interface ActionArgument {
 }
 
 /**
- * ActionBrief is the current Brief of the Workstream of an edit_brief action.
+ * ActionBrief is the current Brief and title of the Workstream of an edit_workstream action.
  */
 export interface ActionBrief {
   /** Brief is the body of the Workstream issue now, with no Lead chat link line and no white space at the end */
   brief: string;
+  /** Title is the title of the Workstream issue now */
+  title: string;
 }
 
 /**
@@ -164,12 +166,14 @@ export interface PendingAction {
   id: number;
   /** Message is the message of the Owner with the decision, or empty */
   message: string;
-  /** OldBrief is the Brief that the approval of edit_brief overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release */
+  /** OldBrief is the Brief that the approval of edit_workstream overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release */
   oldBrief: string;
   /** OldRecurringCron is the cron expression of that recurring task, with the same empty cases */
   oldRecurringCron: string;
   /** OldRecurringText is the text of the recurring task that the approval of update_recurring_task or delete_recurring_task changed or deleted. It is empty for the other tools and for a pending action */
   oldRecurringText: string;
+  /** OldTitle is the title that the approval of edit_workstream overwrote. It is empty for the other tools, for a pending action, and when the call gave no title */
+  oldTitle: string;
   /** Result is the result text of the tool after the run, or empty */
   result: string;
   /** Role is the Role of the agent that called the tool */
@@ -2546,7 +2550,7 @@ export const getGetActionBriefUrl = (id: number,) => {
 }
 
 /**
- * GetActionBrief reads the Workstream issue of an edit_brief action from GitHub. It returns 404 for an unknown action, and 409 for an action of another tool.
+ * GetActionBrief reads the Workstream issue of an edit_workstream action from GitHub. It returns 404 for an unknown action, and 409 for an action of another tool.
  */
 export const getActionBrief = async (id: number, ): Promise<getActionBriefResponse> => {
 

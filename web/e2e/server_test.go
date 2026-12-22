@@ -182,15 +182,16 @@ var ownerCalls = []struct{ message, tool, arguments string }{
 // message and the text. A later prompt of an open session is only the text. Thus the rules with the heading come
 // first, and the rules with the text only come after the other rules of the chat messages.
 var briefCalls = []struct{ message, tool, arguments string }{
-	{"Edit the Brief of the Lead of #14.", "edit_brief", `{ brief = "**Goal**\nLet customers renew a plan two months early.\n\n**Scope**\n- Add a button to the renewal page.\n\n**Limits**\n- Do not change the price of a plan.\n- Do not remove the old renewal page.", reason = "The Owner wants a longer time to renew." }`},
-	{"Edit the Brief table of the Lead of #14.", "edit_brief", `{ brief = "**Goal**\nShow a table.\n\n| Plan | Months |\n| --- | --- |\n| Basic | two |\n| Extra | three |", reason = "The Owner wants a table." }`},
-	{"Edit the Brief rule of the Lead of #14.", "edit_brief", `{ brief = "**Goal**\nShow a rule.\n\n---\n\nKeep text.", reason = "The Owner wants a rule." }`},
+	{"Edit the Brief of the Lead of #14.", "edit_workstream", `{ brief = "**Goal**\nLet customers renew a plan two months early.\n\n**Scope**\n- Add a button to the renewal page.\n\n**Limits**\n- Do not change the price of a plan.\n- Do not remove the old renewal page.", reason = "The Owner wants a longer time to renew." }`},
+	{"Edit the Brief table of the Lead of #14.", "edit_workstream", `{ brief = "**Goal**\nShow a table.\n\n| Plan | Months |\n| --- | --- |\n| Basic | two |\n| Extra | three |", reason = "The Owner wants a table." }`},
+	{"Edit the Brief rule of the Lead of #14.", "edit_workstream", `{ brief = "**Goal**\nShow a rule.\n\n---\n\nKeep text.", reason = "The Owner wants a rule." }`},
 	{"Tell the Lead of #12 to wait for the migration.", "message_lead", `{ workstream = 12, text = "Wait for the migration of #14 before you start the price table." }`},
 	{"Close the question about the renewals.", "close_question", `{ repository = "owner/shop", n = 14, answer = "Two months." }`},
 	{"Ask the Owner about the renewals.", "ask", `{ repository = "owner/shop", n = 14, text = "How many months early can a customer renew?" }`},
 	{"Change the recurring task of the Lead of #14.", "update_recurring_task", `{ id = 3, cron = "0 10 * * 1-5", text = "Check these every morning:\n\n- the open pull requests\n- the failed checks and the old branches\n- the pages of <chain name>\n\nTell me which ones wait for a review." }`},
 	{"Delete the recurring task of the Lead of #14.", "delete_recurring_task", `{ id = 3 }`},
-	{"Restore the Brief of the Lead of #14.", "edit_brief", `{ brief = "**Goal**\nLet customers renew a plan one month early.\n\n**Scope**\n- Add a button to the renewal page.\n- Send a mail after the renewal.\n\n**Limits**\n- Do not change the price of a plan.", reason = "The Owner wants the old Brief." }`},
+	{"Rename the Workstream of the Lead of #14.", "edit_workstream", `{ title = "Faster renewals", reason = "The Owner wants a shorter name." }`},
+	{"Restore the Brief of the Lead of #14.", "edit_workstream", `{ brief = "**Goal**\nLet customers renew a plan one month early.\n\n**Scope**\n- Add a button to the renewal page.\n- Send a mail after the renewal.\n\n**Limits**\n- Do not change the price of a plan.", reason = "The Owner wants the old Brief." }`},
 }
 
 // ownerAnswers are the answers of the Owner from the Inbox to the questions of the fake Coordinator.
