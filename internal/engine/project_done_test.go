@@ -198,3 +198,30 @@ func TestTheMergeOfTheLastTaskOfAProjectGivesTheEndEventBeforeTheProjectDoneEven
 		t.Errorf("kinds = %v, want %v", kinds, want)
 	}
 }
+
+func TestTheCloseOfTheIssueOfALiveTaskByAPersonGivesOneProjectDoneEventAtTheEndOfTheTask(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server := approvable(t, fake, "merge", true)
+	addCopiedProject(t, server, fake, 40, "Stats display")
+	fake.AddSubIssue(shop, 40, 41)
+	testkit.WaitFor(t, func() bool {
+		return countRows(t, server, "SELECT count(*) FROM issues WHERE repository = ? AND number = 41 AND parent IS NOT NULL", shop) == 1
+	})
+
+	fake.CloseIssue(shop, 41)
+	waitForIssueState(t, server, 41, "closed")
+	waitForPolls(t, fake)
+	if events := projectDoneEvents(t, server); len(events) != 0 {
+		t.Fatalf("events before the end of the task = %+v", events)
+	}
+
+	sendChat(t, server, leadChat, "Approve #41")
+
+	waitForProjectDoneEvents(t, server, 1)
+	testkit.WaitFor(t, func() bool { return taskState(t, server) == "" })
+	waitForPolls(t, fake)
+	if events := projectDoneEvents(t, server); len(events) != 1 {
+		t.Errorf("events = %+v", events)
+	}
+}

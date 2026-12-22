@@ -293,7 +293,7 @@ UPDATE inbox_items SET metadata = json_set(metadata, '$.github.question', CAST(s
 WHERE id = (
     SELECT oldest.id FROM inbox_items AS oldest
     WHERE oldest.repository = sqlc.arg(repository) AND oldest.issue = CAST(sqlc.arg(issue) AS INTEGER) AND oldest.kind = 'question'
-        AND julianday(oldest.time) >= julianday(sqlc.arg(since))
+        AND julianday(oldest.time) >= julianday(CAST(sqlc.arg(since) AS TEXT))
     ORDER BY julianday(oldest.time), oldest.id LIMIT 1
 );
 
@@ -476,7 +476,7 @@ SELECT EXISTS (
 SELECT EXISTS (
     SELECT 1 FROM lead_events
     WHERE repository = sqlc.arg(workstream_repository) AND issue_repository = sqlc.arg(repository) AND issue = sqlc.arg(issue) AND kind = 'follow_up'
-      AND julianday(time) >= julianday(sqlc.arg(since))
+      AND julianday(time) >= julianday(CAST(sqlc.arg(since) AS TEXT))
 );
 
 -- name: DeliverLeadEvents :exec
@@ -1333,7 +1333,7 @@ SELECT triage_ended_at FROM issues WHERE repository = ? AND number = CAST(sqlc.a
 -- name: EndIssueTriage :execrows
 UPDATE issues SET triage_ended_at = sqlc.arg(ended_at)
 WHERE repository = sqlc.arg(repository) AND number = CAST(sqlc.arg(number) AS INTEGER)
-    AND (triage_ended_at IS NULL OR julianday(triage_ended_at) < julianday(sqlc.arg(since)));
+    AND (triage_ended_at IS NULL OR julianday(triage_ended_at) < julianday(CAST(sqlc.arg(since) AS TEXT)));
 
 -- name: IsTriaging :one
 SELECT EXISTS (SELECT 1 FROM issues WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND triage AND workstream IS NULL);
@@ -1824,7 +1824,7 @@ SELECT * FROM pending_actions
 WHERE organization = ? AND repository = ? AND workstream = ? AND issue = ? AND role = ? AND tool = ?
   AND id <> sqlc.arg(id)
   AND ((state = 'pending' AND running = 1)
-    OR (state = 'done' AND julianday(decided_at) >= julianday(sqlc.arg(since))))
+    OR (state = 'done' AND julianday(decided_at) >= julianday(CAST(sqlc.arg(since) AS TEXT))))
 ORDER BY id;
 
 -- name: ReplacePendingAction :one
@@ -2454,3 +2454,12 @@ ON CONFLICT (id) DO NOTHING;
 
 -- name: DeleteNetworkPause :execrows
 DELETE FROM network_pause WHERE id = 1;
+
+-- name: HasProjectDoneSince :one
+SELECT EXISTS (
+    SELECT 1 FROM lead_events
+    WHERE repository = sqlc.arg(repository) AND workstream = CAST(sqlc.arg(workstream) AS INTEGER)
+      AND issue_repository = sqlc.arg(issue_repository) AND issue = CAST(sqlc.arg(issue) AS INTEGER)
+      AND kind = 'project_done' AND payload = sqlc.arg(payload)
+      AND julianday(time) >= julianday(CAST(sqlc.arg(since) AS TEXT))
+);

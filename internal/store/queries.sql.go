@@ -2991,14 +2991,14 @@ func (q *Queries) EndInitFailure(ctx context.Context, arg EndInitFailureParams) 
 const endIssueTriage = `-- name: EndIssueTriage :execrows
 UPDATE issues SET triage_ended_at = ?1
 WHERE repository = ?2 AND number = CAST(?3 AS INTEGER)
-    AND (triage_ended_at IS NULL OR julianday(triage_ended_at) < julianday(?4))
+    AND (triage_ended_at IS NULL OR julianday(triage_ended_at) < julianday(CAST(?4 AS TEXT)))
 `
 
 type EndIssueTriageParams struct {
 	EndedAt    sql.NullString
 	Repository string
 	Number     int64
-	Since      interface{}
+	Since      string
 }
 
 // A triage that ended before since ends again.
@@ -5773,7 +5773,7 @@ const hasFollowUpEventSince = `-- name: HasFollowUpEventSince :one
 SELECT EXISTS (
     SELECT 1 FROM lead_events
     WHERE repository = ?1 AND issue_repository = ?2 AND issue = ?3 AND kind = 'follow_up'
-      AND julianday(time) >= julianday(?4)
+      AND julianday(time) >= julianday(CAST(?4 AS TEXT))
 )
 `
 
@@ -5781,7 +5781,7 @@ type HasFollowUpEventSinceParams struct {
 	WorkstreamRepository string
 	Repository           string
 	Issue                sql.NullInt64
-	Since                interface{}
+	Since                string
 }
 
 func (q *Queries) HasFollowUpEventSince(ctx context.Context, arg HasFollowUpEventSinceParams) (bool, error) {
@@ -5964,6 +5964,39 @@ type HasPendingIssueParentParams struct {
 
 func (q *Queries) HasPendingIssueParent(ctx context.Context, arg HasPendingIssueParentParams) (bool, error) {
 	row := q.db.QueryRowContext(ctx, hasPendingIssueParent, arg.Repository, arg.Number)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const hasProjectDoneSince = `-- name: HasProjectDoneSince :one
+SELECT EXISTS (
+    SELECT 1 FROM lead_events
+    WHERE repository = ?1 AND workstream = CAST(?2 AS INTEGER)
+      AND issue_repository = ?3 AND issue = CAST(?4 AS INTEGER)
+      AND kind = 'project_done' AND payload = ?5
+      AND julianday(time) >= julianday(CAST(?6 AS TEXT))
+)
+`
+
+type HasProjectDoneSinceParams struct {
+	Repository      string
+	Workstream      int64
+	IssueRepository string
+	Issue           int64
+	Payload         string
+	Since           string
+}
+
+func (q *Queries) HasProjectDoneSince(ctx context.Context, arg HasProjectDoneSinceParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasProjectDoneSince,
+		arg.Repository,
+		arg.Workstream,
+		arg.IssueRepository,
+		arg.Issue,
+		arg.Payload,
+		arg.Since,
+	)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -6425,7 +6458,7 @@ SELECT id, organization, repository, workstream, issue, role, tool, arguments, s
 WHERE organization = ? AND repository = ? AND workstream = ? AND issue = ? AND role = ? AND tool = ?
   AND id <> ?7
   AND ((state = 'pending' AND running = 1)
-    OR (state = 'done' AND julianday(decided_at) >= julianday(?8)))
+    OR (state = 'done' AND julianday(decided_at) >= julianday(CAST(?8 AS TEXT))))
 ORDER BY id
 `
 
@@ -6437,7 +6470,7 @@ type ListApprovedPendingActionsParams struct {
 	Role         string
 	Tool         string
 	ID           int64
-	Since        interface{}
+	Since        string
 }
 
 func (q *Queries) ListApprovedPendingActions(ctx context.Context, arg ListApprovedPendingActionsParams) ([]PendingAction, error) {
@@ -13037,7 +13070,7 @@ UPDATE inbox_items SET metadata = json_set(metadata, '$.github.question', CAST(?
 WHERE id = (
     SELECT oldest.id FROM inbox_items AS oldest
     WHERE oldest.repository = ?2 AND oldest.issue = CAST(?3 AS INTEGER) AND oldest.kind = 'question'
-        AND julianday(oldest.time) >= julianday(?4)
+        AND julianday(oldest.time) >= julianday(CAST(?4 AS TEXT))
     ORDER BY julianday(oldest.time), oldest.id LIMIT 1
 )
 `
@@ -13046,7 +13079,7 @@ type SetQuestionCommentParams struct {
 	Comment    int64
 	Repository string
 	Issue      int64
-	Since      interface{}
+	Since      string
 }
 
 func (q *Queries) SetQuestionComment(ctx context.Context, arg SetQuestionCommentParams) error {

@@ -390,7 +390,7 @@ func (e *Engine) endPullRequestWith(ctx context.Context, repository github.Repos
 				return err
 			}
 		}
-		if _, err := e.closeTaskIssue(ctx, task.Repository, task.Issue); err != nil {
+		if _, err := e.setCopiedIssueState(ctx, task.Repository, task.Issue, "closed"); err != nil {
 			return err
 		}
 	}
@@ -403,11 +403,6 @@ func (e *Engine) endPullRequestWith(ctx context.Context, repository github.Repos
 	text := fmt.Sprintf("%s end of %s: %s %s.", time.Now().UTC().Format(timeFormat), issueName, prName, what)
 	if err := e.addLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "end", text, issueLink, prLink); err != nil {
 		return err
-	}
-	if pullRequest.GetMerged() {
-		if err := e.announceProjectDone(ctx, task.Repository, task.Issue); err != nil {
-			return err
-		}
 	}
 	return e.endTask(ctx, repository, task)
 }
@@ -502,8 +497,12 @@ func (e *Engine) lostAccess(ctx context.Context, repositories []github.Repositor
 }
 
 // endTask ends the task, stops its Worker, and closes the open question of its issue. The state labels of the issue go
-// away with the send of the state. A queued Worker of the task leaves the queue. The branch stays.
+// away with the send of the state. A queued Worker of the task leaves the queue. The branch stays. When the issue of the
+// task closed the last sub-issue of a Project, the Lead gets the project_done event before the row of the task ends.
 func (e *Engine) endTask(ctx context.Context, _ github.Repository, task store.Task) error {
+	if err := e.announceProjectDone(ctx, task); err != nil {
+		return err
+	}
 	change, err := e.endTaskRow(ctx, task.ID)
 	if err != nil {
 		return err
