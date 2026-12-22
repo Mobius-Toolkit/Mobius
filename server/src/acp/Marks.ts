@@ -54,10 +54,16 @@ const linuxProcesses = Effect.fn("Marks.linuxProcesses")(function* (mark: string
   return pids;
 });
 
-const signalAll = (pids: ReadonlyArray<number>, signal: NodeJS.Signals) =>
-  Effect.forEach(pids, (pid) => Effect.try(() => process.kill(pid, signal)).pipe(Effect.ignore), {
-    discard: true,
-  });
+const signalAll = Effect.fn("Marks.signalAll")(function* (
+  pids: ReadonlyArray<number>,
+  signal: NodeJS.Signals,
+) {
+  yield* Effect.forEach(
+    pids,
+    (pid) => Effect.try(() => process.kill(pid, signal)).pipe(Effect.ignore),
+    { discard: true },
+  );
+});
 
 // stopMarked stops each process with the mark in its environment. It sends SIGTERM, and SIGKILL to each process that is
 // still there after termWait. On macOS, ps does not show the environment of a system program, so such a program stays.

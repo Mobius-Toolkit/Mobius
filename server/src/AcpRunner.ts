@@ -196,19 +196,20 @@ export class AcpRunner extends Context.Service<
       const antigravityStart = yield* Semaphore.make(1);
       const sessions = new Map<string, Live>();
 
-      const find = (id: string) => {
+      const find = Effect.fn("AcpRunner.find")(function* (id: string) {
         const live = sessions.get(id);
-        return live === undefined
-          ? Effect.fail(new SessionNotFound({ error: `no session ${id}` }))
-          : Effect.succeed(live);
-      };
+        if (live === undefined) {
+          return yield* new SessionNotFound({ error: `no session ${id}` });
+        }
+        return live;
+      });
 
-      const limited = <A, E>(
+      const limited = Effect.fn("AcpRunner.limited")(function* <A, E>(
         live: Pick<Live, "harness">,
         limit: number,
         request: Effect.Effect<A, E>,
-      ) =>
-        request.pipe(
+      ) {
+        return yield* request.pipe(
           Effect.timeoutOrElse({
             duration: Duration.millis(limit),
             orElse: () =>
@@ -219,6 +220,7 @@ export class AcpRunner extends Context.Service<
               ),
           }),
         );
+      });
 
       const stop = Effect.fn("AcpRunner.stop")(function* (scope: Scope.Closeable, mark: string) {
         yield* Scope.close(scope, Exit.void);
@@ -391,14 +393,12 @@ export class AcpRunner extends Context.Service<
         return { id: live.id, images: live.images, steering: live.steering };
       });
 
-      const option = (live: Live, category: Category) =>
-        Ref.get(live.options).pipe(
-          Effect.map((options) =>
-            options.find(
-              (candidate) => candidate.type === "select" && candidate.category === category,
-            ),
-          ),
+      const option = Effect.fn("AcpRunner.option")(function* (live: Live, category: Category) {
+        const options = yield* Ref.get(live.options);
+        return options.find(
+          (candidate) => candidate.type === "select" && candidate.category === category,
         );
+      });
 
       const choices = Effect.fn("AcpRunner.choices")(function* (live: Live, category: Category) {
         const found = yield* option(live, category);

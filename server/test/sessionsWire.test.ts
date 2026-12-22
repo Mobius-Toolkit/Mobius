@@ -24,11 +24,12 @@ const alive = (pid: number) => {
   }
 };
 
-const waitFor = <E, R>(condition: Effect.Effect<boolean, E, R>) =>
-  condition.pipe(
+const waitFor = Effect.fn("waitFor")(function* <E, R>(condition: Effect.Effect<boolean, E, R>) {
+  return yield* condition.pipe(
     Effect.repeat({ schedule: Schedule.spaced("50 millis"), while: (done) => !done }),
     Effect.timeout("10 seconds"),
   );
+});
 
 const readJson = Effect.fn("readJson")(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
