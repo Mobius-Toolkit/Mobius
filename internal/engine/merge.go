@@ -269,7 +269,7 @@ func (e *Engine) mergeApproved(ctx context.Context, repository github.Repository
 		return false, err
 	}
 	if merged {
-		if _, err := e.setCopiedIssueState(ctx, task.Repository, task.Issue, "closed"); err != nil {
+		if _, err := e.closeTaskIssue(ctx, task.Repository, task.Issue); err != nil {
 			return false, err
 		}
 		if err := e.clearMergeQueue(ctx, &task); err != nil {
@@ -296,7 +296,7 @@ func (e *Engine) mergeApproved(ctx context.Context, repository github.Repository
 				return false, delErr
 			}
 		}
-		if _, err := e.setCopiedIssueState(ctx, task.Repository, task.Issue, "closed"); err != nil {
+		if _, err := e.closeTaskIssue(ctx, task.Repository, task.Issue); err != nil {
 			return false, err
 		}
 		if err := e.clearMergeQueue(ctx, &task); err != nil {

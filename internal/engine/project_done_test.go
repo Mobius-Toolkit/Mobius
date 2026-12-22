@@ -167,3 +167,34 @@ func TestClosingTheLastOpenTaskIssueOfAProjectWithCloseTaskAddsTheProjectDoneEve
 		t.Errorf("events after more polls = %+v, want %+v", got, want)
 	}
 }
+
+func TestTheMergeOfTheLastTaskOfAProjectGivesTheEndEventBeforeTheProjectDoneEvent(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server := approvable(t, fake, "merge", true)
+	addCopiedProject(t, server, fake, 40, "Stats display")
+	fake.AddSubIssue(shop, 40, 41)
+	testkit.WaitFor(t, func() bool {
+		return countRows(t, server, "SELECT count(*) FROM issues WHERE repository = ? AND number = 41 AND parent IS NOT NULL", shop) == 1
+	})
+
+	sendChat(t, server, leadChat, "Approve #41")
+
+	waitForProjectDoneEvents(t, server, 1)
+	rows, err := server.DB.Query("SELECT kind FROM lead_events WHERE repository = ? AND workstream = 12 AND kind IN ('end', 'project_done') ORDER BY id", shop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var kinds []string
+	for rows.Next() {
+		var kind string
+		if err := rows.Scan(&kind); err != nil {
+			t.Fatal(err)
+		}
+		kinds = append(kinds, kind)
+	}
+	if want := []string{"end", "project_done"}; !slices.Equal(kinds, want) {
+		t.Errorf("kinds = %v, want %v", kinds, want)
+	}
+}

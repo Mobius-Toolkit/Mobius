@@ -390,7 +390,7 @@ func (e *Engine) endPullRequestWith(ctx context.Context, repository github.Repos
 				return err
 			}
 		}
-		if _, err := e.setCopiedIssueState(ctx, task.Repository, task.Issue, "closed"); err != nil {
+		if _, err := e.closeTaskIssue(ctx, task.Repository, task.Issue); err != nil {
 			return err
 		}
 	}
@@ -403,6 +403,11 @@ func (e *Engine) endPullRequestWith(ctx context.Context, repository github.Repos
 	text := fmt.Sprintf("%s end of %s: %s %s.", time.Now().UTC().Format(timeFormat), issueName, prName, what)
 	if err := e.addLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "end", text, issueLink, prLink); err != nil {
 		return err
+	}
+	if pullRequest.GetMerged() {
+		if err := e.announceProjectDone(ctx, task.Repository, task.Issue); err != nil {
+			return err
+		}
 	}
 	return e.endTask(ctx, repository, task)
 }
