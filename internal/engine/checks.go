@@ -349,7 +349,7 @@ func readyForApprovalText(ctx context.Context, repository github.Repository, tas
 	var filesLine string
 	switch {
 	case len(files) == 0:
-		filesLine = "Changed files (0):"
+		filesLine = "Changed files (0): the pull request changes no file, so `main` already has its change. Call `close_task` with this reason, and do not approve."
 	case len(files) <= 100:
 		filesLine = fmt.Sprintf("Changed files (%d): %s", len(files), strings.Join(files, ", "))
 	default:
