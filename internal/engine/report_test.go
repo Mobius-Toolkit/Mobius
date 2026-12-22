@@ -147,3 +147,85 @@ func TestSubmitReportRefusesAReportThatContainsAMarkerAndKeepsTheReport(t *testi
 		})
 	}
 }
+
+func TestSubmitReportReplacementsChangeOnePartAndKeepTheOtherText(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	fix := "call = { tool = \"submit_report\", arguments = { replacements = [{ old = \"Tests: pass.\", new = \"Tests: pass.\\nUpgrade: none.\" }] } }\n"
+	server, _ := connectTask(t, fake, noFinding+leadFindings+leadStarts, roundWithReport(fix), noChange)
+	fake.AddLabel(shop, 41, "mobius:ready", "owner")
+	testkit.WaitFor(t, func() bool { return taskState(t, server) == "approval" })
+
+	sendChat(t, server, leadChat, "Send the findings to #41")
+
+	testkit.WaitFor(t, func() bool { return strings.Contains(fake.PullRequests(shop)[0].Body, "Upgrade: none.") })
+	if body := fake.PullRequests(shop)[0].Body; !strings.Contains(body, reportSectionOf(secondReport)) {
+		t.Errorf("body = %q", body)
+	}
+	if task := liveTask(t, server, 41); task.Report != secondReport {
+		t.Errorf("report = %q", task.Report)
+	}
+}
+
+func TestSubmitReportRefusesACallAndKeepsTheReport(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, arguments, want string
+	}{
+		{"old text 0 times", `replacements = [{ old = "Missing", new = "x" }]`, "error: The old text \"Missing\" of replacement 1 occurs 0 times in the report. It must occur one time."},
+		{"old text 2 times", `replacements = [{ old = "Cause", new = "x" }, { old = "a", new = "b" }]`, "of replacement 2 occurs"},
+		{"empty old text", `replacements = [{ old = "", new = "x" }]`, "error: The old text of replacement 1 is empty."},
+		{"report and replacements", `report = "New", replacements = [{ old = "Cause", new = "x" }]`, "error: Give exactly one of report and replacements."},
+		{"none", ``, "error: Give exactly one of report and replacements."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fake := testkit.NewFakeGitHub(t)
+			fix := "call = { tool = \"submit_report\", arguments = { " + tt.arguments + " } }\n"
+			server, _ := connectTask(t, fake, noFinding+leadFindings+leadStarts, roundWithReport(fix), noChange)
+			fake.AddLabel(shop, 41, "mobius:ready", "owner")
+			testkit.WaitFor(t, func() bool { return taskState(t, server) == "approval" })
+
+			sendChat(t, server, leadChat, "Send the findings to #41")
+
+			replies := testkit.WaitForValue(t, func() ([]string, bool) {
+				var replies []string
+				for _, session := range roleSessions(t, server, engine.ImplementerRole) {
+					replies = append(replies, reply(t, server, session.ID))
+				}
+				return replies, len(replies) == 2 && strings.Contains(replies[1], "error:")
+			})
+			if !strings.Contains(replies[1], tt.want) {
+				t.Errorf("reply = %q", replies[1])
+			}
+			if task := liveTask(t, server, 41); task.Report != firstReport {
+				t.Errorf("report = %q", task.Report)
+			}
+		})
+	}
+}
+
+func TestSubmitReportRefusesReplacementsOnATaskWithNoReport(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	fix := "call = { tool = \"submit_report\", arguments = { replacements = [{ old = \"a\", new = \"b\" }] } }\n"
+	noReport := "[[prompts]]\n" + commitCents + "\n"
+	round := "[[prompts]]\nwhen = \"Remove the lines out of scope.\"\nshell = \"echo cents per month > plan.txt && git commit -q -am 'Fix the plan'\"\n" + fix + "\n" + noReport
+	server, _ := connectTask(t, fake, noFinding+leadFindings+leadStarts, round, noChange)
+	fake.AddLabel(shop, 41, "mobius:ready", "owner")
+	testkit.WaitFor(t, func() bool { return taskState(t, server) == "approval" })
+
+	sendChat(t, server, leadChat, "Send the findings to #41")
+
+	replies := testkit.WaitForValue(t, func() ([]string, bool) {
+		var replies []string
+		for _, session := range roleSessions(t, server, engine.ImplementerRole) {
+			replies = append(replies, reply(t, server, session.ID))
+		}
+		return replies, len(replies) == 2 && strings.Contains(replies[1], "error:")
+	})
+	if want := "error: The task has no report yet. Call `submit_report` with the full report."; !strings.Contains(replies[1], want) {
+		t.Errorf("reply = %q", replies[1])
+	}
+}

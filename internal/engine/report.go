@@ -23,32 +23,49 @@ const (
 )
 
 type reportInput struct {
-	Report string `json:"report"`
+	Report       string            `json:"report"`
+	Replacements []bodyReplacement `json:"replacements"`
 }
 
 // submitReport stores the report of the Implementer as the report of the task. Mobius writes it in the description of
-// the pull request at the end of the turn.
+// the pull request at the end of the turn. The replacements change the stored report in place of a full new report.
 func (e *Engine) submitReport(ctx context.Context, c caller, repository github.Repository, input reportInput) (string, error) {
-	if empty(input.Report) {
-		return "", refuse("report must not be empty.")
-	}
-	if utf8.RuneCountInString(input.Report) > maxReport {
-		return "", refuse("The report has %d characters. The limit is %d. Shorten the report and call `submit_report` again.", utf8.RuneCountInString(input.Report), maxReport)
-	}
-	for _, marker := range []string{reportStart, reportEnd, screenshotsStart, screenshotsEnd, todosStart, todosEnd} {
-		if strings.Contains(input.Report, marker) {
-			return "", refuse("The report contains the marker `%s`. Mobius uses this marker in the description. Remove it and call `submit_report` again.", marker)
-		}
+	if empty(input.Report) == (len(input.Replacements) == 0) {
+		return "", refuse("Give exactly one of report and replacements.")
 	}
 	task, err := e.workstreamTask(ctx, repository, c.agent.spec.WorkstreamRepository, c.workstream, c.agent.spec.Issue.Int64)
 	if err != nil {
 		return "", err
 	}
-	if err := e.queries.SetTaskReport(ctx, store.SetTaskReportParams{Report: input.Report, ID: task.ID}); err != nil {
+	report := input.Report
+	if len(input.Replacements) > 0 {
+		if task.Report == "" {
+			return "", refuse("The task has no report yet. Call `submit_report` with the full report.")
+		}
+		report = task.Report
+		for i, r := range input.Replacements {
+			if r.Old == "" {
+				return "", refuse("The old text of replacement %d is empty.", i+1)
+			}
+			if n := strings.Count(report, r.Old); n != 1 {
+				return "", refuse("The old text %q of replacement %d occurs %d times in the report. It must occur one time.", r.Old, i+1, n)
+			}
+			report = strings.Replace(report, r.Old, r.New, 1)
+		}
+	}
+	if utf8.RuneCountInString(report) > maxReport {
+		return "", refuse("The report has %d characters. The limit is %d. Shorten the report and call `submit_report` again.", utf8.RuneCountInString(report), maxReport)
+	}
+	for _, marker := range []string{reportStart, reportEnd, screenshotsStart, screenshotsEnd, todosStart, todosEnd} {
+		if strings.Contains(report, marker) {
+			return "", refuse("The report contains the marker `%s`. Mobius uses this marker in the description. Remove it and call `submit_report` again.", marker)
+		}
+	}
+	if err := e.queries.SetTaskReport(ctx, store.SetTaskReportParams{Report: report, ID: task.ID}); err != nil {
 		return "", err
 	}
 	c.agent.mu.Lock()
-	c.agent.report = input.Report
+	c.agent.report = report
 	c.agent.mu.Unlock()
 	return "Mobius stored the report. Mobius writes it in the description of the pull request at the end of the turn.", nil
 }
