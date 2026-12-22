@@ -190,6 +190,7 @@ var briefCalls = []struct{ message, tool, arguments string }{
 	{"Ask the Owner about the renewals.", "ask", `{ repository = "owner/shop", n = 14, text = "How many months early can a customer renew?" }`},
 	{"Change the recurring task of the Lead of #14.", "update_recurring_task", `{ id = 3, cron = "0 10 * * 1-5", text = "Check these every morning:\n\n- the open pull requests\n- the failed checks and the old branches\n- the pages of <chain name>\n\nTell me which ones wait for a review." }`},
 	{"Delete the recurring task of the Lead of #14.", "delete_recurring_task", `{ id = 3 }`},
+	{"Rename the Workstream of the Lead of #14.", "edit_workstream", `{ title = "Faster renewals", reason = "The Owner wants a shorter name." }`},
 	{"Restore the Brief of the Lead of #14.", "edit_workstream", `{ brief = "**Goal**\nLet customers renew a plan one month early.\n\n**Scope**\n- Add a button to the renewal page.\n- Send a mail after the renewal.\n\n**Limits**\n- Do not change the price of a plan.", reason = "The Owner wants the old Brief." }`},
 }
 

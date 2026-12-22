@@ -30,6 +30,7 @@ type actionJSON struct {
 	Result           string `json:"result"`
 	Message          string `json:"message"`
 	OldBrief         string `json:"oldBrief"`
+	OldTitle         string `json:"oldTitle"`
 	OldRecurringText string `json:"oldRecurringText"`
 	OldRecurringCron string `json:"oldRecurringCron"`
 }
@@ -619,14 +620,14 @@ func TestTheBriefOfAnEditBriefActionIsTheBriefInWorkstreamsNowAndTheDoneActionKe
 	testkit.WaitFor(t, server.Engine.AccessChecked)
 	run(t, server, leadSpec(t), "Update the Brief.")
 	action := waitForActions(t, server, 1)[0]
-	if got, err := server.Engine.ActionBrief(t.Context(), action.ID); err != nil || got != "Ship loyalty plans." {
+	if got, _, err := server.Engine.ActionBrief(t.Context(), action.ID); err != nil || got != "Ship loyalty plans." {
 		t.Errorf("brief = %q, %v", got, err)
 	}
 
 	if _, err := server.DB.Exec("UPDATE workstreams SET body = 'Ship loyalty plans and coupons.' WHERE repository = ? AND number = 12", shop); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := server.Engine.ActionBrief(t.Context(), action.ID); err != nil || got != "Ship loyalty plans and coupons." {
+	if got, _, err := server.Engine.ActionBrief(t.Context(), action.ID); err != nil || got != "Ship loyalty plans and coupons." {
 		t.Errorf("changed brief = %q, %v", got, err)
 	}
 	done := decided(t, server, action.ID, "approve", "")
@@ -646,12 +647,12 @@ func TestTheBriefOfAnActionOfAnotherToolOrAnUnknownActionGivesARefusal(t *testin
 	run(t, server, coordinatorSpec(t), "Send.")
 	action := waitForActions(t, server, 1)[0]
 
-	_, err := server.Engine.ActionBrief(t.Context(), action.ID)
+	_, _, err := server.Engine.ActionBrief(t.Context(), action.ID)
 
 	if !engine.Refused(err) {
 		t.Errorf("err = %v", err)
 	}
-	if _, err := server.Engine.ActionBrief(t.Context(), action.ID+1); !errors.Is(err, engine.ErrNoAction) {
+	if _, _, err := server.Engine.ActionBrief(t.Context(), action.ID+1); !errors.Is(err, engine.ErrNoAction) {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -685,7 +686,7 @@ func TestAnApprovedEditWorkstreamWithOnlyATitleChangesTheTitleAndKeepsTheBrief(t
 	}
 	done := decided(t, server, action.ID, "approve", "")
 
-	if done.State != "done" || done.Result != "Changed the title of #12 Integrate loyalty plans." {
+	if done.State != "done" || done.Result != "Changed the title of #12 Integrate loyalty plans." || done.OldTitle != "Integrate loyalty plans" || done.OldBrief != "" {
 		t.Errorf("action = %+v", done)
 	}
 	if title, body := fake.Issue(shop, 12); title != "Loyalty and gift cards" || body != oldBrief {

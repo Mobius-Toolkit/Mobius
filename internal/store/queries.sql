@@ -1869,8 +1869,8 @@ WHERE pending_actions.id = ? AND EXISTS (SELECT 1 FROM workstreams WHERE workstr
 -- name: ClearPendingActionAwaitsNumber :exec
 UPDATE pending_actions SET awaits_number = 0 WHERE id = ?;
 
--- name: SetPendingActionOldBrief :exec
-UPDATE pending_actions SET old_brief = ? WHERE id = ?;
+-- name: SetPendingActionOldWorkstream :exec
+UPDATE pending_actions SET old_brief = ?, old_title = ? WHERE id = ?;
 
 -- name: SetPendingActionOldRecurring :exec
 UPDATE pending_actions SET old_recurring_text = ?, old_recurring_cron = ? WHERE id = ?;

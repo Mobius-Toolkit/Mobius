@@ -693,6 +693,7 @@ test("the panel of an edit_workstream action shows a change in inline code as a 
     route.fulfill({
       json: {
         data: {
+          title: "Early renewals",
           brief:
             "**Goal**\nLet customers renew a plan with `renew_old` early.\n\n**Scope**\n- Add a button to the renewal page.",
         },
@@ -730,6 +731,7 @@ test("the panel of an edit_workstream action shows no removed rule as Markdown",
     route.fulfill({
       json: {
         data: {
+          title: "Early renewals",
           brief:
             "**Goal**\nLet customers renew a plan two months early.\n---\n\n**Scope**\n- Add a button to the renewal page.\n\n**Limits**\n- Do not change the price of a plan.",
         },
@@ -754,6 +756,7 @@ test("the panel of an edit_workstream action shows no removed fenced code as Mar
     route.fulfill({
       json: {
         data: {
+          title: "Early renewals",
           brief:
             "**Goal**\nLet customers renew a plan two months early.\n\n```sh\n# install deps\npnpm install *.tgz\n```\n\n**Scope**\n- Add a button to the renewal page.\n\n**Limits**\n- Do not change the price of a plan.",
         },
@@ -779,6 +782,7 @@ test("the panel of an edit_workstream action keeps the cells of a table row with
     route.fulfill({
       json: {
         data: {
+          title: "Early renewals",
           brief:
             "**Goal**\nShow a table.\n\n| Plan | Months |\n| --- | --- |\n| Basic | one |\n| Old | four |",
         },
@@ -810,6 +814,7 @@ test("the panel of an edit_workstream action keeps a removed block apart from th
     route.fulfill({
       json: {
         data: {
+          title: "Early renewals",
           brief:
             "**Goal**\nShow a rule.\n\nRemoved text.\n\n---\n\n| X | Y |\n| --- | --- |\n| 1 | 2 |\n\nKeep text.",
         },
@@ -843,6 +848,7 @@ test("the panel of an edit_workstream action keeps a removed last section apart 
     route.fulfill({
       json: {
         data: {
+          title: "Early renewals",
           brief:
             "**Goal**\nLet customers renew a plan two months early.\n\n**Scope**\n- Add a button to the renewal page.\n\n**Limits**\n- Do not change the price of a plan.\n- Do not remove the old renewal page.\n\n**Removed title**\n- Removed child.",
         },
@@ -870,7 +876,12 @@ test("the panel of an edit_workstream action keeps a removed paragraph apart fro
 }) => {
   await page.route("**/api/actions/*/brief", (route) =>
     route.fulfill({
-      json: { data: { brief: "**Goal**\nShow a rule.\n\nOld text.\n\nKeep text." } },
+      json: {
+        data: {
+          title: "Early renewals",
+          brief: "**Goal**\nShow a rule.\n\nOld text.\n\nKeep text.",
+        },
+      },
     }),
   );
   await openLeadChat(page);
@@ -892,7 +903,12 @@ test("the panel of an edit_workstream action keeps a rewritten line in the parag
 }) => {
   await page.route("**/api/actions/*/brief", (route) =>
     route.fulfill({
-      json: { data: { brief: "**Goal**\nLet customers renew early.\n\n---\n\nKeep text." } },
+      json: {
+        data: {
+          title: "Early renewals",
+          brief: "**Goal**\nLet customers renew early.\n\n---\n\nKeep text.",
+        },
+      },
     }),
   );
   await openLeadChat(page);
@@ -915,7 +931,9 @@ test("the panel of an edit_workstream action keeps a plain line apart from the l
 }) => {
   await page.route("**/api/actions/*/brief", (route) =>
     route.fulfill({
-      json: { data: { brief: "**Goal**\nShow a rule.\n\n---\n\n- Keep text." } },
+      json: {
+        data: { title: "Early renewals", brief: "**Goal**\nShow a rule.\n\n---\n\n- Keep text." },
+      },
     }),
   );
   await openLeadChat(page);
@@ -970,7 +988,7 @@ test("the panel of an edit_workstream action reads the Brief again each time it 
   let reads = 0;
   await page.route("**/api/actions/*/brief", (route) => {
     reads++;
-    return route.fulfill({ json: { data: { brief: briefs } } });
+    return route.fulfill({ json: { data: { title: "Early renewals", brief: briefs } } });
   });
   await openLeadChat(page);
   await sendToLead(page, editBrief);

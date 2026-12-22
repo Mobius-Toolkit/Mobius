@@ -28,11 +28,13 @@ export interface ActionArgument {
 }
 
 /**
- * ActionBrief is the current Brief of the Workstream of an edit_workstream action.
+ * ActionBrief is the current Brief and title of the Workstream of an edit_workstream action.
  */
 export interface ActionBrief {
   /** Brief is the body of the Workstream issue now, with no Lead chat link line and no white space at the end */
   brief: string;
+  /** Title is the title of the Workstream issue now */
+  title: string;
 }
 
 /**
@@ -170,6 +172,8 @@ export interface PendingAction {
   oldRecurringCron: string;
   /** OldRecurringText is the text of the recurring task that the approval of update_recurring_task or delete_recurring_task changed or deleted. It is empty for the other tools and for a pending action */
   oldRecurringText: string;
+  /** OldTitle is the title that the approval of edit_workstream overwrote. It is empty for the other tools, for a pending action, and when the call gave no title */
+  oldTitle: string;
   /** Result is the result text of the tool after the run, or empty */
   result: string;
   /** Role is the Role of the agent that called the tool */

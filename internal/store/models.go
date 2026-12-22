@@ -333,6 +333,7 @@ type PendingAction struct {
 	AwaitsNumber      int64
 	OldRecurringText  string
 	OldRecurringCron  string
+	OldTitle          string
 }
 
 type RecurringTask struct {

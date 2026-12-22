@@ -661,22 +661,22 @@ func (e *Engine) ApproveAction(ctx context.Context, id int64, message string, at
 
 // ActionBrief gives the current Brief of the Workstream of the edit_workstream action id, read from workstreams. It returns
 // ErrNoAction for an action that does not exist, and a refusal for an action of another tool.
-func (e *Engine) ActionBrief(ctx context.Context, id int64) (string, error) {
+func (e *Engine) ActionBrief(ctx context.Context, id int64) (string, string, error) {
 	action, err := e.queries.GetPendingAction(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrNoAction
+		return "", "", ErrNoAction
 	}
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if action.Tool != "edit_workstream" {
-		return "", refuse("This action does not change a Brief.")
+		return "", "", refuse("This action does not change a Brief.")
 	}
 	repository, err := e.callerRepository(ctx, actionCaller(action))
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return e.currentBrief(ctx, repository, action.Workstream)
+	return e.currentWorkstream(ctx, repository, action.Workstream)
 }
 
 // ActionRecurring gives the current text and cron expression of the recurring task of the update_recurring_task or

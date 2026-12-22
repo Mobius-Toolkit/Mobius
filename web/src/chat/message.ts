@@ -92,7 +92,7 @@ export const Message = defineMessageUnion({
     kind: Schema.Literals(["dismiss", "merge", "send_again"]),
   },
   ToggleRemovedText: {},
-  ActionBriefFetched: { brief: Schema.String },
+  ActionBriefFetched: { brief: Schema.String, title: Schema.String },
   ActionRecurringFetched: { text: Schema.String, cron: Schema.String },
   ResumeClicked: { item: InboxItem },
   ResumeCompleted: { id: Schema.Number, error: Schema.optional(Schema.String) },

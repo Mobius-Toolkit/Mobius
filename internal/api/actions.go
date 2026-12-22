@@ -38,6 +38,9 @@ type PendingAction struct {
 	Message string `gork:"message"`
 	// Time is the time of the call
 	Time time.Time `gork:"time"`
+	// OldTitle is the title that the approval of edit_workstream overwrote. It is empty for the other tools, for a pending
+	// action, and when the call gave no title
+	OldTitle string `gork:"oldTitle"`
 	// OldBrief is the Brief that the approval of edit_workstream overwrote, with no Lead chat link. It is empty for the
 	// other tools, for a pending action, and for an action of an older release
 	OldBrief string `gork:"oldBrief"`
@@ -175,8 +178,10 @@ type GetActionBriefRequest struct {
 	}
 }
 
-// ActionBrief is the current Brief of the Workstream of an edit_workstream action.
+// ActionBrief is the current Brief and title of the Workstream of an edit_workstream action.
 type ActionBrief struct {
+	// Title is the title of the Workstream issue now
+	Title string `gork:"title"`
 	// Brief is the body of the Workstream issue now, with no Lead chat link line and no white space at the end
 	Brief string `gork:"brief"`
 }
@@ -189,7 +194,7 @@ type GetActionBriefResponse struct {
 // GetActionBrief reads the Workstream issue of an edit_workstream action from GitHub. It returns 404 for an unknown
 // action, and 409 for an action of another tool.
 func (h *handlers) GetActionBrief(ctx context.Context, req GetActionBriefRequest) (*GetActionBriefResponse, error) {
-	brief, err := h.engine.ActionBrief(ctx, req.Path.ID)
+	brief, title, err := h.engine.ActionBrief(ctx, req.Path.ID)
 	if errors.Is(err, engine.ErrNoAction) {
 		return nil, api.NewHTTPError(http.StatusNotFound, "There is no such action.")
 	}
@@ -199,7 +204,7 @@ func (h *handlers) GetActionBrief(ctx context.Context, req GetActionBriefRequest
 	if err != nil {
 		return nil, err
 	}
-	return &GetActionBriefResponse{Body: Envelope[ActionBrief]{Data: ActionBrief{Brief: brief}}}, nil
+	return &GetActionBriefResponse{Body: Envelope[ActionBrief]{Data: ActionBrief{Brief: brief, Title: title}}}, nil
 }
 
 // GetActionRecurringRequest is the request of GetActionRecurring.
@@ -275,6 +280,7 @@ func (h *handlers) actionOf(ctx context.Context, action store.PendingAction) (Pe
 		Result:           action.Result,
 		Message:          action.Message,
 		OldBrief:         action.OldBrief,
+		OldTitle:         action.OldTitle,
 		OldRecurringText: action.OldRecurringText,
 		OldRecurringCron: action.OldRecurringCron,
 		Time:             t,

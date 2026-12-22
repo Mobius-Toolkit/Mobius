@@ -10,6 +10,7 @@ export const addHistoryTable = "Tell the Lead of #14 to add a price history tabl
 export const editBrief = "Edit the Brief of the Lead of #14.";
 export const editBriefRule = "Edit the Brief rule of the Lead of #14.";
 export const editBriefTable = "Edit the Brief table of the Lead of #14.";
+export const renameWorkstream = "Rename the Workstream of the Lead of #14.";
 export const askRenewals = "Ask the Owner about the renewals.";
 export const closeRenewals = "Close the question about the renewals.";
 export const restoreBriefMessage = "Restore the Brief of the Lead of #14.";
@@ -35,6 +36,7 @@ export const waitText = "Wait for the migration of #14 before you start the pric
 export const unknownText = "Stop the work.";
 
 export const briefTitle = "Change the Brief of #14 Early renewals";
+export const titleActionTitle = "Change the title of #14 Early renewals";
 export const changeRecurringTitle = "Change the recurring task 3";
 export const deleteRecurringTitle = "Delete the recurring task 3";
 export const createTitle = 'Create the Workstream "Gift cards"';

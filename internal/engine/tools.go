@@ -2589,6 +2589,21 @@ func (e *Engine) editWorkstream(ctx context.Context, c caller, repository github
 		return "", err
 	}
 	text := "Changed " + changedParts(input) + " of " + name + "."
+	if action, approved := ctx.Value(approvedRun{}).(int64); approved {
+		oldBrief, oldTitle, err := e.currentWorkstream(ctx, repository, c.workstream)
+		if err != nil {
+			return "", err
+		}
+		if empty(input.Brief) {
+			oldBrief = ""
+		}
+		if empty(input.Title) {
+			oldTitle = ""
+		}
+		if err := e.queries.SetPendingActionOldWorkstream(ctx, store.SetPendingActionOldWorkstreamParams{OldBrief: oldBrief, OldTitle: oldTitle, ID: action}); err != nil {
+			return "", err
+		}
+	}
 	if !empty(input.Title) {
 		if err := e.setTitle(ctx, repository, c.workstream, input.Title); err != nil {
 			return "", err
@@ -2596,15 +2611,6 @@ func (e *Engine) editWorkstream(ctx context.Context, c caller, repository github
 	}
 	if empty(input.Brief) {
 		return text, nil
-	}
-	if action, approved := ctx.Value(approvedRun{}).(int64); approved {
-		old, err := e.currentBrief(ctx, repository, c.workstream)
-		if err != nil {
-			return "", err
-		}
-		if err := e.queries.SetPendingActionOldBrief(ctx, store.SetPendingActionOldBriefParams{OldBrief: old, ID: action}); err != nil {
-			return "", err
-		}
 	}
 	id, err := e.setBrief(ctx, repository, c.workstream, input.Brief)
 	if err != nil {
@@ -2858,16 +2864,16 @@ func (e *Engine) withMark(ctx context.Context, c caller, repository, body string
 	return runner.WithMark(body, mark), nil
 }
 
-// currentBrief reads the Brief of the Workstream from workstreams.
-func (e *Engine) currentBrief(ctx context.Context, repository github.Repository, workstream int64) (string, error) {
+// currentWorkstream reads the Brief and the title of the Workstream from workstreams.
+func (e *Engine) currentWorkstream(ctx context.Context, repository github.Repository, workstream int64) (string, string, error) {
 	row, err := e.queries.GetWorkstream(ctx, store.GetWorkstreamParams{Repository: repository.FullName, Number: workstream})
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", refuse("The Workstream issue does not exist.")
+		return "", "", refuse("The Workstream issue does not exist.")
 	}
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return row.Body, nil
+	return row.Body, row.Title, nil
 }
 
 func (e *Engine) reportFinished(ctx context.Context, c caller, repository github.Repository, _ noInput) (string, error) {

@@ -134,6 +134,7 @@ export const leadActionItem = {
     error: "",
     message: "",
     oldBrief: "",
+    oldTitle: "",
     oldRecurringText: "",
     oldRecurringCron: "",
     result: "",

@@ -163,6 +163,7 @@ function createPendingAction(overrides: Partial<PendingAction> = {}): PendingAct
     error: "",
     message: "",
     oldBrief: "",
+    oldTitle: "",
     oldRecurringText: "",
     oldRecurringCron: "",
     result: "",
@@ -857,7 +858,7 @@ describe("chat update story tests", () => {
         StoryCommand.expectExact(FetchActionBrief({ actionId: 42 })),
         StoryCommand.resolve(
           FetchActionBrief,
-          Message.ActionBriefFetched({ brief: "Old brief content" }),
+          Message.ActionBriefFetched({ brief: "Old brief content", title: "" }),
         ),
         message(toGotAnswerComposerMessage(ComposerFixture.draftReceived(createDraft("")))),
         model((m) => {
@@ -888,9 +889,12 @@ describe("chat update story tests", () => {
       story(
         update,
         given(base),
-        message(Message.ActionBriefFetched({ brief: "Fetched brief from server" })),
+        message(
+          Message.ActionBriefFetched({ brief: "Fetched brief from server", title: "Old title" }),
+        ),
         model((m) => {
           expect(m.briefActionBrief).toBe("Fetched brief from server");
+          expect(m.briefActionTitle).toBe("Old title");
         }),
         StoryCommand.expectNone(),
       );
