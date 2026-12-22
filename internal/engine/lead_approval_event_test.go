@@ -120,3 +120,19 @@ func TestAFailedFetchRunsTheTurnWithNoFetchLineInItsPrompt(t *testing.T) {
 		t.Errorf("prompt missing commit line %q: %s", wantCommit, nextPrompt)
 	}
 }
+
+func TestAPullRequestWithNoChangedFileGivesTheLineThatTellsTheLeadToCloseTheTask(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	emptyScript := "[[prompts]]\n" +
+		"shell = '''git commit -q --allow-empty -m \"Change nothing $(basename $PWD)\"'''\n"
+	server, _ := connectTask(t, fake, leadStarts, emptyScript, longGrace)
+	sha := checksHead(t, server, fake)
+	fake.AddCheckRun(shop, checkRun("build", sha, "completed", "success"))
+
+	prompt := waitForLeadPrompt(t, server, " ready for Lead approval of #41 \"Add plan model\"")
+	want := "Changed files (0): the pull request changes no file, so `main` already has its change. Call `close_task` with this reason, and do not approve."
+	if !strings.Contains(prompt, want) {
+		t.Errorf("prompt missing %q: %s", want, prompt)
+	}
+}
