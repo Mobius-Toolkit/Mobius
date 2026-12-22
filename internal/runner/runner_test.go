@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -46,10 +45,6 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	if os.Getenv("MOBIUS_FAKE_AGENT") == "1" {
-		if outcome := os.Getenv("MOBIUS_FAKE_STEERING"); outcome != "" {
-			runSteeringAgent(outcome)
-			return
-		}
 		runFakeAgent()
 		return
 	}
@@ -180,7 +175,7 @@ func TestDSHGetsTheDangerFullAccessModeAndNoOtherHarnessGetsIt(t *testing.T) {
 		}
 	}
 
-	cmd, err := harnessCommand(context.Background(), config.DSH, 0, false, "/work", t.TempDir(), dir, "", "", "")
+	cmd, err := harnessCommand(context.Background(), config.DSH, "/work", t.TempDir(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,78 +190,12 @@ func TestDSHGetsTheDangerFullAccessModeAndNoOtherHarnessGetsIt(t *testing.T) {
 		if harness == config.DSH {
 			continue
 		}
-		cmd, err := harnessCommand(context.Background(), harness, 0, false, "/work", t.TempDir(), dir, "", "", "")
+		cmd, err := harnessCommand(context.Background(), harness, "/work", t.TempDir(), dir)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got := lastEnv(cmd.Env, "DSH_PERMISSION_MODE"); got != "workspace-write" {
 			t.Errorf("%s DSH_PERMISSION_MODE = %q, want the inherited workspace-write", harness, got)
-		}
-	}
-}
-
-func TestOnlyClaudeCodeWithAContextGetsTheContextWindow(t *testing.T) {
-	t.Setenv(contextWindowEnv, "inherited")
-	dir := t.TempDir()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, harness := range config.Harnesses {
-		if err := os.Symlink(exe, filepath.Join(dir, Program(harness))); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	for _, c := range []struct {
-		name    string
-		harness config.Harness
-		context int
-		want    string
-	}{
-		{"claude-code with a context", config.ClaudeCode, 200000, "200000"},
-		{"claude-code with no context", config.ClaudeCode, 0, ""},
-		{"dsh with a context", config.DSH, 200000, ""},
-	} {
-		cmd, err := harnessCommand(context.Background(), c.harness, c.context, false, "/work", t.TempDir(), dir, "", "", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := lastEnv(cmd.Env, contextWindowEnv); got != c.want {
-			t.Errorf("%s: %s = %q, want %q", c.name, contextWindowEnv, got, c.want)
-		}
-	}
-}
-
-func TestOnlyClaudeCodeWithTheShortCacheGetsTheFiveMinuteSwitch(t *testing.T) {
-	t.Setenv(shortCacheEnv, "inherited")
-	dir := t.TempDir()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, harness := range config.Harnesses {
-		if err := os.Symlink(exe, filepath.Join(dir, Program(harness))); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	for _, c := range []struct {
-		name       string
-		harness    config.Harness
-		shortCache bool
-		want       string
-	}{
-		{"claude-code with the short cache", config.ClaudeCode, true, "1"},
-		{"claude-code with no short cache", config.ClaudeCode, false, ""},
-		{"dsh with the short cache", config.DSH, true, ""},
-	} {
-		cmd, err := harnessCommand(context.Background(), c.harness, 0, c.shortCache, "/work", t.TempDir(), dir, "", "", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := lastEnv(cmd.Env, shortCacheEnv); got != c.want {
-			t.Errorf("%s: %s = %q, want %q", c.name, shortCacheEnv, got, c.want)
 		}
 	}
 }
@@ -307,13 +236,9 @@ func fakeAgentDir(t *testing.T) string {
 	return dir
 }
 
-func startFakeAgent(t *testing.T, updates func(json.RawMessage, bool)) *Session {
-	return startFakeAgentAt(t, "http://127.0.0.1:1/mcp/key", updates)
-}
-
-func startFakeAgentAt(t *testing.T, mcpURL string, updates func(json.RawMessage, bool)) *Session {
+func startFakeAgent(t *testing.T) *Probe {
 	dir := fakeAgentDir(t)
-	session, err := Start(context.Background(), config.ClaudeCode, 0, false, false, dir, dir, dir, mcpURL, nil, "", "", "", updates)
+	session, err := StartProbe(context.Background(), config.ClaudeCode, dir, dir, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,69 +246,7 @@ func startFakeAgentAt(t *testing.T, mcpURL string, updates func(json.RawMessage,
 	return session
 }
 
-func TestSessionGivesTheMCPServerSetsTheOptionsAndAllowsTools(t *testing.T) {
-	var message strings.Builder
-	session := startFakeAgent(t, func(params json.RawMessage, _ bool) {
-		var notification struct {
-			Update struct {
-				SessionUpdate string `json:"sessionUpdate"`
-				Content       struct {
-					Text string `json:"text"`
-				} `json:"content"`
-			} `json:"update"`
-		}
-		if err := json.Unmarshal(params, &notification); err != nil {
-			t.Error(err)
-		}
-		if notification.Update.SessionUpdate == "agent_message_chunk" {
-			message.WriteString(notification.Update.Content.Text)
-		}
-	})
-	ctx := context.Background()
-
-	if err := session.Configure(ctx, "sonnet", "low"); err != nil {
-		t.Fatal(err)
-	}
-	result, err := session.Prompt(ctx, "Call list_tasks.", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if result.StopReason != acp.StopReasonEndTurn {
-		t.Errorf("stop reason = %s", result.StopReason)
-	}
-	want := `mcp [{"headers":[],"name":"mobius","type":"http","url":"http://127.0.0.1:1/mcp/key"}]; set model=sonnet effort=low mode=bypassPermissions; permission always`
-	if message.String() != want {
-		t.Errorf("message = %s", message.String())
-	}
-}
-
-func TestStartWithNoMCPURLGivesNoMCPServer(t *testing.T) {
-	var message strings.Builder
-	session := startFakeAgentAt(t, "", func(params json.RawMessage, _ bool) {
-		var notification struct {
-			Update struct {
-				Content struct {
-					Text string `json:"text"`
-				} `json:"content"`
-			} `json:"update"`
-		}
-		if err := json.Unmarshal(params, &notification); err != nil {
-			t.Error(err)
-		}
-		message.WriteString(notification.Update.Content.Text)
-	})
-
-	if _, err := session.Prompt(context.Background(), "Say the servers.", nil); err != nil {
-		t.Fatal(err)
-	}
-
-	if want := "mcp []; set ; permission always"; message.String() != want {
-		t.Errorf("message = %s, want %s", message.String(), want)
-	}
-}
-
-func startDSH(t *testing.T, updates func(json.RawMessage, bool)) *Session {
+func startDSH(t *testing.T) *Probe {
 	t.Setenv("MOBIUS_FAKE_AGENT", "1")
 	t.Setenv("MOBIUS_FAKE_DSH", "1")
 	dir := t.TempDir()
@@ -394,7 +257,7 @@ func startDSH(t *testing.T, updates func(json.RawMessage, bool)) *Session {
 	if err := os.Symlink(exe, filepath.Join(dir, "dsh")); err != nil {
 		t.Fatal(err)
 	}
-	session, err := Start(context.Background(), config.DSH, 0, false, false, dir, dir, dir, "http://127.0.0.1:1/mcp/key", nil, "", "", "", updates)
+	session, err := StartProbe(context.Background(), config.DSH, dir, dir, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,38 +265,8 @@ func startDSH(t *testing.T, updates func(json.RawMessage, bool)) *Session {
 	return session
 }
 
-func TestDSHRunsWithTheACPProfileAndGetsTheModelAndTheEffortByTheirCategories(t *testing.T) {
-	var message strings.Builder
-	session := startDSH(t, func(params json.RawMessage, _ bool) {
-		var notification struct {
-			Update struct {
-				Content struct {
-					Text string `json:"text"`
-				} `json:"content"`
-			} `json:"update"`
-		}
-		if err := json.Unmarshal(params, &notification); err != nil {
-			t.Error(err)
-		}
-		message.WriteString(notification.Update.Content.Text)
-	})
-	ctx := context.Background()
-
-	if err := session.Configure(ctx, "deepseek-account/deepseek-v4-pro", "high"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := session.Prompt(ctx, "Say the options.", nil); err != nil {
-		t.Fatal(err)
-	}
-
-	want := `mcp [{"headers":[],"name":"mobius","type":"http","url":"http://127.0.0.1:1/mcp/key"}]; set model=["deepseek-account","deepseek-v4-pro"] reasoning_effort=high; permission allow-once; args --profile acp`
-	if message.String() != want {
-		t.Errorf("message = %s", message.String())
-	}
-}
-
 func TestDSHModelsAreRouteAndModel(t *testing.T) {
-	session := startDSH(t, func(json.RawMessage, bool) {})
+	session := startDSH(t)
 
 	models := session.Models()
 
@@ -446,7 +279,7 @@ func TestDSHModelsAreRouteAndModel(t *testing.T) {
 }
 
 func TestConfigureRefusesADSHModelWithNoRouteAndListsRouteAndModel(t *testing.T) {
-	session := startDSH(t, func(json.RawMessage, bool) {})
+	session := startDSH(t)
 
 	err := session.Configure(context.Background(), "deepseek-v4-pro", "")
 
@@ -456,59 +289,8 @@ func TestConfigureRefusesADSHModelWithNoRouteAndListsRouteAndModel(t *testing.T)
 	}
 }
 
-func TestCodexGetsNoBrowserSignInAndTheModelTheEffortAndTheFullAccessModeByTheirCategories(t *testing.T) {
-	t.Setenv("MOBIUS_FAKE_AGENT", "1")
-	t.Setenv("MOBIUS_FAKE_CODEX", "1")
-	t.Setenv("NO_BROWSER", "0")
-	dir := t.TempDir()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(exe, filepath.Join(dir, "codex-acp")); err != nil {
-		t.Fatal(err)
-	}
-	var message strings.Builder
-	session, err := Start(context.Background(), config.Codex, 0, false, false, dir, dir, dir, "http://127.0.0.1:1/mcp/key", nil, "", "", "", func(params json.RawMessage, _ bool) {
-		var notification struct {
-			Update struct {
-				Content struct {
-					Text string `json:"text"`
-				} `json:"content"`
-			} `json:"update"`
-		}
-		if err := json.Unmarshal(params, &notification); err != nil {
-			t.Error(err)
-		}
-		message.WriteString(notification.Update.Content.Text)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(session.Close)
-	ctx := context.Background()
-
-	if want := []string{"gpt-6-luna", "gpt-5.6-terra"}; !slices.Equal(session.Models().Values, want) {
-		t.Errorf("models = %v, want %v", session.Models().Values, want)
-	}
-	if want := []string{"low", "medium", "high", "xhigh"}; !slices.Equal(session.Efforts().Values, want) {
-		t.Errorf("efforts = %v, want %v", session.Efforts().Values, want)
-	}
-	if err := session.Configure(ctx, "gpt-5.6-terra", "high"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := session.Prompt(ctx, "Say the options.", nil); err != nil {
-		t.Fatal(err)
-	}
-
-	want := `mcp [{"headers":[],"name":"mobius","type":"http","url":"http://127.0.0.1:1/mcp/key"}]; set model=gpt-5.6-terra reasoning_effort=high mode=agent-full-access; permission always; NO_BROWSER=1`
-	if message.String() != want {
-		t.Errorf("message = %s", message.String())
-	}
-}
-
 func TestModelsOfAnotherHarnessStayAsTheAgentGivesThem(t *testing.T) {
-	session := startFakeAgent(t, func(json.RawMessage, bool) {})
+	session := startFakeAgent(t)
 
 	models := session.Models()
 
@@ -527,11 +309,11 @@ func killDetached(t *testing.T, dir string) {
 }
 
 // startAgentWithDetached starts a fake agent that starts a detached process, and gives its working directory.
-func startAgentWithDetached(t *testing.T) (*Session, string) {
+func startAgentWithDetached(t *testing.T) (*Probe, string) {
 	dir := fakeAgentDir(t)
 	t.Setenv("MOBIUS_FAKE_DETACHED", "1")
 	killDetached(t, dir)
-	session, err := Start(context.Background(), config.ClaudeCode, 0, false, false, dir, dir, dir, "http://127.0.0.1:1/mcp/key", nil, "", "", "", func(json.RawMessage, bool) {})
+	session, err := StartProbe(context.Background(), config.ClaudeCode, dir, dir, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -635,7 +417,7 @@ func TestAStartThatDoesNotAnswerFailsAfterStartTimeoutAndKillsTheAgent(t *testin
 	defer func(limit time.Duration) { StartTimeout = limit }(StartTimeout)
 	StartTimeout = 200 * time.Millisecond
 
-	_, err := Start(context.Background(), config.ClaudeCode, 0, false, false, dir, dir, dir, "http://127.0.0.1:1/mcp/key", nil, "", "", "", func(json.RawMessage, bool) {})
+	_, err := StartProbe(context.Background(), config.ClaudeCode, dir, dir, dir)
 
 	if want := "claude-agent-acp: the start took longer than 200ms"; err == nil || err.Error() != want {
 		t.Errorf("error = %v, want %s", err, want)
@@ -659,11 +441,11 @@ func TestTwoStartsOfAntigravityAtTheSameTimeBothGetASession(t *testing.T) {
 	t.Setenv("MOBIUS_FAKE_KEYCHAIN", "1")
 	defer func(limit time.Duration) { StartTimeout = limit }(StartTimeout)
 	StartTimeout = 5 * time.Second
-	start := func() (*Session, error) {
-		return Start(context.Background(), config.Antigravity, 0, false, false, dir, dir, dir, "", nil, "", "", "", func(json.RawMessage, bool) {})
+	start := func() (*Probe, error) {
+		return StartProbe(context.Background(), config.Antigravity, dir, dir, dir)
 	}
 	type result struct {
-		session *Session
+		session *Probe
 		err     error
 	}
 	first := make(chan result, 1)
@@ -682,95 +464,15 @@ func TestTwoStartsOfAntigravityAtTheSameTimeBothGetASession(t *testing.T) {
 	if one.err != nil || secondErr != nil {
 		t.Errorf("errors = %v, %v", one.err, secondErr)
 	}
-	for _, session := range []*Session{one.session, second} {
+	for _, session := range []*Probe{one.session, second} {
 		if session != nil {
 			session.Close()
 		}
 	}
 }
 
-func startSteeringAgent(t *testing.T, outcome string) (*Session, string) {
-	dir := fakeAgentDir(t)
-	t.Setenv("MOBIUS_FAKE_STEERING", outcome)
-	session, err := Start(context.Background(), config.ClaudeCode, 0, false, false, dir, dir, dir, "", nil, "", "", "", func(json.RawMessage, bool) {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(session.Close)
-	return session, dir
-}
-
-func TestASessionThatDeclaresSteeringSendsTheMessageWithTheIdleBehaviorPromptRequired(t *testing.T) {
-	session, dir := startSteeringAgent(t, "injected")
-
-	injected, err := session.Steer(context.Background(), "Tell Mobius your state.")
-
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !session.Steering() || !injected {
-		t.Errorf("Steering = %v, injected = %v", session.Steering(), injected)
-	}
-	text, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "steering.json")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var params map[string]any
-	if err := json.Unmarshal(text, &params); err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]any{
-		"sessionId": "session-1",
-		"prompt":    []any{map[string]any{"type": "text", "text": "Tell Mobius your state."}},
-		"_meta":     map[string]any{"steering": map[string]any{"idleBehavior": "promptRequired"}},
-	}
-	if !reflect.DeepEqual(params, want) {
-		t.Errorf("params = %s, want %v", text, want)
-	}
-}
-
-func TestASessionWithNoSteeringInTheInitializeResponseHasNoSteering(t *testing.T) {
-	session := startFakeAgent(t, func(json.RawMessage, bool) {})
-
-	if session.Steering() {
-		t.Error("Steering = true")
-	}
-}
-
-func TestSteerGivesFalseForAnOutcomeOtherThanInjected(t *testing.T) {
-	session, _ := startSteeringAgent(t, "promptRequired")
-
-	injected, err := session.Steer(context.Background(), "Tell Mobius your state.")
-
-	if err != nil || injected {
-		t.Errorf("injected = %v, error = %v", injected, err)
-	}
-}
-
-func runSteeringAgent(outcome string) {
-	conn := acp.NewConnection(func(_ context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
-		switch method {
-		case acp.AgentMethodInitialize:
-			meta, err := acp.NewMeta(map[string]any{"steering": map[string]any{"supported": true}})
-			if err != nil {
-				return nil, acp.NewInternalError(err.Error())
-			}
-			return acp.InitializeResponse{ProtocolVersion: acp.ProtocolVersionNumber, Meta: meta}, nil
-		case acp.AgentMethodSessionNew:
-			return acp.NewSessionResponse{SessionId: "session-1"}, nil
-		case steeringMethod:
-			if err := os.WriteFile("steering.json", params, 0o600); err != nil {
-				return nil, acp.NewInternalError(err.Error())
-			}
-			return map[string]any{"outcome": outcome}, nil
-		}
-		return nil, acp.NewMethodNotFound(method)
-	}, os.Stdout, os.Stdin)
-	<-conn.Done()
-}
-
 func TestConfigureRefusesAnUnknownModel(t *testing.T) {
-	session := startFakeAgent(t, func(json.RawMessage, bool) {})
+	session := startFakeAgent(t)
 
 	err := session.Configure(context.Background(), "opus", "")
 
@@ -1055,161 +757,4 @@ func (a *fakeAgent) ResumeSession(context.Context, acp.ResumeSessionRequest) (ac
 
 func (a *fakeAgent) SetSessionMode(context.Context, acp.SetSessionModeRequest) (acp.SetSessionModeResponse, error) {
 	return acp.SetSessionModeResponse{}, errFake
-}
-
-func TestSessionGivesTheMCPServersOfTheListAfterTheMobiusServerInTheirOrder(t *testing.T) {
-	dir := fakeAgentDir(t)
-	servers := []MCPServer{
-		{Name: "makeadir", URL: "https://makeadir.example.com/mcp", Headers: []Pair{{Name: "Authorization", Value: "Bearer a-token"}}},
-		{Name: "files", Command: "files-server", Args: []string{"--root", "/data"}, Env: []Pair{{Name: "KEY", Value: "env-value"}}},
-	}
-
-	session, err := Start(context.Background(), config.ClaudeCode, 0, false, false, dir, dir, dir, "http://127.0.0.1:1/mcp/key", servers, "", "", "", func(json.RawMessage, bool) {})
-
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(session.Close)
-	text, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "servers.json")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := `[{"headers":[],"name":"mobius","type":"http","url":"http://127.0.0.1:1/mcp/key"},` +
-		`{"headers":[{"name":"Authorization","value":"Bearer a-token"}],"name":"makeadir","type":"http","url":"https://makeadir.example.com/mcp"},` +
-		`{"args":["--root","/data"],"command":"files-server","env":[{"name":"KEY","value":"env-value"}],"name":"files"}]`
-	if string(text) != want {
-		t.Errorf("servers = %s, want %s", text, want)
-	}
-}
-
-func TestARefusedSessionNewNamesTheMCPServersAndHidesTheirSecrets(t *testing.T) {
-	for _, mode := range []string{"1", "plain"} {
-		t.Run(mode, func(t *testing.T) {
-			dir := fakeAgentDir(t)
-			t.Setenv("MOBIUS_FAKE_REFUSE", mode)
-			servers := []MCPServer{
-				{Name: "makeadir", URL: "https://makeadir.example.com/mcp", Headers: []Pair{{Name: "Authorization", Value: "Bearer a-token"}}},
-				{Name: "files", Command: "files-server", Env: []Pair{{Name: "KEY", Value: `p&Zq"w<x>`}, {Name: "OTHER", Value: `a"Yk<c`}}},
-			}
-
-			_, err := Start(context.Background(), config.ClaudeCode, 0, false, false, dir, dir, dir, "", servers, "", "", "", func(json.RawMessage, bool) {})
-
-			if err == nil {
-				t.Fatal("no error")
-			}
-			for _, secret := range []string{"a-token", "Zq", "Yk"} {
-				if strings.Contains(err.Error(), secret) {
-					t.Errorf("%s is in the error: %v", secret, err)
-				}
-			}
-			if !strings.HasSuffix(err.Error(), "(MCP servers: makeadir, files)") {
-				t.Errorf("error = %v", err)
-			}
-		})
-	}
-}
-
-func TestTheErrorTextOfASessionStartHasTheDataOfTheErrorOnlyWhenTheDataIsNotNull(t *testing.T) {
-	for data, want := range map[string]string{
-		"null":                     "claude-agent-acp: Internal error",
-		`{"errorKind":"overload"}`: `claude-agent-acp: Internal error {"errorKind":"overload"}`,
-	} {
-		t.Run(data, func(t *testing.T) {
-			dir := fakeAgentDir(t)
-			t.Setenv("MOBIUS_FAKE_ERROR_DATA", data)
-
-			_, err := Start(context.Background(), config.ClaudeCode, 0, false, false, dir, dir, dir, "", nil, "", "", "", func(json.RawMessage, bool) {})
-
-			if err == nil || err.Error() != want {
-				t.Errorf("error = %v, want %s", err, want)
-			}
-		})
-	}
-}
-
-func TestAClaudeCodeSessionTurnsRemoteControlOffWithAndWithNoChrome(t *testing.T) {
-	for _, c := range []struct {
-		name   string
-		chrome bool
-		want   map[string]any
-	}{
-		{
-			name:   "no chrome",
-			chrome: false,
-			want: map[string]any{
-				"claudeCode": map[string]any{
-					"options": map[string]any{
-						"settings": map[string]any{"remoteControlAtStartup": false},
-					},
-				},
-			},
-		},
-		{
-			name:   "with chrome",
-			chrome: true,
-			want: map[string]any{
-				"claudeCode": map[string]any{
-					"options": map[string]any{
-						"extraArgs": map[string]any{"chrome": nil},
-						"settings":  map[string]any{"remoteControlAtStartup": false},
-					},
-				},
-			},
-		},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			dir := fakeAgentDir(t)
-
-			session, err := Start(context.Background(), config.ClaudeCode, 0, false, c.chrome, dir, dir, dir, "", nil, "", "", "", func(json.RawMessage, bool) {})
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(session.Close)
-
-			text, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "meta.json")))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var got map[string]any
-			if err := json.Unmarshal(text, &got); err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(got, c.want) {
-				t.Errorf("_meta = %s, want %v", text, c.want)
-			}
-		})
-	}
-}
-
-func TestAnotherHarnessSessionGetsNoRemoteControlSetting(t *testing.T) {
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, harness := range config.Harnesses {
-		if harness == config.ClaudeCode {
-			continue
-		}
-		t.Run(string(harness), func(t *testing.T) {
-			t.Setenv("MOBIUS_FAKE_AGENT", "1")
-			dir := t.TempDir()
-			if err := os.Symlink(exe, filepath.Join(dir, Program(harness))); err != nil {
-				t.Fatal(err)
-			}
-
-			session, err := Start(context.Background(), harness, 0, false, false, dir, dir, dir, "", nil, "", "", "", func(json.RawMessage, bool) {})
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(session.Close)
-
-			text, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "meta.json")))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if string(text) != "null" {
-				t.Errorf("%s _meta = %s, want null", harness, text)
-			}
-		})
-	}
 }

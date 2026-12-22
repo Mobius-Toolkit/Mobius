@@ -4,7 +4,6 @@ package setup
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -192,7 +191,7 @@ func offers(ctx context.Context, t terminal, path string) ([]offer, error) {
 			}
 		}
 		startCtx, cancel := context.WithTimeout(ctx, startTimeout)
-		session, err := runner.Start(startCtx, harness, 0, false, false, dir, dir, path, "", nil, "", "", "", func(json.RawMessage, bool) {})
+		session, err := runner.StartProbe(startCtx, harness, dir, dir, path)
 		timedOut := startCtx.Err() != nil
 		cancel()
 		switch {

@@ -1,10 +1,10 @@
-// Package runner starts an agent session of a Harness through ACP, fetches the bare clones of the repositories with
-// their worktrees, and runs the local check of a worktree.
+// Package runner calls the Bun server program for the agent sessions of the Harnesses, fetches the bare clones of the
+// repositories with their worktrees, and runs the local check of a worktree. It keeps a small ACP client for the access
+// check and for mobius init.
 package runner
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,9 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -50,11 +48,9 @@ var fullAutoModes = map[config.Harness]string{
 const authRequired = -32000
 
 // StartTimeout is the time that the ACP requests of a start have: initialize and session/new, and the requests of
-// Configure. A start of a Harness on a loaded machine takes seconds, so a start that reaches this time has hung.
+// Configure and Steer. A start of a Harness on a loaded machine takes seconds, so a start that reaches this time has
+// hung.
 var StartTimeout = 5 * time.Minute
-
-// steeringMethod is the request of claude-agent-acp that puts a message into a running turn.
-const steeringMethod = "_session/steering"
 
 var errStartTimeout = errors.New("the start took longer than")
 
@@ -185,39 +181,24 @@ func command(ctx context.Context, file, cwd, dataDir, path, ghTokenURL, ghMark, 
 	return cmd
 }
 
-// Session is one ACP session of a Harness.
-type Session struct {
+// Probe is one ACP session of a Harness that the access check, the model choices and mobius init use. It talks ACP to
+// the Harness process itself, with no MCP server. The agent sessions of the engine run in the Bun server program.
+type Probe struct {
 	harness config.Harness
 	conn    *acp.Connection
 	id      acp.SessionId
 	options []acp.SessionConfigOption
-	images  bool
-	// steering tells that the agent declared _meta.steering.supported in its initialize response.
-	steering bool
-	cmd      *exec.Cmd
-	stop     context.CancelFunc
-	// mu guards updates and auth.
-	mu sync.Mutex
-	// updates receives each session/update notification.
-	updates func(json.RawMessage, bool)
-	// auth receives each account notification. Until SetAuth, pending holds the last one.
-	auth    func(AuthStatus)
-	pending *AuthStatus
+	cmd     *exec.Cmd
+	stop    context.CancelFunc
 }
 
-// Image is an image of a prompt.
-type Image struct {
-	MIMEType string
-	Data     []byte
-}
-
-func harnessCommand(ctx context.Context, harness config.Harness, contextLimit int, shortCache bool, cwd, dataDir, path, ghTokenURL, ghMark, portURL string) (*exec.Cmd, error) {
+func harnessCommand(ctx context.Context, harness config.Harness, cwd, dataDir, path string) (*exec.Cmd, error) {
 	program := Program(harness)
 	file := Find(program, path)
 	if file == "" {
 		return nil, fmt.Errorf("%s is not on PATH", program)
 	}
-	cmd := command(ctx, file, cwd, dataDir, path, ghTokenURL, ghMark, portURL)
+	cmd := command(ctx, file, cwd, dataDir, path, "", "", "")
 	switch harness {
 	case config.Devin:
 		cmd.Args = append(cmd.Args, "acp")
@@ -228,12 +209,6 @@ func harnessCommand(ctx context.Context, harness config.Harness, contextLimit in
 	case config.Codex:
 		cmd.Env = append(cmd.Env, "NO_BROWSER=1")
 	}
-	if harness.HasContextLimit() && contextLimit > 0 {
-		cmd.Env = append(cmd.Env, contextWindowEnv+"="+strconv.Itoa(contextLimit))
-	}
-	if shortCache && harness == config.ClaudeCode {
-		cmd.Env = append(cmd.Env, shortCacheEnv+"=1")
-	}
 	// The agent leads its own process group, so the end of ctx also stops the processes of its tools that stay in the
 	// group. The mark finds the other processes at the end of the session.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -243,7 +218,7 @@ func harnessCommand(ctx context.Context, harness config.Harness, contextLimit in
 }
 
 // connect starts cmd and gives the ACP connection to its stdin and stdout.
-func connect(cmd *exec.Cmd, updates func(json.RawMessage, bool), auth func(AuthStatus)) (*acp.Connection, error) {
+func connect(cmd *exec.Cmd) (*acp.Connection, error) {
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -255,36 +230,11 @@ func connect(cmd *exec.Cmd, updates func(json.RawMessage, bool), auth func(AuthS
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	w := &wire{src: stdout}
-	return acp.NewConnection(handler(updates, auth, w), w.stdin(stdin), w), nil
+	return acp.NewConnection(handler, stdin, stdout), nil
 }
 
-// Pair is a header or an environment variable of an MCP server. Its value is a secret.
-type Pair struct {
-	Name  string
-	Value string
-}
-
-// MCPServer is an MCP server that a session gets after the Mobius MCP server. A server with a Command is a stdio server
-// with Args and Env. Any other server is an http server with URL and Headers.
-type MCPServer struct {
-	Name    string
-	URL     string
-	Headers []Pair
-	Command string
-	Args    []string
-	Env     []Pair
-}
-
-// Start starts the agent of harness in cwd with the Mobius MCP server at mcpURL, and then the MCP servers of servers in
-// their order, and opens a session.
-// With an empty mcpURL, the session has no Mobius MCP server.
-// It gives the params of each session/update notification to updates, as the agent sent them. The second argument is
-// true when the agent wrote the notification after the response to the last prompt.
-// With chrome true, the session starts Claude Code with the flag --chrome.
-// The gh of the agent gets its token from ghTokenURL. With an empty ghTokenURL, the gh of the agent refuses to run.
-// The mobius-port of the agent gets its ports from portURL. With an empty portURL, it refuses to run.
-func Start(ctx context.Context, harness config.Harness, contextLimit int, shortCache, chrome bool, cwd, dataDir, path, mcpURL string, servers []MCPServer, ghTokenURL, ghMark, portURL string, updates func(json.RawMessage, bool)) (*Session, error) {
+// StartProbe starts the agent of harness in cwd with no MCP server, and opens a session.
+func StartProbe(ctx context.Context, harness config.Harness, cwd, dataDir, path string) (*Probe, error) {
 	if harness == config.Antigravity {
 		select {
 		case antigravityStart <- struct{}{}:
@@ -295,35 +245,35 @@ func Start(ctx context.Context, harness config.Harness, contextLimit int, shortC
 	}
 	program := Program(harness)
 	processCtx, stop := context.WithCancel(context.Background())
-	cmd, err := harnessCommand(processCtx, harness, contextLimit, shortCache, cwd, dataDir, path, ghTokenURL, ghMark, portURL)
+	cmd, err := harnessCommand(processCtx, harness, cwd, dataDir, path)
 	if err != nil {
 		stop()
 		return nil, err
 	}
-	session := &Session{harness: harness, cmd: cmd, stop: stop, updates: updates}
-	conn, err := connect(cmd, session.receive, session.receiveAuth)
+	probe := &Probe{harness: harness, cmd: cmd, stop: stop}
+	conn, err := connect(cmd)
 	if err != nil {
 		stop()
 		return nil, fmt.Errorf("%s: %w", program, err)
 	}
-	session.conn = conn
-	if err := session.limited(ctx, func(ctx context.Context) error { return session.open(ctx, cwd, mcpURL, servers, chrome) }); err != nil {
-		session.Close()
+	probe.conn = conn
+	if err := probe.limited(ctx, func(ctx context.Context) error { return probe.open(ctx, cwd) }); err != nil {
+		probe.Close()
 		if errors.Is(err, errStartTimeout) {
 			return nil, err
 		}
-		return nil, fmt.Errorf("%s: %w", program, withoutSecrets(describe(err), servers))
+		return nil, fmt.Errorf("%s: %w", program, describe(err))
 	}
-	return session, nil
+	return probe, nil
 }
 
 // limited runs request with ctx limited to StartTimeout. When only the limit ends it, limited gives errStartTimeout.
-func (s *Session) limited(ctx context.Context, request func(context.Context) error) error {
+func (p *Probe) limited(ctx context.Context, request func(context.Context) error) error {
 	limit, cancel := context.WithTimeout(ctx, StartTimeout)
 	defer cancel()
 	err := request(limit)
 	if err != nil && ctx.Err() == nil && limit.Err() != nil {
-		return fmt.Errorf("%s: %w %s", Program(s.harness), errStartTimeout, StartTimeout)
+		return fmt.Errorf("%s: %w %s", Program(p.harness), errStartTimeout, StartTimeout)
 	}
 	return err
 }
@@ -335,12 +285,12 @@ func (s *Session) limited(ctx context.Context, request func(context.Context) err
 func LogInAntigravity(ctx context.Context, cwd, dataDir, path string) (bool, error) {
 	processCtx, stop := context.WithCancel(context.Background())
 	defer stop()
-	cmd, err := harnessCommand(processCtx, config.Antigravity, 0, false, cwd, dataDir, path, "", "", "")
+	cmd, err := harnessCommand(processCtx, config.Antigravity, cwd, dataDir, path)
 	if err != nil {
 		return false, err
 	}
 	cmd.Stderr = os.Stderr
-	conn, err := connect(cmd, func(json.RawMessage, bool) {}, func(AuthStatus) {})
+	conn, err := connect(cmd)
 	if err != nil {
 		return false, err
 	}
@@ -389,123 +339,28 @@ func describe(err error) error {
 	return &acpError{err: requestErr, text: fmt.Sprintf("%s %s", requestErr.Message, requestErr.Data)}
 }
 
-func (s *Session) open(ctx context.Context, cwd, mcpURL string, more []MCPServer, chrome bool) error {
-	initialized, err := acp.SendRequest[acp.InitializeResponse](s.conn, ctx, acp.AgentMethodInitialize, acp.InitializeRequest{ProtocolVersion: acp.ProtocolVersionNumber})
-	if err != nil {
+func (p *Probe) open(ctx context.Context, cwd string) error {
+	if _, err := acp.SendRequest[acp.InitializeResponse](p.conn, ctx, acp.AgentMethodInitialize, acp.InitializeRequest{ProtocolVersion: acp.ProtocolVersionNumber}); err != nil {
 		return err
 	}
-	s.images = initialized.AgentCapabilities.PromptCapabilities.Image
-	var steering struct {
-		Supported bool `json:"supported"`
-	}
-	_ = initialized.Meta.Get("steering", &steering)
-	s.steering = steering.Supported
-	servers := []acp.McpServer{}
-	if mcpURL != "" {
-		servers = append(servers, acp.McpServer{Http: &acp.McpServerHttpInline{
-			Name:    "mobius",
-			Url:     mcpURL,
-			Headers: []acp.HttpHeader{},
-		}})
-	}
-	for _, server := range more {
-		servers = append(servers, acpServer(server))
-	}
-	request := acp.NewSessionRequest{Cwd: cwd, McpServers: servers}
-	if s.harness == config.ClaudeCode {
+	request := acp.NewSessionRequest{Cwd: cwd, McpServers: []acp.McpServer{}}
+	if p.harness == config.ClaudeCode {
 		// The flag settings tier replaces remoteControlAtStartup in the user settings and keeps all other user settings.
-		options := map[string]any{
+		meta, err := acp.NewMeta(map[string]any{"claudeCode": map[string]any{"options": map[string]any{
 			"settings": map[string]any{"remoteControlAtStartup": false},
-		}
-		if chrome {
-			// The adapter gives extraArgs to the SDK, which turns a null value into a flag with no value.
-			options["extraArgs"] = map[string]any{"chrome": nil}
-		}
-		meta, err := acp.NewMeta(map[string]any{"claudeCode": map[string]any{"options": options}})
+		}}})
 		if err != nil {
 			return err
 		}
 		request.Meta = meta
 	}
-	response, err := acp.SendRequest[acp.NewSessionResponse](s.conn, ctx, acp.AgentMethodSessionNew, request)
+	response, err := acp.SendRequest[acp.NewSessionResponse](p.conn, ctx, acp.AgentMethodSessionNew, request)
 	if err != nil {
 		return err
 	}
-	s.id = response.SessionId
-	s.options = response.ConfigOptions
+	p.id = response.SessionId
+	p.options = response.ConfigOptions
 	return nil
-}
-
-func acpServer(server MCPServer) acp.McpServer {
-	if server.Command != "" {
-		env := []acp.EnvVariable{}
-		for _, pair := range server.Env {
-			env = append(env, acp.EnvVariable{Name: pair.Name, Value: pair.Value})
-		}
-		return acp.McpServer{Stdio: &acp.McpServerStdio{Name: server.Name, Command: server.Command, Args: server.Args, Env: env}}
-	}
-	headers := []acp.HttpHeader{}
-	for _, pair := range server.Headers {
-		headers = append(headers, acp.HttpHeader{Name: pair.Name, Value: pair.Value})
-	}
-	return acp.McpServer{Http: &acp.McpServerHttpInline{Name: server.Name, Url: server.URL, Headers: headers}}
-}
-
-// escapeDepth is the number of JSON escapes that withoutSecrets removes from a value. An agent that quotes the request
-// in its error escapes the value once, and describe escapes it again.
-const escapeDepth = 3
-
-// withoutSecrets gives an error with the text of err, with each header value and each environment value of servers
-// removed, also in the JSON-escaped forms. With servers, the text names them by their names.
-func withoutSecrets(err error, servers []MCPServer) error {
-	if len(servers) == 0 {
-		return err
-	}
-	var secrets []string
-	names := make([]string, 0, len(servers))
-	for _, server := range servers {
-		names = append(names, server.Name)
-		for _, pair := range slices.Concat(server.Headers, server.Env) {
-			if pair.Value != "" {
-				secrets = append(secrets, escapedForms(pair.Value)...)
-			}
-		}
-	}
-	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
-	text := err.Error()
-	for _, secret := range secrets {
-		text = strings.ReplaceAll(text, secret, "***")
-	}
-	return fmt.Errorf("%s (MCP servers: %s)", text, strings.Join(names, ", "))
-}
-
-// escapedForms gives value and its forms after one to escapeDepth JSON escapes. Each escape can be with or with no
-// escape of <, > and &, because the agent and describe can be of different languages.
-func escapedForms(value string) []string {
-	forms := []string{value}
-	level := []string{value}
-	for range escapeDepth {
-		var next []string
-		for _, form := range level {
-			for _, html := range []bool{true, false} {
-				var encoded strings.Builder
-				encoder := json.NewEncoder(&encoded)
-				encoder.SetEscapeHTML(html)
-				// A string always encodes.
-				_ = encoder.Encode(form)
-				escaped := strings.TrimSuffix(encoded.String(), "\n")
-				next = append(next, escaped[1:len(escaped)-1])
-			}
-		}
-		forms = append(forms, next...)
-		level = next
-	}
-	return forms
-}
-
-// ID gives the ACP session id.
-func (s *Session) ID() string {
-	return string(s.id)
 }
 
 // Choices are the values of a session option and its current value.
@@ -515,22 +370,22 @@ type Choices struct {
 }
 
 // Models gives the model choices. They have no values when the session has no model option.
-func (s *Session) Models() Choices {
-	return s.choices(acp.SessionConfigOptionCategoryModel)
+func (p *Probe) Models() Choices {
+	return p.choices(acp.SessionConfigOptionCategoryModel)
 }
 
 // Efforts gives the effort choices. They have no values when the session has no thought_level option.
-func (s *Session) Efforts() Choices {
-	return s.choices(acp.SessionConfigOptionCategoryThoughtLevel)
+func (p *Probe) Efforts() Choices {
+	return p.choices(acp.SessionConfigOptionCategoryThoughtLevel)
 }
 
-func (s *Session) choices(category acp.SessionConfigOptionCategory) Choices {
-	option := s.option(category)
+func (p *Probe) choices(category acp.SessionConfigOptionCategory) Choices {
+	option := p.option(category)
 	if option == nil {
 		return Choices{}
 	}
 	choices := Choices{Values: values(option), Current: string(option.CurrentValue)}
-	if s.harness == config.DSH && category == acp.SessionConfigOptionCategoryModel {
+	if p.harness == config.DSH && category == acp.SessionConfigOptionCategoryModel {
 		for i, value := range choices.Values {
 			choices.Values[i] = dshRouteModel(value)
 		}
@@ -556,35 +411,35 @@ func dshValue(routeModel string) string {
 }
 
 // SetModel sets the model. The effort choices follow the model.
-func (s *Session) SetModel(ctx context.Context, model string) error {
-	return s.limited(ctx, func(ctx context.Context) error {
-		return s.set(ctx, acp.SessionConfigOptionCategoryModel, "model", model)
+func (p *Probe) SetModel(ctx context.Context, model string) error {
+	return p.limited(ctx, func(ctx context.Context) error {
+		return p.set(ctx, acp.SessionConfigOptionCategoryModel, "model", model)
 	})
 }
 
 // Configure sets the model, the effort when it is not empty, and the full auto mode.
-func (s *Session) Configure(ctx context.Context, model, effort string) error {
-	return s.limited(ctx, func(ctx context.Context) error { return s.configure(ctx, model, effort) })
+func (p *Probe) Configure(ctx context.Context, model, effort string) error {
+	return p.limited(ctx, func(ctx context.Context) error { return p.configure(ctx, model, effort) })
 }
 
-func (s *Session) configure(ctx context.Context, model, effort string) error {
-	if err := s.set(ctx, acp.SessionConfigOptionCategoryModel, "model", model); err != nil {
+func (p *Probe) configure(ctx context.Context, model, effort string) error {
+	if err := p.set(ctx, acp.SessionConfigOptionCategoryModel, "model", model); err != nil {
 		return err
 	}
 	if effort != "" {
-		if err := s.set(ctx, acp.SessionConfigOptionCategoryThoughtLevel, "thought_level", effort); err != nil {
+		if err := p.set(ctx, acp.SessionConfigOptionCategoryThoughtLevel, "thought_level", effort); err != nil {
 			return err
 		}
 	}
-	mode, ok := fullAutoModes[s.harness]
+	mode, ok := fullAutoModes[p.harness]
 	if !ok {
 		return nil
 	}
-	return s.set(ctx, acp.SessionConfigOptionCategoryMode, "mode", mode)
+	return p.set(ctx, acp.SessionConfigOptionCategoryMode, "mode", mode)
 }
 
-func (s *Session) option(category acp.SessionConfigOptionCategory) *acp.SessionConfigOptionSelect {
-	for _, candidate := range s.options {
+func (p *Probe) option(category acp.SessionConfigOptionCategory) *acp.SessionConfigOptionSelect {
+	for _, candidate := range p.options {
 		if candidate.Select != nil && candidate.Select.Category != nil && *candidate.Select.Category == category {
 			return candidate.Select
 		}
@@ -592,29 +447,29 @@ func (s *Session) option(category acp.SessionConfigOptionCategory) *acp.SessionC
 	return nil
 }
 
-func (s *Session) set(ctx context.Context, category acp.SessionConfigOptionCategory, name, value string) error {
-	program := Program(s.harness)
-	option := s.option(category)
+func (p *Probe) set(ctx context.Context, category acp.SessionConfigOptionCategory, name, value string) error {
+	program := Program(p.harness)
+	option := p.option(category)
 	if option == nil {
 		return fmt.Errorf("%s has no %s option", program, name)
 	}
-	values := s.choices(category).Values
+	values := p.choices(category).Values
 	refused := fmt.Sprintf("%s refuses %s %q, it has: %s", program, name, value, strings.Join(values, ", "))
 	if !slices.Contains(values, value) {
 		return errors.New(refused)
 	}
-	if s.harness == config.DSH && category == acp.SessionConfigOptionCategoryModel {
+	if p.harness == config.DSH && category == acp.SessionConfigOptionCategoryModel {
 		value = dshValue(value)
 	}
-	response, err := acp.SendRequest[acp.SetSessionConfigOptionResponse](s.conn, ctx, acp.AgentMethodSessionSetConfigOption, acp.SetSessionConfigOptionRequest{ValueId: &acp.SetSessionConfigOptionValueId{
-		SessionId: s.id,
+	response, err := acp.SendRequest[acp.SetSessionConfigOptionResponse](p.conn, ctx, acp.AgentMethodSessionSetConfigOption, acp.SetSessionConfigOptionRequest{ValueId: &acp.SetSessionConfigOptionValueId{
+		SessionId: p.id,
 		ConfigId:  option.Id,
 		Value:     acp.SessionConfigValueId(value),
 	}})
 	if err != nil {
 		return fmt.Errorf("%s: %w", refused, err)
 	}
-	s.options = response.ConfigOptions
+	p.options = response.ConfigOptions
 	return nil
 }
 
@@ -635,125 +490,33 @@ func values(option *acp.SessionConfigOptionSelect) []string {
 	return values
 }
 
-// ImagesSupported tells if the agent declared that it reads the images of a prompt.
-func (s *Session) ImagesSupported() bool {
-	return s.images
-}
-
-// PromptResult is the result of session/prompt.
-type PromptResult struct {
-	StopReason acp.StopReason `json:"stopReason"`
-	// Usage is the raw usage field, a draft of ACP, or nil.
-	Usage json.RawMessage `json:"usage"`
-	// Meta is the raw _meta field, or nil.
-	Meta json.RawMessage `json:"_meta"`
-}
-
-// Prompt sends text and then each image, and holds until the turn ends. The updates of the turn go to the updates
-// function of Start before Prompt returns. A prompt with no text has no text block.
-func (s *Session) Prompt(ctx context.Context, text string, images []Image) (PromptResult, error) {
-	var blocks []acp.ContentBlock
-	if text != "" {
-		blocks = append(blocks, acp.TextBlock(text))
-	}
-	for _, image := range images {
-		blocks = append(blocks, acp.ImageBlock(base64.StdEncoding.EncodeToString(image.Data), image.MIMEType))
-	}
-	return acp.SendRequest[PromptResult](s.conn, ctx, acp.AgentMethodSessionPrompt, acp.PromptRequest{SessionId: s.id, Prompt: blocks})
-}
-
-// Steering tells if the agent puts a message into a running turn with Steer.
-func (s *Session) Steering() bool {
-	return s.steering
-}
-
-// Steer puts text into the turn of the session that runs, and gives true when the agent took it. With no running turn,
-// the agent changes nothing and Steer gives false. The request has the limit StartTimeout.
-func (s *Session) Steer(ctx context.Context, text string) (bool, error) {
-	var injected bool
-	err := s.limited(ctx, func(ctx context.Context) error {
-		response, err := acp.SendRequest[struct {
-			Outcome string `json:"outcome"`
-		}](s.conn, ctx, steeringMethod, map[string]any{
-			"sessionId": s.id,
-			"prompt":    []acp.ContentBlock{acp.TextBlock(text)},
-			"_meta":     map[string]any{"steering": map[string]any{"idleBehavior": "promptRequired"}},
-		})
-		injected = response.Outcome == "injected"
-		return err
-	})
-	return injected, err
-}
-
-// Cancel asks the agent to end the turn of the session that runs.
-func (s *Session) Cancel(ctx context.Context) error {
-	return s.conn.SendNotification(ctx, acp.AgentMethodSessionCancel, acp.CancelNotification{SessionId: s.id})
-}
-
-// SetUpdates makes the session send its session/update notifications to updates.
-func (s *Session) SetUpdates(updates func(json.RawMessage, bool)) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.updates = updates
-}
-
-// receive sends a session/update notification to the current updates function.
-func (s *Session) receive(params json.RawMessage, late bool) {
-	s.mu.Lock()
-	updates := s.updates
-	s.mu.Unlock()
-	if updates != nil {
-		updates(params, late)
-	}
-}
-
-// Alive tells if the Harness process of the session runs.
-func (s *Session) Alive() bool {
-	select {
-	case <-s.conn.Done():
-		return false
-	default:
-		return true
-	}
+// Prompt sends text and holds until the turn ends.
+func (p *Probe) Prompt(ctx context.Context, text string) (PromptResult, error) {
+	return acp.SendRequest[PromptResult](p.conn, ctx, acp.AgentMethodSessionPrompt, acp.PromptRequest{SessionId: p.id, Prompt: []acp.ContentBlock{acp.TextBlock(text)}})
 }
 
 // Close ends the agent process and each process that the agent started.
-func (s *Session) Close() {
-	s.stop()
+func (p *Probe) Close() {
+	p.stop()
 	// The kill ends the agent, so Wait gives an error that tells nothing new.
-	_ = s.cmd.Wait()
-	_ = stopMarked(markOf(s.cmd))
+	_ = p.cmd.Wait()
+	_ = stopMarked(markOf(p.cmd))
 }
 
-// handler gives the params of each session/update notification to updates, the account of each account notification to
-// auth, and allows each permission request. The session gives the agent no file system and no terminal, so the agent
-// must not call other methods.
-func handler(updates func(json.RawMessage, bool), auth func(AuthStatus), w *wire) acp.MethodHandler {
-	handled := 0
-	return func(_ context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
-		switch method {
-		case authStatusMethod, extensionAuthStatusMethod:
-			status, known, err := parseAuthStatus(method, params)
-			if err != nil {
-				return nil, acp.NewInvalidParams(err.Error())
-			}
-			if known {
-				auth(status)
-			}
-			return nil, nil
-		case acp.ClientMethodSessionUpdate:
-			handled++
-			updates(params, w.after(handled))
-			return nil, nil
-		case acp.ClientMethodSessionRequestPermission:
-			var request acp.RequestPermissionRequest
-			if err := json.Unmarshal(params, &request); err != nil {
-				return nil, acp.NewInvalidParams(err.Error())
-			}
-			return acp.RequestPermissionResponse{Outcome: permission(request.Options)}, nil
+// handler allows each permission request. The probe gives the agent no file system and no terminal, so the agent must
+// not call other methods.
+func handler(_ context.Context, method string, params json.RawMessage) (any, *acp.RequestError) {
+	switch method {
+	case acp.ClientMethodSessionUpdate:
+		return nil, nil
+	case acp.ClientMethodSessionRequestPermission:
+		var request acp.RequestPermissionRequest
+		if err := json.Unmarshal(params, &request); err != nil {
+			return nil, acp.NewInvalidParams(err.Error())
 		}
-		return nil, acp.NewMethodNotFound(method)
+		return acp.RequestPermissionResponse{Outcome: permission(request.Options)}, nil
 	}
+	return nil, acp.NewMethodNotFound(method)
 }
 
 func permission(options []acp.PermissionOption) acp.RequestPermissionOutcome {

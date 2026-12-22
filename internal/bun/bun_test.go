@@ -2,6 +2,7 @@ package bun_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -261,5 +262,50 @@ func TestTheHostReadsTheReleaseAfterStartAndRestartAndLogsAMismatch(t *testing.T
 	})
 	if count := strings.Count(logged.String(), "mobius-bun has release"); count != 1 {
 		t.Errorf("mismatch log lines after matching restart = %d, logs:\n%s", count, logged.String())
+	}
+}
+
+func TestWaitReadyHoldsUntilTheProgramAnswersTheHealthRoute(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	socketDir, err := os.MkdirTemp("", "bun")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(socketDir) })
+	if err := os.WriteFile(filepath.Join(dir, "release-1"), []byte("v0.1.0"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := bun.Start(exe, filepath.Join(dir, "mobius.db"), filepath.Join(socketDir, "bun.sock"), "https://api.github.com", "/agents/bin", 90*time.Second, 2*time.Hour, "",
+		"MOBIUS_TEST_BUN_HELPER=1", "MOBIUS_TEST_DIR="+dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(server.Stop)
+
+	if err := server.WaitReady(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := server.Release(); !ok {
+		t.Error("the program has not answered")
+	}
+}
+
+func TestWaitReadyEndsWithTheContextWhenTheProgramDoesNotAnswer(t *testing.T) {
+	t.Parallel()
+	path, _ := fakeProgram(t, "exec /bin/sleep 60")
+	server := startFake(t, path, "/other/mobius.db", "/other/bun.sock")
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+
+	err := server.WaitReady(ctx)
+
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("error = %v", err)
 	}
 }

@@ -1,0 +1,139 @@
+import { Schema } from "effect";
+import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
+
+export const Harness = Schema.Literals(["claude-code", "antigravity", "devin", "dsh", "codex"]);
+
+export const SessionPair = Schema.Struct({ name: Schema.String, value: Schema.String });
+
+export const SessionMcpServer = Schema.Struct({
+  name: Schema.String,
+  url: Schema.String,
+  headers: Schema.Array(SessionPair),
+  command: Schema.String,
+  args: Schema.Array(Schema.String),
+  env: Schema.Array(SessionPair),
+});
+
+// The limits are in milliseconds. A request that reaches its limit has failed with the text of StartTimeout.
+export const StartSession = Schema.Struct({
+  harness: Harness,
+  contextLimit: Schema.Int,
+  shortCache: Schema.Boolean,
+  chrome: Schema.Boolean,
+  cwd: Schema.String,
+  dataDir: Schema.String,
+  mcpUrl: Schema.String,
+  servers: Schema.Array(SessionMcpServer),
+  ghTokenUrl: Schema.String,
+  ghMark: Schema.String,
+  portUrl: Schema.String,
+  startTimeout: Schema.Int,
+});
+
+export const StartedSession = Schema.Struct({
+  id: Schema.String,
+  images: Schema.Boolean,
+  steering: Schema.Boolean,
+});
+
+export const ConfigureSession = Schema.Struct({
+  model: Schema.String,
+  effort: Schema.String,
+  startTimeout: Schema.Int,
+});
+
+export const PromptImage = Schema.Struct({ mimeType: Schema.String, data: Schema.String });
+
+export const PromptSession = Schema.Struct({
+  text: Schema.String,
+  images: Schema.Array(PromptImage),
+});
+
+// updates is the number of update events and auth events that the agent wrote before the response of the prompt. The
+// updates route has sent them all when its client has counted that many events.
+export const PromptedSession = Schema.Struct({
+  stopReason: Schema.String,
+  usage: Schema.optional(Schema.Json),
+  meta: Schema.optional(Schema.Json),
+  updates: Schema.Int,
+});
+
+export const SteerSession = Schema.Struct({ text: Schema.String, startTimeout: Schema.Int });
+
+export const SteeredSession = Schema.Struct({ injected: Schema.Boolean });
+
+export const SessionEvent = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("update"), params: Schema.Json, late: Schema.Boolean }),
+  Schema.Struct({
+    type: Schema.Literal("auth"),
+    kind: Schema.String,
+    label: Schema.String,
+    detail: Schema.String,
+  }),
+  Schema.Struct({ type: Schema.Literal("end") }),
+]);
+
+export const AcpFailure = Schema.Struct({
+  code: Schema.Int,
+  message: Schema.String,
+  data: Schema.optional(Schema.Json),
+});
+
+// error has no secret of a request. acp is the error of the agent, when the agent gave one. updates is the updates of
+// PromptedSession, for a prompt that the agent answered with an error.
+export class SessionFailed extends Schema.TaggedError<SessionFailed>()(
+  "SessionFailed",
+  { error: Schema.String, acp: Schema.optional(AcpFailure), updates: Schema.optional(Schema.Int) },
+  { httpApiStatus: 502 },
+) {}
+
+export class SessionNotFound extends Schema.TaggedError<SessionNotFound>()(
+  "SessionNotFound",
+  { error: Schema.String },
+  { httpApiStatus: 404 },
+) {}
+
+const id = { id: Schema.String };
+const done = Schema.Struct({});
+const errors = [SessionFailed, SessionNotFound];
+
+export class SessionsApiGroup extends HttpApiGroup.make("sessions").add(
+  HttpApiEndpoint.post("startSession", "/internal/sessions", {
+    payload: StartSession,
+    success: StartedSession,
+    error: SessionFailed,
+  }),
+  HttpApiEndpoint.post("configureSession", "/internal/sessions/:id/configure", {
+    params: id,
+    payload: ConfigureSession,
+    success: done,
+    error: errors,
+  }),
+  HttpApiEndpoint.post("promptSession", "/internal/sessions/:id/prompt", {
+    params: id,
+    payload: PromptSession,
+    success: PromptedSession,
+    error: errors,
+  }),
+  HttpApiEndpoint.post("steerSession", "/internal/sessions/:id/steer", {
+    params: id,
+    payload: SteerSession,
+    success: SteeredSession,
+    error: errors,
+  }),
+  HttpApiEndpoint.post("cancelSession", "/internal/sessions/:id/cancel", {
+    params: id,
+    success: done,
+    error: errors,
+  }),
+  HttpApiEndpoint.delete("closeSession", "/internal/sessions/:id", {
+    params: id,
+    success: done,
+  }),
+  // The body is one JSON SessionEvent in each line. The events of a session wait in a queue until a client reads them.
+  HttpApiEndpoint.get("sessionUpdates", "/internal/sessions/:id/updates", {
+    params: id,
+    success: done,
+    error: SessionNotFound,
+  }),
+) {}

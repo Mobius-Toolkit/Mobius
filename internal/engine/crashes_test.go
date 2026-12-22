@@ -109,11 +109,11 @@ func TestAWorkerThatDiesAfterMaxWorkerRestartsGoesToAHuman(t *testing.T) {
 		t.Errorf("labels = %q", labels)
 	}
 	item := wantStopNotice(t, server, fake, "Restart limit", "The Worker failed after 1 restarts. Mobius does not start it again.", "Read the error in the Lead chat or the Inbox. Fix the cause, then Resume.")
-	if !strings.Contains(item.Text, "The last error ends with these lines:\n\n```\n{\"code\":-32603") {
+	if !strings.Contains(item.Text, "The last error ends with these lines:\n\n```\nACP connection closed") {
 		t.Errorf("item text = %s", item.Text)
 	}
 	for _, comment := range fake.Comments(shop, 41) {
-		if strings.Contains(comment.Body, "-32603") {
+		if strings.Contains(comment.Body, "ACP connection closed") {
 			t.Errorf("comment = %s", comment.Body)
 		}
 	}
@@ -122,7 +122,7 @@ func TestAWorkerThatDiesAfterMaxWorkerRestartsGoesToAHuman(t *testing.T) {
 	if err := server.DB.QueryRow("SELECT kind, payload, issue, chat_message FROM lead_events WHERE workstream = 12").Scan(&kind, &payload, &issue, &message); err != nil {
 		t.Fatal(err)
 	}
-	want := " stop of #41 \"Add plan model\": the Worker failed after 1 restarts. Mobius added mobius:needs-human. The last error ends with these lines:\n\n```\n{\"code\":-32603"
+	want := " stop of #41 \"Add plan model\": the Worker failed after 1 restarts. Mobius added mobius:needs-human. The last error ends with these lines:\n\n```\nACP connection closed"
 	if kind != "stop" || !strings.Contains(payload, want) || issue.Int64 != 41 {
 		t.Errorf("event = %s %q #%d", kind, payload, issue.Int64)
 	}

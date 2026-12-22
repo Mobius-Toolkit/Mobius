@@ -89,6 +89,22 @@ func (s *Server) Release() (string, bool) {
 	return *p, true
 }
 
+// WaitReady holds until the health endpoint of the program has answered, or ctx ends.
+func (s *Server) WaitReady(ctx context.Context) error {
+	ticker := time.NewTicker(healthPollInterval)
+	defer ticker.Stop()
+	for {
+		if _, ok := s.Release(); ok {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("wait for the Bun server program: %w", ctx.Err())
+		case <-ticker.C:
+		}
+	}
+}
+
 // Stop sends SIGTERM to the program, and SIGKILL when it runs 10 seconds later. It waits until the program has ended.
 func (s *Server) Stop() {
 	s.cancel()

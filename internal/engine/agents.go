@@ -556,7 +556,11 @@ func (a *Agent) startHarness(ctx context.Context) error {
 		return err
 	}
 	e.publish(Change{Node: new(e.node(starting))})
-	session, err := runner.Start(ctx, a.binding.Harness, a.binding.Context, shortCacheRole(spec.Role), chromeRole(spec.Role, a.binding.Harness), spec.Dir, e.config.DataDir, e.agents.Path, mcp.URL(e.agents.Addr, a.key), servers, ghTokenURL, ghMark, mcp.PortURL(e.agents.Addr, a.key), a.update)
+	socket := e.bunSocket.Load()
+	if socket == nil {
+		return fmt.Errorf("the Bun server program has no socket")
+	}
+	session, err := runner.Start(ctx, *socket, a.binding.Harness, a.binding.Context, shortCacheRole(spec.Role), chromeRole(spec.Role, a.binding.Harness), spec.Dir, e.config.DataDir, mcp.URL(e.agents.Addr, a.key), servers, ghTokenURL, ghMark, mcp.PortURL(e.agents.Addr, a.key), a.update)
 	started, clearErr := e.setQueueWait(ctx, a.id, queueWait{})
 	if err != nil {
 		return err

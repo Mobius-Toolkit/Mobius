@@ -2,7 +2,6 @@ package runner
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -27,7 +26,7 @@ const accessTimeout = 2 * time.Minute
 // The access of the Harness to the model is good when the turn ends with no error. Only a prompt proves it, because a
 // model without access passes the start and the set. The error holds the error text of the Harness.
 func CheckAccess(ctx context.Context, harness config.Harness, model, effort, dir, dataDir, path string) error {
-	session, err := Start(ctx, harness, 0, false, false, dir, dataDir, path, "", nil, "", "", "", func(json.RawMessage, bool) {})
+	session, err := StartProbe(ctx, harness, dir, dataDir, path)
 	if err != nil {
 		return err
 	}
@@ -37,7 +36,7 @@ func CheckAccess(ctx context.Context, harness config.Harness, model, effort, dir
 	}
 	limit, cancel := context.WithTimeout(ctx, accessTimeout)
 	defer cancel()
-	if _, err := session.Prompt(limit, AccessPrompt, nil); err != nil {
+	if _, err := session.Prompt(limit, AccessPrompt); err != nil {
 		if ctx.Err() == nil && limit.Err() != nil {
 			return fmt.Errorf("%s: no answer to the prompt in %s", Program(harness), accessTimeout)
 		}

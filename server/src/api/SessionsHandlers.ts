@@ -1,0 +1,40 @@
+import { Effect, Schema, Stream } from "effect";
+import { HttpApiBuilder } from "effect/http-api";
+import { HttpServerResponse } from "effect/http";
+import { AcpRunner } from "../AcpRunner.ts";
+import { Api } from "./Api.ts";
+import { SessionEvent } from "./Sessions.ts";
+
+const encodeEvent = Schema.encodeEffect(Schema.fromJsonString(SessionEvent));
+
+export const SessionsHandlers = HttpApiBuilder.group(
+  Api,
+  "sessions",
+  Effect.fn(function* (handlers) {
+    const runner = yield* AcpRunner;
+
+    return handlers
+      .handle("startSession", ({ payload }) => runner.start(payload))
+      .handle("configureSession", ({ params, payload }) =>
+        runner.configure(params.id, payload).pipe(Effect.as({})),
+      )
+      .handle("promptSession", ({ params, payload }) => runner.prompt(params.id, payload))
+      .handle("steerSession", ({ params, payload }) => runner.steer(params.id, payload))
+      .handle("cancelSession", ({ params }) => runner.cancel(params.id).pipe(Effect.as({})))
+      .handle("closeSession", ({ params }) => runner.close(params.id).pipe(Effect.as({})))
+      .handleRaw("sessionUpdates", ({ params }) =>
+        runner.events(params.id).pipe(
+          Effect.map((events) =>
+            HttpServerResponse.stream(
+              events.pipe(
+                Stream.mapEffect((event) => encodeEvent(event).pipe(Effect.orDie)),
+                Stream.map((line) => `${line}\n`),
+                Stream.encodeText,
+              ),
+              { contentType: "application/x-ndjson" },
+            ),
+          ),
+        ),
+      );
+  }),
+);

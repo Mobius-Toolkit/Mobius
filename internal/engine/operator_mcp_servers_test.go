@@ -1,11 +1,13 @@
 package engine_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httputil"
 	"os"
 	"path/filepath"
 	"slices"
@@ -77,7 +79,8 @@ func (f *fakeBun) count() int {
 }
 
 // serveBunServers makes the engine of server ask a fake Bun server program for the servers of an Operator. The program
-// answers with servers, or with status and answer when status is not 0.
+// answers with servers, or with status and answer when status is not 0. It sends each other request to the Bun server
+// program of the server.
 func serveBunServers(t *testing.T, server *testserver.Server, servers []engine.McpServer) *fakeBun {
 	t.Helper()
 	body, err := json.Marshal(map[string]any{"servers": servers})
@@ -108,6 +111,15 @@ func serveBunServers(t *testing.T, server *testserver.Server, servers []engine.M
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_, _ = io.WriteString(w, answer)
+	})
+	mux.Handle("/", &httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.Out.URL.Scheme, r.Out.URL.Host = "http", "bun"
+		},
+		Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", server.BunSocket)
+		}},
+		FlushInterval: -1,
 	})
 	bunServer := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = bunServer.Serve(listener) }()
