@@ -141,6 +141,7 @@ func TestTheLeadClearsItsActionOnATaskInApprovalAndAReviewerReviewsTheHeadAgain(
 	item := waitForItem(t, server, "owner action")
 	testkit.WaitFor(t, func() bool { return taskState(t, server) == "owner_action" })
 	reviewers := len(roleSessions(t, server, engine.ReviewerRole))
+	reopenSentinel(fake)
 
 	sendChat(t, server, leadChat, "Clear #41")
 
@@ -169,6 +170,7 @@ func TestTheLeadClearsAnActionOfTheReviewerAndANewReviewerReviewsTheCurrentHead(
 	t.Parallel()
 	server, fake, item := pausedTask(t, secondAction+findingAndAction+leadMarks)
 	reviewers := len(roleSessions(t, server, engine.ReviewerRole))
+	reopenSentinel(fake)
 
 	sendChat(t, server, leadChat, "Clear #41")
 
@@ -300,6 +302,13 @@ func dispatchedWithPullRequest(t *testing.T, lead string) (*testserver.Server, *
 	return server, fake, sha
 }
 
+// reopenSentinel makes the failed check run sentinel run again. A failed check run of the head starts a new fix round at
+// once after the review, because the Owner action resets the round counters and the head of the last round.
+func reopenSentinel(fake *testkit.FakeGitHub) {
+	runs := fake.CheckRuns(shop)
+	fake.SetCheckRunStatus(int64(slices.IndexFunc(runs, func(run testkit.CheckRun) bool { return run.Name == "sentinel" })+1), "in_progress", "")
+}
+
 // wantOpenCheckAfterReview waits until a new Reviewer reviews the head and the task waits for CI, and tests that the
 // head has one Mobius check run that is not complete.
 func wantOpenCheckAfterReview(t *testing.T, server *testserver.Server, fake *testkit.FakeGitHub, sha string, reviewers int) {
@@ -342,6 +351,7 @@ func TestACannotDoInAFixRoundAndAReviewMarkOfTheLeadGiveAReviewOfTheHeadAfterThe
 		t.Errorf("rows = %+v", rows)
 	}
 	reviewers := len(roleSessions(t, server, engine.ReviewerRole))
+	reopenSentinel(fake)
 
 	status, body := doneTodo(t, server, item.ID, "Logged in.")
 
@@ -363,6 +373,7 @@ func TestACannotDoInAFixRoundAndAReviewMarkOfTheLeadGiveAReviewOfTheHeadAfterCle
 	waitForItem(t, server, "owner action")
 	testkit.WaitFor(t, func() bool { return taskState(t, server) == "owner_action" })
 	reviewers := len(roleSessions(t, server, engine.ReviewerRole))
+	reopenSentinel(fake)
 
 	sendChat(t, server, leadChat, "Clear #41")
 
