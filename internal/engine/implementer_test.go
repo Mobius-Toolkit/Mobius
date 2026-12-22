@@ -520,6 +520,7 @@ func TestAfterMaxCheckAttemptsMobiusPushesFailsTheCheckRunAndStopsTheTask(t *tes
 	fake.AddLabel(shop, 41, "mobius:ready", "owner")
 
 	waitForLeadPrompt(t, server, " stop of #41 \"Add plan model\": .mobius/check failed 3 times.")
+	waitForLeadPrompt(t, server, "```\ntests failed")
 	runs := fake.CheckRuns(shop)
 	if len(runs) != 1 || runs[0].HeadSHA != head(t, fake, "mobius/41") || runs[0].Status != "completed" || runs[0].Conclusion != "failure" {
 		t.Fatalf("check runs = %+v", runs)
@@ -536,8 +537,11 @@ func TestAfterMaxCheckAttemptsMobiusPushesFailsTheCheckRunAndStopsTheTask(t *tes
 	if !pullRequestHasNeedsHuman(fake) {
 		t.Errorf("labels of the pull request = %v", fake.Labels(shop, pullRequestNumber))
 	}
-	wantStopNotice(t, server, fake, "Local check failed", "The local check .mobius/check failed 3 times. Mobius pushed the work.",
-		"Read the output of the failed check in the Transcript of the Implementer. Fix the cause, then Resume.")
+	item := wantStopNotice(t, server, fake, "Local check failed", "The local check .mobius/check failed 3 times. Mobius pushed the work.",
+		"Read the output of the check. Fix the cause, then Resume.")
+	if !strings.Contains(item.Text, "```\ntests failed") {
+		t.Errorf("stopped item = %s", item.Text)
+	}
 	if state := taskState(t, server); state != "needs_human" {
 		t.Errorf("state = %s", state)
 	}
