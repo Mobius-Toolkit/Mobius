@@ -202,6 +202,7 @@ const triagerAction = {
   result: "",
   message: "",
   oldBrief: "",
+  oldTitle: "",
   oldRecurringText: "",
   oldRecurringCron: "",
   sender: null,
