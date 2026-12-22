@@ -2588,6 +2588,13 @@ func (e *Engine) editWorkstream(ctx context.Context, c caller, repository github
 	if err != nil {
 		return "", err
 	}
+	row, err := e.queries.GetWorkstream(ctx, store.GetWorkstreamParams{Repository: repository.FullName, Number: c.workstream})
+	if err != nil {
+		return "", err
+	}
+	if row.State != "open" {
+		return "", refuse("The issue is not an open Workstream.")
+	}
 	text := "Changed " + changedParts(input) + " of " + name + "."
 	if action, approved := ctx.Value(approvedRun{}).(int64); approved {
 		oldBrief, oldTitle, err := e.currentWorkstream(ctx, repository, c.workstream)

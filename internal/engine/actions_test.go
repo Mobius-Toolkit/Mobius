@@ -716,6 +716,27 @@ func TestAnApprovedEditWorkstreamWithABriefAndATitleChangesBoth(t *testing.T) {
 	}
 }
 
+func TestAnApprovedEditWorkstreamAfterTheWorkstreamClosedChangesNothing(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, _ := connect(t, fake, approvalSeen+callEditWorkstream("Change both.", "Ship gift cards.", "Gift cards")+seenScript)
+	oldTitle, oldBrief := fake.Issue(shop, 12)
+
+	run(t, server, leadSpec(t), "Change both.")
+	action := waitForActions(t, server, 1)[0]
+	if _, err := server.Engine.CloseWorkstreamWontDo(t.Context(), shop, 12); err != nil {
+		t.Fatal(err)
+	}
+	done := decided(t, server, action.ID, "approve", "")
+
+	if done.State != "pending" || done.Error != "The issue is not an open Workstream." {
+		t.Errorf("action = %+v", done)
+	}
+	if title, body := fake.Issue(shop, 12); title != oldTitle || body != oldBrief {
+		t.Errorf("title = %q, body = %q", title, body)
+	}
+}
+
 func TestTheLeadCallsMoveTaskAndTheIssueMovesOnlyAfterTheOwnerApproves(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
