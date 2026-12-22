@@ -3,6 +3,7 @@ package engine_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -88,6 +89,25 @@ func TestANewCommitOnTheDefaultBranchThenALeadEventGivesTheCommitInTheBareCloneA
 	}
 	if bareCommit != commit {
 		t.Errorf("bare clone has commit %s, want %s", bareCommit, commit)
+	}
+}
+
+func TestTheFetchLineOfALeadEventGivesThePathOfTheBareCloneAndThePathExists(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, dataDir := connectTask(t, fake, leadStarts, commits, longGrace)
+	sha := checksHead(t, server, fake)
+
+	fake.AddCheckRun(shop, checkRun("build", sha, "completed", "success"))
+
+	prompt := waitForLeadPrompt(t, server, " ready for Lead approval of #41 \"Add plan model\"")
+	bare := runner.BareDir(dataDir, shop)
+	want := fmt.Sprintf("Read its files with `git --git-dir=%s show origin/main:<file>`.", bare)
+	if !strings.Contains(prompt, want) {
+		t.Errorf("prompt missing %q: %s", want, prompt)
+	}
+	if _, err := os.Stat(bare); err != nil {
+		t.Errorf("bare clone path does not exist: %v", err)
 	}
 }
 

@@ -61,14 +61,15 @@ func run(cmd *exec.Cmd) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-func bareDir(dataDir, repository string) string {
+// BareDir gives the path of the bare clone of repository below dataDir.
+func BareDir(dataDir, repository string) string {
 	return filepath.Join(dataDir, "repos", repository+".git")
 }
 
 // Fetch fetches origin into the bare clone of repository below dataDir, and makes the clone first when it does not
 // exist. Two calls for the same repository must not run at the same time.
 func Fetch(ctx context.Context, dataDir, repository, cloneURL, token string) error {
-	bare := bareDir(dataDir, repository)
+	bare := BareDir(dataDir, repository)
 	if _, err := os.Stat(bare); errors.Is(err, fs.ErrNotExist) {
 		// The clone gets its config in a temporary directory, so a failed start leaves no bare clone with part of its config.
 		temporary := strings.TrimSuffix(bare, ".git") + ".new"
@@ -100,7 +101,7 @@ func Fetch(ctx context.Context, dataDir, repository, cloneURL, token string) err
 // HasRemoteBranches tells if the bare clone of repository below dataDir has at least one origin branch, as the last
 // Fetch got it.
 func HasRemoteBranches(ctx context.Context, dataDir, repository string) (bool, error) {
-	refs, err := run(git(ctx, dataDir, bareDir(dataDir, repository), "", "for-each-ref", "--format=%(refname)", "refs/remotes/origin"))
+	refs, err := run(git(ctx, dataDir, BareDir(dataDir, repository), "", "for-each-ref", "--format=%(refname)", "refs/remotes/origin"))
 	if err != nil {
 		return false, err
 	}
@@ -119,7 +120,7 @@ const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 // the bare clone of repository below dataDir, and fetches again. A failed push is no error when origin/branch exists
 // after the fetch.
 func StartBranch(ctx context.Context, dataDir, repository, cloneURL, token, branch, name, email string) error {
-	bare := bareDir(dataDir, repository)
+	bare := BareDir(dataDir, repository)
 	commit := git(ctx, dataDir, bare, "", "commit-tree", emptyTree, "-m", "Start")
 	commit.Env = append(commit.Env,
 		"GIT_AUTHOR_NAME="+name, "GIT_AUTHOR_EMAIL="+email,
@@ -168,7 +169,7 @@ func worktreeConfig(ctx context.Context, dataDir, bare string) error {
 // Show gives the text of path on origin/branch in the bare clone of repository below dataDir, as the last Fetch
 // got it. It gives false when origin/branch has no such file.
 func Show(ctx context.Context, dataDir, repository, branch, path string) (string, bool, error) {
-	bare := bareDir(dataDir, repository)
+	bare := BareDir(dataDir, repository)
 	name := "origin/" + branch
 	found, err := run(git(ctx, dataDir, bare, "", "ls-tree", "--name-only", name, "--", path))
 	if err != nil || found == "" {
@@ -181,7 +182,7 @@ func Show(ctx context.Context, dataDir, repository, branch, path string) (string
 // SkillNames gives the names of the folders directly below folder in origin/branch in the bare clone of repository
 // below dataDir, as the last Fetch got them, that have a SKILL.md file. An empty folder is the root.
 func SkillNames(ctx context.Context, dataDir, repository, branch, folder string) ([]string, error) {
-	files, err := run(git(ctx, dataDir, bareDir(dataDir, repository), "", "ls-tree", "-r", "--name-only", "origin/"+branch))
+	files, err := run(git(ctx, dataDir, BareDir(dataDir, repository), "", "ls-tree", "-r", "--name-only", "origin/"+branch))
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +206,7 @@ func SkillNames(ctx context.Context, dataDir, repository, branch, folder string)
 // them, that have a SKILL.md file. A skill is a folder in the root, or a folder below repos/<repository name>. The
 // folders are in name order.
 func SkillFolders(ctx context.Context, dataDir, repository, branch string) ([]string, error) {
-	files, err := run(git(ctx, dataDir, bareDir(dataDir, repository), "", "ls-tree", "-r", "--name-only", "origin/"+branch))
+	files, err := run(git(ctx, dataDir, BareDir(dataDir, repository), "", "ls-tree", "-r", "--name-only", "origin/"+branch))
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +229,7 @@ func SkillFolders(ctx context.Context, dataDir, repository, branch string) ([]st
 // clone of repository below dataDir, as the last Fetch got it, also a skill that a later commit removed. A skill is a
 // folder in the root, or a folder below repos/<repository name>. Each name is in the list one time.
 func SkillNamesEver(ctx context.Context, dataDir, repository, branch string) ([]string, error) {
-	files, err := run(git(ctx, dataDir, bareDir(dataDir, repository), "", "log", "--format=", "--name-only", "origin/"+branch,
+	files, err := run(git(ctx, dataDir, BareDir(dataDir, repository), "", "log", "--format=", "--name-only", "origin/"+branch,
 		"--", ":(glob)*/SKILL.md", ":(glob)repos/*/*/SKILL.md"))
 	if err != nil {
 		return nil, err
@@ -257,7 +258,7 @@ func Export(ctx context.Context, dataDir, repository, branch, folder, dir string
 	if folder != "" {
 		tree += ":" + folder
 	}
-	archive := git(ctx, dataDir, bareDir(dataDir, repository), "", append([]string{"archive", "--format=tar", tree, "--"}, paths...)...)
+	archive := git(ctx, dataDir, BareDir(dataDir, repository), "", append([]string{"archive", "--format=tar", tree, "--"}, paths...)...)
 	var tarball bytes.Buffer
 	archive.Stdout = &tarball
 	var stderr bytes.Buffer
@@ -414,7 +415,7 @@ func hasRef(ctx context.Context, dataDir, dir, name string) (bool, error) {
 // FreeBranch gives the first branch of mobius/<number>, mobius/<number>-2, ... that the bare clone of repository
 // does not have, locally and on origin.
 func FreeBranch(ctx context.Context, dataDir, repository string, number int64) (string, error) {
-	bare := bareDir(dataDir, repository)
+	bare := BareDir(dataDir, repository)
 	branch := fmt.Sprintf("mobius/%d", number)
 	for next := 2; ; next++ {
 		local, err := hasRef(ctx, dataDir, bare, "refs/heads/"+branch)
@@ -436,7 +437,7 @@ func FreeBranch(ctx context.Context, dataDir, repository string, number int64) (
 // email. A branch that the clone does not have starts at start. A worktree at dir goes away first, and a record of a
 // worktree whose dir is gone is pruned, because git refuses to add a worktree at the path of such a record.
 func AddWorktree(ctx context.Context, dataDir, repository, dir, branch, start, name, email string) error {
-	bare := bareDir(dataDir, repository)
+	bare := BareDir(dataDir, repository)
 	if _, err := os.Stat(dir); err == nil {
 		if _, err := run(git(ctx, dataDir, bare, "", "worktree", "remove", "--force", dir)); err != nil {
 			return err
@@ -464,7 +465,7 @@ func AddWorktree(ctx context.Context, dataDir, repository, dir, branch, start, n
 
 // AddDetachedWorktree makes the worktree dir of the bare clone of repository, detached at commit.
 func AddDetachedWorktree(ctx context.Context, dataDir, repository, dir, commit string) error {
-	_, err := run(git(ctx, dataDir, bareDir(dataDir, repository), "", "worktree", "add", "--detach", dir, commit))
+	_, err := run(git(ctx, dataDir, BareDir(dataDir, repository), "", "worktree", "add", "--detach", dir, commit))
 	return err
 }
 
@@ -472,7 +473,7 @@ func AddDetachedWorktree(ctx context.Context, dataDir, repository, dir, commit s
 // that a killed "git worktree add" left: git cannot remove it, and "git worktree prune" keeps its record because the
 // record is locked. Thus the fallback deletes the record that points to dir, so a new worktree can use dir again.
 func RemoveWorktree(ctx context.Context, dataDir, repository, dir string) error {
-	bare := bareDir(dataDir, repository)
+	bare := BareDir(dataDir, repository)
 	if _, err := run(git(ctx, dataDir, bare, "", "worktree", "remove", "--force", "--force", dir)); err == nil {
 		return nil
 	}
@@ -505,7 +506,7 @@ func RemoveWorktree(ctx context.Context, dataDir, repository, dir string) error 
 // Prune removes the records of the worktrees whose directories are gone from the bare clone of repository. A
 // repository with no bare clone is no error.
 func Prune(ctx context.Context, dataDir, repository string) error {
-	bare := bareDir(dataDir, repository)
+	bare := BareDir(dataDir, repository)
 	if _, err := os.Stat(bare); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -548,13 +549,13 @@ func Push(ctx context.Context, dataDir, worktree, token, branch string) (string,
 
 // MergeBase gives the best common ancestor of the commits one and other in the bare clone of repository.
 func MergeBase(ctx context.Context, dataDir, repository, one, other string) (string, error) {
-	return run(git(ctx, dataDir, bareDir(dataDir, repository), "", "merge-base", one, other))
+	return run(git(ctx, dataDir, BareDir(dataDir, repository), "", "merge-base", one, other))
 }
 
 // MergeTree gives the tree of the automatic merge of the commits first and second in the bare clone of repository. A
 // merge with a conflict exits with status 1 and still writes the tree, so MergeTree gives that tree with no error.
 func MergeTree(ctx context.Context, dataDir, repository, first, second string) (string, error) {
-	cmd := git(ctx, dataDir, bareDir(dataDir, repository), "", "merge-tree", "--write-tree", first, second)
+	cmd := git(ctx, dataDir, BareDir(dataDir, repository), "", "merge-tree", "--write-tree", first, second)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -569,7 +570,7 @@ func MergeTree(ctx context.Context, dataDir, repository, first, second string) (
 // DiffFiles gives the names of the files that differ between the trees or commits from and to in the bare clone of
 // repository.
 func DiffFiles(ctx context.Context, dataDir, repository, from, to string) ([]string, error) {
-	out, err := run(git(ctx, dataDir, bareDir(dataDir, repository), "", "diff", "--name-only", from, to))
+	out, err := run(git(ctx, dataDir, BareDir(dataDir, repository), "", "diff", "--name-only", from, to))
 	return strings.Fields(out), err
 }
 
@@ -582,7 +583,7 @@ type ChangedLine struct {
 // ChangedLines gives the lines of git diff base...head in the bare clone of repository that start with + or -, with
 // the file of each line, in the order of the diff. A rename counts as a removed and an added file.
 func ChangedLines(ctx context.Context, dataDir, repository, base, head string) ([]ChangedLine, error) {
-	out, err := run(git(ctx, dataDir, bareDir(dataDir, repository), "", "diff", "--no-color", "--no-ext-diff", "--no-renames", "--no-prefix", "-U0", base+"..."+head))
+	out, err := run(git(ctx, dataDir, BareDir(dataDir, repository), "", "diff", "--no-color", "--no-ext-diff", "--no-renames", "--no-prefix", "-U0", base+"..."+head))
 	if err != nil {
 		return nil, err
 	}
@@ -615,7 +616,7 @@ func RevParse(ctx context.Context, dataDir, worktree, name string) (string, erro
 
 // BareRevParse gives the commit of name in the bare clone of repository below dataDir.
 func BareRevParse(ctx context.Context, dataDir, repository, name string) (string, error) {
-	return run(git(ctx, dataDir, bareDir(dataDir, repository), "", "rev-parse", name))
+	return run(git(ctx, dataDir, BareDir(dataDir, repository), "", "rev-parse", name))
 }
 
 // HeadContains tells if HEAD of the worktree contains commit.
