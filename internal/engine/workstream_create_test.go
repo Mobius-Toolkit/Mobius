@@ -279,9 +279,7 @@ func TestACreateThatAPollSentAndGitHubMadeButAnsweredWith500IsFoundByTheApproval
 			if err := e.SendOutgoingChanges(t.Context(), shop); err != nil {
 				t.Error(err)
 			}
-			if !fake.HasIssue(shop, 13) {
-				t.Error("the poll send made no issue")
-			}
+			testkit.WaitFor(t, func() bool { return fake.HasIssue(shop, 13) })
 		})
 	}
 
