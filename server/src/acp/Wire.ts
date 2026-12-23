@@ -65,4 +65,9 @@ export class Wire {
   get responseAt(): number {
     return this.#responseAt;
   }
+
+  // events is the number of update events and auth events that note has seen.
+  get events(): number {
+    return this.#events;
+  }
 }

@@ -56,6 +56,7 @@ describe("the wire of an agent", () => {
     wire.note(response(9));
     wire.note(response(3));
     assert.strictEqual(wire.responseAt, 1);
+    assert.strictEqual(wire.events, 1);
   });
 
   it("gives the raw params of an update that the schemas of the SDK refuse", () => {

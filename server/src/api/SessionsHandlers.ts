@@ -17,9 +17,7 @@ export const SessionsHandlers = HttpApiBuilder.group(
 
     return handlers
       .handle("startSession", ({ payload }) => runner.start(payload))
-      .handle("configureSession", ({ params, payload }) =>
-        runner.configure(params.id, payload).pipe(Effect.as({})),
-      )
+      .handle("configureSession", ({ params, payload }) => runner.configure(params.id, payload))
       .handle("promptSession", ({ params, payload }) => runner.prompt(params.id, payload))
       .handle("steerSession", ({ params, payload }) => runner.steer(params.id, payload))
       .handle("cancelSession", ({ params }) => runner.cancel(params.id).pipe(Effect.as({})))
