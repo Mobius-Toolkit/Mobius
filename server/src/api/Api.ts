@@ -4,6 +4,7 @@ import { AgentsApiGroup } from "./Agents.ts";
 import { DatabaseError } from "./DatabaseError.ts";
 import { DevicesApiGroup } from "./Devices.ts";
 import { McpServersApiGroup, OperatorServersApiGroup } from "./McpServers.ts";
+import { SessionsApiGroup } from "./Sessions.ts";
 import { UsageApiGroup } from "./Usage.ts";
 import { VoiceApiGroup } from "./Voice.ts";
 
@@ -25,4 +26,5 @@ export class Api extends HttpApi.make("mobius")
   .add(VoiceApiGroup)
   .add(AgentsApiGroup)
   .add(McpServersApiGroup)
-  .add(OperatorServersApiGroup) {}
+  .add(OperatorServersApiGroup)
+  .add(SessionsApiGroup) {}

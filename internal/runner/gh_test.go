@@ -2,9 +2,7 @@ package runner
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,9 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/Mobius-Toolkit/Mobius/internal/config"
-	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
 )
 
 // startGH runs the gh of the agent environment of dataDir with args and the environment variable
@@ -96,61 +91,6 @@ func TestTheGHOfASessionWithNoTokenURLRefusesToRun(t *testing.T) {
 	}
 }
 
-func TestTheGHOfADSHSessionGetsTheSessionURLThroughTheEnvironmentFilter(t *testing.T) {
-	dataDir := prepare(t)
-	realDir := realGH(t)
-	tokenURL := tokenServer(t, http.StatusOK, "ghu_1")
-	// dsh starts each shell command from scrubbedParentEnv of @deepseek-ai/dsh-subprocess. It drops each name that
-	// matches SENSITIVE_ENV_PATTERN = /KEY|PASSWORD|SECRET|TOKEN/i, and each name with the prefix DSH_. This script
-	// gives the command the environment that dsh keeps.
-	filter := filepath.Join(t.TempDir(), "dsh-environment")
-	filterScript := `#!/bin/sh
-set -f
-for name in $(env | cut -d= -f1); do
-  upper=$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')
-  case "$upper" in
-    *KEY*|*PASSWORD*|*SECRET*|*TOKEN*|DSH_*) unset "$name" ;;
-  esac
-done
-exec gh GH_TOKEN
-`
-	if err := os.WriteFile(filter, []byte(filterScript), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	testkit.InstallFakeHarness(t, dataDir, Program(config.DSH), fmt.Sprintf("[[prompts]]\nshell = %q\n", "sh '"+filter+"'"))
-	path := filepath.Join(dataDir, "harnesses") + string(filepath.ListSeparator) + realDir + string(filepath.ListSeparator) + "/usr/bin:/bin"
-
-	var reply strings.Builder
-	session, err := Start(t.Context(), config.DSH, 0, false, false, dataDir, dataDir, path, "", nil, tokenURL, "", "", func(params json.RawMessage, _ bool) {
-		var notification struct {
-			Update struct {
-				SessionUpdate string `json:"sessionUpdate"`
-				Content       struct {
-					Text string `json:"text"`
-				} `json:"content"`
-			} `json:"update"`
-		}
-		if err := json.Unmarshal(params, &notification); err != nil {
-			t.Error(err)
-		}
-		if notification.Update.SessionUpdate == "agent_message_chunk" {
-			reply.WriteString(notification.Update.Content.Text)
-		}
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(session.Close)
-
-	if _, err := session.Prompt(t.Context(), "Run gh.", nil); err != nil {
-		t.Fatal(err)
-	}
-
-	if got := strings.TrimSpace(reply.String()); got != "ghu_1\nexit 0" {
-		t.Errorf("reply = %q, want the token of the session and exit 0", got)
-	}
-}
-
 func TestTheGHRunsTheRealGHWithTheTokenOfTheURL(t *testing.T) {
 	dataDir := prepare(t)
 
@@ -201,21 +141,6 @@ func TestFindGHSkipsEachGHThatIsThisProgram(t *testing.T) {
 	}
 	if got := FindGH(filepath.Join(dataDir, "agent-env", "bin")); got != "" {
 		t.Errorf("gh = %q", got)
-	}
-}
-
-func TestTheHandlerGivesTheRawParamsOfEachUpdate(t *testing.T) {
-	var got []string
-	handle := handler(func(params json.RawMessage, _ bool) { got = append(got, string(params)) }, func(AuthStatus) {}, &wire{})
-	params := `{"sessionId":"s","update":{"sessionUpdate":"a_future_kind","x":[1, 2]}}`
-
-	result, err := handle(context.Background(), "session/update", json.RawMessage(params))
-
-	if result != nil || err != nil || len(got) != 1 || got[0] != params {
-		t.Errorf("result = %v, %v, updates = %q", result, err, got)
-	}
-	if _, err := handle(context.Background(), "fs/read_text_file", json.RawMessage(`{}`)); err == nil || err.Code != -32601 {
-		t.Errorf("error = %v", err)
 	}
 }
 

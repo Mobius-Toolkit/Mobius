@@ -119,13 +119,6 @@ func waitForClosedKept(t *testing.T, server *testserver.Server, taskID int64, ke
 	})
 }
 
-// requestSeen tells if the fake GitHub got a request with method to path.
-func requestSeen(fake *testkit.FakeGitHub, method, path string) bool {
-	return slices.ContainsFunc(fake.Requests(), func(request testkit.Request) bool {
-		return request.Method == method && request.Path == path
-	})
-}
-
 // startFixRound sends the findings of the Lead to the task of #41, so that a fix round starts.
 func startFixRound(t *testing.T, server *testserver.Server) {
 	t.Helper()
@@ -538,14 +531,22 @@ func TestAStopWhileTheRoundEndsClosesTheKeptImplementerSession(t *testing.T) {
 	fake := testkit.NewFakeGitHub(t)
 	server, _ := keptServer(t, fake, commits, noChange)
 	kept := make(chan *runner.Session, 1)
-	timedOut := make(chan struct{})
+	done := make(chan struct{})
+	var stopFailure string
 	restore := engine.SetBeforeKeep(func(_ int64, session *runner.Session) {
+		defer close(done)
 		kept <- session
 		fake.RemoveLabel(shop, 41, "mobius:working", "owner")
 		deadline := time.Now().Add(time.Minute)
-		for !requestSeen(fake, "DELETE", "/repos/owner/shop/issues/41/labels/mobius:working") {
+		for {
+			task, err := store.New(server.DB).GetLiveTask(t.Context(), store.GetLiveTaskParams{Repository: shop, Issue: 41})
+			var pending int
+			countErr := server.DB.QueryRow("SELECT count(*) FROM outgoing_changes WHERE status = 'pending'").Scan(&pending)
+			if err == nil && countErr == nil && task.State == "stopped" && pending == 0 {
+				return
+			}
 			if time.Now().After(deadline) {
-				close(timedOut)
+				stopFailure = fmt.Sprintf("the stop did not finish: state=%s taskErr=%v pending=%d countErr=%v", task.State, err, pending, countErr)
 				return
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -567,10 +568,9 @@ func TestAStopWhileTheRoundEndsClosesTheKeptImplementerSession(t *testing.T) {
 	case <-time.After(time.Minute):
 		t.Fatal("the round did not end with a keep")
 	}
-	select {
-	case <-timedOut:
-		t.Fatal("the stop did not reach its label write")
-	default:
+	<-done
+	if stopFailure != "" {
+		t.Fatal(stopFailure)
 	}
 	waitForTask(t, server, 41, "stopped")
 	waitForClosedKept(t, server, taskID, session)

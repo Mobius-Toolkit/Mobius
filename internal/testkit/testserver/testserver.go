@@ -3,6 +3,7 @@ package testserver
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -41,8 +43,10 @@ type Server struct {
 	Client *http.Client
 	Engine *engine.Engine
 	// Mux has the API routes. The server serves it.
-	Mux  *http.ServeMux
-	stop func()
+	Mux *http.ServeMux
+	// BunSocket is the Unix socket of the Bun server program.
+	BunSocket string
+	stop      func()
 }
 
 // reviewedHeadTrigger keeps reviewed_head of each task NULL, so each task gets the approval of the Lead.
@@ -148,6 +152,13 @@ func start(t testing.TB, cfg *config.Config, githubURL string, dismissMissing bo
 	if err := runner.Prepare(dataDir); err != nil {
 		t.Fatal(err)
 	}
+	// The path of a Unix socket has a limit of about 100 bytes, and the data directory of a test can be longer.
+	socketDir, err := os.MkdirTemp("", "mb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(socketDir) })
+	harnessPath := filepath.Join(dataDir, "harnesses") + string(filepath.ListSeparator) + agentFreePath()
 	mcpServer := mcp.New()
 	mcpMux := http.NewServeMux()
 	mcpServer.Register(mcpMux)
@@ -156,8 +167,11 @@ func start(t testing.TB, cfg *config.Config, githubURL string, dismissMissing bo
 	e := engine.New(db, gh, cfg, engine.Agents{
 		MCP:  mcpServer,
 		Addr: strings.TrimPrefix(agents.URL, "http://"),
-		Path: filepath.Join(dataDir, "harnesses") + string(filepath.ListSeparator) + agentFreePath(),
+		Path: harnessPath,
 	})
+	// The engine starts the sessions that it recovers, so the Bun server program runs before the engine does.
+	e.SetBunSocket(bunSocket(socketDir))
+	startBun(t, e, cfg, socketDir, githubURL, runner.AgentPath(dataDir, harnessPath))
 	if err := e.Recover(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -172,9 +186,8 @@ func start(t testing.TB, cfg *config.Config, githubURL string, dismissMissing bo
 		<-stopped
 	}
 	t.Cleanup(stop)
-	e.SetBunSocket(bunSocket(dataDir))
 	mux := http.NewServeMux()
-	api.Routes(mux, queries, a, gh, e, bunSocket(dataDir))
+	api.Routes(mux, queries, a, gh, e, bunSocket(socketDir))
 	// The session cookie is Secure, and a cookie jar sends a Secure cookie only over HTTPS.
 	server := httptest.NewTLSServer(mux)
 	t.Cleanup(server.Close)
@@ -191,33 +204,65 @@ func start(t testing.TB, cfg *config.Config, githubURL string, dismissMissing bo
 	if response.StatusCode != http.StatusNoContent {
 		t.Fatalf("login: status %d", response.StatusCode)
 	}
-	return &Server{URL: server.URL, DB: db, Client: client, Engine: e, Mux: mux, stop: stop}
+	return &Server{URL: server.URL, DB: db, Client: client, Engine: e, Mux: mux, BunSocket: bunSocket(socketDir), stop: stop}
 }
 
-func bunSocket(dataDir string) string {
-	return filepath.Join(dataDir, "bun.sock")
+func bunSocket(socketDir string) string {
+	return filepath.Join(socketDir, "bun.sock")
 }
 
-// StartBun starts the Bun server program that MOBIUS_BUN names, with the database and the socket that the routes of the
-// server use, the GitHub API at githubURL, the ui_url and the poll interval and Housekeeper interval of cfg, and the
-// internal API of server on go.sock, and waits until it answers. A server of Start has no Bun server program, so its routes below /api/usage, /api/devices and /api/voice
-// and its route GET /api/agents/{id}/transcript answer 502. The program finds whisper-server only in the directory harnesses of the data directory and listens for it
-// on free addresses, so a test never starts a real whisper-server or reads the addresses of the running Mobius. The
-// program stops at the end of the test.
-func StartBun(t testing.TB, server *Server, cfg *config.Config, githubURL string) {
+// scriptMode makes the script of devBun executable.
+const scriptMode = 0o700
+
+// devBun gives a script that runs the source of the Bun server program with bun, for a test that has no MOBIUS_BUN.
+func devBun(t testing.TB) string {
 	t.Helper()
-	dataDir := cfg.DataDir
-	path, err := bun.Path()
+	_, file, _, _ := runtime.Caller(0)
+	main := filepath.Join(filepath.Dir(file), "..", "..", "..", "server", "src", "main.ts")
+	script := filepath.Join(os.TempDir(), fmt.Sprintf("mobius-bun-dev-%x", sha256.Sum256([]byte(main))))
+	text := fmt.Sprintf("#!/bin/sh\nexec bun run %q\n", main)
+	if current, err := os.ReadFile(filepath.Clean(script)); err == nil && string(current) == text {
+		return script
+	}
+	temporary, err := os.CreateTemp(os.TempDir(), "mobius-bun-dev-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	goSocket := filepath.Join(dataDir, "go.sock")
-	stopGoSocket, err := api.ServeGoSocket(server.Engine, goSocket)
+	if _, err := temporary.WriteString(text); err != nil {
+		t.Fatal(err)
+	}
+	if err := temporary.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(temporary.Name(), scriptMode); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(temporary.Name(), script); err != nil {
+		t.Fatal(err)
+	}
+	return script
+}
+
+// startBun starts the Bun server program that MOBIUS_BUN names, or the source of the program when MOBIUS_BUN is empty,
+// with the database and the socket that the routes of the server use, the GitHub API at githubURL, the ui_url and the
+// poll interval and Housekeeper interval of cfg, the PATH agentPath for the agents, and the internal API of server on
+// go.sock, and waits until it answers. The program finds whisper-server only in the directory harnesses of the data
+// directory and listens for it on free addresses, so a test never starts a real whisper-server or reads the addresses
+// of the running Mobius. The program stops at the end of the test.
+func startBun(t testing.TB, e *engine.Engine, cfg *config.Config, socketDir, githubURL, agentPath string) {
+	t.Helper()
+	dataDir := cfg.DataDir
+	path := os.Getenv("MOBIUS_BUN")
+	if path == "" {
+		path = devBun(t)
+	}
+	goSocket := filepath.Join(socketDir, "go.sock")
+	stopGoSocket, err := api.ServeGoSocket(e, goSocket)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(stopGoSocket)
-	program, err := bun.Start(path, filepath.Join(dataDir, "mobius.db"), bunSocket(dataDir), githubURL, filepath.Join(dataDir, "harnesses"),
+	program, err := bun.Start(path, filepath.Join(dataDir, "mobius.db"), bunSocket(socketDir), githubURL, agentPath,
 		cfg.PollInterval, cfg.HousekeeperInterval, "", "MOBIUS_WHISPER_ADDRESS="+testkit.FreeAddress(t), "MOBIUS_WHISPER_DRAFT_ADDRESS="+testkit.FreeAddress(t),
 		"MOBIUS_GO_SOCKET="+goSocket, "MOBIUS_UI_URL="+cfg.UIURL)
 	if err != nil {
@@ -226,7 +271,7 @@ func StartBun(t testing.TB, server *Server, cfg *config.Config, githubURL string
 	t.Cleanup(program.Stop)
 	client := &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", bunSocket(dataDir))
+			return (&net.Dialer{}).DialContext(ctx, "unix", bunSocket(socketDir))
 		},
 	}}
 	testkit.WaitFor(t, func() bool {

@@ -2,6 +2,7 @@ import { BunHttpClient } from "@effect/platform-bun";
 import { Context, Effect, FileSystem, Layer, Path, Schedule, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { installFakeAgents } from "./agentKit.ts";
 import { makeFakeGitHub } from "./FakeGitHub.ts";
 import { makeFakeGo } from "./FakeGo.ts";
 import { makeFakeModel } from "./FakeModel.ts";
@@ -15,6 +16,10 @@ export class TestServerError extends Schema.TaggedError<TestServerError>()("Test
 export interface TestServerSettings {
   // The directory bin of the server has the program whisper-server of the tests.
   readonly whisper?: boolean;
+  // The directory bin of the server has the Harness commands of the fake agent.
+  readonly agents?: boolean;
+  // More environment of the server. The fake agent reads its MOBIUS_FAKE_* names from it.
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 // The server finds whisper-server only in the directory bin, and it downloads its models from the fake model servers
@@ -29,6 +34,9 @@ export const makeTestServer = Effect.fn("makeTestServer")(function* (settings: T
   const bin = path.join(directory, "bin");
   yield* fs.makeDirectory(bin);
   const program = settings.whisper === true ? yield* installFakeWhisper(bin) : undefined;
+  if (settings.agents === true) {
+    yield* installFakeAgents(bin);
+  }
   const model = yield* makeFakeModel;
   const vad = yield* makeFakeModel;
   const address = yield* freeAddress;
@@ -53,6 +61,7 @@ export const makeTestServer = Effect.fn("makeTestServer")(function* (settings: T
           MOBIUS_WHISPER_VAD_URL: `${vad.url}vad`,
           MOBIUS_WHISPER_ADDRESS: address,
           MOBIUS_WHISPER_DRAFT_ADDRESS: draftAddress,
+          ...settings.env,
         },
         extendEnv: true,
         stdout: "ignore",

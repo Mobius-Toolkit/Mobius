@@ -1,0 +1,553 @@
+import {
+  client,
+  ndJsonStream,
+  RequestError,
+  type ClientConnection,
+  type ContentBlock,
+  type McpServer,
+  type RequestPermissionOutcome,
+  type SessionConfigOption,
+} from "@agentclientprotocol/sdk";
+import {
+  Config,
+  Context,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Queue,
+  Ref,
+  Schema,
+  Scope,
+  Semaphore,
+  Stream,
+} from "effect";
+import type { Cause } from "effect";
+import { FileSystem } from "effect/FileSystem";
+import { Path } from "effect/Path";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { agentCommand, findProgram, fullAutoModes, program } from "./acp/Command.ts";
+import { markEnv, newMark, stopMarked } from "./acp/Marks.ts";
+import { withoutSecrets } from "./acp/Secrets.ts";
+import { Wire } from "./acp/Wire.ts";
+import {
+  SessionFailed,
+  SessionNotFound,
+  type ConfigureSession,
+  type PromptedSession,
+  type PromptSession,
+  type SessionEvent,
+  type SessionMcpServer,
+  type StartedSession,
+  type StartSession,
+  type SteeredSession,
+  type SteerSession,
+} from "./api/Sessions.ts";
+
+type Harness = typeof StartSession.Type.harness;
+type Category = "model" | "thought_level" | "mode";
+
+// steeringMethod is the request of claude-agent-acp that puts a message into a running turn.
+const steeringMethod = "_session/steering";
+
+const decodeJson = Schema.decodeUnknownOption(Schema.Json);
+const decodePermission = Schema.decodeUnknownOption(
+  Schema.Struct({
+    options: Schema.Array(Schema.Struct({ kind: Schema.String, optionId: Schema.String })),
+  }),
+);
+
+const Initialized = Schema.Struct({
+  agentCapabilities: Schema.optional(
+    Schema.Struct({
+      promptCapabilities: Schema.optional(
+        Schema.Struct({ image: Schema.optional(Schema.Boolean) }),
+      ),
+    }),
+  ),
+  _meta: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        steering: Schema.optional(Schema.Struct({ supported: Schema.optional(Schema.Boolean) })),
+      }),
+    ),
+  ),
+});
+
+const Prompted = Schema.Struct({
+  stopReason: Schema.String,
+  usage: Schema.optional(Schema.Json),
+  _meta: Schema.optional(Schema.Json),
+});
+
+const Steered = Schema.Struct({ outcome: Schema.optional(Schema.String) });
+
+const dshModel = Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String]));
+const decodeDshModel = Schema.decodeUnknownOption(dshModel);
+
+// The model values of dsh are the JSON pair of a route and a model. Mobius shows route/model.
+const dshRouteModel = (value: string): string =>
+  Option.match(decodeDshModel(value), {
+    onNone: () => value,
+    onSome: ([route, model]) => `${route}/${model}`,
+  });
+
+const dshValue = (routeModel: string): string => {
+  const [route = "", ...model] = routeModel.split("/");
+  return JSON.stringify([route, model.join("/")]);
+};
+
+const describe = (error: RequestError): string =>
+  error.data === undefined || error.data === null
+    ? error.message
+    : `${error.message} ${JSON.stringify(error.data)}`;
+
+const failure = (cause: unknown, prefix = ""): SessionFailed => {
+  if (cause instanceof RequestError) {
+    return new SessionFailed({
+      error: `${prefix}${describe(cause)}`,
+      acp: {
+        code: cause.code,
+        message: cause.message,
+        data: Option.getOrUndefined(decodeJson(cause.data)),
+      },
+    });
+  }
+  return new SessionFailed({
+    error: `${prefix}${cause instanceof Error ? cause.message : String(cause)}`,
+  });
+};
+
+const selectValues = (option: SessionConfigOption): ReadonlyArray<string> => {
+  if (option.type !== "select") {
+    return [];
+  }
+  return option.options.flatMap((choice) =>
+    "options" in choice ? choice.options.map((inner) => inner.value) : [choice.value],
+  );
+};
+
+const permission = (
+  options: ReadonlyArray<{ kind: string; optionId: string }>,
+): RequestPermissionOutcome => {
+  const allowed = options.find(
+    (option) => option.kind === "allow_once" || option.kind === "allow_always",
+  );
+  return allowed === undefined
+    ? { outcome: "cancelled" }
+    : { outcome: "selected", optionId: allowed.optionId };
+};
+
+const acpServer = (server: typeof SessionMcpServer.Type): McpServer =>
+  server.command !== ""
+    ? { name: server.name, command: server.command, args: [...server.args], env: [...server.env] }
+    : { type: "http", name: server.name, url: server.url, headers: [...server.headers] };
+
+interface Live {
+  readonly id: string;
+  readonly harness: Harness;
+  readonly scope: Scope.Closeable;
+  readonly connection: ClientConnection;
+  readonly events: Queue.Queue<typeof SessionEvent.Type, Cause.Done>;
+  readonly wire: Wire;
+  readonly options: Ref.Ref<ReadonlyArray<SessionConfigOption>>;
+  readonly mark: string;
+  readonly images: boolean;
+  readonly steering: boolean;
+}
+
+export class AcpRunner extends Context.Service<
+  AcpRunner,
+  {
+    start(
+      request: typeof StartSession.Type,
+    ): Effect.Effect<typeof StartedSession.Type, SessionFailed>;
+    configure(
+      id: string,
+      request: typeof ConfigureSession.Type,
+    ): Effect.Effect<void, SessionFailed | SessionNotFound>;
+    prompt(
+      id: string,
+      request: typeof PromptSession.Type,
+    ): Effect.Effect<typeof PromptedSession.Type, SessionFailed | SessionNotFound>;
+    steer(
+      id: string,
+      request: typeof SteerSession.Type,
+    ): Effect.Effect<typeof SteeredSession.Type, SessionFailed | SessionNotFound>;
+    cancel(id: string): Effect.Effect<void, SessionFailed | SessionNotFound>;
+    // close ends the Harness process and each process that it started. It does nothing for an unknown id.
+    close(id: string): Effect.Effect<void>;
+    // events gives the events of the session. They wait in a queue until a client reads them.
+    events(id: string): Effect.Effect<Stream.Stream<typeof SessionEvent.Type>, SessionNotFound>;
+  }
+>()("mobius/server/AcpRunner") {
+  static readonly layer = Layer.effect(
+    AcpRunner,
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const agentPath = yield* Config.String("MOBIUS_AGENT_PATH");
+      const services = yield* Effect.context<
+        FileSystem | Path | ChildProcessSpawner.ChildProcessSpawner
+      >();
+      // Each start of Antigravity refreshes its Google login and replaces the login in the macOS keychain with a delete
+      // and then an add. A process that reads the keychain between the two finds no login and waits for a browser
+      // login, so the start never answers. Thus the starts of Antigravity run one after the other.
+      const antigravityStart = yield* Semaphore.make(1);
+      const sessions = new Map<string, Live>();
+
+      const find = Effect.fn("AcpRunner.find")(function* (id: string) {
+        const live = sessions.get(id);
+        if (live === undefined) {
+          return yield* new SessionNotFound({ error: `no session ${id}` });
+        }
+        return live;
+      });
+
+      const limited = Effect.fn("AcpRunner.limited")(function* <A, E>(
+        live: Pick<Live, "harness">,
+        limit: number,
+        request: Effect.Effect<A, E>,
+      ) {
+        return yield* request.pipe(
+          Effect.timeoutOrElse({
+            duration: Duration.millis(limit),
+            orElse: () =>
+              Effect.fail(
+                new SessionFailed({
+                  error: `${program(live.harness)}: the start took longer than ${Duration.format(Duration.millis(limit))}`,
+                }),
+              ),
+          }),
+        );
+      });
+
+      const stop = Effect.fn("AcpRunner.stop")(function* (scope: Scope.Closeable, mark: string) {
+        yield* Scope.close(scope, Exit.void);
+        yield* stopMarked(mark).pipe(Effect.provide(services));
+      });
+
+      const open = Effect.fn("AcpRunner.open")(function* (
+        request: typeof StartSession.Type,
+        scope: Scope.Closeable,
+        mark: string,
+      ) {
+        const name = program(request.harness);
+        const file = yield* findProgram(name, agentPath).pipe(Effect.provide(services));
+        if (Option.isNone(file)) {
+          return yield* new SessionFailed({ error: `${name} is not on PATH` });
+        }
+        const command = agentCommand(request, agentPath, `${request.dataDir}/agent-env`);
+        const handle = yield* spawner
+          .spawn(
+            ChildProcess.make(file.value, command.args, {
+              cwd: request.cwd,
+              env: { ...command.env, [markEnv]: mark },
+              extendEnv: true,
+              stdin: "pipe",
+              stdout: "pipe",
+              stderr: "ignore",
+              killSignal: "SIGKILL",
+            }),
+          )
+          .pipe(
+            Scope.provide(scope),
+            Effect.mapError((cause) => failure(cause, `${name}: `)),
+          );
+
+        const wire = new Wire();
+        const events = yield* Queue.unbounded<typeof SessionEvent.Type, Cause.Done>();
+        const outgoing = yield* Queue.unbounded<Uint8Array>();
+        yield* Stream.fromQueue(outgoing).pipe(
+          Stream.run(handle.stdin),
+          Effect.ignore,
+          Effect.forkIn(scope),
+        );
+        const text = new TextDecoder();
+        const input = handle.stdout.pipe(
+          Stream.decodeText(),
+          Stream.splitLines,
+          Stream.filter((line) => {
+            const event = wire.note(line);
+            if (Option.isSome(event)) {
+              Queue.offerUnsafe(events, event.value);
+            }
+            return Option.isNone(event);
+          }),
+          Stream.map((line) => `${line}\n`),
+          Stream.encodeText,
+          Stream.toReadableStream(),
+        );
+        const output = new WritableStream<Uint8Array>({
+          write: (chunk) => {
+            wire.written(text.decode(chunk));
+            Queue.offerUnsafe(outgoing, chunk);
+          },
+        });
+
+        // The handler gets the raw params, because an agent can send params that the schemas of the SDK refuse.
+        const app = client({ name: "mobius" }).onRequest("*", ({ method, params }) => {
+          const asked = decodePermission(params);
+          if (method !== "session/request_permission" || Option.isNone(asked)) {
+            throw RequestError.methodNotFound(method);
+          }
+          return { outcome: permission(asked.value.options) };
+        });
+        const endEvents = () => {
+          Queue.offerUnsafe(events, { type: "end" });
+          Queue.endUnsafe(events);
+        };
+        const connection = app.connect(ndJsonStream(output, input));
+        yield* Effect.promise(() => connection.closed).pipe(
+          Effect.andThen(Effect.sync(endEvents)),
+          Effect.forkIn(scope),
+        );
+        yield* Scope.addFinalizer(
+          scope,
+          Effect.sync(() => {
+            connection.close();
+            endEvents();
+          }),
+        );
+
+        const initialized = yield* Effect.tryPromise({
+          try: () =>
+            connection.agent.request<unknown, unknown>("initialize", { protocolVersion: 1 }),
+          catch: (cause) => failure(cause),
+        }).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(Initialized)),
+          Effect.mapError((cause) => (cause instanceof SessionFailed ? cause : failure(cause))),
+        );
+        const servers: McpServer[] = [];
+        if (request.mcpUrl !== "") {
+          servers.push({ type: "http", name: "mobius", url: request.mcpUrl, headers: [] });
+        }
+        servers.push(...request.servers.map(acpServer));
+        const created = yield* Effect.tryPromise({
+          try: () =>
+            connection.agent.request("session/new", {
+              cwd: request.cwd,
+              mcpServers: servers,
+              ...(request.harness === "claude-code"
+                ? {
+                    _meta: {
+                      claudeCode: {
+                        options: {
+                          // The flag settings tier replaces remoteControlAtStartup in the user settings and keeps all other
+                          // user settings.
+                          settings: { remoteControlAtStartup: false },
+                          // The adapter gives extraArgs to the SDK, which turns a null value into a flag with no value.
+                          ...(request.chrome ? { extraArgs: { chrome: null } } : {}),
+                        },
+                      },
+                    },
+                  }
+                : {}),
+            }),
+          catch: (cause) => failure(cause),
+        });
+        const options = yield* Ref.make<ReadonlyArray<SessionConfigOption>>(
+          created.configOptions ?? [],
+        );
+        const live: Live = {
+          id: created.sessionId,
+          harness: request.harness,
+          scope,
+          connection,
+          events,
+          wire,
+          options,
+          mark,
+          images: initialized.agentCapabilities?.promptCapabilities?.image === true,
+          steering: initialized["_meta"]?.steering?.supported === true,
+        };
+        return live;
+      });
+
+      const start = Effect.fn("AcpRunner.start")(function* (request: typeof StartSession.Type) {
+        const mark = yield* newMark;
+        const scope = yield* Scope.make();
+        const run = open(request, scope, mark).pipe(
+          Effect.mapError((error) =>
+            error.acp === undefined || request.servers.length === 0
+              ? error
+              : new SessionFailed({
+                  error: withoutSecrets(error.error, request.servers),
+                  acp: error.acp,
+                }),
+          ),
+        );
+        const guarded = limited(request, request.startTimeout, run).pipe(
+          Effect.mapError((error) =>
+            error.error.includes("the start took longer than")
+              ? error
+              : new SessionFailed({
+                  error: `${program(request.harness)}: ${withoutSecrets(error.error, request.servers)}`,
+                  acp: error.acp,
+                }),
+          ),
+          Effect.onError(() => stop(scope, mark)),
+        );
+        const live = yield* request.harness === "antigravity"
+          ? antigravityStart.withPermits(1)(guarded)
+          : guarded;
+        sessions.set(live.id, live);
+        return { id: live.id, images: live.images, steering: live.steering };
+      });
+
+      const option = Effect.fn("AcpRunner.option")(function* (live: Live, category: Category) {
+        const options = yield* Ref.get(live.options);
+        return options.find(
+          (candidate) => candidate.type === "select" && candidate.category === category,
+        );
+      });
+
+      const choices = Effect.fn("AcpRunner.choices")(function* (live: Live, category: Category) {
+        const found = yield* option(live, category);
+        if (found === undefined) {
+          return [];
+        }
+        const values = selectValues(found);
+        return live.harness === "dsh" && category === "model" ? values.map(dshRouteModel) : values;
+      });
+
+      const set = Effect.fn("AcpRunner.set")(function* (
+        live: Live,
+        category: Category,
+        name: string,
+        value: string,
+      ) {
+        const found = yield* option(live, category);
+        if (found === undefined) {
+          return yield* new SessionFailed({
+            error: `${program(live.harness)} has no ${name} option`,
+          });
+        }
+        const values = yield* choices(live, category);
+        const refused = `${program(live.harness)} refuses ${name} ${JSON.stringify(value)}, it has: ${values.join(", ")}`;
+        if (!values.includes(value)) {
+          return yield* new SessionFailed({ error: refused });
+        }
+        const sent = live.harness === "dsh" && category === "model" ? dshValue(value) : value;
+        const response = yield* Effect.tryPromise({
+          try: () =>
+            live.connection.agent.request("session/set_config_option", {
+              sessionId: live.id,
+              configId: found.id,
+              value: sent,
+            }),
+          catch: (cause) => failure(cause, `${refused}: `),
+        });
+        yield* Ref.set(live.options, response.configOptions);
+      });
+
+      const configure = Effect.fn("AcpRunner.configure")(function* (
+        id: string,
+        request: typeof ConfigureSession.Type,
+      ) {
+        const live = yield* find(id);
+        yield* limited(
+          live,
+          request.startTimeout,
+          Effect.gen(function* () {
+            yield* set(live, "model", "model", request.model);
+            if (request.effort !== "") {
+              yield* set(live, "thought_level", "thought_level", request.effort);
+            }
+            const mode = fullAutoModes[live.harness];
+            if (mode !== undefined) {
+              yield* set(live, "mode", "mode", mode);
+            }
+          }),
+        );
+      });
+
+      const prompt = Effect.fn("AcpRunner.prompt")(function* (
+        id: string,
+        request: typeof PromptSession.Type,
+      ) {
+        const live = yield* find(id);
+        const text: ContentBlock[] =
+          request.text === "" ? [] : [{ type: "text", text: request.text }];
+        const blocks = text.concat(
+          request.images.map((image): ContentBlock => ({
+            type: "image",
+            data: image.data,
+            mimeType: image.mimeType,
+          })),
+        );
+        const response = yield* Effect.tryPromise({
+          try: () =>
+            live.connection.agent.request<unknown, unknown>("session/prompt", {
+              sessionId: live.id,
+              prompt: blocks,
+            }),
+          catch: (cause) => failure(cause),
+        }).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(Prompted)),
+          Effect.mapError((cause) => {
+            const error = cause instanceof SessionFailed ? cause : failure(cause);
+            return new SessionFailed({
+              error: error.error,
+              acp: error.acp,
+              updates: live.wire.responseAt,
+            });
+          }),
+        );
+        return {
+          stopReason: response.stopReason,
+          usage: response.usage,
+          meta: response["_meta"],
+          updates: live.wire.responseAt,
+        };
+      });
+
+      const steer = Effect.fn("AcpRunner.steer")(function* (
+        id: string,
+        request: typeof SteerSession.Type,
+      ) {
+        const live = yield* find(id);
+        const response = yield* limited(
+          live,
+          request.startTimeout,
+          Effect.tryPromise({
+            try: () =>
+              live.connection.agent.request<unknown, unknown>(steeringMethod, {
+                sessionId: live.id,
+                prompt: [{ type: "text", text: request.text }],
+                _meta: { steering: { idleBehavior: "promptRequired" } },
+              }),
+            catch: (cause) => failure(cause),
+          }).pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(Steered)),
+            Effect.mapError((cause) => (cause instanceof SessionFailed ? cause : failure(cause))),
+          ),
+        );
+        return { injected: response.outcome === "injected" };
+      });
+
+      const cancel = Effect.fn("AcpRunner.cancel")(function* (id: string) {
+        const live = yield* find(id);
+        yield* Effect.tryPromise({
+          try: () => live.connection.agent.notify("session/cancel", { sessionId: live.id }),
+          catch: (cause) => failure(cause),
+        });
+      });
+
+      const close = Effect.fn("AcpRunner.close")(function* (id: string) {
+        const live = sessions.get(id);
+        if (live !== undefined) {
+          sessions.delete(id);
+          yield* stop(live.scope, live.mark);
+        }
+      });
+
+      const events = Effect.fn("AcpRunner.events")(function* (id: string) {
+        const live = yield* find(id);
+        return Stream.fromQueue(live.events);
+      });
+
+      return AcpRunner.of({ start, configure, prompt, steer, cancel, close, events });
+    }),
+  );
+}

@@ -52,6 +52,9 @@ Environment:
 const (
 	logMaxSizeMB  = 10
 	logMaxBackups = 14
+	// bunReadyTimeout is the time that the Bun server program has to answer after the start of Mobius. The engine starts
+	// its agent sessions in that program.
+	bunReadyTimeout = time.Minute
 )
 
 func newLogFile(dataDir string) *lumberjack.Logger {
@@ -175,6 +178,12 @@ func serve(configPath string) error {
 		return err
 	}
 	defer bunServer.Stop()
+	readyCtx, stopReady := context.WithTimeout(ctx, bunReadyTimeout)
+	err = bunServer.WaitReady(readyCtx)
+	stopReady()
+	if err != nil {
+		return err
+	}
 	queries := store.New(db)
 	a, err := auth.Start(ctx, queries, cfg.AccessPassword)
 	if err != nil {
