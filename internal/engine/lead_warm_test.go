@@ -75,3 +75,16 @@ func TestTheDrainClosesASessionInTheWarmWaitAtOnce(t *testing.T) {
 		t.Errorf("prompts = %q", prompts)
 	}
 }
+
+func TestTheWarmWaitEndsWithAFixedClock(t *testing.T) {
+	t.Parallel()
+	server, _ := connect(t, testkit.NewFakeGitHub(t), warmLead)
+	server.Engine.SetClock(func() time.Time { return time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC) })
+	sendChat(t, server, leadChat, "First question")
+	first := afterSaveTurn(t, server)
+
+	endedChatSession(t, server, 0)
+	if prompts := promptTexts(t, server, first.ID); len(prompts) != 2 {
+		t.Errorf("prompts = %q", prompts)
+	}
+}
