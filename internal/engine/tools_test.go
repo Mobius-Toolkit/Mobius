@@ -856,10 +856,10 @@ func TestMessageLeadSendsTheMessageOfTheLeadToTheLeadOfAnotherOpenWorkstream(t *
 func TestMessageLeadSendsTheMessageOfTheCoordinatorWhileGitHubRefusesEachRequest(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
-	server, _ := connect(t, fake, approvalSeen+callMessageLead("1. ", 12, "Create the task issues.")+seenScript)
+	server, _ := connect(t, fake, approvalSeen+callMessageLead("Message 1.", 12, "Create the task issues.")+seenScript)
 	fake.SetRateLimited(true)
 
-	chat := run(t, server, coordinatorSpec(t), "1. ")
+	chat := run(t, server, coordinatorSpec(t), "Message 1.")
 	action := waitForActions(t, server, 1)[0]
 	decided(t, server, action.ID, "approve", "")
 
@@ -927,8 +927,8 @@ func TestAnApprovedMessageLeadRefusesAWorkstreamThatTheCopyDoesNotHave(t *testin
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
 	addBilling(fake)
-	server, _ := connect(t, fake, approvalSeen+callMessageLead("1. ", 20, "Create the task issues.")+seenScript)
-	run(t, server, coordinatorSpec(t), "1. ")
+	server, _ := connect(t, fake, approvalSeen+callMessageLead("Message 1.", 20, "Create the task issues.")+seenScript)
+	run(t, server, coordinatorSpec(t), "Message 1.")
 	action := waitForActions(t, server, 1)[0]
 	fake.CloseIssue(shop, 20)
 	waitForOpenWorkstream(t, server, shop, 20, false)
@@ -950,7 +950,7 @@ func callMoveTask(when string, n, workstream int) string {
 func TestMoveTaskMovesAnIssueOfTheWorkstreamWithNoLiveTask(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
-	server, _ := connect(t, fake, approvalSeen+callMoveTask("1. ", 41, 20)+callMoveTask("2. ", 42, 20)+callMoveTask("3. ", 43, 21)+callMoveTask("4. ", 43, 12)+seenScript)
+	server, _ := connect(t, fake, approvalSeen+callMoveTask("Move #41.", 41, 20)+callMoveTask("Move #42.", 42, 20)+callMoveTask("Move #43 to #21.", 43, 21)+callMoveTask("Move #43 to #12.", 43, 12)+seenScript)
 	fake.AddIssue(shop, 20, "Billing")
 	fake.AddLabel(shop, 20, "mobius:workstream", "owner")
 	fake.AddIssue(shop, 21, "Not a Workstream")
@@ -962,12 +962,12 @@ func TestMoveTaskMovesAnIssueOfTheWorkstreamWithNoLiveTask(t *testing.T) {
 	waitForBilling(t, server)
 
 	var results []string
-	for i, prompt := range []string{"1. ", "2. ", "3. "} {
+	for i, prompt := range []string{"Move #41.", "Move #42.", "Move #43 to #21."} {
 		run(t, server, leadSpec(t), prompt)
 		action := approveNext(t, server, i+1)
 		results = append(results, action.Result+action.Error)
 	}
-	session := run(t, server, leadSpec(t), "4. ")
+	session := run(t, server, leadSpec(t), "Move #43 to #12.")
 
 	want := []string{"Moved owner/shop#41 to the Workstream #20 Billing.", "owner/shop#42 has a live task. Stop the task first.", "#21 is not an open Workstream."}
 	if !slices.Equal(results, want) {
