@@ -561,12 +561,17 @@ export const FetchActionBrief = Command.define("FetchActionBrief", {
       request(() => getActionBrief(actionId)).pipe(
         Effect.map((res) =>
           res.status === 200
-            ? { message: Message.ActionBriefFetched({ brief: res.data.data.brief }) }
-            : { message: Message.ActionBriefFetched({ brief: "" }), status: res.status },
+            ? {
+                message: Message.ActionBriefFetched({
+                  brief: res.data.data.brief,
+                  title: res.data.data.title,
+                }),
+              }
+            : { message: Message.ActionBriefFetched({ brief: "", title: "" }), status: res.status },
         ),
         // The dialog shows the full new Brief.
         Effect.catchTag("RequestFailed", () =>
-          Effect.succeed({ message: Message.ActionBriefFetched({ brief: "" }) }),
+          Effect.succeed({ message: Message.ActionBriefFetched({ brief: "", title: "" }) }),
         ),
       ),
     ),

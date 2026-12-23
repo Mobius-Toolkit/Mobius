@@ -712,7 +712,7 @@ func TestAFailedBodyWriteUpdatesWorkstreamsNowAndWritesToGitHubLater(t *testing.
 	run(t, server, leadSpec(t), "Change it.")
 	done := approveNext(t, server, 1)
 
-	if want := "Changed the Brief of #12 Integrate loyalty plans. Mobius writes it to GitHub later."; done.State != "done" || done.Result != want {
+	if want := "Changed the Brief of #12 Integrate loyalty plans. Mobius writes the Brief to GitHub later."; done.State != "done" || done.Result != want {
 		t.Fatalf("action = %+v, want %q", done, want)
 	}
 	if got := workstreams(t, server)[0].Brief; got != "Ship loyalty plans to all shops." {

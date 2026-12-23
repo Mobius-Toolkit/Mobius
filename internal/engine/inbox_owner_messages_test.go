@@ -157,7 +157,7 @@ reply = ["Asked"]
 	}
 }
 
-func TestDoneOfATodoWithANoteAddsADisplayOnlyMessageBeforeTheRecord(t *testing.T) {
+func TestDoneOfATodoWithANoteGivesTheLeadAMessageOfTheOwnerBeforeTheRecord(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
 	server := approvableWith(t, fake, "off", true, mandatoryNeed)
@@ -187,17 +187,12 @@ func TestDoneOfATodoWithANoteAddsADisplayOnlyMessageBeforeTheRecord(t *testing.T
 		Reason:    todo.Reason,
 		Link:      "https://github.com/owner/shop/pull/42",
 	}}
-	if !got.DisplayOnly || got.BrowserID != "" || got.DeliveredAt != nil || !slices.Equal(got.InboxItems, wantCards) {
-		t.Errorf("message = %+v, want displayOnly with card %+v", got, wantCards)
+	if got.DisplayOnly || !slices.Equal(got.InboxItems, wantCards) {
+		t.Errorf("message = %+v, want a message that the agent gets with card %+v", got, wantCards)
 	}
-
-	waitForPolls(t, fake)
-	testkit.WaitFor(t, func() bool { return !chatView(t, server, leadChat).Writing })
-	for _, prompt := range leadPrompts(t, server) {
-		if strings.Contains(prompt, "Set in prod.") {
-			t.Errorf("the Lead got the todo note: %s", prompt)
-		}
-	}
+	testkit.WaitFor(t, func() bool {
+		return slices.ContainsFunc(leadPrompts(t, server), func(prompt string) bool { return strings.Contains(prompt, "Set in prod.") })
+	})
 }
 
 func TestDoneOfATodoWithNoNoteAddsOnlyTheRecord(t *testing.T) {

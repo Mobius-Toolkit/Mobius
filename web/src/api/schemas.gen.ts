@@ -56,9 +56,10 @@ export const ApproveActionResponse = S.Struct({
   "error": S.String.annotate({ description: 'Error is the error of the last failed run, or empty. A pending action with an error is a failed action' }),
   "id": S.Number.annotate({ description: 'ID increases with each new action' }),
   "message": S.String.annotate({ description: 'Message is the message of the Owner with the decision, or empty' }),
-  "oldBrief": S.String.annotate({ description: 'OldBrief is the Brief that the approval of edit_brief overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release' }),
+  "oldBrief": S.String.annotate({ description: 'OldBrief is the Brief that the approval of edit_workstream overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release' }),
   "oldRecurringCron": S.String.annotate({ description: 'OldRecurringCron is the cron expression of that recurring task, with the same empty cases' }),
   "oldRecurringText": S.String.annotate({ description: 'OldRecurringText is the text of the recurring task that the approval of update_recurring_task or delete_recurring_task changed or deleted. It is empty for the other tools and for a pending action' }),
+  "oldTitle": S.String.annotate({ description: 'OldTitle is the title that the approval of edit_workstream overwrote. It is empty for the other tools, for a pending action, and when the call gave no title' }),
   "result": S.String.annotate({ description: 'Result is the result text of the tool after the run, or empty' }),
   "role": S.Literals(['coordinator', 'lead', 'triager']).annotate({ description: 'Role is the Role of the agent that called the tool' }),
   "sender": S.Union([S.Struct({
@@ -75,7 +76,7 @@ export const ApproveActionResponse = S.Struct({
 
 
 /**
- * GetActionBrief reads the Workstream issue of an edit_brief action from GitHub. It returns 404 for an unknown action, and 409 for an action of another tool.
+ * GetActionBrief reads the Workstream issue of an edit_workstream action from GitHub. It returns 404 for an unknown action, and 409 for an action of another tool.
  */
 export const GetActionBriefParams = S.Struct({
   "id": S.Number.annotate({ description: 'ID is the id of the action' })
@@ -83,7 +84,8 @@ export const GetActionBriefParams = S.Struct({
 
 export const GetActionBriefResponse = S.Struct({
   "data": S.Struct({
-  "brief": S.String.annotate({ description: 'Brief is the body of the Workstream issue now, with no Lead chat link line and no white space at the end' })
+  "brief": S.String.annotate({ description: 'Brief is the body of the Workstream issue now, with no Lead chat link line and no white space at the end' }),
+  "title": S.String.annotate({ description: 'Title is the title of the Workstream issue now' })
 }).annotate({ description: 'Data is the payload of the response' })
 }).annotate({ description: 'Envelope is the body of each success response.' })
 
@@ -151,9 +153,10 @@ export const RejectActionResponse = S.Struct({
   "error": S.String.annotate({ description: 'Error is the error of the last failed run, or empty. A pending action with an error is a failed action' }),
   "id": S.Number.annotate({ description: 'ID increases with each new action' }),
   "message": S.String.annotate({ description: 'Message is the message of the Owner with the decision, or empty' }),
-  "oldBrief": S.String.annotate({ description: 'OldBrief is the Brief that the approval of edit_brief overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release' }),
+  "oldBrief": S.String.annotate({ description: 'OldBrief is the Brief that the approval of edit_workstream overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release' }),
   "oldRecurringCron": S.String.annotate({ description: 'OldRecurringCron is the cron expression of that recurring task, with the same empty cases' }),
   "oldRecurringText": S.String.annotate({ description: 'OldRecurringText is the text of the recurring task that the approval of update_recurring_task or delete_recurring_task changed or deleted. It is empty for the other tools and for a pending action' }),
+  "oldTitle": S.String.annotate({ description: 'OldTitle is the title that the approval of edit_workstream overwrote. It is empty for the other tools, for a pending action, and when the call gave no title' }),
   "result": S.String.annotate({ description: 'Result is the result text of the tool after the run, or empty' }),
   "role": S.Literals(['coordinator', 'lead', 'triager']).annotate({ description: 'Role is the Role of the agent that called the tool' }),
   "sender": S.Union([S.Struct({
@@ -251,9 +254,10 @@ export const GetChatResponse = S.Struct({
   "error": S.String.annotate({ description: 'Error is the error of the last failed run, or empty. A pending action with an error is a failed action' }),
   "id": S.Number.annotate({ description: 'ID increases with each new action' }),
   "message": S.String.annotate({ description: 'Message is the message of the Owner with the decision, or empty' }),
-  "oldBrief": S.String.annotate({ description: 'OldBrief is the Brief that the approval of edit_brief overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release' }),
+  "oldBrief": S.String.annotate({ description: 'OldBrief is the Brief that the approval of edit_workstream overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release' }),
   "oldRecurringCron": S.String.annotate({ description: 'OldRecurringCron is the cron expression of that recurring task, with the same empty cases' }),
   "oldRecurringText": S.String.annotate({ description: 'OldRecurringText is the text of the recurring task that the approval of update_recurring_task or delete_recurring_task changed or deleted. It is empty for the other tools and for a pending action' }),
+  "oldTitle": S.String.annotate({ description: 'OldTitle is the title that the approval of edit_workstream overwrote. It is empty for the other tools, for a pending action, and when the call gave no title' }),
   "result": S.String.annotate({ description: 'Result is the result text of the tool after the run, or empty' }),
   "role": S.Literals(['coordinator', 'lead', 'triager']).annotate({ description: 'Role is the Role of the agent that called the tool' }),
   "sender": S.Union([S.Struct({
@@ -301,9 +305,10 @@ export const GetChatResponse = S.Struct({
   "error": S.String.annotate({ description: 'Error is the error of the last failed run, or empty. A pending action with an error is a failed action' }),
   "id": S.Number.annotate({ description: 'ID increases with each new action' }),
   "message": S.String.annotate({ description: 'Message is the message of the Owner with the decision, or empty' }),
-  "oldBrief": S.String.annotate({ description: 'OldBrief is the Brief that the approval of edit_brief overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release' }),
+  "oldBrief": S.String.annotate({ description: 'OldBrief is the Brief that the approval of edit_workstream overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release' }),
   "oldRecurringCron": S.String.annotate({ description: 'OldRecurringCron is the cron expression of that recurring task, with the same empty cases' }),
   "oldRecurringText": S.String.annotate({ description: 'OldRecurringText is the text of the recurring task that the approval of update_recurring_task or delete_recurring_task changed or deleted. It is empty for the other tools and for a pending action' }),
+  "oldTitle": S.String.annotate({ description: 'OldTitle is the title that the approval of edit_workstream overwrote. It is empty for the other tools, for a pending action, and when the call gave no title' }),
   "result": S.String.annotate({ description: 'Result is the result text of the tool after the run, or empty' }),
   "role": S.Literals(['coordinator', 'lead', 'triager']).annotate({ description: 'Role is the Role of the agent that called the tool' }),
   "sender": S.Union([S.Struct({
@@ -719,9 +724,10 @@ export const ListInboxResponse = S.Struct({
   "error": S.String.annotate({ description: 'Error is the error of the last failed run, or empty. A pending action with an error is a failed action' }),
   "id": S.Number.annotate({ description: 'ID increases with each new action' }),
   "message": S.String.annotate({ description: 'Message is the message of the Owner with the decision, or empty' }),
-  "oldBrief": S.String.annotate({ description: 'OldBrief is the Brief that the approval of edit_brief overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release' }),
+  "oldBrief": S.String.annotate({ description: 'OldBrief is the Brief that the approval of edit_workstream overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release' }),
   "oldRecurringCron": S.String.annotate({ description: 'OldRecurringCron is the cron expression of that recurring task, with the same empty cases' }),
   "oldRecurringText": S.String.annotate({ description: 'OldRecurringText is the text of the recurring task that the approval of update_recurring_task or delete_recurring_task changed or deleted. It is empty for the other tools and for a pending action' }),
+  "oldTitle": S.String.annotate({ description: 'OldTitle is the title that the approval of edit_workstream overwrote. It is empty for the other tools, for a pending action, and when the call gave no title' }),
   "result": S.String.annotate({ description: 'Result is the result text of the tool after the run, or empty' }),
   "role": S.Literals(['coordinator', 'lead', 'triager']).annotate({ description: 'Role is the Role of the agent that called the tool' }),
   "sender": S.Union([S.Struct({
@@ -882,9 +888,10 @@ export const DoneInboxItemResponse = S.Struct({
   "error": S.String.annotate({ description: 'Error is the error of the last failed run, or empty. A pending action with an error is a failed action' }),
   "id": S.Number.annotate({ description: 'ID increases with each new action' }),
   "message": S.String.annotate({ description: 'Message is the message of the Owner with the decision, or empty' }),
-  "oldBrief": S.String.annotate({ description: 'OldBrief is the Brief that the approval of edit_brief overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release' }),
+  "oldBrief": S.String.annotate({ description: 'OldBrief is the Brief that the approval of edit_workstream overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release' }),
   "oldRecurringCron": S.String.annotate({ description: 'OldRecurringCron is the cron expression of that recurring task, with the same empty cases' }),
   "oldRecurringText": S.String.annotate({ description: 'OldRecurringText is the text of the recurring task that the approval of update_recurring_task or delete_recurring_task changed or deleted. It is empty for the other tools and for a pending action' }),
+  "oldTitle": S.String.annotate({ description: 'OldTitle is the title that the approval of edit_workstream overwrote. It is empty for the other tools, for a pending action, and when the call gave no title' }),
   "result": S.String.annotate({ description: 'Result is the result text of the tool after the run, or empty' }),
   "role": S.Literals(['coordinator', 'lead', 'triager']).annotate({ description: 'Role is the Role of the agent that called the tool' }),
   "sender": S.Union([S.Struct({
@@ -965,9 +972,10 @@ export const MergeInboxItemResponse = S.Struct({
   "error": S.String.annotate({ description: 'Error is the error of the last failed run, or empty. A pending action with an error is a failed action' }),
   "id": S.Number.annotate({ description: 'ID increases with each new action' }),
   "message": S.String.annotate({ description: 'Message is the message of the Owner with the decision, or empty' }),
-  "oldBrief": S.String.annotate({ description: 'OldBrief is the Brief that the approval of edit_brief overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release' }),
+  "oldBrief": S.String.annotate({ description: 'OldBrief is the Brief that the approval of edit_workstream overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release' }),
   "oldRecurringCron": S.String.annotate({ description: 'OldRecurringCron is the cron expression of that recurring task, with the same empty cases' }),
   "oldRecurringText": S.String.annotate({ description: 'OldRecurringText is the text of the recurring task that the approval of update_recurring_task or delete_recurring_task changed or deleted. It is empty for the other tools and for a pending action' }),
+  "oldTitle": S.String.annotate({ description: 'OldTitle is the title that the approval of edit_workstream overwrote. It is empty for the other tools, for a pending action, and when the call gave no title' }),
   "result": S.String.annotate({ description: 'Result is the result text of the tool after the run, or empty' }),
   "role": S.Literals(['coordinator', 'lead', 'triager']).annotate({ description: 'Role is the Role of the agent that called the tool' }),
   "sender": S.Union([S.Struct({

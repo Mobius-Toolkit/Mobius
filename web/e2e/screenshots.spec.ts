@@ -4,6 +4,7 @@ import {
   askDraft,
   askStore,
   briefTitle,
+  titleActionTitle,
   cardOf,
   changeRecurring,
   changeRecurringTitle,
@@ -19,6 +20,7 @@ import {
   leadTitle,
   leadToLeadTitle,
   messageLeadOfTwelve,
+  renameWorkstream,
   restoreBrief,
   seen,
   sendToLead,
@@ -4719,7 +4721,7 @@ test("screenshots", async ({ page }) => {
           if (
             !list ||
             !(
-              /Its ID is \d+, only for withdraw\.$/.test(
+              /Its ID is \d+, only for withdraw\.( The earlier action .* so this action does not replace it\.)?$/s.test(
                 list.lastElementChild?.textContent ?? "",
               ) ||
               /^You (approved|rejected) .* · \d{2}:\d{2} [AP]M$/s.test(
@@ -5185,7 +5187,7 @@ test("screenshots", async ({ page }) => {
   );
   const briefKey = await answerDraftKeyOf(
     page,
-    (item) => item.action?.tool === "edit_brief" && item.action.state === "pending",
+    (item) => item.action?.tool === "edit_workstream" && item.action.state === "pending",
   );
   await screenshot(
     page,
@@ -5372,6 +5374,38 @@ test("screenshots", async ({ page }) => {
     (device) => [...approvalReady(device, "1"), decisionRecord("rejected", leadToLeadTitle)],
     showDecision("rejected", leadToLeadTitle),
   );
+
+  // The fake Lead of #14 proposes a new title. The Owner rejects it after the screenshot, so the title stays.
+  await page.goto("/workstreams/owner/shop/14");
+  await sendToLead(page, renameWorkstream);
+  await expect(waits(1)).toBeVisible({ timeout: 30_000 });
+  await fixActionTimes();
+  await screenshot(
+    page,
+    "action-title",
+    "/workstreams/owner/shop/14",
+    (device) => [
+      ...approvalReady(device, "2"),
+      removedText(panel),
+      addedText(panel),
+      removedSwitch(panel),
+      panel.getByRole("button", { name: "Reject" }),
+    ],
+    async () => {
+      await showEnd(titleActionTitle)();
+      await row(titleActionTitle).getByRole("button", { name: "Answer" }).click();
+      await expect(addedText(panel)).toHaveText("Faster");
+      await removedSwitch(panel).click();
+      await expect(removedText(panel)).toHaveText("Early");
+    },
+    () => page.keyboard.press("Escape"),
+  );
+  await row(titleActionTitle).getByRole("button", { name: "Answer" }).click();
+  await decide(page, panel, "reject");
+  await expect(panel).toBeHidden();
+  await expect(waits(1)).toBeHidden();
+  await settle(page);
+  await fixActionTimes();
 
   // The fake Lead of #14 changes and then deletes its recurring task. The fake Lead knows the ID 3 of the task: the
   // fixtures have the IDs 1 and 2. The delete removes the task, so no other step sees it.
@@ -5561,7 +5595,6 @@ test("screenshots", async ({ page }) => {
       ...frame(device, release),
       inboxTodoMessage.getByText("PR #44", { exact: true }),
       inboxTodoMessage.getByText("MOBIUS_SMTP_HOST", { exact: true }),
-      inboxTodoMessage.getByRole("img", { name: "Sent from the Inbox at 09:30 AM" }),
       inboxTodoRecord,
       chatEnd,
     ],

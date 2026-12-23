@@ -181,6 +181,7 @@ const ChatModelSchema = Schema.Struct({
   requesting: Schema.Array(Schema.Number),
   showRemovedText: Schema.Boolean,
   briefActionBrief: Schema.String,
+  briefActionTitle: Schema.String,
   recurringActionText: Schema.String,
   recurringActionCron: Schema.String,
 });
@@ -266,6 +267,7 @@ export function initialModel(flags: Flags): Model {
     requesting: [],
     showRemovedText: false,
     briefActionBrief: "",
+    briefActionTitle: "",
     recurringActionText: "",
     recurringActionCron: "",
   };

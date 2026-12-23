@@ -87,6 +87,7 @@ const approval = {
     error: "",
     message: "",
     oldBrief: "",
+    oldTitle: "",
     oldRecurringText: "",
     oldRecurringCron: "",
     result: "",

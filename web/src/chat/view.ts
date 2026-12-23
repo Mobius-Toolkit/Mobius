@@ -1207,8 +1207,10 @@ function renderRemovedSwitch(h: H, checked: boolean): Html {
 function oldValueOf(model: Model, action: PendingAction, arg: ActionArgument): string | undefined {
   const pending = action.state === "pending";
   switch (`${action.tool}.${arg.name}`) {
-    case "edit_brief.brief":
+    case "edit_workstream.brief":
       return (pending ? model.briefActionBrief : action.oldBrief) || undefined;
+    case "edit_workstream.title":
+      return (pending ? model.briefActionTitle : action.oldTitle) || undefined;
     case "update_recurring_task.text":
       return (pending ? model.recurringActionText : action.oldRecurringText) || undefined;
     case "update_recurring_task.cron":

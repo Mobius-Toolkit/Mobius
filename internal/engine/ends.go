@@ -497,8 +497,12 @@ func (e *Engine) lostAccess(ctx context.Context, repositories []github.Repositor
 }
 
 // endTask ends the task, stops its Worker, and closes the open question of its issue. The state labels of the issue go
-// away with the send of the state. A queued Worker of the task leaves the queue. The branch stays.
+// away with the send of the state. A queued Worker of the task leaves the queue. The branch stays. When the issue of the
+// task closed the last sub-issue of a Project, the Lead gets the project_done event before the row of the task ends.
 func (e *Engine) endTask(ctx context.Context, _ github.Repository, task store.Task) error {
+	if err := e.announceProjectDone(ctx, task); err != nil {
+		return err
+	}
 	change, err := e.endTaskRow(ctx, task.ID)
 	if err != nil {
 		return err
