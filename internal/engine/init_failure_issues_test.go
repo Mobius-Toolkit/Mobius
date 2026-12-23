@@ -42,8 +42,8 @@ func endedImplementersOf41(t *testing.T, server *testserver.Server, count int) {
 // comment on #41. Its worktree can be removed after the first round, so that the next round makes it again.
 func connectRetriedTask(t *testing.T, fake *testkit.FakeGitHub, dataDir string) *testserver.Server {
 	t.Helper()
-	lead := "[[prompts]]\nwhen = \"comment on #41\"\n" + startImplementer + "\n" + leadStarts
-	server, _ := connectTaskIn(t, fake, dataDir, lead, "[[prompts]]\nwhen = \"Try again\"\nreply = [\"ok\"]\n\n[[prompts]]\n"+cannotDoCall, noChange)
+	lead := "[[prompts]]\nwhen = \"comment on #41\"\n" + startImplementer + "\n" + leadSeesCannotDo + leadStarts
+	server, _ := connectTaskIn(t, fake, dataDir, lead, "[[prompts]]\nwhen = \"Try again\"\nreply = [\"ok\"]\n\n[[prompts]]\n"+cannotDoCall, keepSessionOpen)
 	return server
 }
 
