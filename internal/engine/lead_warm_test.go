@@ -63,8 +63,13 @@ func TestTheDrainClosesASessionInTheWarmWaitAtOnce(t *testing.T) {
 
 	ends := startDrain(t, server)
 
-	if got := <-ends; got != "drained" {
-		t.Fatalf("drain end = %s", got)
+	select {
+	case got := <-ends:
+		if got != "drained" {
+			t.Fatalf("drain end = %s", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the drain did not close the session in the warm wait")
 	}
 	if prompts := promptTexts(t, server, first.ID); len(prompts) != 2 {
 		t.Errorf("prompts = %q", prompts)
