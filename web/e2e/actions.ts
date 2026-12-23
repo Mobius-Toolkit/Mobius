@@ -145,11 +145,10 @@ export async function ownerTexts(page: Page) {
   return chat.data.messages.filter((message) => message.author === "Owner").map(({ text }) => text);
 }
 
-// Waits until the Coordinator has answered each message, and gives the last message.
-export async function idle(page: Page) {
+// Waits until the agent has answered each message of chat, and gives the last message.
+export async function idle(page: Page, chat = coordinatorChat) {
   const read = async () =>
-    (await api<{ writing: boolean; messages: { id: number }[] }>(page, "GET", coordinatorChat))
-      .data;
+    (await api<{ writing: boolean; messages: { id: number }[] }>(page, "GET", chat)).data;
   await expect.poll(async () => (await read()).writing).toBe(false);
   return (await read()).messages.at(-1);
 }
