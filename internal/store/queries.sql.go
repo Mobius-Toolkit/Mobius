@@ -484,6 +484,20 @@ func (q *Queries) AddDrainRefusal(ctx context.Context, arg AddDrainRefusalParams
 	return err
 }
 
+const addDrainSession = `-- name: AddDrainSession :exec
+INSERT INTO drain_sessions (id, role) VALUES (?, ?)
+`
+
+type AddDrainSessionParams struct {
+	ID   string
+	Role string
+}
+
+func (q *Queries) AddDrainSession(ctx context.Context, arg AddDrainSessionParams) error {
+	_, err := q.db.ExecContext(ctx, addDrainSession, arg.ID, arg.Role)
+	return err
+}
+
 const addFixRound = `-- name: AddFixRound :execrows
 UPDATE tasks SET fix_rounds = fix_rounds + 1, total_fix_rounds = total_fix_rounds + 1 WHERE id = ?1 AND fix_rounds < ?2
 `
@@ -2027,6 +2041,27 @@ func (q *Queries) CountActiveTasks(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const countDrainSession = `-- name: CountDrainSession :exec
+UPDATE drain_sessions SET uncounted = 0
+WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 1 ORDER BY d.id LIMIT 1)
+`
+
+func (q *Queries) CountDrainSession(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, countDrainSession)
+	return err
+}
+
+const countDrainSessions = `-- name: CountDrainSessions :one
+SELECT count(*) FROM drain_sessions WHERE uncounted = 0
+`
+
+func (q *Queries) CountDrainSessions(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countDrainSessions)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countOpenWorkstreamTodos = `-- name: CountOpenWorkstreamTodos :one
 SELECT COUNT(*) FROM inbox_items
 WHERE kind = 'todo' AND workstream_repository = ? AND workstream = ? AND dismissed_at IS NULL
@@ -2296,6 +2331,16 @@ func (q *Queries) DeleteCopiedWorkstreamsOf(ctx context.Context, repository stri
 	return err
 }
 
+const deleteCountedDrainSession = `-- name: DeleteCountedDrainSession :exec
+DELETE FROM drain_sessions
+WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 0 ORDER BY d.id LIMIT 1)
+`
+
+func (q *Queries) DeleteCountedDrainSession(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteCountedDrainSession)
+	return err
+}
+
 const deleteCuratorRequest = `-- name: DeleteCuratorRequest :exec
 DELETE FROM curator_requests WHERE id = ?
 `
@@ -2356,6 +2401,15 @@ func (q *Queries) DeleteDrainRefusals(ctx context.Context, arg DeleteDrainRefusa
 		arg.Workstream,
 		arg.ID,
 	)
+	return err
+}
+
+const deleteDrainSessions = `-- name: DeleteDrainSessions :exec
+DELETE FROM drain_sessions
+`
+
+func (q *Queries) DeleteDrainSessions(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteDrainSessions)
 	return err
 }
 
@@ -2636,6 +2690,16 @@ DELETE FROM tool_auto_upgrades WHERE package = ?
 
 func (q *Queries) DeleteToolAutoUpgrade(ctx context.Context, package_ string) error {
 	_, err := q.db.ExecContext(ctx, deleteToolAutoUpgrade, package_)
+	return err
+}
+
+const deleteUncountedDrainSession = `-- name: DeleteUncountedDrainSession :exec
+DELETE FROM drain_sessions
+WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 1 ORDER BY d.id LIMIT 1)
+`
+
+func (q *Queries) DeleteUncountedDrainSession(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteUncountedDrainSession)
 	return err
 }
 
@@ -13935,6 +13999,16 @@ WHERE recurring_task_runs.recurring_task = ?1
 
 func (q *Queries) TrimRecurringTaskRuns(ctx context.Context, task int64) error {
 	_, err := q.db.ExecContext(ctx, trimRecurringTaskRuns, task)
+	return err
+}
+
+const uncountDrainSession = `-- name: UncountDrainSession :exec
+UPDATE drain_sessions SET uncounted = 1
+WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 0 ORDER BY d.id LIMIT 1)
+`
+
+func (q *Queries) UncountDrainSession(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, uncountDrainSession)
 	return err
 }
 

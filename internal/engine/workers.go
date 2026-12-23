@@ -645,7 +645,7 @@ func (e *Engine) slotReason(a *Agent, place waiter, queue []queuedTask, worker b
 		reason = fullWait(limitReason(&merged, w.running, roles, role))
 	}
 	// The drain can start after the check above.
-	if reason.none() && worker && !e.trackWorker() {
+	if reason.none() && worker && !e.trackWorker(role) {
 		reason, held = queueWait{waitDrain, drainReason}, true
 	}
 	if !reason.none() {

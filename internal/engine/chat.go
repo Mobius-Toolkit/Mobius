@@ -745,7 +745,7 @@ func (e *Engine) sendEvents(ctx context.Context, repository string, workstream i
 	e.chatsMu.Lock()
 	_, running := e.chats[key]
 	e.chatsMu.Unlock()
-	if !running && !e.tryTrack() {
+	if !running && !e.tryTrack(chatRole) {
 		return nil
 	}
 	e.give(key, !running, items...)
@@ -1989,7 +1989,7 @@ func (e *Engine) startWaitingChat(ctx context.Context, key ChatKey) error {
 	if err != nil || len(items) == 0 {
 		return err
 	}
-	if !e.tryTrack() {
+	if !e.tryTrack(chatRole) {
 		return nil
 	}
 	e.give(key, true, items...)

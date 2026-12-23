@@ -282,7 +282,7 @@ func (e *Engine) judgeReady(ctx context.Context, repository github.Repository, t
 // before the state change, so each stop after the state change stops the Judge. A failed Judge still marks its items
 // as judged, so the same items start no new Judge, and it hands the task to a human.
 func (e *Engine) runJudge(ctx context.Context, j judgeJob) {
-	if !e.tryTrack() {
+	if !e.tryTrack(JudgeRole) {
 		return
 	}
 	moved, err := e.startTaskWorker(ctx, store.StartTaskWorkerParams{

@@ -356,7 +356,7 @@ func (e *Engine) newAgent(ctx context.Context, spec Spec) (*Agent, error) {
 		return nil, err
 	}
 	worker := workerRoles[spec.Role]
-	if !worker && !spec.Tracked && !e.track() {
+	if !worker && !spec.Tracked && !e.track(spec.Role) {
 		return nil, refuse("Mobius restarts for an upgrade.")
 	}
 	session, err := e.queries.AddSession(ctx, store.AddSessionParams{
@@ -1002,6 +1002,7 @@ func (a *Agent) release() {
 		a.tracked = false
 	}
 	if a.uncounted {
+		_ = a.engine.changeCount(a.engine.queries.DeleteUncountedDrainSession)
 		a.engine.holdUncounted(a, false)
 		a.uncounted = false
 	}
