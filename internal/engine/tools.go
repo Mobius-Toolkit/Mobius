@@ -181,7 +181,7 @@ func (e *Engine) roleTools(c caller) []toolDef {
 					"answer":     map[string]any{"type": "string", "minLength": 1, "description": "The answer of the Owner."},
 				},
 				e.closeQuestionTool),
-			toolOf(e, c, noRepository, "withdraw", withdrawDescription,
+			toolOf(c, noRepository, "withdraw", withdrawDescription,
 				map[string]any{
 					"id": map[string]any{"type": "integer", "minimum": 1, "description": "The ID of your open question or pending action."},
 				},
@@ -526,20 +526,20 @@ func (e *Engine) roleTools(c caller) []toolDef {
 				},
 				e.startRepositoryResearcher),
 			e.tellCuratorTool(c),
-			toolOf(e, c, noRepository, "tell_owner",
+			toolOf(c, noRepository, "tell_owner",
 				"Tell the Owner an important fact of a changelog that needs no decision. Mobius adds the text to the Coordinator chat and adds no Inbox item. Call it only in a turn for a changelog. For a decision of the Owner, call ask.",
 				map[string]any{
 					"text": map[string]any{"type": "string", "minLength": 1, "description": "The text for the Owner."},
 				},
 				e.tellOwner),
-			withOptional(toolOf(e, c, noRepository, "ask",
+			withOptional(toolOf(c, noRepository, "ask",
 				"Ask the Owner a question. Use it when you need a decision of the Owner. For a choice between alternatives, give the questions with their options in questions, and the context in text. Mobius adds an Inbox item for the Owner. The tool returns at once. The answer arrives later as a chat message of the Owner.",
 				map[string]any{
 					"text":      map[string]any{"type": "string", "minLength": 1, "description": "The question for the Owner. With questions, the context of the questions."},
 					"questions": questionsProperty,
 				},
 				e.coordinatorAsk), "questions"),
-			toolOf(e, c, noRepository, "withdraw", withdrawDescription,
+			toolOf(c, noRepository, "withdraw", withdrawDescription,
 				map[string]any{
 					"id": map[string]any{"type": "integer", "minimum": 1, "description": "The ID of your open question or pending action."},
 				},
@@ -611,11 +611,11 @@ func moveIssueTool(e *Engine, c caller) toolDef {
 // tool gives the Mobius tool name of c. The tool decodes the arguments into In for run, and adds the call
 // with its result or its error to the Transcript of the session.
 func tool[In any](e *Engine, c caller, name, description string, properties map[string]any, run func(context.Context, caller, github.Repository, In) (string, error)) toolDef {
-	return toolOf(e, c, e.callerRepository, name, description, properties, run)
+	return toolOf(c, e.callerRepository, name, description, properties, run)
 }
 
 func (e *Engine) sendMessageTool(c caller) toolDef {
-	sendMessage := toolOf(e, c, noRepository, "send_message",
+	sendMessage := toolOf(c, noRepository, "send_message",
 		"Send a message from the Owner or the Lead to an agent that you started and that runs now: the Implementer of a task, a Researcher or an Operator. The agent keeps its session and its context. For an Implementer, give repository and n, and update the body of the task issue first. For a Researcher or an Operator, give id. It refuses an agent that does not run. Right after start_implementer, the Implementer session is not open yet, so put the note in the issue body.",
 		map[string]any{
 			"text":       map[string]any{"type": "string", "minLength": 1, "description": "The message."},
@@ -663,7 +663,7 @@ func (i repositoryInput) repositoryName() string {
 // taskTool is tool for a Lead tool whose input names the repository of its issue. The run gets that repository. The tool
 // refuses a repository that the Mobius App cannot read and a repository of another organization, before the run.
 func taskTool[In interface{ repositoryName() string }](e *Engine, c caller, name, description string, properties map[string]any, run func(context.Context, caller, github.Repository, In) (string, error)) toolDef {
-	return toolOf(e, c, noRepository, name, description, properties,
+	return toolOf(c, noRepository, name, description, properties,
 		func(ctx context.Context, c caller, _ github.Repository, input In) (string, error) {
 			repository, err := e.organizationRepository(c.organization, input.repositoryName())
 			if err != nil {
@@ -680,7 +680,7 @@ func noRepository(context.Context, caller) (github.Repository, error) {
 }
 
 // toolOf is tool for a tool whose run gets the repository that resolve gives.
-func toolOf[In any](e *Engine, c caller, resolve func(context.Context, caller) (github.Repository, error), name, description string, properties map[string]any, run func(context.Context, caller, github.Repository, In) (string, error)) toolDef {
+func toolOf[In any](c caller, resolve func(context.Context, caller) (github.Repository, error), name, description string, properties map[string]any, run func(context.Context, caller, github.Repository, In) (string, error)) toolDef {
 	return toolDef{
 		Name:        name,
 		Description: description,

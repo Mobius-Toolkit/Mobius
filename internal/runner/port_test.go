@@ -24,8 +24,8 @@ type testPortServer struct {
 	addr string
 }
 
-// portServer serves the ports of the keys of the server. It gives the server and the address of the listener.
-func portServer(t *testing.T) (*testPortServer, string) {
+// portServer serves the ports of the keys of the server.
+func portServer(t *testing.T) *testPortServer {
 	t.Helper()
 	server := &testPortServer{keys: map[string][]int{}}
 	mux := http.NewServeMux()
@@ -33,7 +33,7 @@ func portServer(t *testing.T) (*testPortServer, string) {
 	listener := httptest.NewServer(mux)
 	t.Cleanup(listener.Close)
 	server.addr = strings.TrimPrefix(listener.URL, "http://")
-	return server, server.addr
+	return server
 }
 
 func (s *testPortServer) openPorts() string {
@@ -151,7 +151,7 @@ func TestPrepareMakesTheMobiusPortOfTheAgentEnvironmentALinkToThisProgram(t *tes
 }
 
 func TestPortGivesOnePortWithNoArgumentAndTheNumberOfPortsOfTheCount(t *testing.T) {
-	server, _ := portServer(t)
+	server := portServer(t)
 	url := server.portURL(server.openPorts())
 
 	for count, args := range map[int][]string{1: nil, 4: {"4"}} {
@@ -190,7 +190,7 @@ func TestPortWithNoURLRefusesToRun(t *testing.T) {
 }
 
 func TestPortWritesTheErrorOfTheServerWithExitCode1(t *testing.T) {
-	server, _ := portServer(t)
+	server := portServer(t)
 	closed := server.openPorts()
 	server.closeKey(closed)
 	exhausted := server.openPorts()
@@ -225,7 +225,7 @@ func TestACommandWithAPortURLHasTheURLAndNoInheritedURL(t *testing.T) {
 
 func TestACheckScriptGetsFreePortsFromMobiusPort(t *testing.T) {
 	dataDir := prepare(t)
-	server, _ := portServer(t)
+	server := portServer(t)
 	key := server.openPorts()
 	worktree := t.TempDir()
 	if err := os.Mkdir(filepath.Join(worktree, ".mobius"), 0o750); err != nil {

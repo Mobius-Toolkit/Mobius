@@ -31,7 +31,7 @@ type goTranscriptRow struct {
 	Session int64  `json:"session"`
 	Time    string `json:"time"`
 	Kind    string `json:"kind"`
-	Json    string `json:"json"`
+	JSON    string `json:"json"`
 }
 
 type goPublish struct {
@@ -80,7 +80,7 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 				Session: body.TranscriptRow.Session,
 				Time:    body.TranscriptRow.Time,
 				Kind:    body.TranscriptRow.Kind,
-				Json:    body.TranscriptRow.Json,
+				Json:    body.TranscriptRow.JSON,
 			}); err != nil {
 				writeError(w, http.StatusInternalServerError, err.Error())
 				return
