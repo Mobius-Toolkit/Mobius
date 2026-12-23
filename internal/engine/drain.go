@@ -67,12 +67,20 @@ func (e *Engine) sealed() bool {
 }
 
 // count gives the number of sessions and npm upgrades that the drain waits for. The caller holds d.mu.
-func (e *Engine) count() int {
+func (e *Engine) count() (int, error) {
 	n, err := e.queries.CountDrainSessions(context.Background())
+	return int(n), err
+}
+
+// waiting gives count, and gives 1 when the read fails, so the drain never reports an end that it did not see. The
+// caller holds d.mu.
+func (e *Engine) waiting() int {
+	n, err := e.count()
 	if err != nil {
 		log.Printf("count the sessions of the drain: %v", err)
+		return 1
 	}
-	return int(n)
+	return n
 }
 
 // addSession adds the row of a session of role. The caller holds d.mu.
@@ -110,7 +118,7 @@ func (e *Engine) track(role string) bool {
 		d.mu.Unlock()
 		return false
 	}
-	state := DrainState{d.on, e.count()}
+	state := DrainState{d.on, e.waiting()}
 	d.mu.Unlock()
 	if state.On {
 		e.publish(Change{Drain: &state})
@@ -129,7 +137,7 @@ func (e *Engine) changeCount(change func(context.Context) error) {
 	if err := change(context.Background()); err != nil {
 		log.Printf("change the sessions of the drain: %v", err)
 	}
-	state := DrainState{d.on, e.count()}
+	state := DrainState{d.on, e.waiting()}
 	d.mu.Unlock()
 	if state.On {
 		e.publish(Change{Drain: &state})
@@ -186,7 +194,7 @@ func (e *Engine) Draining() DrainState {
 	d := &e.drain
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return DrainState{d.on, e.count()}
+	return DrainState{d.on, e.waiting()}
 }
 
 // Drain holds each new Worker in the queue, asks each chat to close, and waits until no session and no npm upgrade
@@ -204,7 +212,7 @@ func (e *Engine) TurnOnDrain() Record {
 	d.mu.Lock()
 	wasOn := d.on
 	d.on = true
-	state := DrainState{d.on, e.count()}
+	state := DrainState{d.on, e.waiting()}
 	d.mu.Unlock()
 	// The Workers that wait for a slot show the drain reason.
 	e.workers.changed.notify()
@@ -256,11 +264,15 @@ func (e *Engine) CancelDrain() Record {
 func (e *Engine) seal() DrainEnd {
 	d := &e.drain
 	d.mu.Lock()
-	switch {
-	case !d.on:
+	if !d.on {
 		d.mu.Unlock()
 		return Cancelled
-	case e.count() > 0:
+	}
+	n, err := e.count()
+	if err != nil {
+		log.Printf("count the sessions of the drain before the seal: %v", err)
+	}
+	if err != nil || n > 0 {
 		d.mu.Unlock()
 		return ""
 	}
