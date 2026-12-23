@@ -110,7 +110,7 @@ func TestConfigureWaitsForUpdatesBeforeReturningAnError(t *testing.T) {
 
 	sendUpdates := make(chan struct{})
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /internal/sessions", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /internal/sessions", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprint(w, `{"id":"sess-2","images":false,"steering":false}`)
 	})
@@ -132,7 +132,7 @@ func TestConfigureWaitsForUpdatesBeforeReturningAnError(t *testing.T) {
 		}
 		<-r.Context().Done()
 	})
-	mux.HandleFunc("POST /internal/sessions/sess-2/configure", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /internal/sessions/sess-2/configure", func(w http.ResponseWriter, _ *http.Request) {
 		go func() {
 			time.Sleep(25 * time.Millisecond)
 			close(sendUpdates)
@@ -141,7 +141,7 @@ func TestConfigureWaitsForUpdatesBeforeReturningAnError(t *testing.T) {
 		w.WriteHeader(http.StatusBadGateway)
 		_, _ = fmt.Fprint(w, `{"error":"bad effort","updates":1}`)
 	})
-	mux.HandleFunc("DELETE /internal/sessions/sess-2", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("DELETE /internal/sessions/sess-2", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprint(w, `{}`)
 	})
