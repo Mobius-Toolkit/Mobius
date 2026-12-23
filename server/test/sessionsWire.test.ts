@@ -260,7 +260,7 @@ layer(agentServer(), { excludeTestServices: true })(
           assert.strictEqual(next.type, "update");
           assert.isAbove(result.updates, 0);
           yield* close(started.id);
-          yield* Fiber.interrupt(reader);
+          yield* Fiber.join(reader).pipe(Effect.timeout("2 seconds"));
         }),
     );
   },

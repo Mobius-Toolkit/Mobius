@@ -293,19 +293,21 @@ export class AcpRunner extends Context.Service<
           }
           return { outcome: permission(asked.value.options) };
         });
+        const endEvents = () => {
+          Queue.offerUnsafe(events, { type: "end" });
+          Queue.endUnsafe(events);
+        };
         const connection = app.connect(ndJsonStream(output, input));
         yield* Effect.promise(() => connection.closed).pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              Queue.offerUnsafe(events, { type: "end" });
-              Queue.endUnsafe(events);
-            }),
-          ),
+          Effect.andThen(Effect.sync(endEvents)),
           Effect.forkIn(scope),
         );
         yield* Scope.addFinalizer(
           scope,
-          Effect.sync(() => connection.close()),
+          Effect.sync(() => {
+            connection.close();
+            endEvents();
+          }),
         );
 
         const initialized = yield* Effect.tryPromise({
