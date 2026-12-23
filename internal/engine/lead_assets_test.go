@@ -46,7 +46,9 @@ func TestTheLeadGetsTheImageOfACommentEventAsABlockAndTheFileAsAMark(t *testing.
 		}
 	}
 	session := chatSessions(t, server, leadChat, engine.LeadRole)[0]
-	testkit.WaitFor(t, func() bool { return strings.Contains(reply(t, server, session.ID), "Seen again") })
+	testkit.WaitFor(t, func() bool {
+		return strings.Contains(reply(t, server, session.ID), "Seen again"+imageBlock("image/jpeg", second))
+	})
 	if got, want := reply(t, server, session.ID), "Seen"+imageBlock("image/png", first)+"Seen again"+imageBlock("image/jpeg", second); got != want {
 		t.Errorf("reply = %q, want %q", got, want)
 	}
