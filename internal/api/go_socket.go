@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/engine"
+	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
 const maxGoSocketBody = 1 << 20
@@ -25,12 +26,44 @@ type goRecord struct {
 	Links []engine.ChatLink `json:"links"`
 }
 
+type goTranscriptRow struct {
+	ID      int64  `json:"id"`
+	Session int64  `json:"session"`
+	Time    string `json:"time"`
+	Kind    string `json:"kind"`
+	JSON    string `json:"json"`
+}
+
 type goPublish struct {
-	Workstreams bool `json:"workstreams"`
+	Workstreams   bool             `json:"workstreams"`
+	TranscriptRow *goTranscriptRow `json:"transcriptRow"`
+}
+
+type goToolsListRequest struct {
+	Session string `json:"session"`
+	Role    string `json:"role"`
+}
+
+type goToolCallRequest struct {
+	Session   string          `json:"session"`
+	Role      string          `json:"role"`
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments"`
+}
+
+type goGHTokenRequest struct {
+	Session string `json:"session"`
+}
+
+type goBackgroundRequest struct {
+	Running bool `json:"running"`
 }
 
 // GoSocketHandler serves the internal API of the Go host for the Bun server program: POST /internal/publish tells the
-// clients that the Workstreams changed, and POST /internal/records adds a Record line to the chats of the Record.
+// clients that the Workstreams or a Transcript row changed, POST /internal/records adds a Record line to the chats of
+// the Record, POST /internal/tools/list and POST /internal/tools/call serve the tools of the Go roles, POST
+// /internal/gh-token gives the installation token of a session, and POST /internal/sessions/{id}/background updates the
+// background state of a session.
 func GoSocketHandler(e *engine.Engine) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /internal/publish", func(w http.ResponseWriter, r *http.Request) {
@@ -40,6 +73,18 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		if body.Workstreams {
 			e.PublishWorkstreams()
+		}
+		if body.TranscriptRow != nil {
+			if err := e.PublishTranscriptRow(store.Transcript{
+				ID:      body.TranscriptRow.ID,
+				Session: body.TranscriptRow.Session,
+				Time:    body.TranscriptRow.Time,
+				Kind:    body.TranscriptRow.Kind,
+				Json:    body.TranscriptRow.JSON,
+			}); err != nil {
+				writeError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -55,7 +100,68 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		e.AddRecord(r.Context(), record)
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("POST /internal/tools/list", func(w http.ResponseWriter, r *http.Request) {
+		var body goToolsListRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		tools, err := e.GoToolsList(r.Context(), body.Session, body.Role)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, http.StatusOK, map[string]any{"tools": tools})
+	})
+	mux.HandleFunc("POST /internal/tools/call", func(w http.ResponseWriter, r *http.Request) {
+		var body goToolCallRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		result, err := e.GoToolCall(r.Context(), body.Session, body.Role, body.Name, body.Arguments)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, http.StatusOK, result)
+	})
+	mux.HandleFunc("POST /internal/gh-token", func(w http.ResponseWriter, r *http.Request) {
+		var body goGHTokenRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		token, err := e.GoGHToken(r.Context(), body.Session)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, http.StatusOK, map[string]string{"token": token})
+	})
+	mux.HandleFunc("POST /internal/sessions/{id}/background", func(w http.ResponseWriter, r *http.Request) {
+		var body goBackgroundRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.SetSessionBackground(r.PathValue("id"), body.Running); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	return mux
+}
+
+func writeGoSocketError(w http.ResponseWriter, err error) {
+	status := http.StatusInternalServerError
+	if engine.Refused(err) {
+		status = http.StatusBadRequest
+	}
+	writeError(w, status, err.Error())
+}
+
+func writeGoSocketJSON(w http.ResponseWriter, code int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(value)
 }
 
 func readGoSocketBody(w http.ResponseWriter, r *http.Request, body any) bool {

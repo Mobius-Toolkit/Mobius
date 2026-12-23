@@ -15,10 +15,10 @@ import (
 // deviceHeader holds the id of the device login of the request. bunProxy sets it, and the Bun server program trusts it.
 const deviceHeader = "X-Mobius-Device"
 
-// bunProxy sends each request to the Bun server program on the Unix socket. It drops the header deviceHeader of the
+// BunProxy sends each request to the Bun server program on the Unix socket. It drops the header deviceHeader of the
 // request and sets it to the device login that guard found. It answers 503 when engine.Release is set and the Bun
 // program reported another release, and 502 when the program does not answer.
-func bunProxy(socket string, bunRelease func() (string, bool)) http.Handler {
+func BunProxy(socket string, bunRelease func() (string, bool)) http.Handler {
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Scheme = "http"
@@ -50,4 +50,13 @@ func bunProxy(socket string, bunRelease func() (string, bool)) http.Handler {
 		}
 		proxy.ServeHTTP(w, r)
 	})
+}
+
+// AgentRoutes registers the routes of the Mobius MCP server, the gh token and the free ports on mux, proxied to the
+// Bun server program on bunSocket with no device login guard.
+func AgentRoutes(mux *http.ServeMux, bunSocket string, bunRelease func() (string, bool)) {
+	proxy := BunProxy(bunSocket, bunRelease)
+	mux.Handle("/mcp/{key}", proxy)
+	mux.Handle("GET /gh-token/{key}", proxy)
+	mux.Handle("POST /ports/{key}", proxy)
 }

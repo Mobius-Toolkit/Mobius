@@ -13,7 +13,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
-	"github.com/Mobius-Toolkit/Mobius/internal/mcp"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
@@ -43,8 +42,8 @@ type rejectSkillProposalInput struct {
 	Reason string `json:"reason"`
 }
 
-func (e *Engine) proposeSkillTool(c caller) mcp.Tool {
-	propose := toolOf(e, c, noRepository, "propose_skill",
+func (e *Engine) proposeSkillTool(c caller) toolDef {
+	propose := toolOf(c, noRepository, "propose_skill",
 		"Propose a new skill or a change of a skill for the skill repository of the organization. Call it after you wrote a script or a command that later sessions can use again. To change a skill, read its copy in the skill folder of your working directory, change the copy, and send the full folder: a file that you do not send goes away. Mobius sends the proposal to the Lead of the Workstream \"Skills\". The tool writes nothing to GitHub. A change reaches the agents only after the Owner approves its pull request. Before you propose a new skill, read the name and the description of each skill in your skill folder. When one has the same purpose, send a change of that skill with its name.",
 		map[string]any{
 			"name":       map[string]any{"type": "string", "pattern": skillName.String(), "description": "The name of the skill folder. It has lowercase letters, digits and hyphens."},
@@ -70,8 +69,8 @@ func (e *Engine) proposeSkillTool(c caller) mcp.Tool {
 	return propose
 }
 
-func (e *Engine) rejectSkillProposalTool(c caller) mcp.Tool {
-	return toolOf(e, c, noRepository, "reject_skill_proposal",
+func (e *Engine) rejectSkillProposalTool(c caller) toolDef {
+	return toolOf(c, noRepository, "reject_skill_proposal",
 		"Store that you reject a skill proposal, with the reason for the people. The Curator of the organization reads the rejection in its next session, so it does not send the same purpose again. Call it for each proposal that you reject. Only the Lead of the Workstream \"Skills\" can call it. The tool writes nothing to GitHub.",
 		map[string]any{
 			"name":   map[string]any{"type": "string", "pattern": skillName.String(), "description": "The name of the skill folder of the proposal."},

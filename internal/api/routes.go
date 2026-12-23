@@ -117,7 +117,7 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	if e != nil {
 		bunRelease = e.BunRelease
 	}
-	bun := h.guard(bunProxy(bunSocket, bunRelease))
+	bun := h.guard(BunProxy(bunSocket, bunRelease))
 	for _, path := range []string{"/api/usage", "/api/devices", "/api/voice"} {
 		mux.Handle(path, bun)
 		mux.Handle(path+"/", bun)
@@ -132,7 +132,7 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	} {
 		mux.Handle(pattern, bun)
 	}
-	mux.Handle("GET /api/mcp-oauth/client", bunProxy(bunSocket, bunRelease))
+	mux.Handle("GET /api/mcp-oauth/client", BunProxy(bunSocket, bunRelease))
 	mux.Handle("/api/", h.guard(limitBodies(routes)))
 	return r
 }

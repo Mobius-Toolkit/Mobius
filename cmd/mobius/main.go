@@ -27,7 +27,6 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
-	"github.com/Mobius-Toolkit/Mobius/internal/mcp"
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/setup"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
@@ -197,9 +196,7 @@ func serve(configPath string) error {
 	if err := runner.Prepare(cfg.DataDir); err != nil {
 		return err
 	}
-	mcpServer := mcp.New()
 	e := engine.New(db, gh, cfg, engine.Agents{
-		MCP:  mcpServer,
 		Addr: net.JoinHostPort("127.0.0.1", strconv.FormatUint(port, 10)),
 		Path: path,
 	})
@@ -231,7 +228,7 @@ func serve(configPath string) error {
 
 	mux := http.NewServeMux()
 	api.Routes(mux, queries, a, gh, e, bunSocket)
-	mcpServer.Register(mux)
+	api.AgentRoutes(mux, bunSocket, e.BunRelease)
 	dist, err := fs.Sub(web.Dist, "dist")
 	if err != nil {
 		return err

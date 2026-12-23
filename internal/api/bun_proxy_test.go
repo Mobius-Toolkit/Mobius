@@ -284,7 +284,7 @@ func TestTheProxyAnswers503ForAnotherReleaseAndPassesForTheSameRelease(t *testin
 	h := &handlers{auth: a}
 	bunRel := "v0.1.1"
 	mux := http.NewServeMux()
-	mux.Handle("/api/usage", h.guard(bunProxy(socket, func() (string, bool) { return bunRel, true })))
+	mux.Handle("/api/usage", h.guard(BunProxy(socket, func() (string, bool) { return bunRel, true })))
 
 	engine.Release = "v0.1.2"
 	rec := get(t, mux, "/api/usage", sessionCookie+"="+token)
@@ -321,5 +321,30 @@ func TestTheProxyAnswers503ForAnotherReleaseAndPassesForTheSameRelease(t *testin
 	}
 	if got := <-reached; got != "/api/usage" {
 		t.Errorf("empty engine release: Bun got %q", got)
+	}
+}
+
+func TestAgentRoutesGoToTheBunProgramWithNoDeviceLogin(t *testing.T) {
+	type seen struct{ method, path string }
+	reached := make(chan seen, 3)
+	socket := serveBun(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached <- seen{r.Method, r.URL.Path}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	mux := http.NewServeMux()
+	AgentRoutes(mux, socket, nil)
+
+	for _, route := range []seen{
+		{http.MethodPost, "/mcp/ABC"},
+		{http.MethodGet, "/gh-token/ABC"},
+		{http.MethodPost, "/ports/ABC"},
+	} {
+		rec := request(t, mux, route.method, route.path, "", nil)
+		if rec.Code != http.StatusNoContent {
+			t.Errorf("%s %s: status = %d, want %d", route.method, route.path, rec.Code, http.StatusNoContent)
+		}
+		if got := <-reached; got != route {
+			t.Errorf("%s %s: Bun got %+v", route.method, route.path, got)
+		}
 	}
 }

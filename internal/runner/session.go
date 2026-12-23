@@ -66,7 +66,7 @@ type PromptResult struct {
 type SessionError struct {
 	text string
 	acp  *acp.RequestError
-	// updates is the number of events that the agent wrote before its error answer to a prompt.
+	// updates is the number of events that the agent wrote before its error answer to a prompt or a configure request.
 	updates int
 }
 
@@ -322,9 +322,22 @@ func (s *Session) Steering() bool {
 	return s.steering
 }
 
-// Configure sets the model, the effort when it is not empty, and the full auto mode.
+// Configure sets the model, the effort when it is not empty, and the full auto mode. The updates that the agent wrote
+// before Configure answered go to the updates function of Start before Configure returns.
 func (s *Session) Configure(ctx context.Context, model, effort string) error {
-	return s.call(ctx, http.MethodPost, s.path("/configure"), map[string]any{"model": model, "effort": effort, "startTimeout": StartTimeout.Milliseconds()}, nil)
+	var answer struct {
+		Updates int `json:"updates"`
+	}
+	if err := s.call(ctx, http.MethodPost, s.path("/configure"), map[string]any{"model": model, "effort": effort, "startTimeout": StartTimeout.Milliseconds()}, &answer); err != nil {
+		var refused *SessionError
+		if errors.As(err, &refused) {
+			if waitErr := s.waitForUpdates(ctx, refused.updates); waitErr != nil {
+				return waitErr
+			}
+		}
+		return err
+	}
+	return s.waitForUpdates(ctx, answer.Updates)
 }
 
 // Prompt sends text and then each image, and holds until the turn ends. The updates of the turn go to the updates

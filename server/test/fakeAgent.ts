@@ -292,6 +292,16 @@ const answer = async (id: number, method: string, params: Record<string, Schema.
     }
     case "session/set_config_option":
       sets.push(`${String(params["configId"])}=${String(params["value"])}`);
+      if (process.env["MOBIUS_FAKE_CONFIG_UPDATE"] === "1") {
+        send({
+          jsonrpc: "2.0",
+          method: "session/update",
+          params: {
+            sessionId,
+            update: { sessionUpdate: "config_option_update", configOptions: options },
+          },
+        });
+      }
       send({ jsonrpc: "2.0", id, result: { configOptions: options } });
       return;
     case "_session/steering":

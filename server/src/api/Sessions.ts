@@ -42,6 +42,12 @@ export const ConfigureSession = Schema.Struct({
   startTimeout: Schema.Int,
 });
 
+// updates is the number of update events and auth events that the agent wrote before Configure answered. The updates
+// route has sent them all when its client has counted that many events.
+export const ConfiguredSession = Schema.Struct({
+  updates: Schema.Int,
+});
+
 export const PromptImage = Schema.Struct({ mimeType: Schema.String, data: Schema.String });
 
 export const PromptSession = Schema.Struct({
@@ -82,7 +88,7 @@ export const AcpFailure = Schema.Struct({
 });
 
 // error has no secret of a request. acp is the error of the agent, when the agent gave one. updates is the updates of
-// PromptedSession, for a prompt that the agent answered with an error.
+// ConfigureSession or PromptedSession, for a request that failed after some events.
 export class SessionFailed extends Schema.TaggedError<SessionFailed>()(
   "SessionFailed",
   { error: Schema.String, acp: Schema.optional(AcpFailure), updates: Schema.optional(Schema.Int) },
@@ -108,7 +114,7 @@ export class SessionsApiGroup extends HttpApiGroup.make("sessions").add(
   HttpApiEndpoint.post("configureSession", "/internal/sessions/:id/configure", {
     params: id,
     payload: ConfigureSession,
-    success: done,
+    success: ConfiguredSession,
     error: errors,
   }),
   HttpApiEndpoint.post("promptSession", "/internal/sessions/:id/prompt", {

@@ -68,7 +68,7 @@ func (e *Engine) keepSession(task int64, k *keptSession) {
 // closeKeptSession closes a kept session that is not in e.kept, and its MCP key.
 func (e *Engine) closeKeptSession(k *keptSession) {
 	k.session.Close()
-	e.agents.MCP.Close(k.key)
+	e.closeMCPKey(k.key)
 	e.publishKept(k)
 }
 

@@ -5581,6 +5581,8 @@ test("screenshots", async ({ page }) => {
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await skipNotice(page, noticeOf(page, 'You marked the todo "MOBIUS_SMTP_HOST"'));
   await page.request.delete(`/e2e/inbox-items/${inboxTodoId}`);
+  // Completing a todo with a note sends the note to the Lead chat, so wait for the reply before fixing times.
+  await idle(page, "/api/chat?organization=owner&repository=owner%2Fshop&workstream=12");
   await fixRecordTimes(page);
   await page.evaluate(clearDrafts);
   const inboxTodoMessage = main.locator("[data-message]", { hasText: inboxTodoNote });

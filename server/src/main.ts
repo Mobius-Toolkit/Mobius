@@ -6,6 +6,7 @@ import { Devices } from "./Devices.ts";
 import { GitHub } from "./GitHub.ts";
 import { GoSocket } from "./GoSocket.ts";
 import { Housekeeper } from "./Housekeeper.ts";
+import { McpHost } from "./McpHost.ts";
 import { McpOAuth } from "./McpOAuth.ts";
 import { McpServers } from "./McpServers.ts";
 import { HttpServerLayer } from "./Http.ts";
@@ -23,6 +24,7 @@ const Application = Layer.mergeAll(
       McpServers.layer,
       McpOAuth.layer,
       AcpRunner.layer,
+      McpHost.layer,
     ]),
     Layer.provide(GoSocket.layer),
   ),

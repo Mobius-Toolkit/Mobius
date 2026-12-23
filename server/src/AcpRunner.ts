@@ -34,6 +34,7 @@ import { Wire } from "./acp/Wire.ts";
 import {
   SessionFailed,
   SessionNotFound,
+  type ConfiguredSession,
   type ConfigureSession,
   type PromptedSession,
   type PromptSession,
@@ -166,7 +167,7 @@ export class AcpRunner extends Context.Service<
     configure(
       id: string,
       request: typeof ConfigureSession.Type,
-    ): Effect.Effect<void, SessionFailed | SessionNotFound>;
+    ): Effect.Effect<typeof ConfiguredSession.Type, SessionFailed | SessionNotFound>;
     prompt(
       id: string,
       request: typeof PromptSession.Type,
@@ -459,7 +460,17 @@ export class AcpRunner extends Context.Service<
               yield* set(live, "mode", "mode", mode);
             }
           }),
+        ).pipe(
+          Effect.mapError(
+            (error) =>
+              new SessionFailed({
+                error: error.error,
+                acp: error.acp,
+                updates: live.wire.events,
+              }),
+          ),
         );
+        return { updates: live.wire.events };
       });
 
       const prompt = Effect.fn("AcpRunner.prompt")(function* (

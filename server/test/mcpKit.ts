@@ -27,7 +27,12 @@ const fakeGoSocket = Layer.effect(
     const calls = yield* GoCalls;
     return GoSocket.of({
       publishWorkstreams: Ref.update(calls.publishes, (count) => count + 1),
+      publishTranscriptRow: () => Effect.void,
       record: (record) => Ref.update(calls.records, (records) => [...records, record]),
+      toolsList: () => Effect.succeed([]),
+      toolsCall: () => Effect.succeed({ content: "", isError: false }),
+      ghToken: () => Effect.succeed(""),
+      setBackground: () => Effect.void,
     });
   }),
 ).pipe(Layer.provideMerge(GoCalls.layer));
