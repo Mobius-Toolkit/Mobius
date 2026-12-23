@@ -77,6 +77,7 @@ data_dir = %q
 poll_interval = "50ms"
 review_quiet_period = "100ms"
 lead_idle_timeout = "300ms"
+lead_warm_timeout = "1ms"
 
 [roles]
 lead        = { harness = "claude-code", model = "opus",    effort = "high" }
