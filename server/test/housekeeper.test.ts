@@ -8,6 +8,7 @@ import {
   Effect,
   FileSystem,
   Layer,
+  Logger,
   Path,
   Ref,
   Schema,
@@ -118,6 +119,17 @@ const pullReads = (fake: typeof FakeGitHub.Service) =>
   fake.state.requests.filter(
     (request) => request.method === "GET" && request.url.includes("/pulls/"),
   );
+
+const captureLogs = Effect.fn("captureLogs")(function* <A, E, R>(effect: Effect.Effect<A, E, R>) {
+  const logs: Array<string> = [];
+  const logger = Logger.layer([
+    Logger.make((options) => {
+      logs.push(`${options.logLevel}: ${String(options.message)}`);
+    }),
+  ]);
+  yield* effect.pipe(Effect.provide(logger));
+  return logs;
+});
 
 layer(housekeeper, { buildPerTest: true })("Housekeeper branches", (it) => {
   it.effect("a merged pull request loses its branch, and an open pull request keeps it", () =>
@@ -250,6 +262,46 @@ layer(housekeeper, { buildPerTest: true })("Housekeeper branches", (it) => {
       yield* deleteMergedBranches;
 
       assert.deepStrictEqual(yield* checkedTasks(), [41, 43]);
+    }),
+  );
+
+  it.effect(
+    "a merged pull request whose branch read answers 404 gives a checked row and no warning log",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* FakeGitHub;
+        const { deleteMergedBranches } = yield* Housekeeper;
+        yield* addShop();
+        yield* addEndedTask(41, merged);
+        fake.state.branches.delete(branchKey(shop, "mobius/41"));
+
+        const logs = yield* captureLogs(deleteMergedBranches);
+
+        assert.deepStrictEqual(yield* checkedTasks(), [41]);
+        assert.deepStrictEqual(logs, []);
+        assert.isFalse(
+          fake.state.requests.some(
+            (request) => request.method === "DELETE" && request.url.includes("/git/refs/"),
+          ),
+        );
+      }),
+  );
+
+  it.effect("a 404 answer of the delete gives a checked row", () =>
+    Effect.gen(function* () {
+      const fake = yield* FakeGitHub;
+      const { deleteMergedBranches } = yield* Housekeeper;
+      yield* addShop();
+      yield* addEndedTask(41, merged);
+      fake.state.failedRequests.set("DELETE /repos/acme/shop/git/refs/heads%2Fmobius%2F41", {
+        status: 404,
+        headers: {},
+      });
+
+      const logs = yield* captureLogs(deleteMergedBranches);
+
+      assert.deepStrictEqual(yield* checkedTasks(), [41]);
+      assert.deepStrictEqual(logs, []);
     }),
   );
 

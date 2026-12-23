@@ -37,14 +37,19 @@ const RateLimitSigns = Schema.Struct({
   }),
 });
 
+const statusOf = (error: GitHubError) =>
+  Option.map(Schema.decodeUnknownOption(AnswerStatus)(error.cause), ({ status }) => status);
+
+const isNotFound = (error: GitHubError) => Option.contains(statusOf(error), 404);
+
 // A call that GitHub refused with a 4xx status, for example for a missing permission, gets no second try. A primary
 // and a secondary rate limit answer 403 or 429 too, and the next run tries their call again. The primary limit has
 // the header x-ratelimit-remaining 0. The secondary limit has a documentation_url that ends with #abuse-rate-limits
 // or secondary-rate-limits.
 const refusedByGitHub = (error: GitHubError) =>
-  Option.match(Schema.decodeUnknownOption(AnswerStatus)(error.cause), {
+  Option.match(statusOf(error), {
     onNone: () => false,
-    onSome: ({ status }) => {
+    onSome: (status) => {
       const limited =
         (status === 403 || status === 429) &&
         Option.match(Schema.decodeUnknownOption(RateLimitSigns)(error.cause), {
@@ -209,8 +214,11 @@ export class Housekeeper extends Context.Service<
             repo: repository.name,
             ref: `heads/${row.branch}`,
           }),
+        ).pipe(
+          Effect.map(Option.some),
+          Effect.catchIf(isNotFound, () => Effect.succeed(Option.none())),
         );
-        if (head.data.object.sha !== pull.data.head.sha) {
+        if (Option.isNone(head) || head.value.data.object.sha !== pull.data.head.sha) {
           return true;
         }
         yield* attempt(() =>
@@ -219,7 +227,7 @@ export class Housekeeper extends Context.Service<
             repo: repository.name,
             ref: `heads/${row.branch}`,
           }),
-        );
+        ).pipe(Effect.catchIf(isNotFound, () => Effect.void));
         return true;
       });
 
