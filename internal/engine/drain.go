@@ -2,13 +2,22 @@ package engine
 
 import (
 	"context"
+	"crypto/rand"
 	"log"
 	"slices"
 	"sync"
+
+	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
 // drainReason is the queue reason of a Worker that the drain holds.
 const drainReason = "Mobius prepares an upgrade"
+
+// The roles that tryTrack records for a session that has no Agent yet or that is no session.
+const (
+	chatRole    = "chat"
+	upgradeRole = "npm upgrade"
+)
 
 // DrainEnd tells how a drain ended.
 type DrainEnd string
@@ -27,14 +36,14 @@ type DrainState struct {
 	Waiting int
 }
 
-// drain is the drain for an upgrade. While on, no Worker takes a slot. running counts each session and each npm
-// upgrade that the drain waits for: a Worker from its slot, each other session from its start, and an npm upgrade
-// of installNewest.
+// drain is the drain for an upgrade. While on, no Worker takes a slot. The table drain_sessions holds a row for each
+// session and each npm upgrade that the drain waits for: a Worker from its slot, each other session from its start, and
+// an npm upgrade of installNewest. A row with uncounted set belongs to a session that waits for the end of a pause. The
+// rows are interchangeable, because a caller of untrack gives no id.
 type drain struct {
-	mu      sync.Mutex
-	on      bool
-	running int
-	// uncounted are the sessions that wait for the end of a pause and that the drain does not count.
+	mu sync.Mutex
+	on bool
+	// uncounted are the sessions that wait for the end of a pause, so closePaused can close their Harness.
 	uncounted []*Agent
 	// sealed is set by seal: a sealed drain accepts no new session and ignores a cancel.
 	sealed bool
@@ -57,41 +66,51 @@ func (e *Engine) sealed() bool {
 	return d.sealed
 }
 
-// trackWorker counts a Worker that takes a slot. It gives false while the drain is on, so the Worker stays in the queue.
-func (e *Engine) trackWorker() bool {
-	d := &e.drain
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.on {
-		return false
+// count gives the number of sessions and npm upgrades that the drain waits for. The caller holds d.mu.
+func (e *Engine) count() int {
+	n, err := e.queries.CountDrainSessions(context.Background())
+	if err != nil {
+		log.Printf("count the sessions of the drain: %v", err)
 	}
-	d.running++
-	return true
+	return int(n)
 }
 
-// tryTrack counts a session that is not a Worker. It gives false while the drain is on, so the drain holds the
+// addSession adds the row of a session of role. The caller holds d.mu.
+func (e *Engine) addSession(role string) bool {
+	err := e.queries.AddDrainSession(context.Background(), store.AddDrainSessionParams{ID: rand.Text(), Role: role})
+	if err != nil {
+		log.Printf("count the %s session in the drain: %v", role, err)
+	}
+	return err == nil
+}
+
+// trackWorker counts a Worker of role that takes a slot. It gives false while the drain is on, so the Worker stays in
+// the queue.
+func (e *Engine) trackWorker(role string) bool {
+	return e.tryTrack(role)
+}
+
+// tryTrack counts a session of role that is not a Worker. It gives false while the drain is on, so the drain holds the
 // session.
-func (e *Engine) tryTrack() bool {
+func (e *Engine) tryTrack(role string) bool {
 	d := &e.drain
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.on {
 		return false
 	}
-	d.running++
-	return true
+	return e.addSession(role)
 }
 
-// track counts a session that is not a Worker, also while the drain is on. It gives false after seal.
-func (e *Engine) track() bool {
+// track counts a session of role that is not a Worker, also while the drain is on. It gives false after seal.
+func (e *Engine) track(role string) bool {
 	d := &e.drain
 	d.mu.Lock()
-	if d.sealed {
+	if d.sealed || !e.addSession(role) {
 		d.mu.Unlock()
 		return false
 	}
-	d.running++
-	state := DrainState{d.on, d.running}
+	state := DrainState{d.on, e.count()}
 	d.mu.Unlock()
 	if state.On {
 		e.publish(Change{Drain: &state})
@@ -100,10 +119,17 @@ func (e *Engine) track() bool {
 }
 
 func (e *Engine) untrack() {
+	e.changeCount(e.queries.DeleteCountedDrainSession)
+}
+
+// changeCount runs change on the rows of the drain, and tells the new count.
+func (e *Engine) changeCount(change func(context.Context) error) {
 	d := &e.drain
 	d.mu.Lock()
-	d.running--
-	state := DrainState{d.on, d.running}
+	if err := change(context.Background()); err != nil {
+		log.Printf("change the sessions of the drain: %v", err)
+	}
+	state := DrainState{d.on, e.count()}
 	d.mu.Unlock()
 	if state.On {
 		e.publish(Change{Drain: &state})
@@ -119,16 +145,29 @@ func (a *Agent) setUncounted(uncounted bool) bool {
 	switch {
 	case uncounted && a.tracked:
 		a.tracked, a.uncounted = false, true
-		a.engine.untrack()
+		a.engine.changeCount(a.engine.queries.UncountDrainSession)
 		a.engine.holdUncounted(a, true)
 	case !uncounted && a.uncounted:
-		if !a.engine.track() {
+		if !a.engine.countAgain() {
 			return false
 		}
 		a.tracked, a.uncounted = true, false
 		a.engine.holdUncounted(a, false)
 	}
 	return true
+}
+
+// countAgain counts a session that waited for the end of a pause. It gives false after seal.
+func (e *Engine) countAgain() bool {
+	counted := true
+	e.changeCount(func(ctx context.Context) error {
+		if e.drain.sealed {
+			counted = false
+			return nil
+		}
+		return e.queries.CountDrainSession(ctx)
+	})
+	return counted
 }
 
 func (e *Engine) holdUncounted(a *Agent, held bool) {
@@ -147,7 +186,7 @@ func (e *Engine) Draining() DrainState {
 	d := &e.drain
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return DrainState{d.on, d.running}
+	return DrainState{d.on, e.count()}
 }
 
 // Drain holds each new Worker in the queue, asks each chat to close, and waits until no session and no npm upgrade
@@ -165,7 +204,7 @@ func (e *Engine) TurnOnDrain() Record {
 	d.mu.Lock()
 	wasOn := d.on
 	d.on = true
-	state := DrainState{d.on, d.running}
+	state := DrainState{d.on, e.count()}
 	d.mu.Unlock()
 	// The Workers that wait for a slot show the drain reason.
 	e.workers.changed.notify()
@@ -221,7 +260,7 @@ func (e *Engine) seal() DrainEnd {
 	case !d.on:
 		d.mu.Unlock()
 		return Cancelled
-	case d.running > 0:
+	case e.count() > 0:
 		d.mu.Unlock()
 		return ""
 	}

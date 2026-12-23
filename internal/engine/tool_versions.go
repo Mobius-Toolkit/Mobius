@@ -360,7 +360,7 @@ func (e *Engine) installNewest(ctx context.Context, check ToolCheck) error {
 	if !e.beginUpgrade(check.Package) {
 		return errUpgradeRuns
 	}
-	if !e.tryTrack() {
+	if !e.tryTrack(upgradeRole) {
 		e.endUpgrade(check.Package)
 		return errDraining
 	}
