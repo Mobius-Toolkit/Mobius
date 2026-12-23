@@ -161,8 +161,7 @@ type Engine struct {
 	// harnessReads holds the newest read of the models of each Harness.
 	harnessReads map[config.Harness]*harnessRead
 
-	workers workers
-	drain   drain
+	drain drain
 	// pausing makes one pause of two sessions that reach the same usage limit, and one Inbox item of two checks on a
 	// full disk.
 	pausing sync.Mutex
@@ -262,6 +261,9 @@ type Engine struct {
 	liveAgentsMu sync.Mutex
 	// liveAgents holds each live Agent by its session id, for go.sock calls of the Bun MCP host.
 	liveAgents map[int64]*Agent
+	// slotEpoch is the epoch of the Bun server program that holds the slots, and slotEpochMu guards it.
+	slotEpochMu sync.Mutex
+	slotEpoch   string
 }
 
 // Agents is the setup of the agent sessions.
@@ -339,7 +341,6 @@ func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engi
 		upgrades:           map[string]bool{},
 		harnessReads:       map[config.Harness]*harnessRead{},
 		access:             map[accessKey]accessState{},
-		workers:            newWorkers(),
 		chats:              map[ChatKey]*chat{},
 		pauseWaiters:       map[*Agent]chan struct{}{},
 		triages:            map[triageKey]triage{},

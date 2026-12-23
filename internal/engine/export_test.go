@@ -151,9 +151,8 @@ func (e *Engine) SendOutgoingChanges(ctx context.Context, name string) error {
 
 // PollEnded tells if a poll ended. A poll replaces the work at its end.
 func (e *Engine) PollEnded() bool {
-	e.workers.mu.Lock()
-	defer e.workers.mu.Unlock()
-	return e.workers.work != nil
+	state, err := e.slotState(context.Background())
+	return err == nil && state.Replaced
 }
 
 // MergingPullRequests gives mergingPullRequests of the repository name.

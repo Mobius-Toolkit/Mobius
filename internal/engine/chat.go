@@ -592,7 +592,7 @@ func (e *Engine) give(key ChatKey, tracked bool, items ...item) {
 	state := c.state()
 	e.chatsMu.Unlock()
 	if slices.ContainsFunc(items, func(queued item) bool { return queued.ci }) {
-		e.workers.changed.notify()
+		e.WakeQueue()
 	}
 	e.publish(Change{Chat: &state})
 	e.publishSession(agent)
@@ -830,7 +830,7 @@ func (e *Engine) forgetChatMessage(key ChatKey, id int64) {
 	if c.stopWait != nil && c.first.message != nil && c.first.message.ID == id {
 		if len(c.queue) > 0 {
 			c.first, c.queue = c.queue[0], c.queue[1:]
-			e.workers.changed.notify()
+			e.WakeQueue()
 		} else {
 			delete(e.chats, key)
 			c.stopWait()
@@ -2093,7 +2093,7 @@ func (e *Engine) freeAndSend(ctx context.Context, repository string, workstream 
 	agent := c.agent
 	e.chatsMu.Unlock()
 	if slices.ContainsFunc(affected, func(queued item) bool { return queued.ci }) {
-		e.workers.changed.notify()
+		e.WakeQueue()
 	}
 	e.publish(Change{Chat: &state})
 	e.publishSession(agent)

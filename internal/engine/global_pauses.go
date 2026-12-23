@@ -161,7 +161,7 @@ func (e *Engine) SetSwitch(ctx context.Context, kind string, on bool) (Record, e
 		return Record{}, err
 	}
 	e.publish(Change{Switches: true})
-	e.workers.changed.notify()
+	e.WakeQueue()
 	if on {
 		select {
 		case e.pollWake <- struct{}{}:

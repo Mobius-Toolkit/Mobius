@@ -10,6 +10,7 @@ import { McpHost } from "./McpHost.ts";
 import { McpOAuth } from "./McpOAuth.ts";
 import { McpServers } from "./McpServers.ts";
 import { HttpServerLayer } from "./Http.ts";
+import { Slots } from "./Slots.ts";
 import { Transcript } from "./Transcript.ts";
 import { Usage } from "./Usage.ts";
 import { Voice } from "./Voice.ts";
@@ -25,6 +26,7 @@ const Application = Layer.mergeAll(
       McpOAuth.layer,
       AcpRunner.layer,
       McpHost.layer,
+      Slots.layer,
     ]),
     Layer.provide(GoSocket.layer),
   ),
