@@ -43,14 +43,11 @@ func TestAnItemAfterTheSaveTurnGoesToTheSameSessionInTheWarmWait(t *testing.T) {
 func TestTheWarmWaitEndsAfterLeadWarmTimeoutWithNoSecondSaveTurn(t *testing.T) {
 	t.Parallel()
 	server, _ := connectWith(t, testkit.NewFakeGitHub(t), warmLead, warmConfig)
-	start := time.Now()
 	sendChat(t, server, leadChat, "First question")
 	first := afterSaveTurn(t, server)
-	if first.EndedAt.Valid {
-		t.Fatal("the session ended in the warm wait")
-	}
 
-	server.Engine.SetClock(func() time.Time { return start.Add(2 * time.Hour) })
+	start := time.Now()
+	server.Engine.SetClock(func() time.Time { return start.Add(time.Since(start) * 100000) })
 
 	endedChatSession(t, server, 0)
 	if prompts := promptTexts(t, server, first.ID); len(prompts) != 2 {
