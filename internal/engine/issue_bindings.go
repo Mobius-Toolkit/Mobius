@@ -190,7 +190,7 @@ func (e *Engine) putIssueBinding(ctx context.Context, role, repository string, i
 		return err
 	}
 	e.publish(Change{Pauses: true})
-	e.workers.changed.notify()
+	e.WakeQueue()
 	return nil
 }
 
@@ -204,6 +204,6 @@ func (e *Engine) ClearIssueBinding(ctx context.Context, role, repository string,
 		return err
 	}
 	e.publish(Change{Pauses: true})
-	e.workers.changed.notify()
+	e.WakeQueue()
 	return nil
 }

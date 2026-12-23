@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -84,8 +83,8 @@ type Agent struct {
 	slot string
 	// slotBinding is the id of the Implementer binding of the slot, or 0 for the first binding.
 	slotBinding int64
-	// slotCount is the counter of workers.bindings that the slot incremented, or nil.
-	slotCount *int
+	// slotTicket is the id of the slot in the Bun server program.
+	slotTicket int64
 	// tracked tells that the drain counts the session.
 	tracked bool
 	// uncounted tells that the session waits for the end of a pause and the drain does not count it. It and tracked
@@ -992,8 +991,8 @@ func (a *Agent) end(ctx context.Context, reason string, keep func()) error {
 func (a *Agent) release() {
 	a.engine.removeLiveAgent(a.id)
 	if a.slot != "" {
-		a.engine.releaseSlot(a.slot, a.slotCount)
-		a.slot, a.slotCount = "", nil
+		a.engine.releaseSlot(a.slotTicket)
+		a.slot, a.slotTicket = "", 0
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -1292,9 +1291,11 @@ func (e *Engine) ActiveAgents(ctx context.Context) (ActiveAgents, error) {
 	if err != nil {
 		return ActiveAgents{}, err
 	}
-	e.workers.mu.Lock()
-	running := maps.Clone(e.workers.running)
-	e.workers.mu.Unlock()
+	state, err := e.slotState(ctx)
+	if err != nil {
+		return ActiveAgents{}, err
+	}
+	running := state.Running
 	agents := map[string][]ActiveAgent{}
 	roles := e.mergedRoles()
 	for _, row := range rows {

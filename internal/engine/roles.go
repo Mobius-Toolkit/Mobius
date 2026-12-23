@@ -288,7 +288,7 @@ func (e *Engine) applyRoles(merged config.Roles) {
 	e.closeStaleKept(list)
 	e.publish(Change{Pauses: true})
 	e.pausesChanged.notify()
-	e.workers.changed.notify()
+	e.WakeQueue()
 }
 
 // checkImplementerChange gives the refusals of SetRole for binding as a binding of the Implementer that replaces
@@ -374,11 +374,9 @@ func (e *Engine) RemoveImplementerBinding(ctx context.Context, id int64) (Record
 	if err := e.queries.DeleteImplementerBinding(ctx, id); err != nil {
 		return Record{}, err
 	}
-	e.workers.mu.Lock()
-	defer e.workers.mu.Unlock()
 	e.rolesMu.Lock()
 	defer e.rolesMu.Unlock()
-	delete(e.workers.bindings, id)
+	e.removeSlotBinding(id, nil)
 	removed := more[index].Binding
 	e.moreBindings = slices.Delete(slices.Clone(more), index, index+1)
 	e.applyRoles(e.roles)
@@ -396,8 +394,6 @@ func (e *Engine) removeFirstImplementerBinding(ctx context.Context, more []Imple
 	}
 	removed := merged.Implementer
 	merged.Implementer = second.Binding
-	e.workers.mu.Lock()
-	defer e.workers.mu.Unlock()
 	e.rolesMu.Lock()
 	defer e.rolesMu.Unlock()
 	err := e.inTx(ctx, func(q *store.Queries) error {
@@ -411,12 +407,7 @@ func (e *Engine) removeFirstImplementerBinding(ctx context.Context, more []Imple
 	}
 	// The running sessions of the second binding keep their count under the id 0. The sessions of the removed first
 	// binding keep their own counter, which no id reaches.
-	if count := e.workers.bindings[second.ID]; count != nil {
-		e.workers.bindings[0] = count
-	} else {
-		delete(e.workers.bindings, 0)
-	}
-	delete(e.workers.bindings, second.ID)
+	e.removeSlotBinding(0, &second.ID)
 	e.moreBindings = slices.Clone(more[1:])
 	e.applyRoles(merged)
 	return e.bindingRecord(fmt.Sprintf("You removed the Implementer binding %s.", bindingText(removed))), nil

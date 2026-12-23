@@ -306,7 +306,7 @@ func (e *Engine) addIssueCreatedNumber(ctx context.Context, repository github.Re
 	}
 	if storedBinding {
 		e.publish(Change{Pauses: true})
-		e.workers.changed.notify()
+		e.WakeQueue()
 	}
 	if meta.Mobius != nil && meta.Mobius.Record {
 		e.publish(Change{CIStops: true})

@@ -667,7 +667,7 @@ func (e *Engine) endPause(ctx context.Context, pause store.HarnessPause) error {
 	}
 	e.publish(Change{Pauses: true})
 	e.pausesChanged.notify()
-	e.workers.changed.notify()
+	e.WakeQueue()
 	return nil
 }
 

@@ -72,7 +72,7 @@ func (e *Engine) setAccess(key accessKey, err error) {
 	e.access[key] = state
 	e.accessMu.Unlock()
 	e.pausesChanged.notify()
-	e.workers.changed.notify()
+	e.WakeQueue()
 }
 
 func (e *Engine) removeAccess(key accessKey) {
@@ -80,7 +80,7 @@ func (e *Engine) removeAccess(key accessKey) {
 	delete(e.access, key)
 	e.accessMu.Unlock()
 	e.pausesChanged.notify()
-	e.workers.changed.notify()
+	e.WakeQueue()
 }
 
 // accessDue tells if key has no check, or failed an hour ago or earlier. A key whose Harness has a pause has no check due.
