@@ -409,21 +409,20 @@ export class Slots extends Context.Service<
       return { version, epoch };
     });
 
-    const restore = (input: typeof RestoreSlots.Type) =>
-      Effect.gen(function* () {
-        for (const slot of input.slots) {
-          running.set(slot.role, (running.get(slot.role) ?? 0) + 1);
-          let counter: Counter | undefined;
-          if (slot.role === implementerRole) {
-            counter = bindings.get(slot.binding) ?? { count: 0 };
-            bindings.set(slot.binding, counter);
-            counter.count += 1;
-          }
-          tickets.set(slot.ticket, { role: slot.role, counter });
-          nextTicket = Math.max(nextTicket, slot.ticket + 1);
+    const restore = Effect.fn("Slots.restore")(function* (input: typeof RestoreSlots.Type) {
+      for (const slot of input.slots) {
+        running.set(slot.role, (running.get(slot.role) ?? 0) + 1);
+        let counter: Counter | undefined;
+        if (slot.role === implementerRole) {
+          counter = bindings.get(slot.binding) ?? { count: 0 };
+          bindings.set(slot.binding, counter);
+          counter.count += 1;
         }
-        yield* notify;
-      });
+        tickets.set(slot.ticket, { role: slot.role, counter });
+        nextTicket = Math.max(nextTicket, slot.ticket + 1);
+      }
+      yield* notify;
+    });
 
     const replaceWork = Effect.fn("Slots.replaceWork")(function* (
       next: ReadonlyArray<typeof SlotWork.Type>,
