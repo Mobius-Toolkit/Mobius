@@ -261,6 +261,9 @@ type Engine struct {
 	liveAgentsMu sync.Mutex
 	// liveAgents holds each live Agent by its session id, for go.sock calls of the Bun MCP host.
 	liveAgents map[int64]*Agent
+	// slotEpoch is the epoch of the Bun server program that holds the slots, and slotEpochMu guards it.
+	slotEpochMu sync.Mutex
+	slotEpoch   string
 }
 
 // Agents is the setup of the agent sessions.

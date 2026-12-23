@@ -253,6 +253,7 @@ func slotChoicesOf(slots *implementerSlots) *slotChoicesJSON {
 }
 
 type slotTaken struct {
+	Epoch   string        `json:"epoch"`
 	InQueue bool          `json:"inQueue"`
 	Reason  *slotWaitJSON `json:"reason"`
 	Ticket  int64         `json:"ticket"`
@@ -260,7 +261,47 @@ type slotTaken struct {
 }
 
 type slotVersion struct {
-	Version int64 `json:"version"`
+	Version int64  `json:"version"`
+	Epoch   string `json:"epoch"`
+}
+
+// restoreSlots sends the held slots to the Bun server program when its epoch is new, because a restart of the program
+// empties its slots. The first epoch that the engine sees needs no restore.
+func (e *Engine) restoreSlots(ctx context.Context, epoch string) error {
+	e.slotEpochMu.Lock()
+	defer e.slotEpochMu.Unlock()
+	if e.slotEpoch == "" || e.slotEpoch == epoch {
+		e.slotEpoch = epoch
+		return nil
+	}
+	type held struct {
+		Ticket  int64  `json:"ticket"`
+		Role    string `json:"role"`
+		Binding int64  `json:"binding"`
+	}
+	list := []held{}
+	e.liveAgentsMu.Lock()
+	for _, a := range e.liveAgents {
+		a.mu.Lock()
+		if a.slot != "" {
+			list = append(list, held{a.slotTicket, a.slot, a.slotBinding})
+		}
+		a.mu.Unlock()
+	}
+	e.liveAgentsMu.Unlock()
+	if err := e.slotsCall(ctx, "/internal/slots/restore", map[string]any{"slots": list}, nil); err != nil {
+		return err
+	}
+	e.slotEpoch = epoch
+	return nil
+}
+
+// rejoinSlots restores the held slots after a restart of the Bun server program, and puts the queued session back.
+func (e *Engine) rejoinSlots(ctx context.Context, epoch string, enter map[string]any) error {
+	if err := e.restoreSlots(ctx, epoch); err != nil {
+		return err
+	}
+	return e.slotsCall(ctx, "/internal/slots/enter", enter, nil)
 }
 
 // takeSlot holds until the network pause ends and the session of a gets a slot of its Role, and shows the reason of the wait on the session.
@@ -282,17 +323,26 @@ func (e *Engine) takeSlot(ctx context.Context, a *Agent) error {
 		}
 	}
 	enter := map[string]any{"task": task, "session": a.id, "role": role, "since": nanoseconds(time.Now()), "ci": ci, "held": false}
-	if err := e.slotsCall(ctx, "/internal/slots/enter", enter, nil); err != nil {
+	var epoch slotVersion
+	if err := e.slotsCall(ctx, "/internal/slots/enter", enter, &epoch); err != nil {
+		return err
+	}
+	if err := e.restoreSlots(ctx, epoch.Epoch); err != nil {
 		return err
 	}
 	defer e.slotsCallQuiet("/internal/slots/leave", map[string]any{"task": task, "session": a.id})
 	var shown queueWait
 	var slots *implementerSlots
-	var seen slotVersion
-	seen.Version = -1
+	seen := slotVersion{Version: -1}
 	for {
 		if err := e.slotsCall(ctx, "/internal/slots/wait", seen, &seen); err != nil {
 			return err
+		}
+		if seen.Epoch != epoch.Epoch {
+			epoch.Epoch = seen.Epoch
+			if err := e.rejoinSlots(ctx, epoch.Epoch, enter); err != nil {
+				return err
+			}
 		}
 		if role == LeadRole {
 			if leadCI, ok := e.leadCIFix(a.spec); ok {
@@ -354,7 +404,14 @@ func (e *Engine) takeSlot(ctx context.Context, a *Agent) error {
 			return err
 		}
 		if !taken.InQueue {
-			return ErrLeftQueue
+			if taken.Epoch == epoch.Epoch {
+				return ErrLeftQueue
+			}
+			epoch.Epoch, seen.Version = taken.Epoch, -1
+			if err := e.rejoinSlots(ctx, epoch.Epoch, enter); err != nil {
+				return err
+			}
+			continue
 		}
 		var reason queueWait
 		if taken.Reason != nil {
@@ -371,7 +428,9 @@ func (e *Engine) takeSlot(ctx context.Context, a *Agent) error {
 			reason = queueWait{waitDrain, drainReason}
 		}
 		if reason.none() {
+			a.mu.Lock()
 			a.slot, a.slotTicket, a.slotBinding = role, taken.Ticket, taken.Binding
+			a.mu.Unlock()
 			a.tracked = a.tracked || worker
 			break
 		}

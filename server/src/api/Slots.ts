@@ -57,6 +57,7 @@ export const TakeSlot = Schema.Struct({
 // inQueue is false when the task is not in the queue. A null reason tells that the session took a slot: ticket is the
 // id to release it, and binding is the id of the Implementer binding of the slot.
 export const SlotTaken = Schema.Struct({
+  epoch: Schema.String,
   inQueue: Schema.Boolean,
   reason: Schema.NullOr(SlotWait),
   ticket: Schema.Int,
@@ -66,6 +67,16 @@ export const SlotTaken = Schema.Struct({
 export const ReleaseSlot = Schema.Struct({ ticket: Schema.Int });
 
 export const SlotVersion = Schema.Struct({ version: Schema.Int });
+
+// epoch is the same for the life of one Bun process. A client that sees a new epoch sends its state again.
+export const SlotEpoch = Schema.Struct({ version: Schema.Int, epoch: Schema.String });
+
+// Each held slot of a session that runs: ticket and binding are the values that Bun gave to the session.
+export const RestoreSlots = Schema.Struct({
+  slots: Schema.Array(
+    Schema.Struct({ ticket: Schema.Int, role: Schema.String, binding: Schema.Int }),
+  ),
+});
 
 export const SlotWork = Schema.Struct({
   task: Schema.Int,
@@ -97,7 +108,7 @@ const done = Schema.Struct({});
 export class SlotsApiGroup extends HttpApiGroup.make("slots").add(
   HttpApiEndpoint.post("enterSlotQueue", "/internal/slots/enter", {
     payload: EnterSlotQueue,
-    success: done,
+    success: SlotEpoch,
   }),
   HttpApiEndpoint.post("leaveSlotQueue", "/internal/slots/leave", {
     payload: LeaveSlotQueue,
@@ -114,7 +125,11 @@ export class SlotsApiGroup extends HttpApiGroup.make("slots").add(
   HttpApiEndpoint.post("wakeQueue", "/internal/slots/wake", { success: done }),
   HttpApiEndpoint.post("waitQueue", "/internal/slots/wait", {
     payload: SlotVersion,
-    success: SlotVersion,
+    success: SlotEpoch,
+  }),
+  HttpApiEndpoint.post("restoreSlots", "/internal/slots/restore", {
+    payload: RestoreSlots,
+    success: done,
   }),
   HttpApiEndpoint.post("replaceWork", "/internal/slots/work/replace", {
     payload: ReplaceWork,

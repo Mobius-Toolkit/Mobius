@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber } from "effect";
+import { Effect, Fiber, Layer } from "effect";
 import type { SlotChoice, SlotWait } from "../src/api/Slots.ts";
 import { Slots } from "../src/Slots.ts";
 
@@ -230,10 +230,10 @@ describe("the slots and the queue of the Bun process", () => {
         assert.deepStrictEqual(taken.reason, paused);
         assert.deepStrictEqual((yield* slots.state).blocked, [61]);
 
-        const version = yield* slots.wait(-1);
+        const { version } = yield* slots.wait(-1);
         const waiting = yield* Effect.forkChild(slots.wait(version));
         yield* slots.wake;
-        assert.isAbove(yield* Fiber.join(waiting), version);
+        assert.isAbove((yield* Fiber.join(waiting)).version, version);
         yield* slots.leave(61, 61);
         assert.deepStrictEqual((yield* slots.state).blocked, []);
       }).pipe(Effect.provide(Slots.layer)),
@@ -261,6 +261,48 @@ describe("the slots and the queue of the Bun process", () => {
       yield* slots.release(a.ticket);
       yield* slots.release(b.ticket);
       yield* slots.leave(0, 73);
+    }).pipe(Effect.provide(Slots.layer)),
+  );
+
+  it.effect("a new process has a new epoch, and the restored slots count against the limits", () =>
+    Effect.gen(function* () {
+      const old = yield* Effect.provide(
+        Effect.gen(function* () {
+          return (yield* (yield* Slots).wait(-1)).epoch;
+        }),
+        Layer.fresh(Slots.layer),
+      );
+      const slots = yield* Slots;
+      const current = yield* slots.wait(-1);
+      assert.notStrictEqual(current.epoch, old);
+
+      yield* slots.restore({
+        slots: [
+          { ticket: 5, role: "implementer", binding: 0 },
+          { ticket: 6, role: "implementer", binding: 0 },
+        ],
+      });
+      const waiting = implementer(81, 1);
+      const entered = yield* slots.enter({
+        task: waiting.task,
+        session: waiting.session,
+        role: waiting.role,
+        since: seconds(1),
+        ci: false,
+        held: false,
+      });
+      assert.strictEqual(entered.epoch, current.epoch);
+      const choices = [{ id: 0, key: "first", max: 2, hold: none }];
+      const blocked = yield* take(waiting, [waiting], { choices, followsRole: true });
+      assert.deepStrictEqual(blocked.reason, {
+        kind: "slot",
+        reason: "no free implementer slot (2/2)",
+      });
+      yield* slots.release(5);
+      const taken = yield* take(waiting, [waiting], { choices, followsRole: true });
+      assert.isNull(taken.reason);
+      assert.isAbove(taken.ticket, 6);
+      assert.strictEqual((yield* slots.state).running["implementer"], 2);
     }).pipe(Effect.provide(Slots.layer)),
   );
 });

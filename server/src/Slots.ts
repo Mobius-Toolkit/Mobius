@@ -2,8 +2,10 @@ import { Context, Deferred, Effect, Layer } from "effect";
 import type {
   EnterSlotQueue,
   RemoveSlotBinding,
+  RestoreSlots,
   SlotChoice,
   SlotChoices,
+  SlotEpoch,
   SlotState,
   SlotTaken,
   SlotWait,
@@ -175,12 +177,13 @@ const takeFor = (
 export class Slots extends Context.Service<
   Slots,
   {
-    enter(input: typeof EnterSlotQueue.Type): Effect.Effect<void>;
+    enter(input: typeof EnterSlotQueue.Type): Effect.Effect<typeof SlotEpoch.Type>;
     leave(task: number, session: number): Effect.Effect<void>;
     take(input: typeof TakeSlot.Type): Effect.Effect<typeof SlotTaken.Type>;
     release(ticket: number): Effect.Effect<void>;
     wake: Effect.Effect<void>;
-    wait(since: number): Effect.Effect<number>;
+    wait(since: number): Effect.Effect<typeof SlotEpoch.Type>;
+    restore(input: typeof RestoreSlots.Type): Effect.Effect<void>;
     replaceWork(work: ReadonlyArray<typeof SlotWork.Type>): Effect.Effect<void>;
     addWork(work: typeof SlotWork.Type): Effect.Effect<void>;
     currentWork: Effect.Effect<ReadonlyArray<typeof SlotWork.Type>>;
@@ -197,6 +200,7 @@ export class Slots extends Context.Service<
     let work = new Map<number, typeof SlotWork.Type>();
     let replaced = false;
     let nextTicket = 1;
+    const epoch = crypto.randomUUID();
     let version = 0;
     const gates = new Set<Deferred.Deferred<void>>();
 
@@ -242,6 +246,7 @@ export class Slots extends Context.Service<
         waiting.set(input.session, entry);
       }
       yield* notify;
+      return { version, epoch };
     });
 
     const leave = Effect.fn("Slots.leave")(function* (task: number, session: number) {
@@ -252,7 +257,13 @@ export class Slots extends Context.Service<
 
     const take = Effect.fn("Slots.take")(function* (input: typeof TakeSlot.Type) {
       const { task, session, role } = input;
-      const left: typeof SlotTaken.Type = { inQueue: false, reason: null, ticket: 0, binding: 0 };
+      const left: typeof SlotTaken.Type = {
+        epoch,
+        inQueue: false,
+        reason: null,
+        ticket: 0,
+        binding: 0,
+      };
       const found = task !== 0 ? queued.get(task) : waiting.get(session);
       if (found === undefined) {
         return left;
@@ -355,7 +366,7 @@ export class Slots extends Context.Service<
         if (changed) {
           yield* notify;
         }
-        return { inQueue: true, reason, ticket: 0, binding: 0 };
+        return { epoch, inQueue: true, reason, ticket: 0, binding: 0 };
       }
 
       running.set(role, (running.get(role) ?? 0) + 1);
@@ -372,7 +383,7 @@ export class Slots extends Context.Service<
       tickets.set(ticket, { role, counter });
       queued.delete(task);
       waiting.delete(session);
-      return { inQueue: true, reason: null, ticket, binding };
+      return { epoch, inQueue: true, reason: null, ticket, binding };
     });
 
     const release = Effect.fn("Slots.release")(function* (id: number) {
@@ -390,13 +401,29 @@ export class Slots extends Context.Service<
 
     const wait = Effect.fn("Slots.wait")(function* (since: number) {
       if (version > since) {
-        return version;
+        return { version, epoch };
       }
       const gate = yield* Deferred.make<void>();
       gates.add(gate);
       yield* Deferred.await(gate).pipe(Effect.onExit(() => Effect.sync(() => gates.delete(gate))));
-      return version;
+      return { version, epoch };
     });
+
+    const restore = (input: typeof RestoreSlots.Type) =>
+      Effect.gen(function* () {
+        for (const slot of input.slots) {
+          running.set(slot.role, (running.get(slot.role) ?? 0) + 1);
+          let counter: Counter | undefined;
+          if (slot.role === implementerRole) {
+            counter = bindings.get(slot.binding) ?? { count: 0 };
+            bindings.set(slot.binding, counter);
+            counter.count += 1;
+          }
+          tickets.set(slot.ticket, { role: slot.role, counter });
+          nextTicket = Math.max(nextTicket, slot.ticket + 1);
+        }
+        yield* notify;
+      });
 
     const replaceWork = Effect.fn("Slots.replaceWork")(function* (
       next: ReadonlyArray<typeof SlotWork.Type>,
@@ -446,6 +473,7 @@ export class Slots extends Context.Service<
       release,
       wake: notify,
       wait,
+      restore,
       replaceWork,
       addWork,
       currentWork: Effect.sync(() => [...work.values()]),
