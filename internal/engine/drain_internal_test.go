@@ -2,7 +2,7 @@ package engine
 
 import "testing"
 
-func TestTheDrainCountComesFromTheTableAndStartsEmpty(t *testing.T) {
+func TestTheDrainCountComesFromTheTable(t *testing.T) {
 	t.Parallel()
 	e := researchEngine(t)
 	if !e.tryTrack(JudgeRole) || !e.track(chatRole) {
@@ -22,10 +22,5 @@ func TestTheDrainCountComesFromTheTableAndStartsEmpty(t *testing.T) {
 	}
 	if got := e.Draining().Waiting; got != 1 {
 		t.Errorf("waiting after untrack = %d, want 1", got)
-	}
-
-	restarted := New(e.db, e.github, e.config, e.agents)
-	if got := restarted.Draining().Waiting; got != 0 {
-		t.Errorf("waiting after the start = %d, want 0", got)
 	}
 }

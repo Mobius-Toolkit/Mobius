@@ -196,6 +196,9 @@ func serve(configPath string) error {
 	if err := runner.Prepare(cfg.DataDir); err != nil {
 		return err
 	}
+	if err := queries.DeleteDrainSessions(context.Background()); err != nil {
+		return err
+	}
 	e := engine.New(db, gh, cfg, engine.Agents{
 		Addr: net.JoinHostPort("127.0.0.1", strconv.FormatUint(port, 10)),
 		Path: path,
