@@ -515,4 +515,34 @@ layer(Seeded, { excludeTestServices: true })("the MCP host of the Bun server", (
       assert.strictEqual(afterClose.status, 404);
     }),
   );
+
+  it.effect(
+    "makes a new port key on POST /internal/ports and keeps existing MCP sessions open",
+    () =>
+      Effect.gen(function* () {
+        const server = yield* TestServer;
+        server.fakeGo.setToolsListHandler(() => [noneTool]);
+        const sessionKey = yield* openKey({ session: "1", role: "lead", hasGhToken: false });
+
+        const openResponse = yield* server.client.execute(
+          HttpClientRequest.post("/internal/ports").pipe(
+            HttpClientRequest.bodyJsonUnsafe({ key: sessionKey }),
+          ),
+        );
+        assert.strictEqual(openResponse.status, 200);
+        const { key: portKey } = yield* Schema.decodeUnknownEffect(KeyBody)(
+          yield* openResponse.json,
+        );
+        assert.notStrictEqual(portKey, sessionKey);
+
+        const listResult = yield* listMcpTools(sessionKey);
+        assert.deepStrictEqual(
+          listResult.tools.map((tool) => tool.name),
+          ["none"],
+        );
+
+        yield* server.client.del(`/internal/ports/${portKey}`);
+        yield* closeKey(sessionKey);
+      }),
+  );
 });

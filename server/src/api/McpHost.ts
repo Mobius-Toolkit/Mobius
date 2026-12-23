@@ -7,10 +7,6 @@ export const McpCaller = Schema.Struct({
   hasGhToken: Schema.Boolean,
 });
 
-export const OpenPorts = Schema.Struct({
-  key: Schema.optional(Schema.String),
-});
-
 export const KeyResponse = Schema.Struct({
   key: Schema.String,
 });
@@ -45,7 +41,6 @@ export class McpHostApiGroup extends HttpApiGroup.make("mcpHost").add(
   HttpApiEndpoint.get("ghToken", "/gh-token/:key", { params: keyParam, success: rawResponse }),
   HttpApiEndpoint.post("ports", "/ports/:key", { params: keyParam, success: rawResponse }),
   HttpApiEndpoint.post("openPorts", "/internal/ports", {
-    payload: OpenPorts,
     success: KeyResponse,
   }),
   HttpApiEndpoint.delete("closePorts", "/internal/ports/:key", {

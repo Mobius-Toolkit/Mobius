@@ -171,7 +171,7 @@ const rewriteToolArgs = (
 export class McpHost extends Context.Service<
   McpHost,
   {
-    readonly openPorts: (requestedKey?: string) => Effect.Effect<string>;
+    readonly openPorts: () => Effect.Effect<string>;
     readonly closeKey: (key: string) => Effect.Effect<void>;
     readonly openKey: (caller: Caller) => Effect.Effect<string, McpHostFailed>;
     readonly setCaller: (key: string, caller: Caller) => Effect.Effect<void>;
@@ -197,7 +197,6 @@ export class McpHost extends Context.Service<
       never,
       HttpServerRequest.HttpServerRequest
     >;
-    readonly backgroundRunning: (session: string) => Effect.Effect<boolean | undefined>;
   }
 >()("mobius/server/McpHost") {
   static readonly layer = Layer.effect(
@@ -206,7 +205,6 @@ export class McpHost extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const goSocket = yield* GoSocket;
       const entries = new Map<string, Entry>();
-      const backgroundSessions = new Map<string, boolean>();
       const portSemaphore = Semaphore.makeUnsafe(1);
 
       const insertTranscriptRow = SqlSchema.findOne({
@@ -236,19 +234,6 @@ export class McpHost extends Context.Service<
 
       const closeEntry = Effect.fn("McpHost.closeEntry")(function* (key: string, entry: Entry) {
         entries.delete(key);
-        const session = entry.caller.session;
-        if (session !== "") {
-          let referenced = false;
-          for (const other of entries.values()) {
-            if (!other.portsOnly && other.caller.session === session) {
-              referenced = true;
-              break;
-            }
-          }
-          if (!referenced) {
-            backgroundSessions.delete(session);
-          }
-        }
         yield* Deferred.fail(
           entry.listed,
           new McpKeyNotFound({ error: "The MCP key closed before tools/list." }),
@@ -334,7 +319,6 @@ export class McpHost extends Context.Service<
               isError: true,
             });
           }
-          backgroundSessions.set(caller.session, running);
         }
         const content = `Mobius has the state ${args.state}.`;
         yield* recordCall(caller.session, "background_state", args, content, false);
@@ -440,12 +424,8 @@ export class McpHost extends Context.Service<
         );
       });
 
-      const openPorts = Effect.fn("McpHost.openPorts")(function* (requestedKey?: string) {
-        const key = requestedKey !== undefined && requestedKey !== "" ? requestedKey : randomKey();
-        const existing = entries.get(key);
-        if (existing !== undefined) {
-          yield* closeEntry(key, existing);
-        }
+      const openPorts = Effect.fn("McpHost.openPorts")(function* () {
+        const key = randomKey();
         const listed = yield* Deferred.make<string, McpKeyNotFound>();
         entries.set(key, {
           portsOnly: true,
@@ -498,11 +478,7 @@ export class McpHost extends Context.Service<
         Effect.sync(() => {
           const entry = entries.get(key);
           if (entry !== undefined && !entry.portsOnly) {
-            const previousSession = entry.caller.session;
             entry.caller = caller;
-            if (previousSession !== "" && previousSession !== caller.session) {
-              backgroundSessions.delete(previousSession);
-            }
           }
         });
 
@@ -707,9 +683,6 @@ export class McpHost extends Context.Service<
         );
       });
 
-      const backgroundRunning = (session: string) =>
-        Effect.sync(() => backgroundSessions.get(session));
-
       return McpHost.of({
         openPorts,
         closeKey,
@@ -719,7 +692,6 @@ export class McpHost extends Context.Service<
         handleMcp,
         handleGhToken,
         handlePorts,
-        backgroundRunning,
       });
     }),
   );

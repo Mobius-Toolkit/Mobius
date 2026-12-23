@@ -18,9 +18,7 @@ export const McpHostHandlers = HttpApiBuilder.group(
       .handleRaw("mcpOptions", ({ params }) => mcpHost.handleMcp(params.key))
       .handleRaw("ghToken", ({ params }) => mcpHost.handleGhToken(params.key))
       .handleRaw("ports", ({ params }) => mcpHost.handlePorts(params.key))
-      .handle("openPorts", ({ payload }) =>
-        mcpHost.openPorts(payload.key).pipe(Effect.map((key) => ({ key }))),
-      )
+      .handle("openPorts", () => mcpHost.openPorts().pipe(Effect.map((key) => ({ key }))))
       .handle("closePorts", ({ params }) => mcpHost.closeKey(params.key).pipe(Effect.as({})))
       .handle("openMcpKey", ({ payload }) =>
         mcpHost.openKey(payload).pipe(Effect.map((key) => ({ key }))),
