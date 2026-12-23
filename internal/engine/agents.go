@@ -1002,7 +1002,7 @@ func (a *Agent) release() {
 		a.tracked = false
 	}
 	if a.uncounted {
-		a.engine.changeCount(a.engine.queries.DeleteUncountedDrainSession)
+		_ = a.engine.changeCount(a.engine.queries.DeleteUncountedDrainSession)
 		a.engine.holdUncounted(a, false)
 		a.uncounted = false
 	}

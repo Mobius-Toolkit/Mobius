@@ -127,14 +127,15 @@ func (e *Engine) track(role string) bool {
 }
 
 func (e *Engine) untrack() {
-	e.changeCount(e.queries.DeleteCountedDrainSession)
+	_ = e.changeCount(e.queries.DeleteCountedDrainSession)
 }
 
-// changeCount runs change on the rows of the drain, and tells the new count.
-func (e *Engine) changeCount(change func(context.Context) error) {
+// changeCount runs change on the rows of the drain, and tells the new count. It gives the error of change.
+func (e *Engine) changeCount(change func(context.Context) error) error {
 	d := &e.drain
 	d.mu.Lock()
-	if err := change(context.Background()); err != nil {
+	err := change(context.Background())
+	if err != nil {
 		log.Printf("change the sessions of the drain: %v", err)
 	}
 	state := DrainState{d.on, e.waiting()}
@@ -143,6 +144,7 @@ func (e *Engine) changeCount(change func(context.Context) error) {
 		e.publish(Change{Drain: &state})
 	}
 	d.changed.notify()
+	return err
 }
 
 // setUncounted stops the count of a session of a in the drain, and starts it again with uncounted false. A session that
@@ -152,8 +154,10 @@ func (a *Agent) setUncounted(uncounted bool) bool {
 	defer a.mu.Unlock()
 	switch {
 	case uncounted && a.tracked:
+		if a.engine.changeCount(a.engine.queries.UncountDrainSession) != nil {
+			return true
+		}
 		a.tracked, a.uncounted = false, true
-		a.engine.changeCount(a.engine.queries.UncountDrainSession)
 		a.engine.holdUncounted(a, true)
 	case !uncounted && a.uncounted:
 		if !a.engine.countAgain() {
@@ -165,17 +169,17 @@ func (a *Agent) setUncounted(uncounted bool) bool {
 	return true
 }
 
-// countAgain counts a session that waited for the end of a pause. It gives false after seal.
+// countAgain counts a session that waited for the end of a pause. It gives false after seal and when the write fails.
 func (e *Engine) countAgain() bool {
 	counted := true
-	e.changeCount(func(ctx context.Context) error {
+	err := e.changeCount(func(ctx context.Context) error {
 		if e.drain.sealed {
 			counted = false
 			return nil
 		}
 		return e.queries.CountDrainSession(ctx)
 	})
-	return counted
+	return counted && err == nil
 }
 
 func (e *Engine) holdUncounted(a *Agent, held bool) {
