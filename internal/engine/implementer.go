@@ -1165,10 +1165,10 @@ func (e *Engine) implementer(ctx context.Context, j *job) error {
 		text := fmt.Sprintf("%s cannot_do on %s by the Implementer:\n\n%s", time.Now().UTC().Format(timeFormat), issueName, quote(r.text))
 		return errors.Join(checkErr, e.addLeadEvent(ended, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "cannot_do", text, issueLink))
 	case checkFailed:
-		return e.handOver(ended, task, j.title, fmt.Sprintf(".mobius/check failed %d times. Mobius pushed the work, set the Mobius check to failure, and added mobius:needs-human.", e.config.MaxCheckAttempts), stopNotice{
+		return e.handOver(ended, task, j.title, fmt.Sprintf(".mobius/check failed %d times. Mobius pushed the work, set the Mobius check to failure, and added mobius:needs-human. The last output ends with these lines:\n\n```\n%s\n```", e.config.MaxCheckAttempts, r.text), stopNotice{
 			reason: "Local check failed",
-			text:   fmt.Sprintf("The local check .mobius/check failed %d times. Mobius pushed the work.", e.config.MaxCheckAttempts),
-			next:   "Read the output of the failed check in the Transcript of the Implementer. Fix the cause, then Resume.",
+			text:   fmt.Sprintf("The local check .mobius/check failed %d times. Mobius pushed the work. The last output ends with these lines:\n\n```\n%s\n```", e.config.MaxCheckAttempts, r.text),
+			next:   "Read the output of the check. Fix the cause, then Resume.",
 		})
 	case notMerged:
 		return e.handOver(ended, task, j.title, "the conflict round did not merge the base branch. Mobius pushed the work, set the Mobius check to failure, and added mobius:needs-human.", stopNotice{
