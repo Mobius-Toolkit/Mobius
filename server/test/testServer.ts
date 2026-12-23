@@ -88,6 +88,7 @@ export const makeTestServer = Effect.fn("makeTestServer")(function* (settings: T
     client,
     process,
     go: go.calls,
+    fakeGo: go,
     whisper: {
       program,
       bin,

@@ -20,7 +20,6 @@ import (
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
-	"github.com/Mobius-Toolkit/Mobius/internal/mcp"
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
@@ -56,18 +55,14 @@ func Refused(err error) bool {
 }
 
 // tools gives the Mobius tools of the Role of c. Each Role gets its own tools and propose_skill.
-func (e *Engine) tools(c caller) []mcp.Tool {
-	tools := append(e.roleTools(c), e.proposeSkillTool(c))
-	if slices.Contains(backgroundRoles, c.role) {
-		tools = append(tools, e.backgroundStateTool(c))
-	}
-	return tools
+func (e *Engine) tools(c caller) []toolDef {
+	return append(e.roleTools(c), e.proposeSkillTool(c))
 }
 
-func (e *Engine) roleTools(c caller) []mcp.Tool {
+func (e *Engine) roleTools(c caller) []toolDef {
 	switch c.role {
 	case LeadRole:
-		tools := []mcp.Tool{
+		tools := []toolDef{
 			tool(e, c, "list_tasks",
 				"Give the task list of the Workstream: one line for each open issue.",
 				map[string]any{},
@@ -338,7 +333,7 @@ func (e *Engine) roleTools(c caller) []mcp.Tool {
 		}
 		return tools
 	case ImplementerRole:
-		return []mcp.Tool{
+		return []toolDef{
 			tool(e, c, "cannot_do",
 				"Tell the Lead that you cannot do the task. Mobius ends your turn and pushes nothing. Use it only for a task that you cannot do. Do not use it to wait, for example for a background command or for the check. Mobius refuses it when your worktree has work that Mobius did not push.",
 				map[string]any{
@@ -373,7 +368,7 @@ func (e *Engine) roleTools(c caller) []mcp.Tool {
 				e.submitReport), "report", "replacements"),
 		}
 	case ReviewerRole:
-		return []mcp.Tool{
+		return []toolDef{
 			tool(e, c, "submit_review",
 				"Post your review on the pull request as one GitHub review with inline comments. Call it one time. With no findings and no follow-ups, do not call it.",
 				map[string]any{
@@ -426,7 +421,7 @@ func (e *Engine) roleTools(c caller) []mcp.Tool {
 				e.reportOwnerAction),
 		}
 	case JudgeRole:
-		return []mcp.Tool{
+		return []toolDef{
 			tool(e, c, "submit_verdicts",
 				"Give the actions for each item of the batch, one entry for each item. Items of trusted users take fix, question, and follow-up. Items of trusted bots take fix, follow-up, and reject. A later valid call replaces an earlier one.",
 				map[string]any{
@@ -458,7 +453,7 @@ func (e *Engine) roleTools(c caller) []mcp.Tool {
 				e.submitVerdicts),
 		}
 	case CuratorRole:
-		tools := []mcp.Tool{
+		tools := []toolDef{
 			tool(e, c, "edit_memory",
 				"Change one part of one memory file of the repository. Give the file: shared, or the name of a role. Give an old text that occurs one time in the file, and the new text. An empty old text adds the new text at the end of the file. An empty new text removes the old text. Give the reason of the change. The tool refuses an empty reason, an unknown file, a result of more than 200 lines, and a result above the byte limit of the file (16,384 bytes for shared, 4,096 bytes for a role file). When a file is already above its byte limit, the tool accepts a result only when it has fewer bytes than the current text.",
 				map[string]any{
@@ -494,7 +489,7 @@ func (e *Engine) roleTools(c caller) []mcp.Tool {
 				},
 				e.createMaintenanceIssue))
 	case DiagnoserRole:
-		return []mcp.Tool{
+		return []toolDef{
 			tool(e, c, "report_failure",
 				"Report one failure that you found in the failed jobs. Call it one time for each different failure. Mobius gives the reason to the fix round of the pull request. When the pull request did not cause the failure, Mobius also saves it in a failure record and compares it with the same failure in other pull requests.",
 				map[string]any{
@@ -508,7 +503,7 @@ func (e *Engine) roleTools(c caller) []mcp.Tool {
 				e.reportFailure),
 		}
 	case TriagerRole:
-		return []mcp.Tool{
+		return []toolDef{
 			e.createWorkstreamTool(c),
 			e.messageLeadTool(c),
 			tool(e, c, "start_researcher",
@@ -519,7 +514,7 @@ func (e *Engine) roleTools(c caller) []mcp.Tool {
 				e.startResearcher),
 		}
 	case CoordinatorRole:
-		return []mcp.Tool{
+		return []toolDef{
 			e.createWorkstreamTool(c),
 			moveIssueTool(e, c),
 			e.messageLeadTool(c),
@@ -554,7 +549,7 @@ func (e *Engine) roleTools(c caller) []mcp.Tool {
 	return nil
 }
 
-func withOptional(tool mcp.Tool, optional ...string) mcp.Tool {
+func withOptional(tool toolDef, optional ...string) toolDef {
 	tool.Optional = optional
 	return tool
 }
@@ -602,7 +597,7 @@ var coordinatorWorkstreamProperties = map[string]any{
 	},
 }
 
-func moveIssueTool(e *Engine, c caller) mcp.Tool {
+func moveIssueTool(e *Engine, c caller) toolDef {
 	return tool(e, c, "move_issue",
 		"Make an issue a sub-issue of an open Workstream in the issue repository and request a Start of the issue.",
 		map[string]any{
@@ -615,11 +610,11 @@ func moveIssueTool(e *Engine, c caller) mcp.Tool {
 
 // tool gives the Mobius tool name of c. The tool decodes the arguments into In for run, and adds the call
 // with its result or its error to the Transcript of the session.
-func tool[In any](e *Engine, c caller, name, description string, properties map[string]any, run func(context.Context, caller, github.Repository, In) (string, error)) mcp.Tool {
+func tool[In any](e *Engine, c caller, name, description string, properties map[string]any, run func(context.Context, caller, github.Repository, In) (string, error)) toolDef {
 	return toolOf(e, c, e.callerRepository, name, description, properties, run)
 }
 
-func (e *Engine) sendMessageTool(c caller) mcp.Tool {
+func (e *Engine) sendMessageTool(c caller) toolDef {
 	sendMessage := toolOf(e, c, noRepository, "send_message",
 		"Send a message from the Owner or the Lead to an agent that you started and that runs now: the Implementer of a task, a Researcher or an Operator. The agent keeps its session and its context. For an Implementer, give repository and n, and update the body of the task issue first. For a Researcher or an Operator, give id. It refuses an agent that does not run. Right after start_implementer, the Implementer session is not open yet, so put the note in the issue body.",
 		map[string]any{
@@ -633,7 +628,7 @@ func (e *Engine) sendMessageTool(c caller) mcp.Tool {
 	return sendMessage
 }
 
-func (e *Engine) createProjectTool(c caller) mcp.Tool {
+func (e *Engine) createProjectTool(c caller) toolDef {
 	createProject := tool(e, c, "create_project",
 		"Create a Project: an independent piece of work of the Workstream, with its own goal. Mobius creates the issue with the label mobius:project in the repository of the Workstream, below the Workstream issue. Put a task issue in the Project with the Project issue as parent of create_issue.",
 		map[string]any{
@@ -667,7 +662,7 @@ func (i repositoryInput) repositoryName() string {
 
 // taskTool is tool for a Lead tool whose input names the repository of its issue. The run gets that repository. The tool
 // refuses a repository that the Mobius App cannot read and a repository of another organization, before the run.
-func taskTool[In interface{ repositoryName() string }](e *Engine, c caller, name, description string, properties map[string]any, run func(context.Context, caller, github.Repository, In) (string, error)) mcp.Tool {
+func taskTool[In interface{ repositoryName() string }](e *Engine, c caller, name, description string, properties map[string]any, run func(context.Context, caller, github.Repository, In) (string, error)) toolDef {
 	return toolOf(e, c, noRepository, name, description, properties,
 		func(ctx context.Context, c caller, _ github.Repository, input In) (string, error) {
 			repository, err := e.organizationRepository(c.organization, input.repositoryName())
@@ -685,18 +680,14 @@ func noRepository(context.Context, caller) (github.Repository, error) {
 }
 
 // toolOf is tool for a tool whose run gets the repository that resolve gives.
-func toolOf[In any](e *Engine, c caller, resolve func(context.Context, caller) (github.Repository, error), name, description string, properties map[string]any, run func(context.Context, caller, github.Repository, In) (string, error)) mcp.Tool {
-	return mcp.Tool{
+func toolOf[In any](e *Engine, c caller, resolve func(context.Context, caller) (github.Repository, error), name, description string, properties map[string]any, run func(context.Context, caller, github.Repository, In) (string, error)) toolDef {
+	return toolDef{
 		Name:        name,
 		Description: description,
 		Properties:  properties,
 		Run: func(ctx context.Context, arguments json.RawMessage) (string, error) {
 			c.agent.touch()
-			text, err := call(ctx, c, resolve, name, arguments, run)
-			if recordErr := e.recordCall(ctx, c.session, name, arguments, text, err); recordErr != nil {
-				return "", recordErr
-			}
-			return text, err
+			return call(ctx, c, resolve, name, arguments, run)
 		},
 	}
 }
@@ -721,25 +712,6 @@ func decode[In any](name string, arguments json.RawMessage) (In, error) {
 		return input, refuse("Invalid arguments for %s: %v.", name, err)
 	}
 	return input, nil
-}
-
-func (e *Engine) recordCall(ctx context.Context, session int64, name string, arguments json.RawMessage, text string, err error) error {
-	row := struct {
-		Tool      string          `json:"tool"`
-		Arguments json.RawMessage `json:"arguments"`
-		Result    *string         `json:"result,omitempty"`
-		Error     *string         `json:"error,omitempty"`
-	}{Tool: name, Arguments: arguments}
-	if err != nil {
-		row.Error = new(err.Error())
-	} else {
-		row.Result = &text
-	}
-	data, marshalErr := compact(row)
-	if marshalErr != nil {
-		return marshalErr
-	}
-	return e.addRow(ctx, session, "mcp_call", data, false)
 }
 
 // repository gives the repository name of the last read of the Mobius Apps.

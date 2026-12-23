@@ -19,7 +19,6 @@ import (
 	"github.com/coder/acp-go-sdk"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
-	"github.com/Mobius-Toolkit/Mobius/internal/mcp"
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
@@ -380,7 +379,9 @@ func (e *Engine) newAgent(ctx context.Context, spec Spec) (*Agent, error) {
 		return nil, err
 	}
 	e.publish(Change{Node: new(e.node(session))})
-	return &Agent{engine: e, id: session.ID, spec: spec, binding: binding, level: level, tracked: !worker, queuedAt: session.StartedAt, wake: make(chan struct{}, 1), stopped: make(chan struct{}, 1), ended: make(chan struct{}, 1), antigravityIdx: -1}, nil
+	a := &Agent{engine: e, id: session.ID, spec: spec, binding: binding, level: level, tracked: !worker, queuedAt: session.StartedAt, wake: make(chan struct{}, 1), stopped: make(chan struct{}, 1), ended: make(chan struct{}, 1), antigravityIdx: -1}
+	e.addLiveAgent(a)
+	return a, nil
 }
 
 // waitForSlot waits for a slot of the Role of a, and starts the session. A failed wait ends the session, like Start.
@@ -432,8 +433,11 @@ func (a *Agent) open(ctx context.Context) error {
 		if err := a.startHarness(ctx); err != nil {
 			return err
 		}
-		if binding.Harness != config.ClaudeCode || a.listed() {
+		if binding.Harness != config.ClaudeCode || a.listed(ctx) {
 			return a.session.Configure(ctx, binding.Model, binding.Effort)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		if restart == a.engine.config.MaxWorkerRestarts {
 			return errNoTools
@@ -446,47 +450,10 @@ func (a *Agent) open(ctx context.Context) error {
 }
 
 // listed tells if the session sent its first tools/list in toolsTimeout.
-func (a *Agent) listed() bool {
-	select {
-	case <-a.engine.agents.MCP.Listed(a.key):
-		return true
-	case <-time.After(toolsTimeout):
-		return false
-	}
-}
-
-// mcpCaller gives the caller of the Mobius MCP server of the session of a. It binds the tools to the row and the Agent
-// of the session, so a kept Harness process moves to a new row with SetCaller.
-func (a *Agent) mcpCaller() mcp.Caller {
-	e := a.engine
-	spec := a.spec
-	mcpCaller := mcp.Caller{Tools: e.tools(caller{
-		session:      a.id,
-		issue:        spec.Issue.Int64,
-		role:         spec.Role,
-		organization: spec.Organization,
-		repository:   spec.Repository,
-		workstream:   spec.Workstream,
-		agent:        a,
-	})}
-	mcpCaller.GHToken = func(ctx context.Context) (string, error) {
-		if spec.Role == CoordinatorRole {
-			repository, err := e.workstreamRepository(ctx, spec.Organization)
-			if err != nil {
-				return "", err
-			}
-			return repository.ReadToken(ctx)
-		}
-		repository, err := e.repository(spec.Repository)
-		if err != nil {
-			return "", err
-		}
-		if spec.Role == LeadRole {
-			return repository.Token(ctx)
-		}
-		return repository.ReadToken(ctx)
-	}
-	return mcpCaller
+func (a *Agent) listed(ctx context.Context) bool {
+	waitCtx, cancel := context.WithTimeout(ctx, toolsTimeout)
+	defer cancel()
+	return a.engine.waitMCPListed(waitCtx, a.key)
 }
 
 // shortCacheRole tells if role gets the 5-minute prompt cache of Claude Code. The other Roles keep the default of the
@@ -521,9 +488,12 @@ func (a *Agent) startHarness(ctx context.Context) error {
 		}
 		a.skills = copied.Skills
 	}
-	mcpCaller := a.mcpCaller()
-	a.key = e.agents.MCP.Open(mcpCaller)
-	ghTokenURL := mcp.GHTokenURL(e.agents.Addr, a.key)
+	key, err := e.openMCPKey(ctx, a.id, spec.Role, true)
+	if err != nil {
+		return err
+	}
+	a.key = key
+	tokenURL := ghTokenURL(e.agents.Addr, a.key)
 	ghMark := ""
 	if spec.Role == LeadRole {
 		lead := caller{role: LeadRole, repository: spec.Repository, workstream: spec.Workstream}
@@ -560,7 +530,7 @@ func (a *Agent) startHarness(ctx context.Context) error {
 	if socket == nil {
 		return fmt.Errorf("the Bun server program has no socket")
 	}
-	session, err := runner.Start(ctx, *socket, a.binding.Harness, a.binding.Context, shortCacheRole(spec.Role), chromeRole(spec.Role, a.binding.Harness), spec.Dir, e.config.DataDir, mcp.URL(e.agents.Addr, a.key), servers, ghTokenURL, ghMark, mcp.PortURL(e.agents.Addr, a.key), a.update)
+	session, err := runner.Start(ctx, *socket, a.binding.Harness, a.binding.Context, shortCacheRole(spec.Role), chromeRole(spec.Role, a.binding.Harness), spec.Dir, e.config.DataDir, mcpURL(e.agents.Addr, a.key), servers, tokenURL, ghMark, portURL(e.agents.Addr, a.key), a.update)
 	started, clearErr := e.setQueueWait(ctx, a.id, queueWait{})
 	if err != nil {
 		return err
@@ -580,7 +550,10 @@ func (a *Agent) closeHarness() {
 	if a.session != nil {
 		a.session.Close()
 	}
-	a.engine.agents.MCP.Close(a.key)
+	if a.key != "" {
+		a.engine.closeMCPKey(a.key)
+		a.key = ""
+	}
 }
 
 // continueSession takes the Harness process and the MCP key of a kept session, so that the tools and the
@@ -600,7 +573,9 @@ func (a *Agent) continueSession(ctx context.Context, k *keptSession) error {
 	a.addSessionSkills(ctx, k.copiedSkills)
 	a.session.SetUpdates(a.update)
 	a.session.SetAuth(a.authStatus)
-	a.engine.agents.MCP.SetCaller(a.key, a.mcpCaller())
+	if err := a.engine.setMCPCaller(ctx, a.key, a.id, a.spec.Role, true); err != nil {
+		return err
+	}
 	if err := a.engine.queries.SetACPSessionID(ctx, store.SetACPSessionIDParams{AcpSessionID: sql.NullString{String: k.session.ID(), Valid: true}, ID: a.id}); err != nil {
 		return err
 	}
@@ -1015,6 +990,7 @@ func (a *Agent) end(ctx context.Context, reason string, keep func()) error {
 
 // release frees the slot of the session and its count in the drain.
 func (a *Agent) release() {
+	a.engine.removeLiveAgent(a.id)
 	if a.slot != "" {
 		a.engine.releaseSlot(a.slot, a.slotCount)
 		a.slot, a.slotCount = "", nil

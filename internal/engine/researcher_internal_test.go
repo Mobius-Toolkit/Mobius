@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
-	"github.com/Mobius-Toolkit/Mobius/internal/mcp"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
 )
@@ -29,7 +28,7 @@ func researchEngine(t *testing.T) *Engine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(db, gh, limits(t), Agents{MCP: mcp.New()})
+	return New(db, gh, limits(t), Agents{})
 }
 
 func TestAResearcherThatStartsAfterTheShutdownIsDeclined(t *testing.T) {

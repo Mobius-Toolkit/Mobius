@@ -6,9 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"time"
-
-	"github.com/Mobius-Toolkit/Mobius/internal/github"
-	"github.com/Mobius-Toolkit/Mobius/internal/mcp"
 )
 
 // quietPoll is the time between two checks of waitQuiet.
@@ -128,28 +125,6 @@ func (a *Agent) trackOpenCalls(kind string, update any) {
 		}
 		a.openCalls[id] = struct{}{}
 	}
-}
-
-type backgroundStateInput struct {
-	State string `json:"state"`
-}
-
-func (e *Engine) backgroundStateTool(c caller) mcp.Tool {
-	return tool(e, c, "background_state",
-		"Tell Mobius if a background task of this session still runs. Call it with running before you end a turn while a task still runs, and call it when Mobius asks. Mobius continues to wait while you give the state running.",
-		map[string]any{
-			"state": map[string]any{"type": "string", "enum": []string{"running", "done"}, "description": "running: a background task still runs. done: each background task ended."},
-		},
-		e.backgroundState)
-}
-
-// backgroundState records the state of the background tasks on the session of c.
-func (e *Engine) backgroundState(_ context.Context, c caller, _ github.Repository, input backgroundStateInput) (string, error) {
-	if input.State != "running" && input.State != "done" {
-		return "", refuse("state must be running or done.")
-	}
-	c.agent.setBackground(input.State == "running")
-	return "Mobius has the state " + input.State + ".", nil
 }
 
 // setBackground records the state that the agent gave with background_state.

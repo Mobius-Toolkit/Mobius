@@ -13,9 +13,12 @@ export const Row = Schema.Struct({
 });
 
 const JsonObject = Schema.Record(Schema.String, Schema.MutableJson);
+const ReadonlyJsonObject = Schema.Record(Schema.String, Schema.Json);
 const Content = Schema.fromJsonString(JsonObject);
 const isObject: (value: Schema.MutableJson | undefined) => value is Schema.MutableJsonObject =
   Schema.is(JsonObject);
+const isReadonlyObject: (value: Schema.Json | undefined) => value is Schema.JsonObject =
+  Schema.is(ReadonlyJsonObject);
 
 type Json = Schema.MutableJson | undefined;
 
@@ -52,11 +55,11 @@ const short = (text: string, lines: number): string => {
 };
 
 // The keys of an object are in the byte order, and the text has no space.
-const compact = (value: Json): string => {
+export const compact = (value: Schema.Json | undefined): string => {
   if (Array.isArray(value)) {
     return `[${value.map(compact).join(",")}]`;
   }
-  if (isObject(value)) {
+  if (isReadonlyObject(value)) {
     const members = Object.keys(value)
       .toSorted()
       .map((key) => `${JSON.stringify(key)}:${compact(value[key])}`);

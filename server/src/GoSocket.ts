@@ -1,6 +1,8 @@
 import { BunHttpClient } from "@effect/platform-bun";
 import { Config, Context, Effect, Layer, Schema } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import { McpSchema } from "effect/ai";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import type { Row } from "./transcript/Line.ts";
 
 export const ChatLink = Schema.Struct({
   text: Schema.String,
@@ -22,8 +24,32 @@ export const ChatRecord = Schema.Struct({
   links: Schema.Array(ChatLink),
 });
 
+export const GoTool = Schema.Struct({
+  name: Schema.String,
+  description: Schema.String,
+  inputSchema: McpSchema.ToolJson,
+});
+
+export const GoToolResult = Schema.Struct({
+  content: Schema.String,
+  isError: Schema.Boolean,
+});
+
+const ToolsListBody = Schema.Struct({ tools: Schema.Array(GoTool) });
+const TokenBody = Schema.Struct({ token: Schema.String });
+const ErrorBody = Schema.Struct({ error: Schema.String });
+
+const decodeToolsList = HttpClientResponse.schemaBodyJson(ToolsListBody);
+const decodeToolResult = HttpClientResponse.schemaBodyJson(GoToolResult);
+const decodeToken = HttpClientResponse.schemaBodyJson(TokenBody);
+const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
+
 export class GoSocketFailed extends Schema.TaggedError<GoSocketFailed>()("GoSocketFailed", {
   cause: Schema.Defect(),
+}) {}
+
+export class GoSocketError extends Schema.TaggedError<GoSocketError>()("GoSocketError", {
+  message: Schema.String,
 }) {}
 
 // A failed call after a successful write is logged and does not change the answer of the route.
@@ -31,14 +57,30 @@ export class GoSocket extends Context.Service<
   GoSocket,
   {
     readonly publishWorkstreams: Effect.Effect<void>;
+    readonly publishTranscriptRow: (row: typeof Row.Type) => Effect.Effect<void>;
     readonly record: (record: typeof ChatRecord.Type) => Effect.Effect<void>;
+    readonly toolsList: (request: {
+      readonly session: string;
+      readonly role: string;
+    }) => Effect.Effect<ReadonlyArray<typeof GoTool.Type>, GoSocketError>;
+    readonly toolsCall: (request: {
+      readonly session: string;
+      readonly role: string;
+      readonly name: string;
+      readonly arguments: Schema.JsonObject;
+    }) => Effect.Effect<typeof GoToolResult.Type, GoSocketError>;
+    readonly ghToken: (session: string) => Effect.Effect<string, GoSocketError>;
+    readonly setBackground: (request: {
+      readonly session: string;
+      readonly running: boolean;
+    }) => Effect.Effect<void, GoSocketError>;
   }
 >()("mobius/server/GoSocket") {
   static readonly make = Effect.gen(function* () {
-    const client = (yield* HttpClient.HttpClient).pipe(
+    const rawClient = (yield* HttpClient.HttpClient).pipe(
       HttpClient.mapRequest(HttpClientRequest.prependUrl("http://go")),
-      HttpClient.filterStatusOk,
     );
+    const client = rawClient.pipe(HttpClient.filterStatusOk);
 
     const send = (path: string, request: HttpClientRequest.HttpClientRequest) =>
       client.execute(request).pipe(
@@ -51,6 +93,69 @@ export class GoSocket extends Context.Service<
         ),
       );
 
+    const postRaw = Effect.fn("GoSocket.post")(function* (path: string, payload: Schema.Json) {
+      const request = yield* HttpClientRequest.post(path).pipe(
+        HttpClientRequest.bodyJson(payload),
+        Effect.mapError(
+          (cause) =>
+            new GoSocketError({
+              message: `The body of ${path} is not valid JSON: ${String(cause)}`,
+            }),
+        ),
+      );
+      const response = yield* rawClient
+        .execute(request)
+        .pipe(Effect.mapError((cause) => new GoSocketError({ message: String(cause) })));
+      if (response.status >= 200 && response.status < 300) {
+        return response;
+      }
+      const message = yield* decodeError(response).pipe(
+        Effect.map((body) => body.error),
+        Effect.catch(() => Effect.succeed(`HTTP ${response.status}`)),
+      );
+      return yield* new GoSocketError({ message });
+    });
+
+    const toolsList = Effect.fn("GoSocket.toolsList")(function* (request: {
+      readonly session: string;
+      readonly role: string;
+    }) {
+      const response = yield* postRaw("/internal/tools/list", request);
+      const body = yield* decodeToolsList(response).pipe(
+        Effect.mapError((cause) => new GoSocketError({ message: String(cause) })),
+      );
+      return body.tools;
+    });
+
+    const toolsCall = Effect.fn("GoSocket.toolsCall")(function* (request: {
+      readonly session: string;
+      readonly role: string;
+      readonly name: string;
+      readonly arguments: Schema.JsonObject;
+    }) {
+      const response = yield* postRaw("/internal/tools/call", request);
+      return yield* decodeToolResult(response).pipe(
+        Effect.mapError((cause) => new GoSocketError({ message: String(cause) })),
+      );
+    });
+
+    const ghToken = Effect.fn("GoSocket.ghToken")(function* (session: string) {
+      const response = yield* postRaw("/internal/gh-token", { session });
+      const body = yield* decodeToken(response).pipe(
+        Effect.mapError((cause) => new GoSocketError({ message: String(cause) })),
+      );
+      return body.token;
+    });
+
+    const setBackground = Effect.fn("GoSocket.setBackground")(function* (request: {
+      readonly session: string;
+      readonly running: boolean;
+    }) {
+      yield* postRaw(`/internal/sessions/${encodeURIComponent(request.session)}/background`, {
+        running: request.running,
+      });
+    });
+
     return GoSocket.of({
       publishWorkstreams: send(
         "/internal/publish",
@@ -58,6 +163,16 @@ export class GoSocket extends Context.Service<
           HttpClientRequest.bodyJsonUnsafe({ workstreams: true }),
         ),
       ),
+      publishTranscriptRow: (row) =>
+        HttpClientRequest.post("/internal/publish").pipe(
+          HttpClientRequest.bodyJson({ workstreams: false, transcriptRow: row }),
+          Effect.flatMap((request) => send("/internal/publish", request)),
+          Effect.catchTag("HttpBodyError", (error) =>
+            Effect.logWarning("The transcript row is not valid JSON").pipe(
+              Effect.annotateLogs({ error: String(error) }),
+            ),
+          ),
+        ),
       record: (record) =>
         HttpClientRequest.post("/internal/records").pipe(
           HttpClientRequest.bodyJson(record),
@@ -68,6 +183,10 @@ export class GoSocket extends Context.Service<
             ),
           ),
         ),
+      toolsList,
+      toolsCall,
+      ghToken,
+      setBackground,
     });
   });
 

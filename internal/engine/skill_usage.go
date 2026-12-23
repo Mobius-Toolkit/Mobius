@@ -12,7 +12,6 @@ import (
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
-	"github.com/Mobius-Toolkit/Mobius/internal/mcp"
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 )
 
@@ -32,7 +31,7 @@ type skillUsageSum struct {
 	lastUse   time.Time
 }
 
-func (e *Engine) readSkillUsageTool(c caller) mcp.Tool {
+func (e *Engine) readSkillUsageTool(c caller) toolDef {
 	return toolOf(e, c, noRepository, "read_skill_usage",
 		"Give the full list of the skills of the skill repository of the organization with their usage in a period: for each skill, its folder, description and roles, and for each Harness and role the sessions that got the skill (Had), the sessions that used it (Used), the uses and the last use. A skill with no copy and no use is also in the list. A separate part gives the skills of the source harness, which Mobius did not copy.",
 		map[string]any{

@@ -17,7 +17,6 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/bun"
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
-	"github.com/Mobius-Toolkit/Mobius/internal/mcp"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
@@ -259,12 +258,15 @@ type Engine struct {
 	bun *bun.Server
 	// bunSocket is the Unix socket where the Bun server program serves its internal API, or nil.
 	bunSocket atomic.Pointer[string]
+	// liveAgentsMu guards liveAgents.
+	liveAgentsMu sync.Mutex
+	// liveAgents holds each live Agent by its session id, for go.sock calls of the Bun MCP host.
+	liveAgents map[int64]*Agent
 }
 
 // Agents is the setup of the agent sessions.
 type Agents struct {
-	// MCP serves the Mobius MCP server and the gh token to the sessions on the listener at Addr.
-	MCP  *mcp.Server
+	// Addr is the host and port where the sessions reach the Mobius MCP server, the gh token and the free ports.
 	Addr string
 	// Path is the PATH of the Harness commands.
 	Path string
@@ -353,6 +355,7 @@ func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engi
 		curators:           map[string]bool{},
 		diagnosers:         map[string]bool{},
 		listeners:          map[chan Change]bool{},
+		liveAgents:         map[int64]*Agent{},
 	}
 }
 

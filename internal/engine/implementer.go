@@ -19,7 +19,6 @@ import (
 	gh "github.com/google/go-github/v93/github"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
-	"github.com/Mobius-Toolkit/Mobius/internal/mcp"
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
@@ -1249,7 +1248,7 @@ func (e *Engine) keepImplementer(ctx context.Context, a *Agent, task store.Task,
 		k.session, k.key = a.session, a.key
 		a.session, a.key = nil, ""
 		if k.session == nil {
-			e.agents.MCP.Close(k.key)
+			e.closeMCPKey(k.key)
 			return
 		}
 		beforeKeep(task.ID, k.session)
@@ -1486,9 +1485,13 @@ func (e *Engine) initWorktree(ctx context.Context, a *Agent, j *job) (string, er
 	}
 	started := time.Now()
 	startedAt := now()
-	portKey := e.agents.MCP.OpenPorts()
-	output, passed, err := runner.Init(ctx, e.config.DataDir, a.spec.Dir, e.agents.Path, mcp.PortURL(e.agents.Addr, portKey), e.config.CheckTimeout)
-	e.agents.MCP.Close(portKey)
+	portKey, err := e.openPorts(ctx)
+	if err != nil {
+		a.endStep(ctx, "init", startedAt, sql.NullInt64{}, err)
+		return "", err
+	}
+	output, passed, err := runner.Init(ctx, e.config.DataDir, a.spec.Dir, e.agents.Path, portURL(e.agents.Addr, portKey), e.config.CheckTimeout)
+	e.closePorts(portKey)
 	if err != nil {
 		a.endStep(ctx, "init", startedAt, sql.NullInt64{}, err)
 		return "", err
@@ -1729,9 +1732,12 @@ func (e *Engine) check(ctx context.Context, a *Agent, j *job, attempt sql.NullIn
 		var startedAt, endedAt string
 		if err == nil {
 			startedAt = now()
-			portKey := e.agents.MCP.OpenPorts()
-			output, passed, err = runner.Check(ctx, e.config.DataDir, a.spec.Dir, e.agents.Path, mcp.PortURL(e.agents.Addr, portKey), e.config.CheckTimeout)
-			e.agents.MCP.Close(portKey)
+			var portKey string
+			portKey, err = e.openPorts(ctx)
+			if err == nil {
+				output, passed, err = runner.Check(ctx, e.config.DataDir, a.spec.Dir, e.agents.Path, portURL(e.agents.Addr, portKey), e.config.CheckTimeout)
+				e.closePorts(portKey)
+			}
 			if err != nil {
 				a.endStep(ctx, "check", startedAt, attempt, err)
 			}

@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -10,22 +11,94 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/Mobius-Toolkit/Mobius/internal/mcp"
 )
 
+type testPortServer struct {
+	mu   sync.Mutex
+	keys map[string][]int
+	seq  int
+	addr string
+}
+
 // portServer serves the ports of the keys of the server. It gives the server and the address of the listener.
-func portServer(t *testing.T) (*mcp.Server, string) {
+func portServer(t *testing.T) (*testPortServer, string) {
 	t.Helper()
-	server := mcp.New()
+	server := &testPortServer{keys: map[string][]int{}}
 	mux := http.NewServeMux()
-	server.Register(mux)
+	mux.HandleFunc("POST /ports/{key}", server.serve)
 	listener := httptest.NewServer(mux)
 	t.Cleanup(listener.Close)
-	return server, strings.TrimPrefix(listener.URL, "http://")
+	server.addr = strings.TrimPrefix(listener.URL, "http://")
+	return server, server.addr
+}
+
+func (s *testPortServer) openPorts() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seq++
+	key := "key-" + strconv.Itoa(s.seq)
+	s.keys[key] = nil
+	return key
+}
+
+func (s *testPortServer) closeKey(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.keys, key)
+}
+
+func (s *testPortServer) portURL(key string) string {
+	return "http://" + s.addr + "/ports/" + key
+}
+
+func (s *testPortServer) serve(w http.ResponseWriter, r *http.Request) {
+	count, err := strconv.Atoi(r.URL.Query().Get("count"))
+	if err != nil || count < 1 {
+		http.Error(w, "count must be a positive integer", http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	ports, ok := s.keys[r.PathValue("key")]
+	if !ok {
+		s.mu.Unlock()
+		http.NotFound(w, r)
+		return
+	}
+	held := map[int]bool{}
+	for _, other := range s.keys {
+		for _, port := range other {
+			held[port] = true
+		}
+	}
+	var reserved []int
+	for port := 20000; port <= 32767 && len(reserved) < count; port++ {
+		if held[port] {
+			continue
+		}
+		listener, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+		if err != nil {
+			continue
+		}
+		_ = listener.Close()
+		reserved = append(reserved, port)
+	}
+	if len(reserved) < count {
+		s.mu.Unlock()
+		http.Error(w, fmt.Sprintf("the range 20000-32767 has no %d free ports", count), http.StatusServiceUnavailable)
+		return
+	}
+	s.keys[r.PathValue("key")] = append(ports, reserved...)
+	s.mu.Unlock()
+	var body strings.Builder
+	for _, port := range reserved {
+		body.WriteString(strconv.Itoa(port) + "\n")
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = w.Write([]byte(body.String()))
 }
 
 func runPort(url string, args ...string) (string, string, int) {
@@ -78,8 +151,8 @@ func TestPrepareMakesTheMobiusPortOfTheAgentEnvironmentALinkToThisProgram(t *tes
 }
 
 func TestPortGivesOnePortWithNoArgumentAndTheNumberOfPortsOfTheCount(t *testing.T) {
-	server, addr := portServer(t)
-	url := mcp.PortURL(addr, server.OpenPorts())
+	server, _ := portServer(t)
+	url := server.portURL(server.openPorts())
 
 	for count, args := range map[int][]string{1: nil, 4: {"4"}} {
 		stdout, stderr, code := runPort(url, args...)
@@ -117,14 +190,14 @@ func TestPortWithNoURLRefusesToRun(t *testing.T) {
 }
 
 func TestPortWritesTheErrorOfTheServerWithExitCode1(t *testing.T) {
-	server, addr := portServer(t)
-	closed := server.OpenPorts()
-	server.Close(closed)
-	exhausted := server.OpenPorts()
+	server, _ := portServer(t)
+	closed := server.openPorts()
+	server.closeKey(closed)
+	exhausted := server.openPorts()
 
 	for _, c := range []struct{ url, count, want string }{
-		{mcp.PortURL(addr, closed), "1", "404 page not found\n"},
-		{mcp.PortURL(addr, exhausted), "12769", "the range 20000-32767 has no 12769 free ports\n"},
+		{server.portURL(closed), "1", "404 page not found\n"},
+		{server.portURL(exhausted), "12769", "the range 20000-32767 has no 12769 free ports\n"},
 	} {
 		stdout, stderr, code := runPort(c.url, c.count)
 
@@ -152,8 +225,8 @@ func TestACommandWithAPortURLHasTheURLAndNoInheritedURL(t *testing.T) {
 
 func TestACheckScriptGetsFreePortsFromMobiusPort(t *testing.T) {
 	dataDir := prepare(t)
-	server, addr := portServer(t)
-	key := server.OpenPorts()
+	server, _ := portServer(t)
+	key := server.openPorts()
 	worktree := t.TempDir()
 	if err := os.Mkdir(filepath.Join(worktree, ".mobius"), 0o750); err != nil {
 		t.Fatal(err)
@@ -166,7 +239,7 @@ func TestACheckScriptGetsFreePortsFromMobiusPort(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, passed, err := Check(context.Background(), dataDir, worktree, os.Getenv("PATH"), mcp.PortURL(addr, key), time.Minute)
+	got, passed, err := Check(context.Background(), dataDir, worktree, os.Getenv("PATH"), server.portURL(key), time.Minute)
 
 	if err != nil || !passed {
 		t.Fatalf("Check = %q, %v, %v", got, passed, err)
