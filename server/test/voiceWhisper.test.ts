@@ -77,8 +77,12 @@ describe("the final converter", () => {
         );
         assert.strictEqual(unavailableText("Downloading"), "The speech model is still downloading");
         assert.strictEqual(text, "10 bytes");
-        assert.strictEqual(yield* c.model.downloads, 1);
-        assert.strictEqual(yield* c.vad.downloads, 1);
+        assert.strictEqual(
+          yield* c.model.downloads,
+          1,
+          `model requests: ${yield* c.model.requests}`,
+        );
+        assert.strictEqual(yield* c.vad.downloads, 1, `vad requests: ${yield* c.vad.requests}`);
         const fs = yield* FileSystem.FileSystem;
         assert.strictEqual(
           yield* fs.readFileString(c.program + ".starts"),
