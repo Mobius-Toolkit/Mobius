@@ -93,6 +93,15 @@ export class GoSocket extends Context.Service<
       readonly session: string;
       readonly running: boolean;
     }) => Effect.Effect<void, GoSocketError>;
+    readonly hangNote: (request: {
+      readonly session: number;
+      readonly text: string;
+    }) => Effect.Effect<void, GoSocketError>;
+    readonly hangCheck: (request: {
+      readonly session: number;
+      readonly note: string;
+      readonly text: string;
+    }) => Effect.Effect<void, GoSocketError>;
   }
 >()("mobius/server/GoSocket") {
   static readonly make = Effect.gen(function* () {
@@ -193,6 +202,24 @@ export class GoSocket extends Context.Service<
       });
     });
 
+    const hangNote = Effect.fn("GoSocket.hangNote")(function* (request: {
+      readonly session: number;
+      readonly text: string;
+    }) {
+      yield* postRaw(`/internal/sessions/${request.session}/note`, { text: request.text });
+    });
+
+    const hangCheck = Effect.fn("GoSocket.hangCheck")(function* (request: {
+      readonly session: number;
+      readonly note: string;
+      readonly text: string;
+    }) {
+      yield* postRaw(`/internal/sessions/${request.session}/check`, {
+        note: request.note,
+        text: request.text,
+      });
+    });
+
     return GoSocket.of({
       publishWorkstreams: send(
         "/internal/publish",
@@ -232,6 +259,8 @@ export class GoSocket extends Context.Service<
       toolsCall,
       ghToken,
       setBackground,
+      hangNote,
+      hangCheck,
     });
   });
 

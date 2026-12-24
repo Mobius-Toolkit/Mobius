@@ -11,6 +11,7 @@ import { McpServersHandlers, OperatorServersHandlers } from "./api/McpServersHan
 import { PauseControlHandlers, PausesHandlers } from "./api/PausesHandlers.ts";
 import { SessionsHandlers } from "./api/SessionsHandlers.ts";
 import { SlotsHandlers } from "./api/SlotsHandlers.ts";
+import { StepsHandlers } from "./api/StepsHandlers.ts";
 import { TurnUsageHandlers } from "./api/TurnUsageHandlers.ts";
 import { QueryErrorsLayer, UsageHandlers } from "./api/UsageHandlers.ts";
 import { RequestLimitsLayer, VoiceHandlers } from "./api/VoiceHandlers.ts";
@@ -49,6 +50,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     PausesHandlers,
     PauseControlHandlers,
     TurnUsageHandlers,
+    StepsHandlers,
   ]),
   Layer.provide([QueryErrorsLayer, RequestLimitsLayer]),
 );

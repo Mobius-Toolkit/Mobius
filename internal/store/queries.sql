@@ -83,11 +83,6 @@ SELECT * FROM skill_uses WHERE used_at >= sqlc.arg(after) AND used_at < sqlc.arg
 -- name: ListSessionSkillsBetween :many
 SELECT * FROM session_skills WHERE copied_at >= sqlc.arg(after) AND copied_at < sqlc.arg(before);
 
--- name: AddStepTime :exec
-INSERT INTO step_times (kind, session, task, issue, workstream, organization, repository, role, harness, model, effort,
-                        started_at, ended_at, attempt, result)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-
 -- name: SetACPSessionID :exec
 UPDATE sessions SET acp_session_id = ? WHERE id = ?;
 

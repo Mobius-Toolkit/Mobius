@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"database/sql"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -121,12 +122,6 @@ type Agent struct {
 	// that it ended. subagentCalls are the ids of the tool calls of subagents.
 	background    bool
 	subagentCalls map[string]struct{}
-	// openCalls are the ids of the tool calls of the current turn that no update has ended.
-	openCalls map[string]struct{}
-	// firstCheck is the time of the first check of the current hour of the current turn, and lastCheck is the time
-	// of the last check. Both are zero until the first check of the turn.
-	firstCheck time.Time
-	lastCheck  time.Time
 	// autonomous tells that a turn runs that no prompt of Mobius started.
 	autonomous bool
 	// autonomousEnd is the time of the end of an autonomous turn while a prompt runs, until the next work update.
@@ -646,9 +641,6 @@ func (a *Agent) Prompt(ctx context.Context, text string, images []Image) error {
 		a.turn = true
 		a.usageCall("/internal/usage/turn-start", map[string]any{"session": a.id})
 		a.subagent = false
-		a.openCalls = nil
-		a.firstCheck = time.Time{}
-		a.lastCheck = time.Time{}
 		a.autonomousEnd = time.Time{}
 		a.activity = time.Now()
 		a.mu.Unlock()
@@ -1476,4 +1468,153 @@ func (e *Engine) dismissReadyForReview(ctx context.Context, task store.Task, fro
 		return nil
 	}
 	return e.dismissIssueItems(ctx, task.Repository, task.Issue, readyForReviewKind)
+}
+
+//go:embed prompts/retry.md
+var retryPrompt string
+
+const (
+	// maxRetries is the number of retry prompts that a session gets. The next hang stops the session.
+	maxRetries = 3
+	// retryAdvice is the line of the retry prompt for a Role that has no Mobius tool to tell that it cannot do the work.
+	retryAdvice = "If you cannot do the work, say so in your reply and give the reason."
+	// implementerRetryAdvice is the line of the retry prompt of the Implementer.
+	implementerRetryAdvice = "If you cannot do the work, call `cannot_do` with the reason."
+)
+
+// incompletePrompt is the start of the prompt that follows a turn with an incomplete stop reason. It has the stop
+// reason as its argument.
+const incompletePrompt = "Your previous turn ended with the stop reason `%s` before your work was complete. Read the state of your work and continue. The prompt of that turn follows."
+
+// hangTimeout is the time with no activity after which a running turn is hung.
+var hangTimeout = 15 * time.Minute
+
+// errHung is the error of a prompt that hung after the last retry.
+var errHung = errors.New("the agent had no activity after the last retry")
+
+// errIncomplete is the error of a prompt that the Harness ended with the stop reason max_tokens, max_turn_requests or
+// refusal. The agent did not complete its work.
+type errIncomplete struct {
+	reason acp.StopReason
+}
+
+func (e *errIncomplete) Error() string {
+	return fmt.Sprintf("the turn ended with the stop reason %s before the work was complete", e.reason)
+}
+
+func retryText(role string) string {
+	if role == ImplementerRole {
+		return fmt.Sprintf(retryPrompt, implementerRetryAdvice)
+	}
+	return fmt.Sprintf(retryPrompt, retryAdvice)
+}
+
+// retryHang counts a hang and gives the retry prompt. After the last retry, it adds a note and gives errHung.
+func (a *Agent) retryHang(ctx context.Context) (string, error) {
+	if a.retries >= maxRetries {
+		return "", errors.Join(errHung, a.addNote(ctx, fmt.Sprintf("The agent had no activity for %s after %d retries. Mobius stops the session.", hangTimeout, maxRetries)))
+	}
+	a.retries++
+	if err := a.addNote(ctx, fmt.Sprintf("The agent had no activity for %s. Mobius stopped the turn and sends retry %d of %d.", hangTimeout, a.retries, maxRetries)); err != nil {
+		return "", err
+	}
+	return retryText(a.spec.Role), nil
+}
+
+// sendPrompt sends text and images and holds until the response of the agent. The Bun server program watches the
+// turn. When the turn has no activity for hangTimeout, it sends the cancel and stops the wait for the response, and
+// sendPrompt gives errHung. When the Harness absorbed the prompt into an autonomous turn, the cancel ends the prompt,
+// and sendPrompt adds a note and gives nil: the autonomous turn did the work.
+func (a *Agent) sendPrompt(ctx context.Context, text string, images []Image) error {
+	promptCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	absorbed := make(chan bool, 1)
+	go func() { absorbed <- a.watchAbsorbed(promptCtx) }()
+	a.mu.Lock()
+	retries := a.retries
+	a.mu.Unlock()
+	result, err := a.session.PromptWatched(promptCtx, text, images, runner.Watch{
+		Session:           a.id,
+		Retries:           retries,
+		HangTimeout:       hangTimeout,
+		BackgroundTimeout: backgroundTimeout,
+		CheckText:         retryText(a.spec.Role),
+		CheckNote:         fmt.Sprintf("The agent had no activity for %s. Mobius asks the agent for its state and does not stop the turn.", hangTimeout),
+		OpenCallNote:      fmt.Sprintf("The agent had no activity for %s and a tool call is open. Mobius sends no cancel until %s after the last activity.", hangTimeout, backgroundTimeout),
+	})
+	if result.Hung {
+		err = errHung
+	}
+	a.endUsageTurn(result, err)
+	stop()
+	if result.Hung {
+		<-absorbed
+		return errHung
+	}
+	if <-absorbed {
+		return a.addNote(ctx, fmt.Sprintf("The agent ended an autonomous turn and had no more work for %s, so the prompt had no response. Mobius cancelled the prompt and counts the turn as complete.", absorbTimeout))
+	}
+	if err == nil && slices.Contains([]acp.StopReason{acp.StopReasonMaxTokens, acp.StopReasonMaxTurnRequests, acp.StopReasonRefusal}, result.StopReason) {
+		return &errIncomplete{reason: result.StopReason}
+	}
+	return err
+}
+
+// addCheckRows adds the note of a check and the prompt row with its text to the Transcript. The prompt row has the
+// field check, so the list of retry prompts of the Curator does not show it.
+func (a *Agent) addCheckRows(ctx context.Context, note, text string) error {
+	if err := a.addNote(ctx, note); err != nil {
+		return err
+	}
+	row, err := compact(map[string]any{"text": text, "check": true})
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.chunk = nil
+	return a.engine.addRow(ctx, a.id, "prompt", row, false)
+}
+
+// touch records activity of the agent now.
+func (a *Agent) touch() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.activity = time.Now()
+}
+
+// addNote adds a row of Mobius with text to the Transcript.
+func (a *Agent) addNote(ctx context.Context, text string) error {
+	row, err := compact(map[string]string{"text": text})
+	if err != nil {
+		return err
+	}
+	return a.engine.addRow(ctx, a.id, "check", row, false)
+}
+
+// hungText tells the Owner that Mobius stopped the session after its hangs.
+func (a *Agent) hungText() string {
+	spec := a.spec
+	text := fmt.Sprintf("Mobius stopped the %s session %d. It had no activity after %d retries.", spec.Role, a.id, maxRetries)
+	if spec.Issue.Valid {
+		text += fmt.Sprintf(" The session worked on #%d.", spec.Issue.Int64)
+	}
+	return text
+}
+
+// endHung ends the session after the hang that follows the last retry.
+func (a *Agent) endHung(ctx context.Context) error {
+	return a.End(ctx, "hung")
+}
+
+// endHungTask ends the session of the task after the hang that follows the last retry. It hands the task to a human
+// with a stop event for the Lead, a comment and an Inbox item.
+func (e *Engine) endHungTask(ctx context.Context, a *Agent, task store.Task, title string) error {
+	spec := a.spec
+	reason := fmt.Sprintf("the %s session %d had no activity after %d retries. Mobius stopped the session and added mobius:needs-human.", spec.Role, a.id, maxRetries)
+	return errors.Join(a.End(ctx, "hung"), e.handOverFailed(ctx, task, title, reason, "Session hung", "The agent session had no activity after the last retry. Mobius stopped the session.", stopNotice{
+		reason: fmt.Sprintf("The %s session hung", spec.Role),
+		text:   a.hungText(),
+		next:   "Resume to start a new session.",
+	}))
 }

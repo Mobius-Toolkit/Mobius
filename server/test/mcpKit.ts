@@ -36,6 +36,8 @@ const fakeGoSocket = Layer.effect(
       toolsCall: () => Effect.succeed({ content: "", isError: false }),
       ghToken: () => Effect.succeed(""),
       setBackground: () => Effect.void,
+      hangNote: () => Effect.void,
+      hangCheck: () => Effect.void,
     });
   }),
 ).pipe(Layer.provideMerge(GoCalls.layer));

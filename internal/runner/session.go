@@ -59,6 +59,23 @@ type PromptResult struct {
 	Usage json.RawMessage `json:"usage"`
 	// Meta is the raw _meta field, or nil.
 	Meta json.RawMessage `json:"_meta"`
+	// Hung tells that the watch of the hang sent the cancel and stopped the wait for the response. The other fields are
+	// then empty.
+	Hung bool
+}
+
+// Watch asks the Bun server program to watch the hang of the turn of a prompt. Session is the id of the sessions
+// row, and Retries is the number of retry prompts that the session got. The Bun server program sends the cancel after
+// HangTimeout with no activity. CheckText is the prompt of a check, CheckNote is its note, and OpenCallNote is the note
+// of a wait for an open tool call. A check and an open tool call wait at most BackgroundTimeout.
+type Watch struct {
+	Session           int64
+	Retries           int
+	HangTimeout       time.Duration
+	BackgroundTimeout time.Duration
+	CheckText         string
+	CheckNote         string
+	OpenCallNote      string
 }
 
 // SessionError is the error of a request that the Bun server program refused. It wraps the error of the agent when the
@@ -344,17 +361,36 @@ func (s *Session) Configure(ctx context.Context, model, effort string) error {
 // function of Start before Prompt returns. A prompt with no text has no text block. An error of the agent is an
 // *acp.RequestError.
 func (s *Session) Prompt(ctx context.Context, text string, images []Image) (PromptResult, error) {
+	return s.prompt(ctx, text, images, nil)
+}
+
+// PromptWatched is Prompt with the watch of the hang of its turn.
+func (s *Session) PromptWatched(ctx context.Context, text string, images []Image, watch Watch) (PromptResult, error) {
+	return s.prompt(ctx, text, images, &watch)
+}
+
+func (s *Session) prompt(ctx context.Context, text string, images []Image, watch *Watch) (PromptResult, error) {
 	sent := make([]map[string]string, 0, len(images))
 	for _, image := range images {
 		sent = append(sent, map[string]string{"mimeType": image.MIMEType, "data": base64.StdEncoding.EncodeToString(image.Data)})
 	}
 	var answer struct {
+		Hung       bool            `json:"hung"`
 		StopReason string          `json:"stopReason"`
 		Usage      json.RawMessage `json:"usage"`
 		Meta       json.RawMessage `json:"meta"`
 		Updates    int             `json:"updates"`
 	}
-	if err := s.call(ctx, http.MethodPost, s.path("/prompt"), map[string]any{"text": text, "images": sent}, &answer); err != nil {
+	request := map[string]any{"text": text, "images": sent}
+	if watch != nil {
+		request["watch"] = map[string]any{
+			"session": watch.Session, "retries": watch.Retries,
+			"hangTimeout": watch.HangTimeout.Milliseconds(), "backgroundTimeout": watch.BackgroundTimeout.Milliseconds(),
+			"startTimeout": StartTimeout.Milliseconds(),
+			"checkText":    watch.CheckText, "checkNote": watch.CheckNote, "openCallNote": watch.OpenCallNote,
+		}
+	}
+	if err := s.call(ctx, http.MethodPost, s.path("/prompt"), request, &answer); err != nil {
 		var refused *SessionError
 		if !errors.As(err, &refused) {
 			return PromptResult{}, err
@@ -370,7 +406,7 @@ func (s *Session) Prompt(ctx context.Context, text string, images []Image) (Prom
 	if err := s.waitForUpdates(ctx, answer.Updates); err != nil {
 		return PromptResult{}, err
 	}
-	return PromptResult{StopReason: acp.StopReason(answer.StopReason), Usage: answer.Usage, Meta: answer.Meta}, nil
+	return PromptResult{StopReason: acp.StopReason(answer.StopReason), Usage: answer.Usage, Meta: answer.Meta, Hung: answer.Hung}, nil
 }
 
 // waitForUpdates holds until the session has handled count update events, or the session ended.

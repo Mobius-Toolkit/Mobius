@@ -9,6 +9,7 @@ import {
   type SessionConfigOption,
 } from "@agentclientprotocol/sdk";
 import {
+  Clock,
   Config,
   Context,
   Duration,
@@ -27,10 +28,12 @@ import type { Cause } from "effect";
 import { FileSystem } from "effect/FileSystem";
 import { Path } from "effect/Path";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { Activity } from "./acp/Activity.ts";
 import { agentCommand, findProgram, fullAutoModes, program } from "./acp/Command.ts";
 import { markEnv, newMark, stopMarked } from "./acp/Marks.ts";
 import { withoutSecrets } from "./acp/Secrets.ts";
 import { Wire } from "./acp/Wire.ts";
+import { Hangs } from "./Hangs.ts";
 import {
   SessionFailed,
   SessionNotFound,
@@ -152,6 +155,7 @@ interface Live {
   readonly connection: ClientConnection;
   readonly events: Queue.Queue<typeof SessionEvent.Type, Cause.Done>;
   readonly wire: Wire;
+  readonly activity: Activity;
   readonly options: Ref.Ref<ReadonlyArray<SessionConfigOption>>;
   readonly mark: string;
   readonly images: boolean;
@@ -188,6 +192,8 @@ export class AcpRunner extends Context.Service<
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const agentPath = yield* Config.String("MOBIUS_AGENT_PATH");
+      const hangs = yield* Hangs;
+      const clock = yield* Clock.Clock;
       const services = yield* Effect.context<
         FileSystem | Path | ChildProcessSpawner.ChildProcessSpawner
       >();
@@ -257,6 +263,7 @@ export class AcpRunner extends Context.Service<
           );
 
         const wire = new Wire();
+        const activity = new Activity();
         const events = yield* Queue.unbounded<typeof SessionEvent.Type, Cause.Done>();
         const outgoing = yield* Queue.unbounded<Uint8Array>();
         yield* Stream.fromQueue(outgoing).pipe(
@@ -271,6 +278,9 @@ export class AcpRunner extends Context.Service<
           Stream.filter((line) => {
             const event = wire.note(line);
             if (Option.isSome(event)) {
+              if (event.value.type === "update") {
+                activity.note(event.value.params, clock.currentTimeMillisUnsafe());
+              }
               Queue.offerUnsafe(events, event.value);
             }
             return Option.isNone(event);
@@ -357,6 +367,7 @@ export class AcpRunner extends Context.Service<
           connection,
           events,
           wire,
+          activity,
           options,
           mark,
           images: initialized.agentCapabilities?.promptCapabilities?.image === true,
@@ -473,51 +484,10 @@ export class AcpRunner extends Context.Service<
         return { updates: live.wire.events };
       });
 
-      const prompt = Effect.fn("AcpRunner.prompt")(function* (
-        id: string,
-        request: typeof PromptSession.Type,
-      ) {
-        const live = yield* find(id);
-        const text: ContentBlock[] =
-          request.text === "" ? [] : [{ type: "text", text: request.text }];
-        const blocks = text.concat(
-          request.images.map((image): ContentBlock => ({
-            type: "image",
-            data: image.data,
-            mimeType: image.mimeType,
-          })),
-        );
-        const response = yield* Effect.tryPromise({
-          try: () =>
-            live.connection.agent.request<unknown, unknown>("session/prompt", {
-              sessionId: live.id,
-              prompt: blocks,
-            }),
-          catch: (cause) => failure(cause),
-        }).pipe(
-          Effect.flatMap(Schema.decodeUnknownEffect(Prompted)),
-          Effect.mapError((cause) => {
-            const error = cause instanceof SessionFailed ? cause : failure(cause);
-            return new SessionFailed({
-              error: error.error,
-              acp: error.acp,
-              updates: live.wire.responseAt,
-            });
-          }),
-        );
-        return {
-          stopReason: response.stopReason,
-          usage: response.usage,
-          meta: response["_meta"],
-          updates: live.wire.responseAt,
-        };
-      });
-
-      const steer = Effect.fn("AcpRunner.steer")(function* (
-        id: string,
+      const steerLive = Effect.fn("AcpRunner.steerLive")(function* (
+        live: Live,
         request: typeof SteerSession.Type,
       ) {
-        const live = yield* find(id);
         const response = yield* limited(
           live,
           request.startTimeout,
@@ -537,12 +507,98 @@ export class AcpRunner extends Context.Service<
         return { injected: response.outcome === "injected" };
       });
 
-      const cancel = Effect.fn("AcpRunner.cancel")(function* (id: string) {
-        const live = yield* find(id);
-        yield* Effect.tryPromise({
+      const steer = Effect.fn("AcpRunner.steer")(function* (
+        id: string,
+        request: typeof SteerSession.Type,
+      ) {
+        return yield* steerLive(yield* find(id), request);
+      });
+
+      const cancelLive = (live: Live) =>
+        Effect.tryPromise({
           try: () => live.connection.agent.notify("session/cancel", { sessionId: live.id }),
           catch: (cause) => failure(cause),
         });
+
+      const cancel = Effect.fn("AcpRunner.cancel")(function* (id: string) {
+        yield* cancelLive(yield* find(id));
+      });
+
+      const prompt = Effect.fn("AcpRunner.prompt")(function* (
+        id: string,
+        request: typeof PromptSession.Type,
+      ) {
+        const live = yield* find(id);
+        const text: ContentBlock[] =
+          request.text === "" ? [] : [{ type: "text", text: request.text }];
+        const blocks = text.concat(
+          request.images.map((image): ContentBlock => ({
+            type: "image",
+            data: image.data,
+            mimeType: image.mimeType,
+          })),
+        );
+        const send = Effect.tryPromise({
+          try: () =>
+            live.connection.agent.request<unknown, unknown>("session/prompt", {
+              sessionId: live.id,
+              prompt: blocks,
+            }),
+          catch: (cause) => failure(cause),
+        });
+        const { watch } = request;
+        const sent =
+          watch === undefined
+            ? send.pipe(Effect.map(Option.some))
+            : hangs.guard(
+                {
+                  watch,
+                  activity: live.activity,
+                  steering: live.steering,
+                  steer: (question) =>
+                    steerLive(live, { text: question, startTimeout: watch.startTimeout }).pipe(
+                      Effect.map((steered) => steered.injected),
+                      Effect.catchTag("SessionFailed", (error) =>
+                        Effect.logWarning("The steering request of the check failed").pipe(
+                          Effect.annotateLogs({
+                            session: String(watch.session),
+                            error: error.error,
+                          }),
+                          Effect.as(false),
+                        ),
+                      ),
+                    ),
+                  cancel: cancelLive(live).pipe(Effect.ignore),
+                },
+                send,
+              );
+        const response = yield* sent.pipe(
+          Effect.flatMap(
+            Option.match({
+              onNone: () => Effect.succeed(Option.none<typeof Prompted.Type>()),
+              onSome: (raw) =>
+                Schema.decodeUnknownEffect(Prompted)(raw).pipe(Effect.map(Option.some)),
+            }),
+          ),
+          Effect.mapError((cause) => {
+            const error = cause instanceof SessionFailed ? cause : failure(cause);
+            return new SessionFailed({
+              error: error.error,
+              acp: error.acp,
+              updates: live.wire.responseAt,
+            });
+          }),
+        );
+        if (Option.isNone(response)) {
+          return { hung: true, stopReason: "", updates: live.wire.events };
+        }
+        return {
+          hung: false,
+          stopReason: response.value.stopReason,
+          usage: response.value.usage,
+          meta: response.value["_meta"],
+          updates: live.wire.responseAt,
+        };
       });
 
       const close = Effect.fn("AcpRunner.close")(function* (id: string) {

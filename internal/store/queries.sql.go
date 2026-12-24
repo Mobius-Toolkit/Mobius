@@ -1298,51 +1298,6 @@ func (q *Queries) AddStartIssue(ctx context.Context, arg AddStartIssueParams) er
 	return err
 }
 
-const addStepTime = `-- name: AddStepTime :exec
-INSERT INTO step_times (kind, session, task, issue, workstream, organization, repository, role, harness, model, effort,
-                        started_at, ended_at, attempt, result)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-`
-
-type AddStepTimeParams struct {
-	Kind         string
-	Session      sql.NullInt64
-	Task         sql.NullInt64
-	Issue        sql.NullInt64
-	Workstream   int64
-	Organization string
-	Repository   string
-	Role         string
-	Harness      string
-	Model        string
-	Effort       sql.NullString
-	StartedAt    string
-	EndedAt      string
-	Attempt      sql.NullInt64
-	Result       sql.NullString
-}
-
-func (q *Queries) AddStepTime(ctx context.Context, arg AddStepTimeParams) error {
-	_, err := q.db.ExecContext(ctx, addStepTime,
-		arg.Kind,
-		arg.Session,
-		arg.Task,
-		arg.Issue,
-		arg.Workstream,
-		arg.Organization,
-		arg.Repository,
-		arg.Role,
-		arg.Harness,
-		arg.Model,
-		arg.Effort,
-		arg.StartedAt,
-		arg.EndedAt,
-		arg.Attempt,
-		arg.Result,
-	)
-	return err
-}
-
 const addStopNotice = `-- name: AddStopNotice :exec
 INSERT INTO stop_notices (task, title, reason, text, output, next, lead_kind, lead_text, check_title, check_summary, check_create, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
