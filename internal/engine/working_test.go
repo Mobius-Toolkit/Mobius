@@ -10,17 +10,15 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit/testserver"
 )
 
-// isWorking gives the working field of the open session id in the agents list.
+// isWorking gives the working field of the session id in the agent tree of the Workstream.
 func isWorking(t *testing.T, server *testserver.Server, id int64) bool {
 	t.Helper()
-	for _, group := range overview(t, server).Groups {
-		for _, row := range group.Agents {
-			if row.Agent.ID == id {
-				return row.Agent.Working
-			}
+	for _, node := range tree(t, server) {
+		if node.Session.ID == id {
+			return node.Working
 		}
 	}
-	t.Fatalf("no open session %d", id)
+	t.Fatalf("no session %d", id)
 	return false
 }
 

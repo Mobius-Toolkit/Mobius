@@ -1,7 +1,7 @@
 import { assert, layer } from "@effect/vitest";
 import { Effect, Fiber, FileSystem, Queue, Schedule, Schema, Stream } from "effect";
 import { HttpClientResponse } from "effect/http";
-import type { SessionEvent } from "../src/api/Sessions.ts";
+import { ConfiguredSession, type SessionEvent } from "../src/api/Sessions.ts";
 import { TestServer } from "./testServer.ts";
 import {
   agentServer,
@@ -627,3 +627,43 @@ layer(agentServer({ MOBIUS_FAKE_OPTIONS: "codex", NO_BROWSER: "0" }), {
       }),
   );
 });
+
+layer(agentServer({ MOBIUS_FAKE_CONFIG_UPDATE: "1" }), { excludeTestServices: true })(
+  "the configure updates of a session",
+  (it) => {
+    it.effect("give the number of config updates emitted before configure answers", () =>
+      Effect.gen(function* () {
+        const cwd = yield* workDirectory;
+        const started = yield* startSession(cwd);
+        const response = yield* post(`/internal/sessions/${started.id}/configure`, {
+          model: "sonnet",
+          effort: "low",
+          startTimeout: 30_000,
+        });
+        const configured = yield* HttpClientResponse.schemaBodyJson(ConfiguredSession)(response);
+        const seen = yield* events(started.id, configured.updates);
+        yield* close(started.id);
+        assert.strictEqual(configured.updates, 3);
+        assert.strictEqual(seen.length, 3);
+      }),
+    );
+
+    it.effect("give the emitted update count when a later configure step fails", () =>
+      Effect.gen(function* () {
+        const cwd = yield* workDirectory;
+        const started = yield* startSession(cwd);
+        const response = yield* post(`/internal/sessions/${started.id}/configure`, {
+          model: "sonnet",
+          effort: "medium",
+          startTimeout: 30_000,
+        });
+        const body = yield* failure(response);
+        const seen = yield* events(started.id, body.updates ?? 0);
+        yield* close(started.id);
+        assert.strictEqual(response.status, 502);
+        assert.strictEqual(body.updates, 1);
+        assert.strictEqual(seen.length, 1);
+      }),
+    );
+  },
+);

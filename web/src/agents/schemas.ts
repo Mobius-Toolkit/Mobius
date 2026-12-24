@@ -1,7 +1,10 @@
-import { ListActiveAgentsResponse } from "@/api/schemas.gen";
+import {
+  ActiveAgent as ActiveAgentSchema,
+  ActiveAgents as ActiveAgentsSchema,
+} from "server/api/agents";
 
-export const ActiveAgents = ListActiveAgentsResponse.fields.data;
-export const ActiveAgent = ActiveAgents.fields.groups.value.fields.agents.value;
+export const ActiveAgents = ActiveAgentsSchema;
+export const ActiveAgent = ActiveAgentSchema;
 
 export type ActiveAgents = typeof ActiveAgents.Type;
 export type ActiveAgent = typeof ActiveAgent.Type;

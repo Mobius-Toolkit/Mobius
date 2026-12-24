@@ -63,11 +63,6 @@ INSERT INTO sessions (role, harness, model, effort, organization, repository, wo
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
--- name: AddTurnUsage :exec
-INSERT INTO turn_usage (session, task, issue, workstream, organization, repository, role, harness, model, reported_model,
-                        effort, started_at, ended_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-
 -- name: AddSkillUse :exec
 INSERT INTO skill_uses (session, organization, repository, role, harness, skill, source, used_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?);
@@ -98,9 +93,6 @@ UPDATE sessions SET acp_session_id = ? WHERE id = ?;
 
 -- name: SetSessionContinued :exec
 UPDATE sessions SET continued = 1 WHERE id = ?;
-
--- name: SetSessionContext :exec
-UPDATE sessions SET context_used = ?, context_size = ? WHERE id = ?;
 
 -- name: EndSession :one
 UPDATE sessions SET ended_at = ?, end_reason = ?, queue_reason = NULL, queue_wait = NULL WHERE id = ?
@@ -147,16 +139,6 @@ RETURNING *;
 
 -- name: ListOpenSessionIDs :many
 SELECT id FROM sessions WHERE ended_at IS NULL ORDER BY id;
-
--- name: ListOpenSessions :many
-SELECT sqlc.embed(sessions), w.title AS workstream_title, i.title AS issue_title,
-       (SELECT t.pull_request FROM tasks t
-        WHERE t.repository = sessions.repository AND t.issue = sessions.issue
-        ORDER BY t.id DESC LIMIT 1) AS pull_request
-FROM sessions
-LEFT JOIN workstreams w ON w.repository = sessions.workstream_repository AND w.number = sessions.workstream AND w.state = 'open'
-LEFT JOIN issues i ON i.workstream = w.id AND i.repository = sessions.repository AND i.number = sessions.issue
-WHERE sessions.ended_at IS NULL ORDER BY sessions.id;
 
 -- name: GetSessionIssueTitle :one
 SELECT i.title FROM issues i
@@ -2463,3 +2445,28 @@ SELECT EXISTS (
       AND kind = 'project_done' AND payload = sqlc.arg(payload)
       AND julianday(time) >= julianday(CAST(sqlc.arg(since) AS TEXT))
 );
+
+-- name: AddDrainSession :exec
+INSERT INTO drain_sessions (id, role) VALUES (?, ?);
+
+-- name: DeleteCountedDrainSession :exec
+DELETE FROM drain_sessions
+WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 0 ORDER BY d.id LIMIT 1);
+
+-- name: UncountDrainSession :exec
+UPDATE drain_sessions SET uncounted = 1
+WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 0 ORDER BY d.id LIMIT 1);
+
+-- name: CountDrainSession :exec
+UPDATE drain_sessions SET uncounted = 0
+WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 1 ORDER BY d.id LIMIT 1);
+
+-- name: DeleteUncountedDrainSession :exec
+DELETE FROM drain_sessions
+WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 1 ORDER BY d.id LIMIT 1);
+
+-- name: CountDrainSessions :one
+SELECT count(*) FROM drain_sessions WHERE uncounted = 0;
+
+-- name: DeleteDrainSessions :exec
+DELETE FROM drain_sessions;

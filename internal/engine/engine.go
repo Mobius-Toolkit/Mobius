@@ -17,7 +17,6 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/bun"
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
-	"github.com/Mobius-Toolkit/Mobius/internal/mcp"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
@@ -162,22 +161,13 @@ type Engine struct {
 	// harnessReads holds the newest read of the models of each Harness.
 	harnessReads map[config.Harness]*harnessRead
 
-	workers workers
-	drain   drain
-	// pausing makes one pause of two sessions that reach the same usage limit, and one Inbox item of two checks on a
-	// full disk.
-	pausing sync.Mutex
-	// authPause is the pause that the last account notification of Claude Code started, or the zero value (guarded by
-	// pausing).
-	authPause store.HarnessPause
-	// pausesChanged wakes the sessions that wait for the end of a pause, and the sessions that wait for a check slot.
+	drain drain
+	// fullDiskItem makes one Inbox item of two checks on a full disk.
+	fullDiskItem sync.Mutex
+	// pausesChanged wakes the sessions that wait for a check slot.
 	pausesChanged signal
 	// networkChanged wakes the sessions and the Workers that wait for the end of the network pause.
 	networkChanged signal
-	// pauseWaitersMu guards pauseWaiters.
-	pauseWaitersMu sync.Mutex
-	// pauseWaiters holds the agents that wait in waitForPause. Each has a channel that closes to move it.
-	pauseWaiters map[*Agent]chan struct{}
 
 	// chatOrder makes a chat message and its item take the same place in the chat and in the queue of the agent.
 	chatOrder sync.Mutex
@@ -259,12 +249,18 @@ type Engine struct {
 	bun *bun.Server
 	// bunSocket is the Unix socket where the Bun server program serves its internal API, or nil.
 	bunSocket atomic.Pointer[string]
+	// liveAgentsMu guards liveAgents.
+	liveAgentsMu sync.Mutex
+	// liveAgents holds each live Agent by its session id, for go.sock calls of the Bun MCP host.
+	liveAgents map[int64]*Agent
+	// slotEpoch is the epoch of the Bun server program that holds the slots, and slotEpochMu guards it.
+	slotEpochMu sync.Mutex
+	slotEpoch   string
 }
 
 // Agents is the setup of the agent sessions.
 type Agents struct {
-	// MCP serves the Mobius MCP server and the gh token to the sessions on the listener at Addr.
-	MCP  *mcp.Server
+	// Addr is the host and port where the sessions reach the Mobius MCP server, the gh token and the free ports.
 	Addr string
 	// Path is the PATH of the Harness commands.
 	Path string
@@ -295,6 +291,11 @@ func (e *Engine) SetBunSocket(path string) {
 // PublishWorkstreams tells the clients that the Workstreams changed.
 func (e *Engine) PublishWorkstreams() {
 	e.publish(Change{Workstreams: true})
+}
+
+// PublishPauses tells the clients that the pauses changed.
+func (e *Engine) PublishPauses() {
+	e.publish(Change{Pauses: true})
 }
 
 // BunRelease gives the release tag reported by the Bun server program, and tells whether it has been read.
@@ -337,9 +338,7 @@ func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engi
 		upgrades:           map[string]bool{},
 		harnessReads:       map[config.Harness]*harnessRead{},
 		access:             map[accessKey]accessState{},
-		workers:            newWorkers(),
 		chats:              map[ChatKey]*chat{},
-		pauseWaiters:       map[*Agent]chan struct{}{},
 		triages:            map[triageKey]triage{},
 		triagerStarts:      map[triageKey]*sync.Mutex{},
 		checks:             make(chan struct{}, cfg.MaxChecks),
@@ -353,6 +352,7 @@ func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engi
 		curators:           map[string]bool{},
 		diagnosers:         map[string]bool{},
 		listeners:          map[chan Change]bool{},
+		liveAgents:         map[int64]*Agent{},
 	}
 }
 

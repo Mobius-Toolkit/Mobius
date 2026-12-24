@@ -42,15 +42,9 @@ func TestTheAPISendsTheEndOfThePauseOfAnAgent(t *testing.T) {
 	if len(agents) != 3 || agents[0] == nil || *agents[0] != want || agents[1] != nil || agents[2] != nil {
 		t.Errorf("agents = %v", agents)
 	}
-	if pauses := pausedUntils(t, mux, "/api/pauses"); len(pauses) != 1 || pauses[0] == nil || *pauses[0] != want {
-		t.Errorf("pauses = %v", pauses)
-	}
 
 	exec(t, db, "DELETE FROM harness_pauses")
 	if agents := pausedUntils(t, mux, "/api/workstreams/owner/shop/12/agents"); agents[0] != nil {
 		t.Errorf("agents = %v", agents)
-	}
-	if pauses := pausedUntils(t, mux, "/api/pauses"); len(pauses) != 0 {
-		t.Errorf("pauses = %v", pauses)
 	}
 }

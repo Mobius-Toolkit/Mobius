@@ -34,13 +34,6 @@ type keptSession struct {
 	// keptAt is the time of the keep, from e.timeNow.
 	keptAt      time.Time
 	acpPrompted bool
-	costTotal   float64
-	costBase    float64
-	// dshRecords is the number of assistant/message records of the dsh session log that the earlier rows counted. The
-	// log belongs to the ACP session, so a continued row reads only the later records.
-	dshRecords int
-	// antigravityIdx is the highest gen_metadata idx of the Antigravity session that the earlier rows counted.
-	antigravityIdx int64
 	// copiedSkills are the names of the skills that Mobius copied into the Harness process.
 	copiedSkills []string
 	// brief, project, issue, comments and report are the texts that the session got, so a later short prompt sends only a
@@ -68,7 +61,8 @@ func (e *Engine) keepSession(task int64, k *keptSession) {
 // closeKeptSession closes a kept session that is not in e.kept, and its MCP key.
 func (e *Engine) closeKeptSession(k *keptSession) {
 	k.session.Close()
-	e.agents.MCP.Close(k.key)
+	e.closeMCPKey(k.key)
+	e.usageCallQuiet("/internal/usage/forget", map[string]any{"session": k.row})
 	e.publishKept(k)
 }
 

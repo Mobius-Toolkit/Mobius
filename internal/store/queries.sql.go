@@ -484,6 +484,20 @@ func (q *Queries) AddDrainRefusal(ctx context.Context, arg AddDrainRefusalParams
 	return err
 }
 
+const addDrainSession = `-- name: AddDrainSession :exec
+INSERT INTO drain_sessions (id, role) VALUES (?, ?)
+`
+
+type AddDrainSessionParams struct {
+	ID   string
+	Role string
+}
+
+func (q *Queries) AddDrainSession(ctx context.Context, arg AddDrainSessionParams) error {
+	_, err := q.db.ExecContext(ctx, addDrainSession, arg.ID, arg.Role)
+	return err
+}
+
 const addFixRound = `-- name: AddFixRound :execrows
 UPDATE tasks SET fix_rounds = fix_rounds + 1, total_fix_rounds = total_fix_rounds + 1 WHERE id = ?1 AND fix_rounds < ?2
 `
@@ -1536,57 +1550,6 @@ func (q *Queries) AddTriagerTurn(ctx context.Context, arg AddTriagerTurnParams) 
 	return err
 }
 
-const addTurnUsage = `-- name: AddTurnUsage :exec
-INSERT INTO turn_usage (session, task, issue, workstream, organization, repository, role, harness, model, reported_model,
-                        effort, started_at, ended_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-`
-
-type AddTurnUsageParams struct {
-	Session          int64
-	Task             sql.NullInt64
-	Issue            sql.NullInt64
-	Workstream       int64
-	Organization     string
-	Repository       string
-	Role             string
-	Harness          string
-	Model            string
-	ReportedModel    sql.NullString
-	Effort           sql.NullString
-	StartedAt        string
-	EndedAt          string
-	InputTokens      sql.NullInt64
-	OutputTokens     sql.NullInt64
-	CacheReadTokens  sql.NullInt64
-	CacheWriteTokens sql.NullInt64
-	CostUsd          sql.NullFloat64
-}
-
-func (q *Queries) AddTurnUsage(ctx context.Context, arg AddTurnUsageParams) error {
-	_, err := q.db.ExecContext(ctx, addTurnUsage,
-		arg.Session,
-		arg.Task,
-		arg.Issue,
-		arg.Workstream,
-		arg.Organization,
-		arg.Repository,
-		arg.Role,
-		arg.Harness,
-		arg.Model,
-		arg.ReportedModel,
-		arg.Effort,
-		arg.StartedAt,
-		arg.EndedAt,
-		arg.InputTokens,
-		arg.OutputTokens,
-		arg.CacheReadTokens,
-		arg.CacheWriteTokens,
-		arg.CostUsd,
-	)
-	return err
-}
-
 const addWorkerRestart = `-- name: AddWorkerRestart :one
 UPDATE tasks SET worker_restarts = worker_restarts + 1 WHERE id = ?1 AND worker_restarts < ?2
 RETURNING worker_restarts
@@ -2027,6 +1990,27 @@ func (q *Queries) CountActiveTasks(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const countDrainSession = `-- name: CountDrainSession :exec
+UPDATE drain_sessions SET uncounted = 0
+WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 1 ORDER BY d.id LIMIT 1)
+`
+
+func (q *Queries) CountDrainSession(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, countDrainSession)
+	return err
+}
+
+const countDrainSessions = `-- name: CountDrainSessions :one
+SELECT count(*) FROM drain_sessions WHERE uncounted = 0
+`
+
+func (q *Queries) CountDrainSessions(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countDrainSessions)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countOpenWorkstreamTodos = `-- name: CountOpenWorkstreamTodos :one
 SELECT COUNT(*) FROM inbox_items
 WHERE kind = 'todo' AND workstream_repository = ? AND workstream = ? AND dismissed_at IS NULL
@@ -2296,6 +2280,16 @@ func (q *Queries) DeleteCopiedWorkstreamsOf(ctx context.Context, repository stri
 	return err
 }
 
+const deleteCountedDrainSession = `-- name: DeleteCountedDrainSession :exec
+DELETE FROM drain_sessions
+WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 0 ORDER BY d.id LIMIT 1)
+`
+
+func (q *Queries) DeleteCountedDrainSession(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteCountedDrainSession)
+	return err
+}
+
 const deleteCuratorRequest = `-- name: DeleteCuratorRequest :exec
 DELETE FROM curator_requests WHERE id = ?
 `
@@ -2356,6 +2350,15 @@ func (q *Queries) DeleteDrainRefusals(ctx context.Context, arg DeleteDrainRefusa
 		arg.Workstream,
 		arg.ID,
 	)
+	return err
+}
+
+const deleteDrainSessions = `-- name: DeleteDrainSessions :exec
+DELETE FROM drain_sessions
+`
+
+func (q *Queries) DeleteDrainSessions(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteDrainSessions)
 	return err
 }
 
@@ -2636,6 +2639,16 @@ DELETE FROM tool_auto_upgrades WHERE package = ?
 
 func (q *Queries) DeleteToolAutoUpgrade(ctx context.Context, package_ string) error {
 	_, err := q.db.ExecContext(ctx, deleteToolAutoUpgrade, package_)
+	return err
+}
+
+const deleteUncountedDrainSession = `-- name: DeleteUncountedDrainSession :exec
+DELETE FROM drain_sessions
+WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 1 ORDER BY d.id LIMIT 1)
+`
+
+func (q *Queries) DeleteUncountedDrainSession(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteUncountedDrainSession)
 	return err
 }
 
@@ -9405,71 +9418,6 @@ func (q *Queries) ListOpenSessionIDs(ctx context.Context) ([]int64, error) {
 	return items, nil
 }
 
-const listOpenSessions = `-- name: ListOpenSessions :many
-SELECT sessions.id, sessions.role, sessions.harness, sessions.model, sessions.repository, sessions.workstream, sessions.acp_session_id, sessions.started_at, sessions.ended_at, sessions.end_reason, sessions.queue_reason, sessions.organization, sessions.issue, sessions.parent, sessions.effort, sessions.workstream_repository, sessions.continued, sessions.context_used, sessions.context_size, sessions.queue_wait, w.title AS workstream_title, i.title AS issue_title,
-       (SELECT t.pull_request FROM tasks t
-        WHERE t.repository = sessions.repository AND t.issue = sessions.issue
-        ORDER BY t.id DESC LIMIT 1) AS pull_request
-FROM sessions
-LEFT JOIN workstreams w ON w.repository = sessions.workstream_repository AND w.number = sessions.workstream AND w.state = 'open'
-LEFT JOIN issues i ON i.workstream = w.id AND i.repository = sessions.repository AND i.number = sessions.issue
-WHERE sessions.ended_at IS NULL ORDER BY sessions.id
-`
-
-type ListOpenSessionsRow struct {
-	Session         Session
-	WorkstreamTitle sql.NullString
-	IssueTitle      sql.NullString
-	PullRequest     sql.NullInt64
-}
-
-func (q *Queries) ListOpenSessions(ctx context.Context) ([]ListOpenSessionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listOpenSessions)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListOpenSessionsRow
-	for rows.Next() {
-		var i ListOpenSessionsRow
-		if err := rows.Scan(
-			&i.Session.ID,
-			&i.Session.Role,
-			&i.Session.Harness,
-			&i.Session.Model,
-			&i.Session.Repository,
-			&i.Session.Workstream,
-			&i.Session.AcpSessionID,
-			&i.Session.StartedAt,
-			&i.Session.EndedAt,
-			&i.Session.EndReason,
-			&i.Session.QueueReason,
-			&i.Session.Organization,
-			&i.Session.Issue,
-			&i.Session.Parent,
-			&i.Session.Effort,
-			&i.Session.WorkstreamRepository,
-			&i.Session.Continued,
-			&i.Session.ContextUsed,
-			&i.Session.ContextSize,
-			&i.Session.QueueWait,
-			&i.WorkstreamTitle,
-			&i.IssueTitle,
-			&i.PullRequest,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listOpenTodoItems = `-- name: ListOpenTodoItems :many
 SELECT id, kind, repository, workstream, issue, text, link, time, dismissed_at, organization, title, reason, pull_request, report_link, chat_message, merging, merge_refusal, workstream_repository, questions, answer, withdrawn, metadata, answered_in_chat FROM inbox_items WHERE workstream_repository = ? AND workstream = ? AND kind = 'todo' AND dismissed_at IS NULL ORDER BY id
 `
@@ -13269,21 +13217,6 @@ func (q *Queries) SetSessionBinding(ctx context.Context, arg SetSessionBindingPa
 	return i, err
 }
 
-const setSessionContext = `-- name: SetSessionContext :exec
-UPDATE sessions SET context_used = ?, context_size = ? WHERE id = ?
-`
-
-type SetSessionContextParams struct {
-	ContextUsed sql.NullInt64
-	ContextSize sql.NullInt64
-	ID          int64
-}
-
-func (q *Queries) SetSessionContext(ctx context.Context, arg SetSessionContextParams) error {
-	_, err := q.db.ExecContext(ctx, setSessionContext, arg.ContextUsed, arg.ContextSize, arg.ID)
-	return err
-}
-
 const setSessionContinued = `-- name: SetSessionContinued :exec
 UPDATE sessions SET continued = 1 WHERE id = ?
 `
@@ -13935,6 +13868,16 @@ WHERE recurring_task_runs.recurring_task = ?1
 
 func (q *Queries) TrimRecurringTaskRuns(ctx context.Context, task int64) error {
 	_, err := q.db.ExecContext(ctx, trimRecurringTaskRuns, task)
+	return err
+}
+
+const uncountDrainSession = `-- name: UncountDrainSession :exec
+UPDATE drain_sessions SET uncounted = 1
+WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 0 ORDER BY d.id LIMIT 1)
+`
+
+func (q *Queries) UncountDrainSession(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, uncountDrainSession)
 	return err
 }
 

@@ -161,10 +161,12 @@ func TestTheAgentsPageGivesTheSumOfTheMaxOfTheImplementerBindings(t *testing.T) 
 	server, _ := connectWith(t, fake, answersDone, firstSlots(3))
 	addBinding(t, server, config.ClaudeCode, "sonnet", "high", 2)
 
-	for _, group := range overview(t, server).Groups {
-		if group.Name == "Implementer" && group.Max != 5 {
-			t.Errorf("Implementer max = %d, want 5", group.Max)
-		}
+	memory, err := server.Engine.AgentsMemory(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := memory.Maxes[engine.ImplementerRole]; got != 5 {
+		t.Errorf("Implementer max = %d, want 5", got)
 	}
 }
 

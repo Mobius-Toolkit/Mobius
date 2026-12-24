@@ -6,8 +6,12 @@ import { Database } from "./Database.ts";
 import { AgentsHandlers } from "./api/AgentsHandlers.ts";
 import { Api, HealthResponse } from "./api/Api.ts";
 import { DevicesHandlers } from "./api/DevicesHandlers.ts";
+import { McpHostHandlers } from "./api/McpHostHandlers.ts";
 import { McpServersHandlers, OperatorServersHandlers } from "./api/McpServersHandlers.ts";
+import { PauseControlHandlers, PausesHandlers } from "./api/PausesHandlers.ts";
 import { SessionsHandlers } from "./api/SessionsHandlers.ts";
+import { SlotsHandlers } from "./api/SlotsHandlers.ts";
+import { TurnUsageHandlers } from "./api/TurnUsageHandlers.ts";
 import { QueryErrorsLayer, UsageHandlers } from "./api/UsageHandlers.ts";
 import { RequestLimitsLayer, VoiceHandlers } from "./api/VoiceHandlers.ts";
 
@@ -40,6 +44,11 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     McpServersHandlers,
     OperatorServersHandlers,
     SessionsHandlers,
+    McpHostHandlers,
+    SlotsHandlers,
+    PausesHandlers,
+    PauseControlHandlers,
+    TurnUsageHandlers,
   ]),
   Layer.provide([QueryErrorsLayer, RequestLimitsLayer]),
 );

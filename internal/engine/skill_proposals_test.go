@@ -289,12 +289,10 @@ func TestALeadSessionSendsAChangedProposalOfTheSameSkill(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
 	addSkillsWorkstream(fake, 20)
-	propose := func(content string) string {
-		return call("propose_skill", `{ name = "failed-tests", reason = "Reason.", files = [{ path = "SKILL.md", content = "`+content+`" }] }`)
-	}
-	server, _ := connect(t, fake, propose("First.")+propose("Changed."))
+	server, _ := connect(t, fake, callProposeSkill("Propose the first text.", "failed-tests", "Reason.", [2]string{"SKILL.md", "First."})+
+		callProposeSkill("Propose the changed text.", "failed-tests", "Reason.", [2]string{"SKILL.md", "Changed."}))
 
-	session := run(t, server, leadSpec(t), "1. ", "2. ")
+	session := run(t, server, leadSpec(t), "Propose the first text.", "Propose the changed text.")
 
 	calls := mcpCalls(t, server, session)
 	if len(calls) != 2 || calls[1]["error"] != nil {

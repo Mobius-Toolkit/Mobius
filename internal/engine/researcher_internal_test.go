@@ -2,12 +2,15 @@ package engine
 
 import (
 	"fmt"
+	"net"
+	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
-	"github.com/Mobius-Toolkit/Mobius/internal/mcp"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
 )
@@ -29,7 +32,40 @@ func researchEngine(t *testing.T) *Engine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(db, gh, limits(t), Agents{MCP: mcp.New()})
+	e := New(db, gh, limits(t), Agents{})
+	e.SetBunSocket(fakeSlots(t))
+	return e
+}
+
+// fakeSlots serves the slot routes of the Bun server program with a free slot for each session. It gives the path of its socket.
+func fakeSlots(t *testing.T) string {
+	t.Helper()
+	// The path of a Unix socket has a limit of about 100 bytes, and the data directory of a test can be longer.
+	dir, err := os.MkdirTemp("", "mb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "bun.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answers := map[string]string{
+		"/internal/slots/enter": `{"version":0,"epoch":"fake"}`,
+		"/internal/slots/wait":  `{"version":1,"epoch":"fake"}`,
+		"/internal/slots/take":  `{"epoch":"fake","inQueue":true,"reason":null,"ticket":1,"binding":0}`,
+	}
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		answer, ok := answers[r.URL.Path]
+		if !ok {
+			answer = `{}`
+		}
+		_, _ = w.Write([]byte(answer))
+	}), ReadHeaderTimeout: time.Minute}
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { _ = server.Close() })
+	return socket
 }
 
 func TestAResearcherThatStartsAfterTheShutdownIsDeclined(t *testing.T) {

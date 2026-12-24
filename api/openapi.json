@@ -345,51 +345,6 @@
         ]
       }
     },
-    "/api/agents": {
-      "get": {
-        "description": "ListActiveAgents returns the open sessions of all organizations in one group for each Role, with the slot counts and the limits of the config.",
-        "operationId": "ListActiveAgents",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_ActiveAgents"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          }
-        },
-        "security": [
-          {
-            "mobius_session": []
-          }
-        ],
-        "tags": [
-          "agents"
-        ]
-      }
-    },
     "/api/agents/{id}/start-check": {
       "post": {
         "description": "StartCheck starts the local check of a session that waits for a low load at once. The check ignores the load for this run. It returns 409 when the session does not wait for a low load.",
@@ -2373,107 +2328,6 @@
         ],
         "tags": [
           "github"
-        ]
-      }
-    },
-    "/api/pauses": {
-      "get": {
-        "description": "ListPauses returns the pause of each Harness that has one.",
-        "operationId": "ListPauses",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_Array_Pause"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          }
-        },
-        "security": [
-          {
-            "mobius_session": []
-          }
-        ],
-        "tags": [
-          "pauses"
-        ]
-      }
-    },
-    "/api/pauses/{harness}/resume": {
-      "post": {
-        "description": "Resume ends the pause of a Harness now, so the sessions that wait for it send their prompts again. A Harness with no pause is no error.",
-        "operationId": "Resume",
-        "parameters": [
-          {
-            "description": "Harness is the name of the paused Harness",
-            "in": "path",
-            "name": "harness",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecordBody"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          }
-        },
-        "security": [
-          {
-            "mobius_session": []
-          }
-        ],
-        "tags": [
-          "pauses"
         ]
       }
     },
@@ -6205,62 +6059,6 @@
         ],
         "description": "ActionSender is the Workstream of the Lead that made an action."
       },
-      "ActiveAgent": {
-        "type": "object",
-        "title": "ActiveAgent",
-        "properties": {
-          "agent": {
-            "$ref": "#/components/schemas/Agent",
-            "description": "Agent is the session"
-          },
-          "issueTitle": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "IssueTitle is the title of the issue of the session, or null when the store has no copy of it"
-          },
-          "pullRequest": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "PullRequest is the pull request of the newest task of the issue of the session, or null"
-          },
-          "workstreamTitle": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "WorkstreamTitle is the title of the Workstream of the session, or null when the store has no copy of it"
-          }
-        },
-        "required": [
-          "agent",
-          "workstreamTitle",
-          "issueTitle",
-          "pullRequest"
-        ],
-        "description": "ActiveAgent is an open session on the agents page."
-      },
-      "ActiveAgents": {
-        "type": "object",
-        "title": "ActiveAgents",
-        "properties": {
-          "groups": {
-            "type": "array",
-            "title": "[]AgentGroup",
-            "description": "Groups has one group for each Role, in the order Lead, Coordinator, Triager, Implementer, Researcher, Reviewer, Judge, Curator, Diagnoser, Operator",
-            "items": {
-              "$ref": "#/components/schemas/AgentGroup"
-            }
-          }
-        },
-        "required": [
-          "groups"
-        ],
-        "description": "ActiveAgents are the open sessions of all organizations."
-      },
       "Agent": {
         "type": "object",
         "title": "Agent",
@@ -6419,39 +6217,6 @@
           "keptUntil"
         ],
         "description": "Agent is the session of an agent."
-      },
-      "AgentGroup": {
-        "type": "object",
-        "title": "AgentGroup",
-        "properties": {
-          "agents": {
-            "type": "array",
-            "title": "[]ActiveAgent",
-            "description": "Agents are the open sessions of the Role, the oldest first",
-            "items": {
-              "$ref": "#/components/schemas/ActiveAgent"
-            }
-          },
-          "count": {
-            "type": "integer",
-            "description": "Count is the number of sessions of the Role that hold a slot. A queued session holds no slot"
-          },
-          "max": {
-            "type": "integer",
-            "description": "Max is the max number of sessions of the Role"
-          },
-          "name": {
-            "type": "string",
-            "description": "Name is the name of the Role, for example Implementer"
-          }
-        },
-        "required": [
-          "name",
-          "count",
-          "max",
-          "agents"
-        ],
-        "description": "AgentGroup is the open sessions of one Role."
       },
       "AnswerInboxItemBody": {
         "type": "object",
@@ -7433,20 +7198,6 @@
         ],
         "description": "Envelope is the body of each success response."
       },
-      "Envelope_ActiveAgents": {
-        "type": "object",
-        "title": "Envelope_ActiveAgents",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/ActiveAgents",
-            "description": "Data is the payload of the response"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "description": "Envelope is the body of each success response."
-      },
       "Envelope_Array_Agent": {
         "type": "object",
         "title": "Envelope_Array_Agent",
@@ -7601,24 +7352,6 @@
             "description": "Data is the payload of the response",
             "items": {
               "$ref": "#/components/schemas/NeedsHuman"
-            }
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "description": "Envelope is the body of each success response."
-      },
-      "Envelope_Array_Pause": {
-        "type": "object",
-        "title": "Envelope_Array_Pause",
-        "properties": {
-          "data": {
-            "type": "array",
-            "title": "[]Pause",
-            "description": "Data is the payload of the response",
-            "items": {
-              "$ref": "#/components/schemas/Pause"
             }
           }
         },

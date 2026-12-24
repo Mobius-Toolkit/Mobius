@@ -5,7 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +35,15 @@ func (e *Engine) ResumeNeedsHuman(ctx context.Context, repositoryName string, nu
 		return err
 	}
 	return e.resumeNeedsHuman(ctx, repository, issue, task, actor)
+}
+
+// Resume ends the pause of harness through the route of the Bun server program.
+func (e *Engine) Resume(ctx context.Context, harness string) (string, error) {
+	var answer struct {
+		Record string `json:"record"`
+	}
+	err := e.bunCall(ctx, http.MethodPost, "/api/pauses/"+url.PathEscape(harness)+"/resume", nil, &answer)
+	return answer.Record, err
 }
 
 // TimeStep calls timeStep on an engine that reads its time from clock.
@@ -151,9 +161,8 @@ func (e *Engine) SendOutgoingChanges(ctx context.Context, name string) error {
 
 // PollEnded tells if a poll ended. A poll replaces the work at its end.
 func (e *Engine) PollEnded() bool {
-	e.workers.mu.Lock()
-	defer e.workers.mu.Unlock()
-	return e.workers.work != nil
+	state, err := e.slotState(context.Background())
+	return err == nil && state.Replaced
 }
 
 // MergingPullRequests gives mergingPullRequests of the repository name.
@@ -367,21 +376,6 @@ func (e *Engine) ChatQueued(key ChatKey) int {
 		return len(c.queue)
 	}
 	return 0
-}
-
-// DSHLogPath gives the path of the dsh session log of the ACP session in cwd.
-func DSHLogPath(home, cwd, session string) string {
-	return filepath.Join(home, dshLogPath(cwd, session))
-}
-
-// AntigravityDBPath gives the path of the Antigravity conversation database of session in dir.
-func AntigravityDBPath(dir, session string) string {
-	return antigravityDBPath(dir, session)
-}
-
-// AntigravityDir gives the default Antigravity directory.
-func AntigravityDir() string {
-	return antigravityDir()
 }
 
 // ReplyText gives the reply text of the last turn of a, for the tests.

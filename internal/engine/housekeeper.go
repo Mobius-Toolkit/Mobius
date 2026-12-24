@@ -77,8 +77,8 @@ func (e *Engine) waitForDisk(ctx context.Context, task store.Task, title string)
 
 // addFullDiskItem adds the Inbox item of a full disk, unless the Inbox has one.
 func (e *Engine) addFullDiskItem(ctx context.Context, task store.Task, title string) error {
-	e.pausing.Lock()
-	defer e.pausing.Unlock()
+	e.fullDiskItem.Lock()
+	defer e.fullDiskItem.Unlock()
 	items, err := e.Inbox(ctx)
 	if err != nil || slices.ContainsFunc(items, func(item store.InboxItem) bool { return item.Kind == fullDiskKind }) {
 		return err

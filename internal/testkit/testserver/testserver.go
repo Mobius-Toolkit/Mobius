@@ -23,7 +23,6 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
-	"github.com/Mobius-Toolkit/Mobius/internal/mcp"
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
@@ -160,18 +159,17 @@ func start(t testing.TB, cfg *config.Config, githubURL string, dismissMissing bo
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(socketDir) })
 	harnessPath := filepath.Join(dataDir, "harnesses") + string(filepath.ListSeparator) + agentFreePath()
-	mcpServer := mcp.New()
+	socket := bunSocket(socketDir)
 	mcpMux := http.NewServeMux()
-	mcpServer.Register(mcpMux)
+	api.AgentRoutes(mcpMux, socket, nil)
 	agents := httptest.NewServer(mcpMux)
 	t.Cleanup(agents.Close)
 	e := engine.New(db, gh, cfg, engine.Agents{
-		MCP:  mcpServer,
 		Addr: strings.TrimPrefix(agents.URL, "http://"),
 		Path: harnessPath,
 	})
 	// The engine starts the sessions that it recovers, so the Bun server program runs before the engine does.
-	e.SetBunSocket(bunSocket(socketDir))
+	e.SetBunSocket(socket)
 	startBun(t, e, cfg, socketDir, githubURL, runner.AgentPath(dataDir, harnessPath))
 	if err := e.Recover(t.Context()); err != nil {
 		t.Fatal(err)

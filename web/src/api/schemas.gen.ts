@@ -173,49 +173,6 @@ export const RejectActionResponse = S.Struct({
 
 
 /**
- * ListActiveAgents returns the open sessions of all organizations in one group for each Role, with the slot counts and the limits of the config.
- */
-export const ListActiveAgentsResponse = S.Struct({
-  "data": S.Struct({
-  "groups": S.Array(S.Struct({
-  "agents": S.Array(S.Struct({
-  "agent": S.Struct({
-  "effort": S.String.annotate({ description: 'Effort is the effort level of the session, or empty when the Harness uses its own default or the model has no effort levels' }),
-  "endReason": S.String.annotate({ description: 'EndReason tells why the session ended, for example done or failed. It is empty while the session is live' }),
-  "endedAt": S.NullOr(S.String.check(S.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))).annotate({ description: 'EndedAt is the end of the session, or null while the session is live' }),
-  "harness": S.String.annotate({ description: 'Harness is the Harness of the session, for example claude-code' }),
-  "id": S.Number.annotate({ description: 'ID is the id of the session' }),
-  "issue": S.NullOr(S.Number).annotate({ description: 'Issue is the one issue that the session works on, or null' }),
-  "issueTitle": S.NullOr(S.String).annotate({ description: 'IssueTitle is the title of the issue of the session, or null when the session has no issue or the store has no copy of the issue' }),
-  "keptUntil": S.NullOr(S.String.check(S.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))).annotate({ description: 'KeptUntil is the time when Mobius closes the kept Harness process of this ended session, or null when Mobius keeps no process of this session' }),
-  "model": S.String.annotate({ description: 'Model is the model of the session' }),
-  "name": S.String.annotate({ description: 'Name is the name of the Role, for example Lead' }),
-  "organization": S.String.annotate({ description: 'Organization is the owner of the repository' }),
-  "parent": S.NullOr(S.Number).annotate({ description: 'Parent is the id of the session of the agent that started this session, or null' }),
-  "pausedUntil": S.NullOr(S.String.check(S.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))).annotate({ description: 'PausedUntil is the end of the usage-limit pause that the session waits for, or null while the session does not wait for a pause' }),
-  "queueReason": S.String.annotate({ description: 'QueueReason tells why the session waits, for example for a slot or for the end of a usage limit. It is empty while the session does not wait' }),
-  "repository": S.String.annotate({ description: 'Repository is the repository as \"owner\/name\". It is empty for the Coordinator chat' }),
-  "role": S.String.annotate({ description: 'Role is the Role as the sessions table names it, for example lead_chat' }),
-  "startedAt": S.String.check(S.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)).annotate({ description: 'StartedAt is the start of the session' }),
-  "title": S.String.annotate({ description: 'Title tells what the session works on, for example \"chat session\". It can be empty' }),
-  "wait": S.Literals(['', 'paused', 'start_off', 'drain', 'no_access', 'slot', 'check_slot', 'low_load', 'local_check', 'init', 'harness_start', 'ci', 'lead', 'owner', 'start_implementer', 'owner_action']).annotate({ description: 'Wait is the kind of the wait of the session, or an empty string while it does not wait. A session has only the values paused, start_off, drain, no_access, slot, check_slot, low_load, local_check, init and harness_start' }),
-  "working": S.Boolean.annotate({ description: 'Working is true while the session works. A chat session works while a turn runs. Another open session works while it does not wait for a slot, for a check slot or for the end of a usage limit' }),
-  "workstream": S.Number.annotate({ description: 'Workstream is the number of the Workstream issue. It is 0 for the Coordinator chat' }),
-  "workstreamRepository": S.String.annotate({ description: 'WorkstreamRepository is the repository of the Workstream issue as \"owner\/name\". It differs from Repository for a task whose Workstream is in another repository. It is empty for the Coordinator chat' })
-}).annotate({ description: 'Agent is the session' }),
-  "issueTitle": S.NullOr(S.String).annotate({ description: 'IssueTitle is the title of the issue of the session, or null when the store has no copy of it' }),
-  "pullRequest": S.NullOr(S.Number).annotate({ description: 'PullRequest is the pull request of the newest task of the issue of the session, or null' }),
-  "workstreamTitle": S.NullOr(S.String).annotate({ description: 'WorkstreamTitle is the title of the Workstream of the session, or null when the store has no copy of it' })
-}).annotate({ description: 'ActiveAgent is an open session on the agents page.' })).annotate({ description: 'Agents are the open sessions of the Role, the oldest first' }),
-  "count": S.Number.annotate({ description: 'Count is the number of sessions of the Role that hold a slot. A queued session holds no slot' }),
-  "max": S.Number.annotate({ description: 'Max is the max number of sessions of the Role' }),
-  "name": S.String.annotate({ description: 'Name is the name of the Role, for example Implementer' })
-}).annotate({ description: 'AgentGroup is the open sessions of one Role.' })).annotate({ description: 'Groups has one group for each Role, in the order Lead, Coordinator, Triager, Implementer, Researcher, Reviewer, Judge, Curator, Diagnoser, Operator' })
-}).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
-
-
-/**
  * StartCheck starts the local check of a session that waits for a low load at once. The check ignores the load for this run. It returns 409 when the session does not wait for a low load.
  */
 export const StartCheckParams = S.Struct({
@@ -1093,41 +1050,6 @@ export const GetNetworkResponse = S.Struct({
 export const ListOrganizationsResponse = S.Struct({
   "data": S.Array(S.String).annotate({ description: 'Data is the payload of the response' })
 }).annotate({ description: 'Envelope is the body of each success response.' })
-
-
-/**
- * ListPauses returns the pause of each Harness that has one.
- */
-export const ListPausesResponse = S.Struct({
-  "data": S.Array(S.Struct({
-  "harness": S.String.annotate({ description: 'Harness is the name of the paused Harness' }),
-  "pausedUntil": S.String.check(S.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)).annotate({ description: 'PausedUntil is the end of the pause' }),
-  "reason": S.String.annotate({ description: 'Reason is subscription when Claude Code cannot use the Claude subscription, and empty for a usage limit' }),
-  "users": S.Array(S.Struct({
-  "binding": S.String.annotate({ description: 'Binding names the binding as \"<harness> · <model>\" for a Role with more than one binding, and is empty for the other users' }),
-  "kind": S.Literals(['role', 'workstream', 'task', 'session']).annotate({ description: 'Kind is role for a Role binding, workstream for a setting of a Workstream, task for a setting of a task, and session for an open session that waits for the pause' }),
-  "number": S.Number.annotate({ description: 'Number is the number of the issue of the user. It is 0 for a Role binding and for a session with no Workstream' }),
-  "repository": S.String.annotate({ description: 'Repository is the repository of the issue of the user: the Workstream or the task, or the Workstream of a session with no task. It is empty for a Role binding and for a session with no Workstream' }),
-  "role": S.String.annotate({ description: 'Role is the name of the Role, for example implementer' }),
-  "title": S.String.annotate({ description: 'Title is the title of the issue of the user' }),
-  "workstream": S.Number.annotate({ description: 'Workstream is the number of the Workstream issue of the user. It is 0 for a Role binding and for a session with no Workstream' }),
-  "workstreamRepository": S.String.annotate({ description: 'WorkstreamRepository is the repository of the Workstream of the user' }),
-  "workstreamTitle": S.String.annotate({ description: 'WorkstreamTitle is the title of the Workstream of the user' })
-}).annotate({ description: 'PauseUser is a user of a paused Harness.' })).annotate({ description: 'Users are the Role bindings, the settings and the open sessions that use the Harness. The list is empty when nothing uses the Harness' })
-}).annotate({ description: 'Pause is the usage-limit pause of a Harness.' })).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
-
-
-/**
- * Resume ends the pause of a Harness now, so the sessions that wait for it send their prompts again. A Harness with no pause is no error.
- */
-export const ResumeParams = S.Struct({
-  "harness": S.String.annotate({ description: 'Harness is the name of the paused Harness' })
-})
-
-export const ResumeResponse = S.Struct({
-  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
-}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**

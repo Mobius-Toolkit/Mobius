@@ -1,6 +1,6 @@
 import { BunHttpServer } from "@effect/platform-bun";
-import { Context, Deferred, Effect, Layer, Schema, Stream } from "effect";
-import { HttpServerResponse } from "effect/http";
+import { Clock, Context, Deferred, Effect, Layer, Schema, Stream } from "effect";
+import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { NetAddress } from "effect/net";
 
 class BrokenDownload extends Schema.TaggedError<BrokenDownload>()("BrokenDownload", {}) {}
@@ -15,12 +15,16 @@ export const makeFakeModel = Effect.gen(function* () {
     broken: boolean;
     stalled: boolean;
     held: Deferred.Deferred<void> | undefined;
-  } = { downloads: 0, broken: false, stalled: false, held: undefined };
+    requests: string[];
+  } = { downloads: 0, broken: false, stalled: false, held: undefined, requests: [] };
   const server = yield* BunHttpServer.make({ hostname: "127.0.0.1", port: 0 });
 
   yield* server.serve(
     Effect.gen(function* () {
       state.downloads++;
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const at = yield* Clock.currentTimeMillis;
+      state.requests.push(`${at} ${request.method} ${request.url}`);
       if (state.held !== undefined) {
         yield* Deferred.await(state.held);
       }
@@ -35,7 +39,7 @@ export const makeFakeModel = Effect.gen(function* () {
           contentLength: 100,
         });
       }
-      return HttpServerResponse.uint8Array(model);
+      return HttpServerResponse.uint8Array(model, { headers: { connection: "close" } });
     }),
   );
 
@@ -68,6 +72,7 @@ export const makeFakeModel = Effect.gen(function* () {
         state.stalled = stalled;
       }),
     downloads: Effect.sync(() => state.downloads),
+    requests: Effect.sync(() => state.requests.join("; ")),
   };
 });
 

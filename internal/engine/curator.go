@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
-	"github.com/Mobius-Toolkit/Mobius/internal/mcp"
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
@@ -539,7 +538,13 @@ func (e *Engine) curatorRolesSection(a *Agent) (string, error) {
 			},
 		}
 		tools := e.tools(c)
-		slices.SortFunc(tools, func(t1, t2 mcp.Tool) int {
+		if slices.Contains(backgroundRoles, c.role) {
+			tools = append(tools, toolDef{
+				Name:        "background_state",
+				Description: "Tell Mobius if a background task of this session still runs. Call it with running before you end a turn while a task still runs, and call it when Mobius asks. Mobius continues to wait while you give the state running.",
+			})
+		}
+		slices.SortFunc(tools, func(t1, t2 toolDef) int {
 			return strings.Compare(t1.Name, t2.Name)
 		})
 		names := make([]string, len(tools))

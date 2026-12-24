@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,7 +18,6 @@ import (
 	"github.com/coder/acp-go-sdk"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
-	"github.com/Mobius-Toolkit/Mobius/internal/mcp"
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
@@ -85,8 +83,8 @@ type Agent struct {
 	slot string
 	// slotBinding is the id of the Implementer binding of the slot, or 0 for the first binding.
 	slotBinding int64
-	// slotCount is the counter of workers.bindings that the slot incremented, or nil.
-	slotCount *int
+	// slotTicket is the id of the slot in the Bun server program.
+	slotTicket int64
 	// tracked tells that the drain counts the session.
 	tracked bool
 	// uncounted tells that the session waits for the end of a pause and the drain does not count it. It and tracked
@@ -155,23 +153,6 @@ type Agent struct {
 	// chunk is the JSON of the last Transcript row while that row is a message chunk or a thought chunk, and chunkID is its id.
 	chunk   map[string]any
 	chunkID int64
-	// turnUsage is the usage data of the turn that runs, or of the last turn.
-	turnUsage turnUsage
-	// dshRecords is the number of assistant/message records of the dsh session log that the usage rows counted.
-	dshRecords int
-	// antigravityIdx is the highest gen_metadata idx of the Antigravity session that the usage rows counted.
-	antigravityIdx int64
-	// costTotal is the last cost total of the session. costBase is the cost total at the end of the last turn with a cost.
-	costTotal float64
-	costBase  float64
-	// contextUsed is the largest used of the usage_update of the session, and contextSize is the size of that update.
-	contextUsed sql.NullInt64
-	contextSize sql.NullInt64
-	// savedContext tells that the session row has the largest context of the session. savedContextUsed and
-	// savedContextSize are the values that the row has.
-	savedContext     bool
-	savedContextUsed int64
-	savedContextSize int64
 	// copiedSkills are the names of the skills that exportSkills copied into the session. skillCalls are the
 	// toolCallId values that have a skill_uses row.
 	copiedSkills []string
@@ -357,7 +338,7 @@ func (e *Engine) newAgent(ctx context.Context, spec Spec) (*Agent, error) {
 		return nil, err
 	}
 	worker := workerRoles[spec.Role]
-	if !worker && !spec.Tracked && !e.track() {
+	if !worker && !spec.Tracked && !e.track(spec.Role) {
 		return nil, refuse("Mobius restarts for an upgrade.")
 	}
 	session, err := e.queries.AddSession(ctx, store.AddSessionParams{
@@ -380,7 +361,9 @@ func (e *Engine) newAgent(ctx context.Context, spec Spec) (*Agent, error) {
 		return nil, err
 	}
 	e.publish(Change{Node: new(e.node(session))})
-	return &Agent{engine: e, id: session.ID, spec: spec, binding: binding, level: level, tracked: !worker, queuedAt: session.StartedAt, wake: make(chan struct{}, 1), stopped: make(chan struct{}, 1), ended: make(chan struct{}, 1), antigravityIdx: -1}, nil
+	a := &Agent{engine: e, id: session.ID, spec: spec, binding: binding, level: level, tracked: !worker, queuedAt: session.StartedAt, wake: make(chan struct{}, 1), stopped: make(chan struct{}, 1), ended: make(chan struct{}, 1)}
+	e.addLiveAgent(a)
+	return a, nil
 }
 
 // waitForSlot waits for a slot of the Role of a, and starts the session. A failed wait ends the session, like Start.
@@ -432,8 +415,11 @@ func (a *Agent) open(ctx context.Context) error {
 		if err := a.startHarness(ctx); err != nil {
 			return err
 		}
-		if binding.Harness != config.ClaudeCode || a.listed() {
+		if binding.Harness != config.ClaudeCode || a.listed(ctx) {
 			return a.session.Configure(ctx, binding.Model, binding.Effort)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		if restart == a.engine.config.MaxWorkerRestarts {
 			return errNoTools
@@ -446,47 +432,10 @@ func (a *Agent) open(ctx context.Context) error {
 }
 
 // listed tells if the session sent its first tools/list in toolsTimeout.
-func (a *Agent) listed() bool {
-	select {
-	case <-a.engine.agents.MCP.Listed(a.key):
-		return true
-	case <-time.After(toolsTimeout):
-		return false
-	}
-}
-
-// mcpCaller gives the caller of the Mobius MCP server of the session of a. It binds the tools to the row and the Agent
-// of the session, so a kept Harness process moves to a new row with SetCaller.
-func (a *Agent) mcpCaller() mcp.Caller {
-	e := a.engine
-	spec := a.spec
-	mcpCaller := mcp.Caller{Tools: e.tools(caller{
-		session:      a.id,
-		issue:        spec.Issue.Int64,
-		role:         spec.Role,
-		organization: spec.Organization,
-		repository:   spec.Repository,
-		workstream:   spec.Workstream,
-		agent:        a,
-	})}
-	mcpCaller.GHToken = func(ctx context.Context) (string, error) {
-		if spec.Role == CoordinatorRole {
-			repository, err := e.workstreamRepository(ctx, spec.Organization)
-			if err != nil {
-				return "", err
-			}
-			return repository.ReadToken(ctx)
-		}
-		repository, err := e.repository(spec.Repository)
-		if err != nil {
-			return "", err
-		}
-		if spec.Role == LeadRole {
-			return repository.Token(ctx)
-		}
-		return repository.ReadToken(ctx)
-	}
-	return mcpCaller
+func (a *Agent) listed(ctx context.Context) bool {
+	waitCtx, cancel := context.WithTimeout(ctx, toolsTimeout)
+	defer cancel()
+	return a.engine.waitMCPListed(waitCtx, a.key)
 }
 
 // shortCacheRole tells if role gets the 5-minute prompt cache of Claude Code. The other Roles keep the default of the
@@ -521,9 +470,12 @@ func (a *Agent) startHarness(ctx context.Context) error {
 		}
 		a.skills = copied.Skills
 	}
-	mcpCaller := a.mcpCaller()
-	a.key = e.agents.MCP.Open(mcpCaller)
-	ghTokenURL := mcp.GHTokenURL(e.agents.Addr, a.key)
+	key, err := e.openMCPKey(ctx, a.id, spec.Role, true)
+	if err != nil {
+		return err
+	}
+	a.key = key
+	tokenURL := ghTokenURL(e.agents.Addr, a.key)
 	ghMark := ""
 	if spec.Role == LeadRole {
 		lead := caller{role: LeadRole, repository: spec.Repository, workstream: spec.Workstream}
@@ -560,7 +512,7 @@ func (a *Agent) startHarness(ctx context.Context) error {
 	if socket == nil {
 		return fmt.Errorf("the Bun server program has no socket")
 	}
-	session, err := runner.Start(ctx, *socket, a.binding.Harness, a.binding.Context, shortCacheRole(spec.Role), chromeRole(spec.Role, a.binding.Harness), spec.Dir, e.config.DataDir, mcp.URL(e.agents.Addr, a.key), servers, ghTokenURL, ghMark, mcp.PortURL(e.agents.Addr, a.key), a.update)
+	session, err := runner.Start(ctx, *socket, a.binding.Harness, a.binding.Context, shortCacheRole(spec.Role), chromeRole(spec.Role, a.binding.Harness), spec.Dir, e.config.DataDir, mcpURL(e.agents.Addr, a.key), servers, tokenURL, ghMark, portURL(e.agents.Addr, a.key), a.update)
 	started, clearErr := e.setQueueWait(ctx, a.id, queueWait{})
 	if err != nil {
 		return err
@@ -580,7 +532,10 @@ func (a *Agent) closeHarness() {
 	if a.session != nil {
 		a.session.Close()
 	}
-	a.engine.agents.MCP.Close(a.key)
+	if a.key != "" {
+		a.engine.closeMCPKey(a.key)
+		a.key = ""
+	}
 }
 
 // continueSession takes the Harness process and the MCP key of a kept session, so that the tools and the
@@ -592,15 +547,14 @@ func (a *Agent) continueSession(ctx context.Context, k *keptSession) error {
 	a.session = k.session
 	a.key = k.key
 	a.binding = k.binding
-	a.costTotal = k.costTotal
-	a.costBase = k.costBase
-	a.dshRecords = k.dshRecords
-	a.antigravityIdx = k.antigravityIdx
+	a.usageCall("/internal/usage/continue", map[string]any{"from": k.row, "to": a.id})
 	a.report = k.report
 	a.addSessionSkills(ctx, k.copiedSkills)
 	a.session.SetUpdates(a.update)
 	a.session.SetAuth(a.authStatus)
-	a.engine.agents.MCP.SetCaller(a.key, a.mcpCaller())
+	if err := a.engine.setMCPCaller(ctx, a.key, a.id, a.spec.Role, true); err != nil {
+		return err
+	}
 	if err := a.engine.queries.SetACPSessionID(ctx, store.SetACPSessionIDParams{AcpSessionID: sql.NullString{String: k.session.ID(), Valid: true}, ID: a.id}); err != nil {
 		return err
 	}
@@ -690,7 +644,7 @@ func (a *Agent) Prompt(ctx context.Context, text string, images []Image) error {
 			return err
 		}
 		a.turn = true
-		a.turnUsage = turnUsage{started: now()}
+		a.usageCall("/internal/usage/turn-start", map[string]any{"session": a.id})
 		a.subagent = false
 		a.openCalls = nil
 		a.firstCheck = time.Time{}
@@ -976,15 +930,7 @@ func (a *Agent) end(ctx context.Context, reason string, keep func()) error {
 		a.closeHarness()
 	}
 	defer a.release()
-	if err := a.addAutonomousUsage(context.WithoutCancel(ctx)); err != nil {
-		log.Printf("add the usage of the session %d: %v", a.id, err)
-	}
-	a.mu.Lock()
-	contextErr := a.writeContext(context.WithoutCancel(ctx))
-	a.mu.Unlock()
-	if contextErr != nil {
-		log.Printf("write the context of the session %d: %v", a.id, contextErr)
-	}
+	a.usageCall("/internal/usage/end", map[string]any{"session": a.id, "subject": a.usageSubject(), "keep": keep != nil})
 	if a.scratch != "" {
 		if err := os.RemoveAll(a.scratch); err != nil {
 			return err
@@ -1015,9 +961,10 @@ func (a *Agent) end(ctx context.Context, reason string, keep func()) error {
 
 // release frees the slot of the session and its count in the drain.
 func (a *Agent) release() {
+	a.engine.removeLiveAgent(a.id)
 	if a.slot != "" {
-		a.engine.releaseSlot(a.slot, a.slotCount)
-		a.slot, a.slotCount = "", nil
+		a.engine.releaseSlot(a.slotTicket)
+		a.slot, a.slotTicket = "", 0
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -1026,6 +973,7 @@ func (a *Agent) release() {
 		a.tracked = false
 	}
 	if a.uncounted {
+		_ = a.engine.changeCount(a.engine.queries.DeleteUncountedDrainSession)
 		a.engine.holdUncounted(a, false)
 		a.uncounted = false
 	}
@@ -1064,7 +1012,9 @@ func (a *Agent) record(params json.RawMessage, late bool) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.track(notification, kind, late)
-	a.readUsage(notification, kind)
+	if kind == "usage_update" {
+		a.usageCall("/internal/usage/update", map[string]any{"session": a.id, "harness": a.binding.Harness, "turn": a.turn, "update": notification["update"]})
+	}
 	a.recordSkillUse(ctx, notification, kind)
 	// The unit of resetsAt is Unix seconds.
 	if resetsAt, ok := field(notification, "update", "_meta", "_claude/rateLimit", "resetsAt").(json.Number); ok {
@@ -1285,59 +1235,54 @@ func (e *Engine) SessionIssueTitle(ctx context.Context, session store.Session) (
 	return &title, nil
 }
 
-// ActiveAgent is an open session with what the store holds about its Workstream, its issue and its task.
-type ActiveAgent struct {
-	Node            Node
-	WorkstreamTitle sql.NullString
-	IssueTitle      sql.NullString
-	// PullRequest is the pull request of the newest task of the issue of the session.
-	PullRequest sql.NullInt64
+// AgentsMemory is the state of the active agent list that only the memory of Go holds. Maxes has the max of each Role.
+// Writing has the chat of each chat session that has a turn that writes. Kept has the time when Mobius closes the
+// kept Harness process of each ended session that it keeps.
+type AgentsMemory struct {
+	Maxes   map[string]int `json:"maxes"`
+	Writing []WritingChat  `json:"writing"`
+	Kept    []KeptSession  `json:"kept"`
 }
 
-// AgentGroup is the open sessions of one Role, with the number of sessions that hold a slot and the max of the Role.
-type AgentGroup struct {
-	Title  string
-	Count  int
-	Max    int
-	Agents []ActiveAgent
+// WritingChat is the chat of a chat session that has a turn that writes.
+type WritingChat struct {
+	Organization string `json:"organization"`
+	Repository   string `json:"repository"`
+	Workstream   int64  `json:"workstream"`
 }
 
-// ActiveAgents is the open sessions of all organizations in one group for each Role, in the order Lead, Coordinator, Triager,
-// Implementer, Researcher, Reviewer, Judge, Curator.
-type ActiveAgents struct {
-	Groups []AgentGroup
+// KeptSession is the kept Harness process of an ended session.
+type KeptSession struct {
+	Session int64     `json:"session"`
+	Until   time.Time `json:"until"`
 }
 
-// ActiveAgents gives the open sessions with the limits of the config. A queued session is in its group, but it holds
-// no slot. A session that holds a slot can show a queue reason too, for example a pause or the phase of its check.
-func (e *Engine) ActiveAgents(ctx context.Context) (ActiveAgents, error) {
-	rows, err := e.queries.ListOpenSessions(ctx)
-	if err != nil {
-		return ActiveAgents{}, err
-	}
-	e.workers.mu.Lock()
-	running := maps.Clone(e.workers.running)
-	e.workers.mu.Unlock()
-	agents := map[string][]ActiveAgent{}
+// AgentsMemory gives the state of the active agent list that the memory of Go holds.
+func (e *Engine) AgentsMemory(ctx context.Context) (AgentsMemory, error) {
+	memory := AgentsMemory{Maxes: map[string]int{}, Writing: []WritingChat{}, Kept: []KeptSession{}}
 	roles := e.mergedRoles()
-	for _, row := range rows {
-		role := row.Session.Role
-		if _, ok := roleBinding(&roles, role); !ok {
-			continue
-		}
-		agents[role] = append(agents[role], ActiveAgent{e.node(row.Session), row.WorkstreamTitle, row.IssueTitle, row.PullRequest})
-	}
-	var active ActiveAgents
 	for _, g := range groups {
 		binding, _ := roleBinding(&roles, g.role)
-		if g.role == ImplementerRole {
-			if binding.Max, err = e.implementerMax(ctx); err != nil {
-				return ActiveAgents{}, err
-			}
-		}
-		active.Groups = append(active.Groups, AgentGroup{Title: g.title, Count: running[g.role], Max: binding.Max, Agents: agents[g.role]})
+		memory.Maxes[g.role] = binding.Max
 	}
-	return active, nil
+	implementers, err := e.implementerMax(ctx)
+	if err != nil {
+		return AgentsMemory{}, err
+	}
+	memory.Maxes[ImplementerRole] = implementers
+	e.chatsMu.Lock()
+	for key, c := range e.chats {
+		if c.writing {
+			memory.Writing = append(memory.Writing, WritingChat(key))
+		}
+	}
+	e.chatsMu.Unlock()
+	e.keptMu.Lock()
+	for _, k := range e.kept {
+		memory.Kept = append(memory.Kept, KeptSession{Session: k.row, Until: k.keptAt.Add(keepTime)})
+	}
+	e.keptMu.Unlock()
+	return memory, nil
 }
 
 // Listen gives a new channel that gets each change, and the function that removes the channel.

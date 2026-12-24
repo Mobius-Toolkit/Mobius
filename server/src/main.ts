@@ -1,14 +1,19 @@
 import { BunHttpClient, BunRuntime, BunServices } from "@effect/platform-bun";
 import { Layer } from "effect";
 import { AcpRunner } from "./AcpRunner.ts";
+import { Agents } from "./Agents.ts";
 import { Database } from "./Database.ts";
 import { Devices } from "./Devices.ts";
 import { GitHub } from "./GitHub.ts";
 import { GoSocket } from "./GoSocket.ts";
 import { Housekeeper } from "./Housekeeper.ts";
+import { McpHost } from "./McpHost.ts";
 import { McpOAuth } from "./McpOAuth.ts";
 import { McpServers } from "./McpServers.ts";
+import { Pauses } from "./Pauses.ts";
 import { HttpServerLayer } from "./Http.ts";
+import { Slots } from "./Slots.ts";
+import { TurnUsage } from "./TurnUsage.ts";
 import { Transcript } from "./Transcript.ts";
 import { Usage } from "./Usage.ts";
 import { Voice } from "./Voice.ts";
@@ -20,9 +25,14 @@ const Application = Layer.mergeAll(
       Devices.layer,
       Voice.layer,
       Transcript.layer,
+      Agents.layer.pipe(Layer.provide(Slots.layer)),
       McpServers.layer,
       McpOAuth.layer,
       AcpRunner.layer,
+      McpHost.layer,
+      Slots.layer,
+      TurnUsage.layer,
+      Pauses.layer.pipe(Layer.provide(Slots.layer)),
     ]),
     Layer.provide(GoSocket.layer),
   ),

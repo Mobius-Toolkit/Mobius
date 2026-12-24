@@ -12,7 +12,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
-	"github.com/Mobius-Toolkit/Mobius/internal/mcp"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
@@ -41,8 +40,8 @@ type ActionArgument struct {
 
 // approvedTool is tool for a tool whose call waits for the approval of the Owner. A call checks its arguments, stores a
 // pending action with the title of its subject, and returns at once. The check refuses the arguments that the run would refuse without a read of GitHub. The run of the tool starts when the Owner approves.
-func approvedTool[In any](e *Engine, c caller, resolve func(context.Context, caller) (github.Repository, error), name, description string, properties map[string]any, title func(context.Context, github.Repository, In) (string, error), check func(caller, In) error, run func(context.Context, caller, github.Repository, In) (string, error)) mcp.Tool {
-	return mcp.Tool{
+func approvedTool[In any](e *Engine, c caller, resolve func(context.Context, caller) (github.Repository, error), name, description string, properties map[string]any, title func(context.Context, github.Repository, In) (string, error), check func(caller, In) error, run func(context.Context, caller, github.Repository, In) (string, error)) toolDef {
+	return toolDef{
 		Name:        name,
 		Description: description,
 		Properties:  properties,
@@ -66,9 +65,6 @@ func approvedTool[In any](e *Engine, c caller, resolve func(context.Context, cal
 				if err == nil {
 					text, err = e.holdAction(ctx, c, name, heading, arguments)
 				}
-			}
-			if recordErr := e.recordCall(ctx, c.session, name, arguments, text, err); recordErr != nil {
-				return "", recordErr
 			}
 			return text, err
 		},
@@ -97,7 +93,7 @@ func actionCaller(action store.PendingAction) caller {
 }
 
 // approvedToolOf gives the tool name of the role of c, if its call waits for the approval of the Owner. It builds no other tool.
-func (e *Engine) approvedToolOf(c caller, name string) (mcp.Tool, bool) {
+func (e *Engine) approvedToolOf(c caller, name string) (toolDef, bool) {
 	coordinator := c.role == CoordinatorRole
 	lead := c.role == LeadRole
 	switch {
@@ -118,10 +114,10 @@ func (e *Engine) approvedToolOf(c caller, name string) (mcp.Tool, bool) {
 	case name == "delete_recurring_task" && lead:
 		return e.deleteRecurringTaskTool(c), true
 	}
-	return mcp.Tool{}, false
+	return toolDef{}, false
 }
 
-func (e *Engine) messageLeadTool(c caller) mcp.Tool {
+func (e *Engine) messageLeadTool(c caller) toolDef {
 	description := "Send a message to the Lead of an open Workstream. Call it at once with the exact message. The tool returns at once, and Mobius sends the message only after the Owner approves it. The result arrives later as an Approval message. A new call with the same workstream replaces the waiting action for that Workstream, and the result names the replaced action." + approvedActionRule
 	if c.role == TriagerRole {
 		description = "Send a message to the Lead of an open Workstream in the issue repository of the organization. Mobius adds the link to the issue to the message. Call it at once with the target Workstream and the exact message. The tool returns at once, and Mobius sends the message only after the Owner approves it in the Inbox of Mobius. Then Mobius closes the issue with a link to the Workstream. A failed action or a rejection arrives as a comment of Mobius on the issue. A new call with the same workstream replaces the waiting action for that Workstream, and the result names the replaced action." + approvedActionRule
@@ -147,7 +143,7 @@ func (e *Engine) messageLeadTool(c caller) mcp.Tool {
 		e.messageLead)
 }
 
-func (e *Engine) createWorkstreamTool(c caller) mcp.Tool {
+func (e *Engine) createWorkstreamTool(c caller) toolDef {
 	description := "Create a Workstream: an issue with mobius:workstream. Call it at once with the exact title and Brief. The tool returns at once, and Mobius creates the Workstream only after the Owner approves it. The result arrives later as an Approval message. A new call replaces the waiting action of this tool, and the result names the replaced action." + approvedActionRule
 	properties := workstreamProperties
 	var optional []string
@@ -174,7 +170,7 @@ func (e *Engine) createWorkstreamTool(c caller) mcp.Tool {
 	return workstream
 }
 
-func (e *Engine) moveTaskTool(c caller) mcp.Tool {
+func (e *Engine) moveTaskTool(c caller) toolDef {
 	return approvedTool(e, c, e.callerRepository, "move_task",
 		"Make a task of this Workstream a sub-issue of a different open Workstream in the repository of this Workstream. Call it at once. The tool returns at once, and Mobius moves the task only after the Owner approves it. The result arrives later as an Approval message. The task must not be in progress when the Owner approves. A new call with the same repository and n replaces the waiting action for that task, and the result names the replaced action."+approvedActionRule,
 		map[string]any{
@@ -190,7 +186,7 @@ func (e *Engine) moveTaskTool(c caller) mcp.Tool {
 		e.moveTask)
 }
 
-func (e *Engine) editWorkstreamTool(c caller) mcp.Tool {
+func (e *Engine) editWorkstreamTool(c caller) toolDef {
 	tool := approvedTool(e, c, e.callerRepository, "edit_workstream",
 		"Change this Workstream: set the Brief (the body of the Workstream issue), the title of the Workstream issue, or both. Call it at once with the full new Brief or the new title, and the reason. The tool returns at once, and Mobius changes the Workstream only after the Owner approves it. The result arrives later as an Approval message. A new call replaces the waiting action of this tool, and the result names the replaced action."+approvedActionRule,
 		map[string]any{
@@ -217,7 +213,7 @@ var (
 	recurringProjectProperty = map[string]any{"type": "integer", "minimum": 1, "description": "The number of an open Project of this Workstream, in the repository of the Workstream. Leave it out for a task with no Project."}
 )
 
-func (e *Engine) createRecurringTaskTool(c caller) mcp.Tool {
+func (e *Engine) createRecurringTaskTool(c caller) toolDef {
 	return withOptional(approvedTool(e, c, e.callerRepository, "create_recurring_task",
 		"Add a recurring task to this Workstream. At each time of the cron expression, you get an event with the text. With a project, the event names the Project, and you create the issues of each run below that Project. "+recurringToolRules+" Each call adds its own waiting action.",
 		map[string]any{"cron": cronProperty, "text": recurringTextProperty, "project": recurringProjectProperty},
@@ -233,7 +229,7 @@ func (e *Engine) createRecurringTaskTool(c caller) mcp.Tool {
 		e.createRecurringTask), "project")
 }
 
-func (e *Engine) updateRecurringTaskTool(c caller) mcp.Tool {
+func (e *Engine) updateRecurringTaskTool(c caller) toolDef {
 	return withOptional(approvedTool(e, c, e.callerRepository, "update_recurring_task",
 		"Change the cron expression, the text and the Project of a recurring task of this Workstream. A call with no project gives the task no Project. "+recurringToolRules+" A new call with the same id replaces the waiting action for that task, and the result names the replaced action."+approvedActionRule,
 		map[string]any{"id": recurringIDProperty, "cron": cronProperty, "text": recurringTextProperty, "project": recurringProjectProperty},
@@ -249,7 +245,7 @@ func (e *Engine) updateRecurringTaskTool(c caller) mcp.Tool {
 		e.updateRecurringTask), "project")
 }
 
-func (e *Engine) deleteRecurringTaskTool(c caller) mcp.Tool {
+func (e *Engine) deleteRecurringTaskTool(c caller) toolDef {
 	return approvedTool(e, c, e.callerRepository, "delete_recurring_task",
 		"Delete a recurring task of this Workstream with its history. "+recurringToolRules+" A new call with the same id replaces the waiting action for that task, and the result names the replaced action."+approvedActionRule,
 		map[string]any{"id": recurringIDProperty},
@@ -260,7 +256,7 @@ func (e *Engine) deleteRecurringTaskTool(c caller) mcp.Tool {
 		e.deleteRecurringTask)
 }
 
-func (e *Engine) tellCuratorTool(c caller) mcp.Tool {
+func (e *Engine) tellCuratorTool(c caller) toolDef {
 	return approvedTool(e, c, noRepository, "tell_curator",
 		"Send a request to the Curator of a repository. The Curator changes the memory file of the repository. Call it at once with the exact request. The tool returns at once, and Mobius sends the request only after the Owner approves it. The result arrives later as an Approval message. A new call with the same repository replaces the waiting action for that repository, and the result names the replaced action."+approvedActionRule,
 		map[string]any{

@@ -72,6 +72,7 @@ var bunRoutes = []struct{ method, target string }{
 	{http.MethodPost, "/api/voice/recordings/abc/chunks?sequence=0"},
 	{http.MethodPost, "/api/voice/recordings/abc/finish"},
 	{http.MethodGet, "/api/voice/conversions/abc"},
+	{http.MethodGet, "/api/agents"},
 	{http.MethodGet, "/api/agents/1/transcript?before=5"},
 	{http.MethodGet, "/api/organizations/owner/mcp-servers"},
 	{http.MethodPost, "/api/organizations/owner/mcp-servers"},
@@ -224,13 +225,13 @@ func TestTheClientDocumentOfMcpOAuthGoesToTheBunProgramWithNoDeviceLoginAndWithN
 	}
 }
 
-func TestOnlyTheTranscriptReadOfTheAgentsGoesToTheBunProgram(t *testing.T) {
+func TestOnlyTheListAndTheTranscriptReadOfTheAgentsGoToTheBunProgram(t *testing.T) {
 	mux, _, _ := newMuxBun(t, socketPath(t))
 
 	for target, want := range map[string]string{
 		"/api/agents/1/transcript":        "GET /api/agents/{id}/transcript",
 		"/api/agents/1/transcript/events": "/api/",
-		"/api/agents":                     "/api/",
+		"/api/agents":                     "GET /api/agents",
 		"/api/agents/1/start-check":       "/api/",
 	} {
 		method := http.MethodGet
@@ -284,7 +285,7 @@ func TestTheProxyAnswers503ForAnotherReleaseAndPassesForTheSameRelease(t *testin
 	h := &handlers{auth: a}
 	bunRel := "v0.1.1"
 	mux := http.NewServeMux()
-	mux.Handle("/api/usage", h.guard(bunProxy(socket, func() (string, bool) { return bunRel, true })))
+	mux.Handle("/api/usage", h.guard(BunProxy(socket, func() (string, bool) { return bunRel, true })))
 
 	engine.Release = "v0.1.2"
 	rec := get(t, mux, "/api/usage", sessionCookie+"="+token)
@@ -321,5 +322,30 @@ func TestTheProxyAnswers503ForAnotherReleaseAndPassesForTheSameRelease(t *testin
 	}
 	if got := <-reached; got != "/api/usage" {
 		t.Errorf("empty engine release: Bun got %q", got)
+	}
+}
+
+func TestAgentRoutesGoToTheBunProgramWithNoDeviceLogin(t *testing.T) {
+	type seen struct{ method, path string }
+	reached := make(chan seen, 3)
+	socket := serveBun(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached <- seen{r.Method, r.URL.Path}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	mux := http.NewServeMux()
+	AgentRoutes(mux, socket, nil)
+
+	for _, route := range []seen{
+		{http.MethodPost, "/mcp/ABC"},
+		{http.MethodGet, "/gh-token/ABC"},
+		{http.MethodPost, "/ports/ABC"},
+	} {
+		rec := request(t, mux, route.method, route.path, "", nil)
+		if rec.Code != http.StatusNoContent {
+			t.Errorf("%s %s: status = %d, want %d", route.method, route.path, rec.Code, http.StatusNoContent)
+		}
+		if got := <-reached; got != route {
+			t.Errorf("%s %s: Bun got %+v", route.method, route.path, got)
+		}
 	}
 }

@@ -95,7 +95,7 @@ func (e *Engine) restartTriager(ctx context.Context, repository github.Repositor
 // restartTriagerLocked is restartTriager for a caller that holds the start lock of the issue.
 func (e *Engine) restartTriagerLocked(ctx context.Context, repository github.Repository, number int64) error {
 	turn := store.AddTriagerTurnParams{Repository: repository.FullName, Issue: number}
-	if !e.tryTrack() {
+	if !e.tryTrack(TriagerRole) {
 		return e.queries.AddTriagerTurn(ctx, turn)
 	}
 	e.triagesMu.Lock()
@@ -215,7 +215,7 @@ func (e *Engine) startTriager(repository github.Repository, number int64) {
 			if !errors.Is(err, errMoved) {
 				break
 			}
-			if triageCtx.Err() != nil || !e.tryTrack() {
+			if triageCtx.Err() != nil || !e.tryTrack(TriagerRole) {
 				break
 			}
 		}

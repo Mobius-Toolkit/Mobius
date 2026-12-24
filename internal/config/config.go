@@ -21,7 +21,7 @@ type Harness string
 
 // The Harnesses that Mobius can run. Each Harness records the input, output, cache read and cache write tokens,
 // the cost and the reported model of each turn when the Harness gives them. A new Harness adds its read in
-// readUsage, readResult or addUsage of internal/engine/usage.go.
+// server/src/usage and server/src/TurnUsage.ts.
 const (
 	ClaudeCode  Harness = "claude-code"
 	Antigravity Harness = "antigravity"

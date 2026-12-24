@@ -1,6 +1,10 @@
 import { Effect, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
 import { Command } from "foldkit";
 import * as Navigation from "foldkit/navigation";
+import { Api } from "server/api";
+import { failureOf, unavailable, unreadable } from "@/lib/apiFailure";
 import { goBackOr, pushUrl, replaceUrl, settleScroll } from "@/lib/navigation";
 import {
   cancelUpgrade,
@@ -13,10 +17,8 @@ import {
   listCIStops,
   listGitHubApps,
   listOrganizations,
-  listPauses,
   listReleaseChanges,
   login,
-  resume,
   setAutopilot,
   setSwitch,
   startUpgrade,
@@ -125,14 +127,11 @@ export const SubmitLogin = Command.define("SubmitLogin", {
 
 export const FetchPauses = Command.define("FetchPauses", {
   messages: [Message.PausesChanged],
-  execute: request(() => listPauses()).pipe(
-    Effect.map((res) => {
-      if (res.status === 200) {
-        return Message.PausesChanged({ pauses: res.data.data });
-      }
-      return Message.PausesChanged({ pauses: [] });
-    }),
-    Effect.catchTag("RequestFailed", () => Effect.succeed(Message.PausesChanged({ pauses: [] }))),
+  execute: HttpApiClient.make(Api).pipe(
+    Effect.flatMap((client) => client.pauses.listPauses()),
+    Effect.map((res) => Message.PausesChanged({ pauses: res.data })),
+    Effect.catch(() => Effect.succeed(Message.PausesChanged({ pauses: [] }))),
+    Effect.provide(FetchHttpClient.layer),
   ),
 });
 
@@ -189,20 +188,33 @@ export const ResumePause = Command.define("ResumePause", {
   args: { harness: Schema.String },
   messages: [Message.ResumePauseSucceeded, Message.ResumePauseFailed, Message.ShowLogin],
   execute: ({ harness }) =>
-    request(() => resume(harness)).pipe(
+    HttpApiClient.make(Api).pipe(
+      Effect.flatMap((client) => client.pauses.resumePause({ params: { harness } })),
       Effect.map((res) => {
-        if (res.status === 200) {
-          showRecord(res.data.record);
-          return Message.ResumePauseSucceeded({ harness });
-        }
-        if (res.status === 401) {
-          return Message.ShowLogin();
-        }
-        return Message.ResumePauseFailed({ harness, error: res.data.error });
+        showRecord(res.record);
+        return Message.ResumePauseSucceeded({ harness });
       }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(Message.ResumePauseFailed({ harness, error: error.message })),
-      ),
+      Effect.catchTags({
+        BadRequest: (error) =>
+          Effect.succeed(Message.ResumePauseFailed({ harness, error: error.error })),
+        PauseFailed: (error) =>
+          Effect.succeed(Message.ResumePauseFailed({ harness, error: error.error })),
+        DatabaseError: () =>
+          Effect.succeed(
+            Message.ResumePauseFailed({ harness, error: "The server cannot resume the Harness." }),
+          ),
+        HttpClientError: (error) =>
+          failureOf(error).pipe(
+            Effect.map(({ status, error: text }) =>
+              status === 401
+                ? Message.ShowLogin()
+                : Message.ResumePauseFailed({ harness, error: text || unavailable(status) }),
+            ),
+          ),
+        SchemaError: () =>
+          Effect.succeed(Message.ResumePauseFailed({ harness, error: unreadable })),
+      }),
+      Effect.provide(FetchHttpClient.layer),
     ),
 });
 
