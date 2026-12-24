@@ -59,3 +59,32 @@ func (a *Agent) endUsageTurn(result runner.PromptResult, promptErr error) {
 		"meta":       result.Meta,
 	})
 }
+
+// limitTurn is the limit state of a turn that the Bun server program read at its end.
+type limitTurn struct {
+	Limited      bool   `json:"limited"`
+	LimitText    string `json:"limitText"`
+	Subscription bool   `json:"subscription"`
+}
+
+// limitCall calls a limit route of the Bun server program and logs its error. A failed call loses only the detect of a
+// usage limit.
+func (a *Agent) limitCall(path string, request, answer any) {
+	ctx, cancel := context.WithTimeout(context.Background(), slotTimeout)
+	defer cancel()
+	if err := a.engine.bunCall(ctx, http.MethodPost, path, request, answer); err != nil {
+		log.Printf("call %s: %v", path, err)
+	}
+}
+
+// limitReading is the answer of /internal/limits/state: resetHint in milliseconds since the epoch, or 0.
+type limitReading struct {
+	ResetHint    int64 `json:"resetHint"`
+	Subscription bool  `json:"subscription"`
+}
+
+func (a *Agent) limitState() limitReading {
+	var state limitReading
+	a.limitCall("/internal/limits/state", map[string]any{"session": a.id}, &state)
+	return state
+}

@@ -77,7 +77,7 @@ func TestConfigureWaitsForUpdatesBeforeReturning(t *testing.T) {
 
 	var mu sync.Mutex
 	var got []string
-	session, err := Start(context.Background(), socket, 1, "claude-code", 0, false, false, dir, dir, "", nil, "", "", "", func(params json.RawMessage, _ bool, _ string) {
+	session, err := Start(context.Background(), socket, 1, "claude-code", 0, false, false, dir, dir, "", nil, "", "", "", func(params json.RawMessage, _ bool, _ bool) {
 		mu.Lock()
 		got = append(got, string(params))
 		mu.Unlock()
@@ -152,7 +152,7 @@ func TestConfigureWaitsForUpdatesBeforeReturningAnError(t *testing.T) {
 
 	var mu sync.Mutex
 	var got []string
-	session, err := Start(context.Background(), socket, 1, "claude-code", 0, false, false, dir, dir, "", nil, "", "", "", func(params json.RawMessage, _ bool, _ string) {
+	session, err := Start(context.Background(), socket, 1, "claude-code", 0, false, false, dir, dir, "", nil, "", "", "", func(params json.RawMessage, _ bool, _ bool) {
 		mu.Lock()
 		got = append(got, string(params))
 		mu.Unlock()

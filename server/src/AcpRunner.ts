@@ -34,6 +34,7 @@ import { markEnv, newMark, stopMarked } from "./acp/Marks.ts";
 import { withoutSecrets } from "./acp/Secrets.ts";
 import { Wire } from "./acp/Wire.ts";
 import { Hangs } from "./Hangs.ts";
+import { SessionLimits } from "./SessionLimits.ts";
 import { TranscriptWriter } from "./TranscriptWriter.ts";
 import {
   SessionFailed,
@@ -200,6 +201,7 @@ export class AcpRunner extends Context.Service<
       const agentPath = yield* Config.String("MOBIUS_AGENT_PATH");
       const hangs = yield* Hangs;
       const transcript = yield* TranscriptWriter;
+      const limits = yield* SessionLimits;
       const clock = yield* Clock.Clock;
       const services = yield* Effect.context<
         FileSystem | Path | ChildProcessSpawner.ChildProcessSpawner
@@ -614,7 +616,9 @@ export class AcpRunner extends Context.Service<
         if (live !== undefined) {
           sessions.delete(id);
           yield* stop(live.scope, live.mark);
-          yield* transcript.forget(yield* Ref.get(live.row));
+          const row = yield* Ref.get(live.row);
+          yield* transcript.forget(row);
+          yield* limits.release(row);
         }
       });
 
@@ -627,15 +631,18 @@ export class AcpRunner extends Context.Service<
                 return event;
               }
               const row = yield* Ref.get(live.row);
-              return yield* transcript.update(row, event.params).pipe(
-                Effect.map((chunk) => ({ ...event, chunk })),
-                Effect.catchTag("DatabaseError", (error) =>
-                  Effect.logWarning("The Transcript row of an update was not written").pipe(
-                    Effect.annotateLogs({ session: String(row), error: String(error.cause) }),
-                    Effect.as(event),
+              const chunk = yield* transcript
+                .update(row, event.params)
+                .pipe(
+                  Effect.catchTag("DatabaseError", (error) =>
+                    Effect.logWarning("The Transcript row of an update was not written").pipe(
+                      Effect.annotateLogs({ session: String(row), error: String(error.cause) }),
+                      Effect.as(""),
+                    ),
                   ),
-                ),
-              );
+                );
+              const turnLimited = yield* limits.note(row, live.harness, event.params, chunk);
+              return { ...event, limited: turnLimited };
             }),
           ),
         );
@@ -643,7 +650,9 @@ export class AcpRunner extends Context.Service<
 
       const move = Effect.fn("AcpRunner.move")(function* (id: string, session: number) {
         const live = yield* find(id);
-        yield* transcript.forget(yield* Ref.get(live.row));
+        const row = yield* Ref.get(live.row);
+        yield* transcript.forget(row);
+        yield* limits.release(row);
         yield* Ref.set(live.row, session);
       });
 
