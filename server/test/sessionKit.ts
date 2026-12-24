@@ -1,4 +1,6 @@
+import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { BunServices } from "@effect/platform-bun";
+import { SqlClient } from "effect/sql";
 import { Effect, FileSystem, Layer, Schema, Stream } from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 import {
@@ -12,15 +14,42 @@ import { makeTestServer, TestServer } from "./testServer.ts";
 
 // The layer of a test suite: the Bun server process with the fake agent as each Harness command. env is more
 // environment of the process, and so of each agent.
+// The database has the sessions rows 1 and 7 that the Transcript rows of the tests need.
 export const agentServer = (env: Readonly<Record<string, string>> = {}) =>
-  Layer.effect(TestServer, makeTestServer({ agents: true, env })).pipe(
-    Layer.provideMerge(BunServices.layer),
-  );
+  Layer.effect(
+    TestServer,
+    Effect.gen(function* () {
+      const server = yield* makeTestServer({ agents: true, env });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* Effect.forEach(
+          [1, 7],
+          (id) =>
+            sql`INSERT INTO sessions (id, role, harness, model, repository, workstream, started_at) VALUES (${id}, 'implementer', 'claude', 'opus', 'owner/shop', 12, '2026-10-05T00:00:00Z')`,
+          { discard: true },
+        );
+      }).pipe(Effect.provide(SqliteClient.layer({ filename: server.file })));
+      return server;
+    }),
+  ).pipe(Layer.provideMerge(BunServices.layer));
+
+// The kind and the JSON of each Transcript row of the session, in the order of the rows.
+export const transcriptRows = Effect.fn("transcriptRows")(function* (session: number) {
+  const server = yield* TestServer;
+  return yield* Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    return yield* sql<{
+      readonly kind: string;
+      readonly json: string;
+    }>`SELECT kind, json FROM transcript WHERE session = ${session} ORDER BY id`;
+  }).pipe(Effect.provide(SqliteClient.layer({ filename: server.file })));
+});
 
 export const startBody = (
   cwd: string,
   overrides: Partial<typeof StartSession.Type> = {},
 ): typeof StartSession.Type => ({
+  session: 1,
   harness: "claude-code",
   contextLimit: 0,
   shortCache: false,

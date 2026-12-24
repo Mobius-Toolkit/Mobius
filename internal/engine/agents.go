@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -147,9 +148,6 @@ type Agent struct {
 	// wake tells the running Prompt, or the sleep of waitBackground, that new details wait. Only the goroutine of that
 	// Prompt sends the cancel, so the cancel never reaches a later turn.
 	wake chan struct{}
-	// chunk is the JSON of the last Transcript row while that row is a message chunk or a thought chunk, and chunkID is its id.
-	chunk   map[string]any
-	chunkID int64
 	// copiedSkills are the names of the skills that exportSkills copied into the session. skillCalls are the
 	// toolCallId values that have a skill_uses row.
 	copiedSkills []string
@@ -509,7 +507,7 @@ func (a *Agent) startHarness(ctx context.Context) error {
 	if socket == nil {
 		return fmt.Errorf("the Bun server program has no socket")
 	}
-	session, err := runner.Start(ctx, *socket, a.binding.Harness, a.binding.Context, shortCacheRole(spec.Role), chromeRole(spec.Role, a.binding.Harness), spec.Dir, e.config.DataDir, mcpURL(e.agents.Addr, a.key), servers, tokenURL, ghMark, portURL(e.agents.Addr, a.key), a.update)
+	session, err := runner.Start(ctx, *socket, a.id, a.binding.Harness, a.binding.Context, shortCacheRole(spec.Role), chromeRole(spec.Role, a.binding.Harness), spec.Dir, e.config.DataDir, mcpURL(e.agents.Addr, a.key), servers, tokenURL, ghMark, portURL(e.agents.Addr, a.key), a.update)
 	started, clearErr := e.setQueueWait(ctx, a.id, queueWait{})
 	if err != nil {
 		return err
@@ -547,6 +545,9 @@ func (a *Agent) continueSession(ctx context.Context, k *keptSession) error {
 	a.usageCall("/internal/usage/continue", map[string]any{"from": k.row, "to": a.id})
 	a.report = k.report
 	a.addSessionSkills(ctx, k.copiedSkills)
+	if err := a.session.Move(ctx, a.id); err != nil {
+		return err
+	}
 	a.session.SetUpdates(a.update)
 	a.session.SetAuth(a.authStatus)
 	if err := a.engine.setMCPCaller(ctx, a.key, a.id, a.spec.Role, true); err != nil {
@@ -629,7 +630,6 @@ func (a *Agent) Prompt(ctx context.Context, text string, images []Image) error {
 		err = a.engine.addRow(ctx, a.id, "prompt", row, !a.prompted)
 		a.prompted = true
 		a.acpPrompted = true
-		a.chunk = nil
 		a.message = 0
 		a.reply.Reset()
 		a.cannotDo = ""
@@ -883,7 +883,6 @@ func (a *Agent) steerDetails(ctx context.Context, details []string) bool {
 	if len(a.details) >= len(details) && slices.Equal(a.details[:len(details)], details) {
 		a.details = a.details[len(details):]
 	}
-	a.chunk = nil
 	if err := a.engine.addRow(context.WithoutCancel(ctx), a.id, "prompt", row, false); err != nil {
 		log.Printf("add the details row of the session %d: %v", a.id, err)
 	}
@@ -993,22 +992,21 @@ func (a *Agent) addError(ctx context.Context, message string) error {
 	return a.engine.addRow(ctx, a.id, "error", row, false)
 }
 
-func (a *Agent) update(params json.RawMessage, late bool) {
-	if err := a.record(params, late); err != nil {
+func (a *Agent) update(params json.RawMessage, late bool, chunk string) {
+	if err := a.record(params, late, chunk); err != nil {
 		log.Printf("record an update of the session %d: %v", a.id, err)
 	}
 }
 
-// record adds the update to the Transcript. A message chunk or a thought chunk that follows a chunk of the same kind
-// joins the row of that chunk.
-func (a *Agent) record(params json.RawMessage, late bool) error {
+// record handles the update after the Bun server program added it to the Transcript. chunk is the text of the row of
+// the message chunk or the thought chunk that the update joined.
+func (a *Agent) record(params json.RawMessage, late bool, chunk string) error {
 	notification, err := decodeObject(params)
 	if err != nil {
 		return err
 	}
 	kind := stringField(notification, "update", "sessionUpdate")
-	content, ok := field(notification, "update", "content", "text").(string)
-	isChunk := ok && (kind == "agent_message_chunk" || kind == "agent_thought_chunk")
+	content, _ := field(notification, "update", "content", "text").(string)
 	ctx := context.Background()
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -1029,58 +1027,19 @@ func (a *Agent) record(params json.RawMessage, late bool) error {
 		field(notification, "update", "_meta", "_claude/rateLimit", "isUsingOverage") != true {
 		a.limited = true
 	}
-	if kind == "agent_message_chunk" && a.turn && a.binding.Harness == config.ClaudeCode && isLimitText(a.chunkText(kind)+content) {
+	if kind == "agent_message_chunk" && a.turn && a.binding.Harness == config.ClaudeCode && isLimitText(chunk) {
 		a.limited = true
 	}
-	if kind == "agent_message_chunk" && a.turn && a.binding.Harness == config.Antigravity && strings.HasPrefix(a.chunkText(kind)+content, "Usage Limit Reached") {
+	if kind == "agent_message_chunk" && a.turn && a.binding.Harness == config.Antigravity && strings.HasPrefix(chunk, "Usage Limit Reached") {
 		a.limited = true
-		a.limitText = a.chunkText(kind) + content
+		a.limitText = chunk
 	}
-	if kind == "agent_message_chunk" && a.turn && a.binding.Harness == config.ClaudeCode && strings.HasPrefix(a.chunkText(kind)+content, subscriptionErrorStart) {
+	if kind == "agent_message_chunk" && a.turn && a.binding.Harness == config.ClaudeCode && strings.HasPrefix(chunk, subscriptionErrorStart) {
 		a.limited = true
 		a.subscription = true
-		a.limitText = a.chunkText(kind) + content
-	}
-	if isChunk && a.chunk != nil && stringField(a.chunk, "update", "sessionUpdate") == kind {
-		update := a.chunk["update"].(map[string]any)
-		update["content"].(map[string]any)["text"] = stringField(a.chunk, "update", "content", "text") + content
-		merged, err := compact(a.chunk)
-		if err != nil {
-			return err
-		}
-		row, err := a.engine.queries.SetTranscriptJSON(ctx, store.SetTranscriptJSONParams{Json: merged, ID: a.chunkID})
-		if err != nil {
-			return err
-		}
-		if err := a.engine.publishRow(row, false); err != nil {
-			return err
-		}
-		return a.addReply(ctx, kind, stringField(notification, "update", "status"), content)
-	}
-	stored, err := storedUpdate(params, notification, kind)
-	if err != nil {
-		return err
-	}
-	row, err := a.engine.queries.AddTranscriptRow(ctx, store.AddTranscriptRowParams{Session: a.id, Time: now(), Kind: "update", Json: stored})
-	if err != nil {
-		return err
-	}
-	a.chunk = nil
-	if isChunk {
-		a.chunk, a.chunkID = notification, row.ID
-	}
-	if err := a.engine.publishRow(row, false); err != nil {
-		return err
+		a.limitText = chunk
 	}
 	return a.addReply(ctx, kind, stringField(notification, "update", "status"), content)
-}
-
-// chunkText gives the text of the last Transcript row while that row is a chunk of kind, or "".
-func (a *Agent) chunkText(kind string) string {
-	if a.chunk == nil || stringField(a.chunk, "update", "sessionUpdate") != kind {
-		return ""
-	}
-	return stringField(a.chunk, "update", "content", "text")
 }
 
 // subscriptionErrorStart starts the reply text of Claude Code when it cannot use the Claude subscription.
@@ -1089,24 +1048,6 @@ const subscriptionErrorStart = "Claude Code can't use your Claude subscription"
 // isLimitText tells if text is the raw text of a usage limit of Claude Code.
 func isLimitText(text string) bool {
 	return strings.HasPrefix(text, "You've hit your ") && strings.Contains(text, " limit")
-}
-
-// storedUpdate gives the JSON of the update for the Transcript. A tool_call_update keeps its output only in "content",
-// and an available_commands_update has no list of commands. It changes notification.
-func storedUpdate(params json.RawMessage, notification map[string]any, kind string) (string, error) {
-	update, _ := notification["update"].(map[string]any)
-	switch kind {
-	case "tool_call_update":
-		delete(update, "rawOutput")
-		if claudeCode, ok := field(update, "_meta", "claudeCode").(map[string]any); ok {
-			delete(claudeCode, "toolResponse")
-		}
-	case "available_commands_update":
-		delete(update, "availableCommands")
-	default:
-		return string(params), nil
-	}
-	return compact(notification)
 }
 
 // addReply adds content of an agent message chunk to the reply text, and to the chat when the session has an author.
@@ -1151,14 +1092,10 @@ func (a *Agent) addReply(ctx context.Context, kind, status, content string) erro
 	return err
 }
 
-// addRow adds a Transcript row of the session and sends its line to the listeners. folded tells that the row is the
-// first prompt of the session.
+// addRow asks the Bun server program to add a Transcript row of the session. The Bun server program sends the line to
+// the listeners through go.sock. folded tells that the row is the first prompt of the session.
 func (e *Engine) addRow(ctx context.Context, session int64, kind, data string, folded bool) error {
-	row, err := e.queries.AddTranscriptRow(ctx, store.AddTranscriptRowParams{Session: session, Time: now(), Kind: kind, Json: data})
-	if err != nil {
-		return err
-	}
-	return e.publishRow(row, folded)
+	return e.bunCall(ctx, http.MethodPost, "/internal/transcript-rows", map[string]any{"session": session, "kind": kind, "json": data, "folded": folded}, nil)
 }
 
 func (e *Engine) publishRow(row store.Transcript, folded bool) error {
@@ -1560,22 +1497,6 @@ func (a *Agent) sendPrompt(ctx context.Context, text string, images []Image) err
 		return &errIncomplete{reason: result.StopReason}
 	}
 	return err
-}
-
-// addCheckRows adds the note of a check and the prompt row with its text to the Transcript. The prompt row has the
-// field check, so the list of retry prompts of the Curator does not show it.
-func (a *Agent) addCheckRows(ctx context.Context, note, text string) error {
-	if err := a.addNote(ctx, note); err != nil {
-		return err
-	}
-	row, err := compact(map[string]any{"text": text, "check": true})
-	if err != nil {
-		return err
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.chunk = nil
-	return a.engine.addRow(ctx, a.id, "prompt", row, false)
 }
 
 // touch records activity of the agent now.

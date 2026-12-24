@@ -34,6 +34,7 @@ import { markEnv, newMark, stopMarked } from "./acp/Marks.ts";
 import { withoutSecrets } from "./acp/Secrets.ts";
 import { Wire } from "./acp/Wire.ts";
 import { Hangs } from "./Hangs.ts";
+import { TranscriptWriter } from "./TranscriptWriter.ts";
 import {
   SessionFailed,
   SessionNotFound,
@@ -150,6 +151,8 @@ const acpServer = (server: typeof SessionMcpServer.Type): McpServer =>
 
 interface Live {
   readonly id: string;
+  // row is the id of the sessions row that the Transcript rows of the updates have.
+  readonly row: Ref.Ref<number>;
   readonly harness: Harness;
   readonly scope: Scope.Closeable;
   readonly connection: ClientConnection;
@@ -181,6 +184,9 @@ export class AcpRunner extends Context.Service<
       request: typeof SteerSession.Type,
     ): Effect.Effect<typeof SteeredSession.Type, SessionFailed | SessionNotFound>;
     cancel(id: string): Effect.Effect<void, SessionFailed | SessionNotFound>;
+    // move makes the Transcript rows of the later updates belong to the sessions row session, for a kept session that a
+    // new row continues.
+    move(id: string, session: number): Effect.Effect<void, SessionNotFound>;
     // close ends the Harness process and each process that it started. It does nothing for an unknown id.
     close(id: string): Effect.Effect<void>;
     // events gives the events of the session. They wait in a queue until a client reads them.
@@ -193,6 +199,7 @@ export class AcpRunner extends Context.Service<
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const agentPath = yield* Config.String("MOBIUS_AGENT_PATH");
       const hangs = yield* Hangs;
+      const transcript = yield* TranscriptWriter;
       const clock = yield* Clock.Clock;
       const services = yield* Effect.context<
         FileSystem | Path | ChildProcessSpawner.ChildProcessSpawner
@@ -362,6 +369,7 @@ export class AcpRunner extends Context.Service<
         );
         const live: Live = {
           id: created.sessionId,
+          row: yield* Ref.make(request.session),
           harness: request.harness,
           scope,
           connection,
@@ -606,15 +614,40 @@ export class AcpRunner extends Context.Service<
         if (live !== undefined) {
           sessions.delete(id);
           yield* stop(live.scope, live.mark);
+          yield* transcript.forget(yield* Ref.get(live.row));
         }
       });
 
       const events = Effect.fn("AcpRunner.events")(function* (id: string) {
         const live = yield* find(id);
-        return Stream.fromQueue(live.events);
+        return Stream.fromQueue(live.events).pipe(
+          Stream.mapEffect(
+            Effect.fn(function* (event): Effect.fn.Return<typeof SessionEvent.Type> {
+              if (event.type !== "update") {
+                return event;
+              }
+              const row = yield* Ref.get(live.row);
+              return yield* transcript.update(row, event.params).pipe(
+                Effect.map((chunk) => ({ ...event, chunk })),
+                Effect.catchTag("DatabaseError", (error) =>
+                  Effect.logWarning("The Transcript row of an update was not written").pipe(
+                    Effect.annotateLogs({ session: String(row), error: String(error.cause) }),
+                    Effect.as(event),
+                  ),
+                ),
+              );
+            }),
+          ),
+        );
       });
 
-      return AcpRunner.of({ start, configure, prompt, steer, cancel, close, events });
+      const move = Effect.fn("AcpRunner.move")(function* (id: string, session: number) {
+        const live = yield* find(id);
+        yield* transcript.forget(yield* Ref.get(live.row));
+        yield* Ref.set(live.row, session);
+      });
+
+      return AcpRunner.of({ start, configure, prompt, steer, cancel, close, move, events });
     }),
   );
 }

@@ -17,7 +17,6 @@ const ToolsCallRequest = Schema.Struct({
 });
 const GhTokenRequest = Schema.Struct({ session: Schema.String });
 const BackgroundRequest = Schema.Struct({ running: Schema.Boolean });
-const HangRowRequest = Schema.Struct({ note: Schema.optional(Schema.String), text: Schema.String });
 
 const defaultToolsList = (): ReadonlyArray<typeof GoTool.Type> => [];
 const defaultToolsCall = (request: typeof ToolsCallRequest.Type): typeof GoToolResult.Type => ({
@@ -37,12 +36,6 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     readonly toolCalls: Array<typeof ToolsCallRequest.Type>;
     readonly ghTokens: Array<typeof GhTokenRequest.Type>;
     readonly backgrounds: Array<{ readonly session: string; readonly running: boolean }>;
-    readonly hangRows: Array<{
-      readonly session: string;
-      readonly kind: "note" | "check";
-      readonly note: string | undefined;
-      readonly text: string;
-    }>;
   } = {
     records: [],
     publishes: [],
@@ -50,7 +43,6 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     toolCalls: [],
     ghTokens: [],
     backgrounds: [],
-    hangRows: [],
   };
 
   let agentsMemory: typeof AgentsMemory.Type = { maxes: {}, writing: [], kept: [] };
@@ -83,19 +75,6 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
           yield* request.text,
         );
         calls.backgrounds.push({ session, running: body.running });
-        return HttpServerResponse.empty({ status: 204 });
-      }
-      const hangRow = /^\/internal\/sessions\/([^/]+)\/(note|check)$/.exec(request.url);
-      if (request.method === "POST" && hangRow !== null) {
-        const body = yield* Schema.decodeEffect(Schema.fromJsonString(HangRowRequest))(
-          yield* request.text,
-        );
-        calls.hangRows.push({
-          session: decodeURIComponent(hangRow[1] ?? ""),
-          kind: hangRow[2] === "check" ? "check" : "note",
-          note: body.note,
-          text: body.text,
-        });
         return HttpServerResponse.empty({ status: 204 });
       }
       switch (route) {

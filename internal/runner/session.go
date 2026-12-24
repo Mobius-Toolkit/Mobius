@@ -111,7 +111,7 @@ type Session struct {
 	mu sync.Mutex
 	// updates receives each session/update event. auth receives each account event. Until SetAuth, pending holds the
 	// last one.
-	updates func(json.RawMessage, bool)
+	updates func(json.RawMessage, bool, string)
 	auth    func(AuthStatus)
 	pending *AuthStatus
 	// received is the number of update events and auth events that the session has handled. changed closes at each change of received
@@ -155,11 +155,13 @@ func unixClient(socket string) *http.Client {
 // mcpURL, and then the MCP servers of servers in their order, and to open a session.
 // With an empty mcpURL, the session has no Mobius MCP server.
 // It gives the params of each session/update notification to updates, as the agent sent them. The second argument is
-// true when the agent wrote the notification after the response to the last prompt.
+// true when the agent wrote the notification after the response to the last prompt. The third argument is the text of
+// the Transcript row of the message chunk or the thought chunk that the notification joined, or "".
+// The Transcript rows of the notifications belong to the sessions row row.
 // With chrome true, the session starts Claude Code with the flag --chrome.
 // The gh of the agent gets its token from ghTokenURL. With an empty ghTokenURL, the gh of the agent refuses to run.
 // The mobius-port of the agent gets its ports from portURL. With an empty portURL, it refuses to run.
-func Start(ctx context.Context, socket string, harness config.Harness, contextLimit int, shortCache, chrome bool, cwd, dataDir, mcpURL string, servers []MCPServer, ghTokenURL, ghMark, portURL string, updates func(json.RawMessage, bool)) (*Session, error) {
+func Start(ctx context.Context, socket string, row int64, harness config.Harness, contextLimit int, shortCache, chrome bool, cwd, dataDir, mcpURL string, servers []MCPServer, ghTokenURL, ghMark, portURL string, updates func(json.RawMessage, bool, string)) (*Session, error) {
 	converted := make([]sessionServer, 0, len(servers))
 	for _, server := range servers {
 		args := server.Args
@@ -175,7 +177,7 @@ func Start(ctx context.Context, socket string, harness config.Harness, contextLi
 		Steering bool   `json:"steering"`
 	}
 	err := session.call(ctx, http.MethodPost, "/internal/sessions", map[string]any{
-		"harness": harness, "contextLimit": contextLimit, "shortCache": shortCache, "chrome": chrome,
+		"session": row, "harness": harness, "contextLimit": contextLimit, "shortCache": shortCache, "chrome": chrome,
 		"cwd": cwd, "dataDir": dataDir, "mcpUrl": mcpURL, "servers": converted,
 		"ghTokenUrl": ghTokenURL, "ghMark": ghMark, "portUrl": portURL,
 		"startTimeout": StartTimeout.Milliseconds(),
@@ -278,6 +280,7 @@ func (s *Session) read(body io.ReadCloser) {
 			Type   string          `json:"type"`
 			Params json.RawMessage `json:"params"`
 			Late   bool            `json:"late"`
+			Chunk  string          `json:"chunk"`
 			Kind   string          `json:"kind"`
 			Label  string          `json:"label"`
 			Detail string          `json:"detail"`
@@ -291,7 +294,7 @@ func (s *Session) read(body io.ReadCloser) {
 			updates := s.updates
 			s.mu.Unlock()
 			if updates != nil {
-				updates(event.Params, event.Late)
+				updates(event.Params, event.Late, event.Chunk)
 			}
 			s.mu.Lock()
 			s.received++
@@ -442,8 +445,13 @@ func (s *Session) Cancel(ctx context.Context) error {
 	return s.call(ctx, http.MethodPost, s.path("/cancel"), nil, nil)
 }
 
+// Move makes the Transcript rows of the later updates belong to the sessions row row.
+func (s *Session) Move(ctx context.Context, row int64) error {
+	return s.call(ctx, http.MethodPost, s.path("/move"), map[string]any{"session": row}, nil)
+}
+
 // SetUpdates makes the session send its session/update notifications to updates.
-func (s *Session) SetUpdates(updates func(json.RawMessage, bool)) {
+func (s *Session) SetUpdates(updates func(json.RawMessage, bool, string)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.updates = updates

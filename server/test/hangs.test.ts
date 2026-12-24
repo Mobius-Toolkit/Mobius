@@ -3,8 +3,8 @@ import { Clock, Duration, Effect, Fiber, Layer, Option, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { Activity } from "../src/acp/Activity.ts";
 import type { PromptWatch } from "../src/api/Sessions.ts";
-import { GoSocket } from "../src/GoSocket.ts";
 import { Hangs, type Turn } from "../src/Hangs.ts";
+import { TranscriptWriter } from "../src/TranscriptWriter.ts";
 
 const minute = Duration.toMillis(Duration.minutes(1));
 
@@ -28,25 +28,17 @@ const toolCall = (status: string) => ({
 const makeHangs = Effect.gen(function* () {
   const notes = yield* Ref.make<ReadonlyArray<string>>([]);
   const checks = yield* Ref.make<ReadonlyArray<string>>([]);
-  const goSocket = Layer.succeed(
-    GoSocket,
-    GoSocket.of({
-      publishWorkstreams: Effect.void,
-      publishPauses: Effect.void,
-      publishTranscriptRow: () => Effect.void,
-      record: () => Effect.void,
-      chatMessage: () => Effect.void,
-      roleBindings: Effect.succeed({ roles: [] }),
-      agentsMemory: Effect.succeed({ maxes: {}, writing: [], kept: [] }),
-      toolsList: () => Effect.succeed([]),
-      toolsCall: () => Effect.succeed({ content: "", isError: false }),
-      ghToken: () => Effect.succeed(""),
-      setBackground: () => Effect.void,
-      hangNote: (request) => Ref.update(notes, (all) => [...all, request.text]),
-      hangCheck: (request) => Ref.update(checks, (all) => [...all, request.text]),
+  const writer = Layer.succeed(
+    TranscriptWriter,
+    TranscriptWriter.of({
+      update: () => Effect.succeed(""),
+      add: () => Effect.void,
+      note: (_session, text) => Ref.update(notes, (all) => [...all, text]),
+      check: (_session, _note, text) => Ref.update(checks, (all) => [...all, text]),
+      forget: () => Effect.void,
     }),
   );
-  const hangs = yield* Hangs.make.pipe(Effect.provide(goSocket));
+  const hangs = yield* Hangs.make.pipe(Effect.provide(writer));
   return { hangs, notes, checks };
 });
 
