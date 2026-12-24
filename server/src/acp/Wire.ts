@@ -33,7 +33,6 @@ export class Wire {
         type: "update",
         params,
         late: this.#responded,
-        chunk: "",
         limited: false,
       });
     } else if (

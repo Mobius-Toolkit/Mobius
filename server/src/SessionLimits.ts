@@ -85,94 +85,99 @@ export class SessionLimits extends Context.Service<
       return created;
     };
 
-    const begin = (session: number) =>
+    const begin = Effect.fn("SessionLimits.begin")((session: number) =>
       Effect.sync(() => {
         const state = stateOf(session);
         state.turn = true;
         state.limited = false;
         state.limitText = "";
         state.subscription = false;
-      });
+      }),
+    );
 
-    const note = (
-      session: number,
-      harness: typeof Harness.Type,
-      params: Schema.Json,
-      chunk: string,
-    ) =>
-      Effect.sync(() => {
-        const state = stateOf(session);
-        const decoded = decodeUpdate(params);
-        if (Option.isNone(decoded)) {
+    const note = Effect.fn("SessionLimits.note")(
+      (session: number, harness: typeof Harness.Type, params: Schema.Json, chunk: string) =>
+        Effect.sync(() => {
+          const state = stateOf(session);
+          const decoded = decodeUpdate(params);
+          if (Option.isNone(decoded)) {
+            return state.limited;
+          }
+          const { sessionUpdate, _meta } = decoded.value.update;
+          const rateLimit = _meta?.["_claude/rateLimit"];
+          const resetsAt = rateLimit?.resetsAt;
+          if (Predicate.isNumber(resetsAt) && Number.isInteger(resetsAt)) {
+            state.resetHint = resetsAt * 1000;
+          }
+          // With overage in use, the status "rejected" does not end the turn.
+          if (state.turn && rateLimit?.status === "rejected" && rateLimit.isUsingOverage !== true) {
+            state.limited = true;
+          }
+          if (sessionUpdate === "agent_message_chunk" && state.turn) {
+            if (harness === "claude-code" && isLimitText(chunk)) {
+              state.limited = true;
+            }
+            if (harness === "antigravity" && chunk.startsWith("Usage Limit Reached")) {
+              state.limited = true;
+              state.limitText = chunk;
+            }
+            if (harness === "claude-code" && chunk.startsWith(subscriptionErrorStart)) {
+              state.limited = true;
+              state.subscription = true;
+              state.limitText = chunk;
+            }
+          }
           return state.limited;
-        }
-        const { sessionUpdate, _meta } = decoded.value.update;
-        const rateLimit = _meta?.["_claude/rateLimit"];
-        const resetsAt = rateLimit?.resetsAt;
-        if (Predicate.isNumber(resetsAt) && Number.isInteger(resetsAt)) {
-          state.resetHint = resetsAt * 1000;
-        }
-        // With overage in use, the status "rejected" does not end the turn.
-        if (state.turn && rateLimit?.status === "rejected" && rateLimit.isUsingOverage !== true) {
-          state.limited = true;
-        }
-        if (sessionUpdate === "agent_message_chunk" && state.turn) {
-          if (harness === "claude-code" && isLimitText(chunk)) {
-            state.limited = true;
-          }
-          if (harness === "antigravity" && chunk.startsWith("Usage Limit Reached")) {
-            state.limited = true;
-            state.limitText = chunk;
-          }
-          if (harness === "claude-code" && chunk.startsWith(subscriptionErrorStart)) {
-            state.limited = true;
+        }),
+    );
+
+    const end = Effect.fn("SessionLimits.end")(
+      (session: number, authRequired: boolean, retrying: boolean) =>
+        Effect.sync(() => {
+          const state = stateOf(session);
+          const limited = state.limited;
+          if (authRequired) {
             state.subscription = true;
-            state.limitText = chunk;
           }
-        }
-        return state.limited;
-      });
+          const result = {
+            limited,
+            limitText: state.limitText,
+            subscription: state.subscription,
+          };
+          if (!retrying) {
+            state.turn = false;
+            state.limited = false;
+            state.limitText = "";
+          }
+          return result;
+        }),
+    );
 
-    const end = (session: number, authRequired: boolean, retrying: boolean) =>
-      Effect.sync(() => {
-        const state = stateOf(session);
-        const limited = state.limited;
-        if (authRequired) {
-          state.subscription = true;
-        }
-        const result = {
-          limited,
-          limitText: state.limitText,
-          subscription: state.subscription,
-        };
-        if (!retrying) {
-          state.turn = false;
-          state.limited = false;
-          state.limitText = "";
-        }
-        return result;
-      });
-
-    const clear = (session: number) =>
+    const clear = Effect.fn("SessionLimits.clear")((session: number) =>
       Effect.sync(() => {
         const state = stateOf(session);
         state.turn = false;
         state.limited = false;
         state.limitText = "";
         state.subscription = false;
-      });
+      }),
+    );
 
-    const resetHint = (session: number) => Effect.sync(() => states.get(session)?.resetHint ?? 0);
+    const resetHint = Effect.fn("SessionLimits.resetHint")((session: number) =>
+      Effect.sync(() => states.get(session)?.resetHint ?? 0),
+    );
 
-    const subscription = (session: number) =>
-      Effect.sync(() => states.get(session)?.subscription ?? false);
+    const subscription = Effect.fn("SessionLimits.subscription")((session: number) =>
+      Effect.sync(() => states.get(session)?.subscription ?? false),
+    );
 
-    const release = (session: number) =>
+    const release = Effect.fn("SessionLimits.release")((session: number) =>
       Effect.sync(() => {
         if (states.get(session)?.subscription !== true) {
           states.delete(session);
         }
-      });
+      }),
+    );
 
     return SessionLimits.of({ begin, note, end, clear, resetHint, subscription, release });
   });

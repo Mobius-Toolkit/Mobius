@@ -642,7 +642,7 @@ export class AcpRunner extends Context.Service<
                   ),
                 );
               const turnLimited = yield* limits.note(row, live.harness, event.params, chunk);
-              return { ...event, chunk, limited: turnLimited };
+              return { ...event, limited: turnLimited };
             }),
           ),
         );

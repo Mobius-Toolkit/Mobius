@@ -90,8 +90,7 @@ export const SteerSession = Schema.Struct({ text: Schema.String, startTimeout: S
 export const SteeredSession = Schema.Struct({ injected: Schema.Boolean });
 
 // open is the first event of the updates stream, so the HTTP server writes the response headers before the agent writes any event.
-// An update event comes after the server wrote the Transcript row of the update. chunk is the text of the row of the
-// message chunk or the thought chunk that the update joined, and it is empty for each other update. limited tells that
+// An update event comes after the server wrote the Transcript row of the update. limited tells that
 // the turn of the session is limited after the update, so the message chunks that follow are the raw text of the limit.
 export const SessionEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("open") }),
@@ -99,7 +98,6 @@ export const SessionEvent = Schema.Union([
     type: Schema.Literal("update"),
     params: Schema.Json,
     late: Schema.Boolean,
-    chunk: Schema.String,
     limited: Schema.Boolean,
   }),
   Schema.Struct({
