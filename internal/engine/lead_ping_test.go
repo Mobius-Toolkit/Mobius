@@ -33,17 +33,17 @@ func pingCount(t *testing.T, server *testserver.Server) int {
 	return count
 }
 
-func startPingTask(t *testing.T, lead, implementer string, warm time.Duration) (*testserver.Server, *testkit.FakeGitHub) {
+func startPingTask(t *testing.T, lead, implementer string, warm time.Duration) *testserver.Server {
 	t.Helper()
 	fake := testkit.NewFakeGitHub(t)
 	server, _ := connectTask(t, fake, pingLead+lead, implementer, pingConfig(warm))
 	fake.AddLabel(shop, 41, "mobius:ready", "owner")
-	return server, fake
+	return server
 }
 
 func TestATaskInChecksGivesPingTurnsAtTheEndOfTheWarmWaitAndTheSessionStaysOpen(t *testing.T) {
 	t.Parallel()
-	server, _ := startPingTask(t, leadStarts, commits, 50*time.Millisecond)
+	server := startPingTask(t, leadStarts, commits, 50*time.Millisecond)
 
 	testkit.WaitFor(t, func() bool { return taskState(t, server) == "checks" && pingCount(t, server) >= 2 })
 
@@ -85,7 +85,7 @@ func TestATaskInNeedsHumanClosesTheSessionAtTheEndOfTheWarmWaitWithNoPing(t *tes
 
 func TestTheSessionClosesAfterLeadWarmLimitAlsoWithAnActiveTask(t *testing.T) {
 	t.Parallel()
-	server, _ := startPingTask(t, leadStarts, commits, 50*time.Millisecond)
+	server := startPingTask(t, leadStarts, commits, 50*time.Millisecond)
 	testkit.WaitFor(t, func() bool { return taskState(t, server) == "checks" && pingCount(t, server) >= 1 })
 
 	start := time.Now()
