@@ -1557,13 +1557,20 @@ func (e *Engine) idle(c *chat) (bool, error) {
 
 // keepWarm waits after the save turn. At the end of each warm wait with no item, it runs a ping turn when the
 // Workstream has an active task. It returns when an item waits, when the drain starts, when no task is active, or when
-// lead_warm_limit ends.
+// lead_warm_limit ends. The timer also ends the limit when a test fixes e.timeNow.
 func (e *Engine) keepWarm(c *chat, a *Agent) error {
 	limit := e.timeNow().Add(e.config.LeadWarmLimit)
+	limitTimer := time.NewTimer(e.config.LeadWarmLimit)
+	defer limitTimer.Stop()
 	for {
 		timedOut, err := e.warm(c)
 		if err != nil || !timedOut || !e.timeNow().Before(limit) {
 			return err
+		}
+		select {
+		case <-limitTimer.C:
+			return nil
+		default:
 		}
 		active, err := e.queries.HasActiveWorkstreamTask(c.ctx, store.HasActiveWorkstreamTaskParams{WorkstreamRepository: c.key.Repository, Workstream: c.key.Workstream})
 		if err != nil || !active {
