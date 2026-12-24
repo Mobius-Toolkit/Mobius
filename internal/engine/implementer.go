@@ -1239,9 +1239,6 @@ func (e *Engine) keepImplementer(ctx context.Context, a *Agent, task store.Task,
 	err := a.end(ctx, string(done), func() {
 		a.mu.Lock()
 		k.acpPrompted = a.acpPrompted
-		k.costTotal, k.costBase = a.costTotal, a.costBase
-		k.dshRecords = a.dshRecords
-		k.antigravityIdx = a.antigravityIdx
 		k.copiedSkills = a.copiedSkills
 		k.report = a.report
 		a.mu.Unlock()
@@ -1249,6 +1246,7 @@ func (e *Engine) keepImplementer(ctx context.Context, a *Agent, task store.Task,
 		a.session, a.key = nil, ""
 		if k.session == nil {
 			e.closeMCPKey(k.key)
+			a.usageCall("/internal/usage/forget", map[string]any{"session": a.id})
 			return
 		}
 		beforeKeep(task.ID, k.session)

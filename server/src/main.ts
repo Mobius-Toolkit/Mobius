@@ -12,6 +12,7 @@ import { McpServers } from "./McpServers.ts";
 import { Pauses } from "./Pauses.ts";
 import { HttpServerLayer } from "./Http.ts";
 import { Slots } from "./Slots.ts";
+import { TurnUsage } from "./TurnUsage.ts";
 import { Transcript } from "./Transcript.ts";
 import { Usage } from "./Usage.ts";
 import { Voice } from "./Voice.ts";
@@ -28,6 +29,7 @@ const Application = Layer.mergeAll(
       AcpRunner.layer,
       McpHost.layer,
       Slots.layer,
+      TurnUsage.layer,
       Pauses.layer.pipe(Layer.provide(Slots.layer)),
     ]),
     Layer.provide(GoSocket.layer),

@@ -63,11 +63,6 @@ INSERT INTO sessions (role, harness, model, effort, organization, repository, wo
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
--- name: AddTurnUsage :exec
-INSERT INTO turn_usage (session, task, issue, workstream, organization, repository, role, harness, model, reported_model,
-                        effort, started_at, ended_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-
 -- name: AddSkillUse :exec
 INSERT INTO skill_uses (session, organization, repository, role, harness, skill, source, used_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?);
@@ -98,9 +93,6 @@ UPDATE sessions SET acp_session_id = ? WHERE id = ?;
 
 -- name: SetSessionContinued :exec
 UPDATE sessions SET continued = 1 WHERE id = ?;
-
--- name: SetSessionContext :exec
-UPDATE sessions SET context_used = ?, context_size = ? WHERE id = ?;
 
 -- name: EndSession :one
 UPDATE sessions SET ended_at = ?, end_reason = ?, queue_reason = NULL, queue_wait = NULL WHERE id = ?

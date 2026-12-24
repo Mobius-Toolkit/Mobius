@@ -153,23 +153,6 @@ type Agent struct {
 	// chunk is the JSON of the last Transcript row while that row is a message chunk or a thought chunk, and chunkID is its id.
 	chunk   map[string]any
 	chunkID int64
-	// turnUsage is the usage data of the turn that runs, or of the last turn.
-	turnUsage turnUsage
-	// dshRecords is the number of assistant/message records of the dsh session log that the usage rows counted.
-	dshRecords int
-	// antigravityIdx is the highest gen_metadata idx of the Antigravity session that the usage rows counted.
-	antigravityIdx int64
-	// costTotal is the last cost total of the session. costBase is the cost total at the end of the last turn with a cost.
-	costTotal float64
-	costBase  float64
-	// contextUsed is the largest used of the usage_update of the session, and contextSize is the size of that update.
-	contextUsed sql.NullInt64
-	contextSize sql.NullInt64
-	// savedContext tells that the session row has the largest context of the session. savedContextUsed and
-	// savedContextSize are the values that the row has.
-	savedContext     bool
-	savedContextUsed int64
-	savedContextSize int64
 	// copiedSkills are the names of the skills that exportSkills copied into the session. skillCalls are the
 	// toolCallId values that have a skill_uses row.
 	copiedSkills []string
@@ -378,7 +361,7 @@ func (e *Engine) newAgent(ctx context.Context, spec Spec) (*Agent, error) {
 		return nil, err
 	}
 	e.publish(Change{Node: new(e.node(session))})
-	a := &Agent{engine: e, id: session.ID, spec: spec, binding: binding, level: level, tracked: !worker, queuedAt: session.StartedAt, wake: make(chan struct{}, 1), stopped: make(chan struct{}, 1), ended: make(chan struct{}, 1), antigravityIdx: -1}
+	a := &Agent{engine: e, id: session.ID, spec: spec, binding: binding, level: level, tracked: !worker, queuedAt: session.StartedAt, wake: make(chan struct{}, 1), stopped: make(chan struct{}, 1), ended: make(chan struct{}, 1)}
 	e.addLiveAgent(a)
 	return a, nil
 }
@@ -564,10 +547,7 @@ func (a *Agent) continueSession(ctx context.Context, k *keptSession) error {
 	a.session = k.session
 	a.key = k.key
 	a.binding = k.binding
-	a.costTotal = k.costTotal
-	a.costBase = k.costBase
-	a.dshRecords = k.dshRecords
-	a.antigravityIdx = k.antigravityIdx
+	a.usageCall("/internal/usage/continue", map[string]any{"from": k.row, "to": a.id})
 	a.report = k.report
 	a.addSessionSkills(ctx, k.copiedSkills)
 	a.session.SetUpdates(a.update)
@@ -664,7 +644,7 @@ func (a *Agent) Prompt(ctx context.Context, text string, images []Image) error {
 			return err
 		}
 		a.turn = true
-		a.turnUsage = turnUsage{started: now()}
+		a.usageCall("/internal/usage/turn-start", map[string]any{"session": a.id})
 		a.subagent = false
 		a.openCalls = nil
 		a.firstCheck = time.Time{}
@@ -950,15 +930,7 @@ func (a *Agent) end(ctx context.Context, reason string, keep func()) error {
 		a.closeHarness()
 	}
 	defer a.release()
-	if err := a.addAutonomousUsage(context.WithoutCancel(ctx)); err != nil {
-		log.Printf("add the usage of the session %d: %v", a.id, err)
-	}
-	a.mu.Lock()
-	contextErr := a.writeContext(context.WithoutCancel(ctx))
-	a.mu.Unlock()
-	if contextErr != nil {
-		log.Printf("write the context of the session %d: %v", a.id, contextErr)
-	}
+	a.usageCall("/internal/usage/end", map[string]any{"session": a.id, "subject": a.usageSubject(), "keep": keep != nil})
 	if a.scratch != "" {
 		if err := os.RemoveAll(a.scratch); err != nil {
 			return err
@@ -1040,7 +1012,9 @@ func (a *Agent) record(params json.RawMessage, late bool) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.track(notification, kind, late)
-	a.readUsage(notification, kind)
+	if kind == "usage_update" {
+		a.usageCall("/internal/usage/update", map[string]any{"session": a.id, "harness": a.binding.Harness, "turn": a.turn, "update": notification["update"]})
+	}
 	a.recordSkillUse(ctx, notification, kind)
 	// The unit of resetsAt is Unix seconds.
 	if resetsAt, ok := field(notification, "update", "_meta", "_claude/rateLimit", "resetsAt").(json.Number); ok {
