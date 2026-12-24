@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -377,21 +376,6 @@ func (e *Engine) ChatQueued(key ChatKey) int {
 		return len(c.queue)
 	}
 	return 0
-}
-
-// DSHLogPath gives the path of the dsh session log of the ACP session in cwd.
-func DSHLogPath(home, cwd, session string) string {
-	return filepath.Join(home, dshLogPath(cwd, session))
-}
-
-// AntigravityDBPath gives the path of the Antigravity conversation database of session in dir.
-func AntigravityDBPath(dir, session string) string {
-	return antigravityDBPath(dir, session)
-}
-
-// AntigravityDir gives the default Antigravity directory.
-func AntigravityDir() string {
-	return antigravityDir()
 }
 
 // ReplyText gives the reply text of the last turn of a, for the tests.

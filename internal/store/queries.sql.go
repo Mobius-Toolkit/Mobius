@@ -1550,57 +1550,6 @@ func (q *Queries) AddTriagerTurn(ctx context.Context, arg AddTriagerTurnParams) 
 	return err
 }
 
-const addTurnUsage = `-- name: AddTurnUsage :exec
-INSERT INTO turn_usage (session, task, issue, workstream, organization, repository, role, harness, model, reported_model,
-                        effort, started_at, ended_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-`
-
-type AddTurnUsageParams struct {
-	Session          int64
-	Task             sql.NullInt64
-	Issue            sql.NullInt64
-	Workstream       int64
-	Organization     string
-	Repository       string
-	Role             string
-	Harness          string
-	Model            string
-	ReportedModel    sql.NullString
-	Effort           sql.NullString
-	StartedAt        string
-	EndedAt          string
-	InputTokens      sql.NullInt64
-	OutputTokens     sql.NullInt64
-	CacheReadTokens  sql.NullInt64
-	CacheWriteTokens sql.NullInt64
-	CostUsd          sql.NullFloat64
-}
-
-func (q *Queries) AddTurnUsage(ctx context.Context, arg AddTurnUsageParams) error {
-	_, err := q.db.ExecContext(ctx, addTurnUsage,
-		arg.Session,
-		arg.Task,
-		arg.Issue,
-		arg.Workstream,
-		arg.Organization,
-		arg.Repository,
-		arg.Role,
-		arg.Harness,
-		arg.Model,
-		arg.ReportedModel,
-		arg.Effort,
-		arg.StartedAt,
-		arg.EndedAt,
-		arg.InputTokens,
-		arg.OutputTokens,
-		arg.CacheReadTokens,
-		arg.CacheWriteTokens,
-		arg.CostUsd,
-	)
-	return err
-}
-
 const addWorkerRestart = `-- name: AddWorkerRestart :one
 UPDATE tasks SET worker_restarts = worker_restarts + 1 WHERE id = ?1 AND worker_restarts < ?2
 RETURNING worker_restarts
@@ -13331,21 +13280,6 @@ func (q *Queries) SetSessionBinding(ctx context.Context, arg SetSessionBindingPa
 		&i.QueueWait,
 	)
 	return i, err
-}
-
-const setSessionContext = `-- name: SetSessionContext :exec
-UPDATE sessions SET context_used = ?, context_size = ? WHERE id = ?
-`
-
-type SetSessionContextParams struct {
-	ContextUsed sql.NullInt64
-	ContextSize sql.NullInt64
-	ID          int64
-}
-
-func (q *Queries) SetSessionContext(ctx context.Context, arg SetSessionContextParams) error {
-	_, err := q.db.ExecContext(ctx, setSessionContext, arg.ContextUsed, arg.ContextSize, arg.ID)
-	return err
 }
 
 const setSessionContinued = `-- name: SetSessionContinued :exec
