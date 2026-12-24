@@ -45,7 +45,7 @@ export class SessionLimits extends Context.Service<
     // limited after the update: the message chunks that follow are the raw text of the limit.
     readonly note: (
       session: number,
-      harness: Harness,
+      harness: typeof Harness.Type,
       params: Schema.Json,
       chunk: string,
     ) => Effect.Effect<boolean>;
@@ -94,7 +94,12 @@ export class SessionLimits extends Context.Service<
         state.subscription = false;
       });
 
-    const note = (session: number, harness: Harness, params: Schema.Json, chunk: string) =>
+    const note = (
+      session: number,
+      harness: typeof Harness.Type,
+      params: Schema.Json,
+      chunk: string,
+    ) =>
       Effect.sync(() => {
         const state = stateOf(session);
         const decoded = decodeUpdate(params);

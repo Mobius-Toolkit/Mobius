@@ -1,10 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, type Schema } from "effect";
 import { SessionLimits } from "../src/SessionLimits.ts";
 
 const message = { update: { sessionUpdate: "agent_message_chunk", content: { text: "x" } } };
 
-const usage = (rateLimit: object) => ({
+const usage = (rateLimit: Schema.JsonObject): Schema.Json => ({
   update: { sessionUpdate: "usage_update", _meta: { "_claude/rateLimit": rateLimit } },
 });
 
