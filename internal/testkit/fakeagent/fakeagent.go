@@ -19,6 +19,8 @@
 //	                        # the agent plays it in the running turn. The turn then ends with end_turn, unless the
 //	                        # played prompt has hang. With no running turn, the outcome is promptRequired
 //	steering_hang = true    # initialize tells _meta.steering.supported, and _session/steering gets no response
+//	drop_first_cancel = true  # the first session/cancel ends no turn, as a cancel that the agent got before it read the
+//	                        # prompt request
 //	steering_hold = true    # with steering_outcome, _session/steering appends the program name to the file "steerings",
 //	                        # and then waits for the file "steering_release" before it answers
 //
@@ -137,6 +139,7 @@ type script struct {
 	SteeringOutcome string              `toml:"steering_outcome"`
 	SteeringHang    bool                `toml:"steering_hang"`
 	SteeringHold    bool                `toml:"steering_hold"`
+	DropFirstCancel bool                `toml:"drop_first_cancel"`
 	Options         map[string][]string `toml:"options"`
 	Efforts         map[string][]string `toml:"efforts"`
 	Prompts         []prompt            `toml:"prompts"`
@@ -222,6 +225,8 @@ type agent struct {
 	cancels map[int]chan struct{}
 	// cancelledUpTo is the highest number of a session/prompt that a session/cancel ended or will end.
 	cancelledUpTo int
+	// droppedCancel is true after the agent dropped the first session/cancel.
+	droppedCancel bool
 	// steered closes when a steering request with the outcome injected finished its prompt. It is nil when no turn runs.
 	steered chan struct{}
 	// absorbed is the later with absorb that waits for the next session/prompt, or nil.
@@ -325,6 +330,10 @@ func (a *agent) handle(ctx context.Context, method string, params json.RawMessag
 		promptsRead := a.order.takeCancel()
 		a.mu.Lock()
 		defer a.mu.Unlock()
+		if a.script.DropFirstCancel && !a.droppedCancel {
+			a.droppedCancel = true
+			return nil, nil
+		}
 		a.cancelledUpTo = max(a.cancelledUpTo, promptsRead)
 		for number, cancel := range a.cancels {
 			if number <= promptsRead {
