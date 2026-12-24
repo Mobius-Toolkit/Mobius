@@ -110,6 +110,13 @@ RETURNING *;
 -- name: GetLiveTask :one
 SELECT * FROM tasks WHERE repository = ? AND issue = ? AND state <> 'ended';
 
+-- name: HasActiveWorkstreamTask :one
+SELECT EXISTS (
+  SELECT 1 FROM tasks
+  WHERE workstream_repository = ? AND workstream = ?
+    AND state IN ('dispatched', 'queued', 'answered', 'working', 'reviewed', 'checks', 'approval', 'ready_for_review')
+) AS active;
+
 -- name: ListLiveTasks :many
 SELECT * FROM tasks WHERE repository = ? AND state <> 'ended' ORDER BY id;
 
@@ -134,16 +141,6 @@ RETURNING *;
 
 -- name: ListOpenSessionIDs :many
 SELECT id FROM sessions WHERE ended_at IS NULL ORDER BY id;
-
--- name: ListOpenSessions :many
-SELECT sqlc.embed(sessions), w.title AS workstream_title, i.title AS issue_title,
-       (SELECT t.pull_request FROM tasks t
-        WHERE t.repository = sessions.repository AND t.issue = sessions.issue
-        ORDER BY t.id DESC LIMIT 1) AS pull_request
-FROM sessions
-LEFT JOIN workstreams w ON w.repository = sessions.workstream_repository AND w.number = sessions.workstream AND w.state = 'open'
-LEFT JOIN issues i ON i.workstream = w.id AND i.repository = sessions.repository AND i.number = sessions.issue
-WHERE sessions.ended_at IS NULL ORDER BY sessions.id;
 
 -- name: GetSessionIssueTitle :one
 SELECT i.title FROM issues i

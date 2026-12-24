@@ -77,6 +77,7 @@ type goBackgroundRequest struct {
 // clients that the Workstreams or a Transcript row changed, POST /internal/records adds a Record line to the chats of
 // the Record, POST /internal/tools/list and POST /internal/tools/call serve the tools of the Go roles, POST
 // /internal/chat-message adds a message of Mobius to a chat, POST /internal/role-bindings gives the Role bindings, POST
+// /internal/agents/memory gives the state of the active agent list that only the memory of Go holds, POST
 // /internal/gh-token gives the installation token of a session, POST /internal/sessions/{id}/background updates the
 // background state of a session, and POST /internal/sessions/{id}/note and /check add the rows of the hang watch to its
 // Transcript.
@@ -138,6 +139,14 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 	})
 	mux.HandleFunc("POST /internal/role-bindings", func(w http.ResponseWriter, _ *http.Request) {
 		writeGoSocketJSON(w, map[string]any{"roles": e.PauseRoleBindings()})
+	})
+	mux.HandleFunc("POST /internal/agents/memory", func(w http.ResponseWriter, r *http.Request) {
+		memory, err := e.AgentsMemory(r.Context())
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, memory)
 	})
 	mux.HandleFunc("POST /internal/tools/list", func(w http.ResponseWriter, r *http.Request) {
 		var body goToolsListRequest

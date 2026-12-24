@@ -37,6 +37,8 @@ var (
 )
 
 const (
+	// pingPrompt renews the cache of an open Lead session.
+	pingPrompt = "This is a cache ping. Call no tool, write no memory, and reply with one word."
 	// savePrompt is the last prompt of a Lead session.
 	savePrompt = "Save in the Workstream memory only the facts of this session that a later session needs and that MEMORY.md does not have. Read no code, issue or pull request, and run no command for more data. When no fact is new, reply \"nothing\" with no tool call."
 	// historySize is the number of chat messages in the history of a first prompt.
@@ -1475,6 +1477,14 @@ func (e *Engine) chat(c *chat, a *Agent, first item) error {
 			if saveErr != nil {
 				return saveErr
 			}
+			if !e.draining() {
+				e.chatsMu.Lock()
+				c.closing = false
+				e.chatsMu.Unlock()
+				if err := e.keepWarm(c, a); err != nil {
+					return err
+				}
+			}
 		}
 		e.chatsMu.Lock()
 		closed := len(c.queue) == 0
@@ -1540,6 +1550,69 @@ func (e *Engine) idle(c *chat) (bool, error) {
 			return false, c.ctx.Err()
 		case <-timeout.C:
 			return true, nil
+		case <-c.wake:
+		}
+	}
+}
+
+// keepWarm waits after the save turn. At the end of each warm wait with no item, it runs a ping turn when the
+// Workstream has an active task. It returns when an item waits, when the drain starts, when no task is active, or when
+// lead_warm_limit ends. The timer also ends the limit when a test fixes e.timeNow.
+func (e *Engine) keepWarm(c *chat, a *Agent) error {
+	limit := e.timeNow().Add(e.config.LeadWarmLimit)
+	limitTimer := time.NewTimer(e.config.LeadWarmLimit)
+	defer limitTimer.Stop()
+	for {
+		timedOut, err := e.warm(c)
+		if err != nil || !timedOut || !e.timeNow().Before(limit) {
+			return err
+		}
+		select {
+		case <-limitTimer.C:
+			return nil
+		default:
+		}
+		active, err := e.queries.HasActiveWorkstreamTask(c.ctx, store.HasActiveWorkstreamTaskParams{WorkstreamRepository: c.key.Repository, Workstream: c.key.Workstream})
+		if err != nil || !active {
+			return err
+		}
+		a.setSaving(true)
+		err = e.turn(c, a, pingPrompt, nil, false)
+		a.setSaving(false)
+		if err != nil {
+			return err
+		}
+	}
+}
+
+// warm keeps the session open after the save turn, so that the cache of the Harness stays warm. It gives true when
+// lead_warm_timeout ends with no item, and false when an item waits or the drain starts. The end time is a wall-clock
+// time, because a timer stops while the Mac sleeps. The timer also ends the wait when a test fixes e.timeNow.
+func (e *Engine) warm(c *chat) (bool, error) {
+	timeout := time.NewTimer(e.config.LeadWarmTimeout)
+	defer timeout.Stop()
+	end := e.timeNow().Add(e.config.LeadWarmTimeout)
+	poll := time.NewTicker(time.Second)
+	defer poll.Stop()
+	for {
+		e.chatsMu.Lock()
+		queued := len(c.queue) > 0
+		e.chatsMu.Unlock()
+		if !queued {
+			e.stopWriting(c)
+		}
+		if queued || e.draining() {
+			return false, nil
+		}
+		if !e.timeNow().Before(end) {
+			return true, nil
+		}
+		select {
+		case <-c.ctx.Done():
+			return false, c.ctx.Err()
+		case <-timeout.C:
+			return true, nil
+		case <-poll.C:
 		case <-c.wake:
 		}
 	}

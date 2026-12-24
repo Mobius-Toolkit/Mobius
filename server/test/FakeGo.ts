@@ -1,7 +1,7 @@
 import { BunHttpServer } from "@effect/platform-bun";
 import { Effect, Schema } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
-import { ChatRecord, GoTool, GoToolResult } from "../src/GoSocket.ts";
+import { AgentsMemory, ChatRecord, GoTool, GoToolResult } from "../src/GoSocket.ts";
 import { Row } from "../src/transcript/Line.ts";
 
 const Publish = Schema.Struct({
@@ -53,6 +53,7 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     hangRows: [],
   };
 
+  let agentsMemory: typeof AgentsMemory.Type = { maxes: {}, writing: [], kept: [] };
   let toolsListHandler: (
     request: typeof ToolsListRequest.Type,
   ) => ReadonlyArray<typeof GoTool.Type> = defaultToolsList;
@@ -108,6 +109,8 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
             yield* Schema.decodeEffect(Schema.fromJsonString(ChatRecord))(yield* request.text),
           );
           return HttpServerResponse.empty({ status: 204 });
+        case "POST /internal/agents/memory":
+          return yield* HttpServerResponse.json(agentsMemory);
         case "POST /internal/tools/list": {
           const body = yield* Schema.decodeEffect(Schema.fromJsonString(ToolsListRequest))(
             yield* request.text,
@@ -140,6 +143,9 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
 
   return {
     calls,
+    setAgentsMemory(memory: typeof AgentsMemory.Type) {
+      agentsMemory = memory;
+    },
     setToolsListHandler(handler: typeof toolsListHandler) {
       toolsListHandler = handler;
     },

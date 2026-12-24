@@ -1,25 +1,45 @@
-import { Effect, Schema } from "effect";
+import { Effect, Match, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
 import { Command } from "foldkit";
-import { listActiveAgents } from "@/api/api.gen";
-import { request as send } from "@/lib/effects";
+import { Api } from "server/api";
+import { failureOf, unavailable, unreadable } from "@/lib/apiFailure";
 import { Message } from "./message";
+
+const fetchAgents = HttpApiClient.make(Api).pipe(
+  Effect.flatMap((client) => client.agents.listActiveAgents()),
+  Effect.map((res) => res.data),
+  Effect.provide(FetchHttpClient.layer),
+);
 
 export const FetchAgents = Command.define("FetchAgents", {
   args: { request: Schema.Number },
   messages: [Message.AgentsLoaded, Message.LoginRequired, Message.LoadFailed],
   execute: ({ request }) =>
-    send(() => listActiveAgents()).pipe(
-      Effect.map((res) => {
-        if (res.status === 401) {
-          return Message.LoginRequired();
-        }
-        if (res.status !== 200) {
-          return Message.LoadFailed({ request, error: res.data.error });
-        }
-        return Message.AgentsLoaded({ request, agents: res.data.data });
-      }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(Message.LoadFailed({ request, error: error.message })),
+    fetchAgents.pipe(
+      Effect.map((agents) => Message.AgentsLoaded({ request, agents })),
+      Effect.catch((error) =>
+        Match.value(error).pipe(
+          Match.tagsExhaustive({
+            AgentsFailed: ({ error: text }) =>
+              Effect.succeed(Message.LoadFailed({ request, error: text })),
+            DatabaseError: () =>
+              Effect.succeed(
+                Message.LoadFailed({ request, error: "The server cannot read the agents." }),
+              ),
+            BadRequest: ({ error: text }) =>
+              Effect.succeed(Message.LoadFailed({ request, error: text })),
+            SchemaError: () => Effect.succeed(Message.LoadFailed({ request, error: unreadable })),
+            HttpClientError: (httpError) =>
+              failureOf(httpError).pipe(
+                Effect.map(({ status, error: text }) =>
+                  status === 401
+                    ? Message.LoginRequired()
+                    : Message.LoadFailed({ request, error: text || unavailable(status) }),
+                ),
+              ),
+          }),
+        ),
       ),
     ),
 });

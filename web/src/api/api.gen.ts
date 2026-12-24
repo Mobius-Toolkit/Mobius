@@ -637,51 +637,6 @@ export interface Agent {
 }
 
 /**
- * ActiveAgent is an open session on the agents page.
- */
-export interface ActiveAgent {
-  /** Agent is the session */
-  agent: Agent;
-  /**
-     * IssueTitle is the title of the issue of the session, or null when the store has no copy of it
-     * @nullable
-     */
-  issueTitle: string | null;
-  /**
-     * PullRequest is the pull request of the newest task of the issue of the session, or null
-     * @nullable
-     */
-  pullRequest: number | null;
-  /**
-     * WorkstreamTitle is the title of the Workstream of the session, or null when the store has no copy of it
-     * @nullable
-     */
-  workstreamTitle: string | null;
-}
-
-/**
- * AgentGroup is the open sessions of one Role.
- */
-export interface AgentGroup {
-  /** Agents are the open sessions of the Role, the oldest first */
-  agents: ActiveAgent[];
-  /** Count is the number of sessions of the Role that hold a slot. A queued session holds no slot */
-  count: number;
-  /** Max is the max number of sessions of the Role */
-  max: number;
-  /** Name is the name of the Role, for example Implementer */
-  name: string;
-}
-
-/**
- * ActiveAgents are the open sessions of all organizations.
- */
-export interface ActiveAgents {
-  /** Groups has one group for each Role, in the order Lead, Coordinator, Triager, Implementer, Researcher, Reviewer, Judge, Curator, Diagnoser, Operator */
-  groups: AgentGroup[];
-}
-
-/**
  * ChatInboxItem is an Inbox item that the Owner sends with a chat message.
  */
 export interface ChatInboxItem {
@@ -1263,14 +1218,6 @@ export interface EnvelopeActionBrief {
 export interface EnvelopeActionRecurring {
   /** Data is the payload of the response */
   data: ActionRecurring;
-}
-
-/**
- * Envelope is the body of each success response.
- */
-export interface EnvelopeActiveAgents {
-  /** Data is the payload of the response */
-  data: ActiveAgents;
 }
 
 /**
@@ -2708,64 +2655,6 @@ if(rejectActionBody.voiceSeconds !== undefined) {
     method: 'POST'
     ,
     body: formData
-  }
-);}
-
-
-
-export type listActiveAgentsResponse200 = {
-  data: EnvelopeActiveAgents
-  status: 200
-}
-
-export type listActiveAgentsResponse400 = {
-  data: BadRequestResponse
-  status: 400
-}
-
-export type listActiveAgentsResponse401 = {
-  data: ErrorResponse
-  status: 401
-}
-
-export type listActiveAgentsResponse422 = {
-  data: UnprocessableEntityResponse
-  status: 422
-}
-
-export type listActiveAgentsResponse500 = {
-  data: InternalServerErrorResponse
-  status: 500
-}
-
-export type listActiveAgentsResponseSuccess = (listActiveAgentsResponse200) & {
-  headers: Headers;
-};
-export type listActiveAgentsResponseError = (listActiveAgentsResponse400 | listActiveAgentsResponse401 | listActiveAgentsResponse422 | listActiveAgentsResponse500) & {
-  headers: Headers;
-};
-
-export type listActiveAgentsResponse = (listActiveAgentsResponseSuccess | listActiveAgentsResponseError)
-
-export const getListActiveAgentsUrl = () => {
-
-
-
-
-  return `/api/agents`
-}
-
-/**
- * ListActiveAgents returns the open sessions of all organizations in one group for each Role, with the slot counts and the limits of the config.
- */
-export const listActiveAgents = async ( ): Promise<listActiveAgentsResponse> => {
-
-  return customFetch<listActiveAgentsResponse>(getListActiveAgentsUrl(),
-  {
-
-    method: 'GET'
-
-
   }
 );}
 

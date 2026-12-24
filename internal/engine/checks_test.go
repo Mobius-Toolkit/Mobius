@@ -475,6 +475,7 @@ func TestTheJobsRunAgainOnlyAfterEachRunOfTheHeadCompletedAndEachFailedRunRunsOn
 	late := fake.AddWorkflowRun(shop, testkit.WorkflowRun{Name: "screenshots", HeadSHA: sha, WorkflowID: 7, Status: "in_progress"})
 	touch(t, goFile)
 	endedImplementers(t, server, 2)
+	testkit.WaitFor(t, func() bool { return taskState(t, server) == "checks" })
 	waitForPolls(t, fake)
 	waitForPolls(t, fake)
 

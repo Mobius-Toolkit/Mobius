@@ -34,6 +34,20 @@ export const RoleBindings = Schema.Struct({
   ),
 });
 
+// maxes has the max of each Role. writing has the chat of each chat session that has a turn that writes. kept has the time
+// when Mobius closes the kept Harness process of each ended session that it keeps, as RFC 3339 text.
+export const AgentsMemory = Schema.Struct({
+  maxes: Schema.Record(Schema.String, Schema.Int),
+  writing: Schema.Array(
+    Schema.Struct({
+      organization: Schema.String,
+      repository: Schema.String,
+      workstream: Schema.Int,
+    }),
+  ),
+  kept: Schema.Array(Schema.Struct({ session: Schema.Int, until: Schema.String })),
+});
+
 export const GoTool = Schema.Struct({
   name: Schema.String,
   description: Schema.String,
@@ -49,6 +63,7 @@ const ToolsListBody = Schema.Struct({ tools: Schema.Array(GoTool) });
 const TokenBody = Schema.Struct({ token: Schema.String });
 const ErrorBody = Schema.Struct({ error: Schema.String });
 
+const decodeAgentsMemory = HttpClientResponse.schemaBodyJson(AgentsMemory);
 const decodeToolsList = HttpClientResponse.schemaBodyJson(ToolsListBody);
 const decodeToolResult = HttpClientResponse.schemaBodyJson(GoToolResult);
 const decodeRoleBindings = HttpClientResponse.schemaBodyJson(RoleBindings);
@@ -78,6 +93,7 @@ export class GoSocket extends Context.Service<
       readonly text: string;
     }) => Effect.Effect<void, GoSocketError>;
     readonly roleBindings: Effect.Effect<typeof RoleBindings.Type, GoSocketError>;
+    readonly agentsMemory: Effect.Effect<typeof AgentsMemory.Type, GoSocketError>;
     readonly toolsList: (request: {
       readonly session: string;
       readonly role: string;
@@ -160,6 +176,15 @@ export class GoSocket extends Context.Service<
         ),
       ),
       Effect.withSpan("GoSocket.roleBindings"),
+    );
+
+    const agentsMemory = postRaw("/internal/agents/memory", {}).pipe(
+      Effect.flatMap((response) =>
+        decodeAgentsMemory(response).pipe(
+          Effect.mapError((cause) => new GoSocketError({ message: String(cause) })),
+        ),
+      ),
+      Effect.withSpan("GoSocket.agentsMemory"),
     );
 
     const toolsList = Effect.fn("GoSocket.toolsList")(function* (request: {
@@ -255,6 +280,7 @@ export class GoSocket extends Context.Service<
         ),
       chatMessage,
       roleBindings,
+      agentsMemory,
       toolsList,
       toolsCall,
       ghToken,

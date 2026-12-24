@@ -72,6 +72,7 @@ var bunRoutes = []struct{ method, target string }{
 	{http.MethodPost, "/api/voice/recordings/abc/chunks?sequence=0"},
 	{http.MethodPost, "/api/voice/recordings/abc/finish"},
 	{http.MethodGet, "/api/voice/conversions/abc"},
+	{http.MethodGet, "/api/agents"},
 	{http.MethodGet, "/api/agents/1/transcript?before=5"},
 	{http.MethodGet, "/api/organizations/owner/mcp-servers"},
 	{http.MethodPost, "/api/organizations/owner/mcp-servers"},
@@ -224,13 +225,13 @@ func TestTheClientDocumentOfMcpOAuthGoesToTheBunProgramWithNoDeviceLoginAndWithN
 	}
 }
 
-func TestOnlyTheTranscriptReadOfTheAgentsGoesToTheBunProgram(t *testing.T) {
+func TestOnlyTheListAndTheTranscriptReadOfTheAgentsGoToTheBunProgram(t *testing.T) {
 	mux, _, _ := newMuxBun(t, socketPath(t))
 
 	for target, want := range map[string]string{
 		"/api/agents/1/transcript":        "GET /api/agents/{id}/transcript",
 		"/api/agents/1/transcript/events": "/api/",
-		"/api/agents":                     "/api/",
+		"/api/agents":                     "GET /api/agents",
 		"/api/agents/1/start-check":       "/api/",
 	} {
 		method := http.MethodGet

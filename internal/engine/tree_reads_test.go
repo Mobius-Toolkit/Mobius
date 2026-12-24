@@ -59,8 +59,22 @@ func TestAPollReadsTheBlockersOfSeveralTasksAtTheSameTime(t *testing.T) {
 	path41 := "/repos/" + shop + "/issues/41/dependencies/blocked_by"
 	path42 := "/repos/" + shop + "/issues/42/dependencies/blocked_by"
 
+	// The polls of a repository run one after the other. A poll that is parked at the read of the sub-issues of #12
+	// has sent no blocker read, so it sends both held reads. A poll that already sent one read would wait for the
+	// other read for all time.
+	subIssues := "/repos/" + shop + "/issues/12/sub_issues"
+	releaseSubIssues := fake.HoldNextOf("GET /repos/{owner}/{repo}/issues/{number}/sub_issues", subIssues)
+	testkit.WaitFor(t, func() bool {
+		for _, request := range fake.Requests() {
+			if request.Status == 0 && request.Path == subIssues {
+				return true
+			}
+		}
+		return false
+	})
 	release41 := fake.HoldNextOf(route, path41)
 	release42 := fake.HoldNextOf(route, path42)
+	releaseSubIssues()
 
 	testkit.WaitFor(t, func() bool {
 		waiting := map[string]bool{}
