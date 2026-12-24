@@ -179,7 +179,7 @@ func (a *Agent) pause(ctx context.Context, trigger pauseTrigger) (pauseAnswer, e
 	var session *pauseSessionJSON
 	if !a.isSaving() {
 		spec := a.spec
-		hasChat := a.author != ""
+		hasChat := a.replyState().HasChat
 		moves := false
 		if !hasChat {
 			var err error

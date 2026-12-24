@@ -157,13 +157,6 @@ type Agent struct {
 	account string
 	// delivery is the id of the chat message of the turn that has no delivery time yet, or 0.
 	delivery int64
-	// author is the author of the chat messages that the reply text adds to the chat of the session, or "" when the
-	// reply text goes only to the Transcript.
-	author string
-	// message is the id of the chat message that the reply text grows until the next prompt or tool call, or 0.
-	message int64
-	// reply is the reply text of the turn after its last tool call.
-	reply strings.Builder
 	// cannotDo is the reason of the cannot_do of the Implementer in the last turn, or "".
 	cannotDo string
 	// report is the report text that the Implementer session knows, from its prompt or from its own submit_report
@@ -619,8 +612,7 @@ func (a *Agent) Prompt(ctx context.Context, text string, images []Image) error {
 		err = a.engine.addRow(ctx, a.id, "prompt", row, !a.prompted)
 		a.prompted = true
 		a.acpPrompted = true
-		a.message = 0
-		a.reply.Reset()
+		a.replyCall("/internal/replies/begin", map[string]any{"session": a.id}, nil)
 		a.cannotDo = ""
 		if err != nil {
 			a.mu.Unlock()
@@ -871,9 +863,7 @@ func (a *Agent) steerDetails(ctx context.Context, details []string) bool {
 
 // replyText gives the reply text of the last turn after its last tool call.
 func (a *Agent) replyText() string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.reply.String()
+	return a.replyState().Text
 }
 
 // setReplied marks that the job posted a reply to target.
@@ -892,9 +882,8 @@ func (a *Agent) hasReplied() bool {
 
 // setAuthor sets the author of the chat messages of the reply text, or "" for no chat message.
 func (a *Agent) setAuthor(author string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.author = author
+	spec := a.spec
+	a.replyCall("/internal/replies/author", map[string]any{"session": a.id, "author": author, "organization": spec.Organization, "repository": spec.WorkstreamRepository, "workstream": spec.Workstream}, nil)
 }
 
 // End ends the agent and the session with reason, for example "done". Then the session frees its slot.
@@ -972,20 +961,19 @@ func (a *Agent) addError(ctx context.Context, message string) error {
 	return a.engine.addRow(ctx, a.id, "error", row, false)
 }
 
-func (a *Agent) update(params json.RawMessage, late bool, limited bool) {
-	if err := a.record(params, late, limited); err != nil {
+func (a *Agent) update(params json.RawMessage, late bool) {
+	if err := a.record(params, late); err != nil {
 		log.Printf("record an update of the session %d: %v", a.id, err)
 	}
 }
 
-// record handles the update after the Bun server program added it to the Transcript. limited is the limit state of the turn after the update.
-func (a *Agent) record(params json.RawMessage, late bool, limited bool) error {
+// record handles the update after the Bun server program added it to the Transcript.
+func (a *Agent) record(params json.RawMessage, late bool) error {
 	notification, err := decodeObject(params)
 	if err != nil {
 		return err
 	}
 	kind := stringField(notification, "update", "sessionUpdate")
-	content, _ := field(notification, "update", "content", "text").(string)
 	ctx := context.Background()
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -994,50 +982,7 @@ func (a *Agent) record(params json.RawMessage, late bool, limited bool) error {
 		a.usageCall("/internal/usage/update", map[string]any{"session": a.id, "harness": a.binding.Harness, "turn": a.turn, "update": notification["update"]})
 	}
 	a.recordSkillUse(ctx, notification, kind)
-	return a.addReply(ctx, kind, stringField(notification, "update", "status"), content, limited)
-}
-
-// addReply adds content of an agent message chunk to the reply text, and to the chat when the session has an author.
-// While the turn is limited, it adds nothing: the Transcript keeps the raw text. An autonomous turn has no prompt error
-// that starts a pause, so its raw text stays in the reply.
-// A tool call starts a new reply text and a new chat message. The first thought or tool call of a turn delivers the
-// message of the Owner, and an agent message chunk does not. A tool_call_update with the status "failed" or "cancelled"
-// can come late, after the final text, so it keeps the reply text. The caller holds a.mu.
-func (a *Agent) addReply(ctx context.Context, kind, status, content string, limited bool) error {
-	if !a.acpPrompted {
-		return nil
-	}
-	switch kind {
-	case "tool_call":
-		a.message = 0
-		a.reply.Reset()
-	case "tool_call_update":
-		if status != "failed" && status != "cancelled" {
-			a.reply.Reset()
-		}
-	}
-	if kind != "agent_message_chunk" || limited {
-		if a.turn && !limited && (kind == "agent_thought_chunk" || kind == "tool_call") {
-			return a.deliverLocked(ctx)
-		}
-		return nil
-	}
-	a.reply.WriteString(content)
-	if a.author == "" {
-		return nil
-	}
-	if a.message != 0 {
-		message, err := a.engine.queries.AppendChatMessage(ctx, store.AppendChatMessageParams{Text: content, ID: a.message})
-		if err != nil {
-			return err
-		}
-		a.engine.publish(Change{Message: &message})
-		return nil
-	}
-	spec := a.spec
-	message, err := a.engine.addChatMessage(ctx, ChatKey{spec.Organization, spec.WorkstreamRepository, spec.Workstream}, a.author, content, "", "", nil, nil, false, 0)
-	a.message = message.ID
-	return err
+	return nil
 }
 
 // addRow asks the Bun server program to add a Transcript row of the session. The Bun server program sends the line to

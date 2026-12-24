@@ -188,6 +188,35 @@ func (e *Engine) SetSessionBackground(session string, running bool) error {
 	return nil
 }
 
+// AddReplyMessage adds text to the chat key as a message of author, and gives its id.
+func (e *Engine) AddReplyMessage(ctx context.Context, key ChatKey, author, text string) (int64, error) {
+	message, err := e.addChatMessage(ctx, key, author, text, "", "", nil, nil, false, 0)
+	return message.ID, err
+}
+
+// AppendReplyMessage adds text to the end of the chat message id and sends the message to the listeners.
+func (e *Engine) AppendReplyMessage(ctx context.Context, id int64, text string) error {
+	message, err := e.queries.AppendChatMessage(ctx, store.AppendChatMessageParams{Text: text, ID: id})
+	if err != nil {
+		return err
+	}
+	e.publish(Change{Message: &message})
+	return nil
+}
+
+// DeliverSession gives the message of the turn of the live session its delivery time.
+func (e *Engine) DeliverSession(ctx context.Context, session string) error {
+	id, err := strconv.ParseInt(session, 10, 64)
+	if err != nil {
+		return refuse("Invalid session %q.", session)
+	}
+	a := e.liveAgent(id)
+	if a == nil {
+		return refuse("The session %s is not open.", session)
+	}
+	return a.deliver(ctx)
+}
+
 func (e *Engine) sessionGHToken(ctx context.Context, spec Spec) (string, error) {
 	if spec.Role == CoordinatorRole {
 		repository, err := e.workstreamRepository(ctx, spec.Organization)

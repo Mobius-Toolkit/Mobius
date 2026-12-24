@@ -111,7 +111,7 @@ type Session struct {
 	mu sync.Mutex
 	// updates receives each session/update event. auth receives each account event. Until SetAuth, pending holds the
 	// last one.
-	updates func(json.RawMessage, bool, bool)
+	updates func(json.RawMessage, bool)
 	auth    func(AuthStatus)
 	pending *AuthStatus
 	// received is the number of update events and auth events that the session has handled. changed closes at each change of received
@@ -161,7 +161,7 @@ func unixClient(socket string) *http.Client {
 // With chrome true, the session starts Claude Code with the flag --chrome.
 // The gh of the agent gets its token from ghTokenURL. With an empty ghTokenURL, the gh of the agent refuses to run.
 // The mobius-port of the agent gets its ports from portURL. With an empty portURL, it refuses to run.
-func Start(ctx context.Context, socket string, row int64, harness config.Harness, contextLimit int, shortCache, chrome bool, cwd, dataDir, mcpURL string, servers []MCPServer, ghTokenURL, ghMark, portURL string, updates func(json.RawMessage, bool, bool)) (*Session, error) {
+func Start(ctx context.Context, socket string, row int64, harness config.Harness, contextLimit int, shortCache, chrome bool, cwd, dataDir, mcpURL string, servers []MCPServer, ghTokenURL, ghMark, portURL string, updates func(json.RawMessage, bool)) (*Session, error) {
 	converted := make([]sessionServer, 0, len(servers))
 	for _, server := range servers {
 		args := server.Args
@@ -277,13 +277,12 @@ func (s *Session) read(body io.ReadCloser) {
 	lines.Buffer(nil, 1<<28)
 	for lines.Scan() {
 		var event struct {
-			Type    string          `json:"type"`
-			Params  json.RawMessage `json:"params"`
-			Late    bool            `json:"late"`
-			Limited bool            `json:"limited"`
-			Kind    string          `json:"kind"`
-			Label   string          `json:"label"`
-			Detail  string          `json:"detail"`
+			Type   string          `json:"type"`
+			Params json.RawMessage `json:"params"`
+			Late   bool            `json:"late"`
+			Kind   string          `json:"kind"`
+			Label  string          `json:"label"`
+			Detail string          `json:"detail"`
 		}
 		if err := json.Unmarshal(lines.Bytes(), &event); err != nil {
 			continue
@@ -294,7 +293,7 @@ func (s *Session) read(body io.ReadCloser) {
 			updates := s.updates
 			s.mu.Unlock()
 			if updates != nil {
-				updates(event.Params, event.Late, event.Limited)
+				updates(event.Params, event.Late)
 			}
 			s.mu.Lock()
 			s.received++
@@ -451,7 +450,7 @@ func (s *Session) Move(ctx context.Context, row int64) error {
 }
 
 // SetUpdates makes the session send its session/update notifications to updates.
-func (s *Session) SetUpdates(updates func(json.RawMessage, bool, bool)) {
+func (s *Session) SetUpdates(updates func(json.RawMessage, bool)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.updates = updates

@@ -34,6 +34,19 @@ type goChatMessage struct {
 	Text         string `json:"text"`
 }
 
+type goReplyMessage struct {
+	Organization string `json:"organization"`
+	Repository   string `json:"repository"`
+	Workstream   int64  `json:"workstream"`
+	Author       string `json:"author"`
+	Text         string `json:"text"`
+}
+
+type goReplyAppend struct {
+	ID   int64  `json:"id"`
+	Text string `json:"text"`
+}
+
 type goTranscriptRow struct {
 	ID      int64  `json:"id"`
 	Session int64  `json:"session"`
@@ -72,7 +85,9 @@ type goBackgroundRequest struct {
 // GoSocketHandler serves the internal API of the Go host for the Bun server program: POST /internal/publish tells the
 // clients that the Workstreams or a Transcript row changed, POST /internal/records adds a Record line to the chats of
 // the Record, POST /internal/tools/list and POST /internal/tools/call serve the tools of the Go roles, POST
-// /internal/chat-message adds a message of Mobius to a chat, POST /internal/role-bindings gives the Role bindings, POST
+// /internal/chat-message adds a message of Mobius to a chat, POST /internal/reply-messages/add and /append add the
+// reply text of a session to a chat, POST /internal/sessions/{id}/deliver gives the message of its turn a delivery
+// time, POST /internal/role-bindings gives the Role bindings, POST
 // /internal/agents/memory gives the state of the active agent list that only the memory of Go holds, POST
 // /internal/gh-token gives the installation token of a session, POST /internal/sessions/{id}/background updates the
 // background state of a session.
@@ -127,6 +142,37 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		key := engine.ChatKey{Organization: body.Organization, Repository: body.Repository, Workstream: body.Workstream}
 		if err := e.AddPauseMessage(r.Context(), key, body.Text); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/reply-messages/add", func(w http.ResponseWriter, r *http.Request) {
+		var body goReplyMessage
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		key := engine.ChatKey{Organization: body.Organization, Repository: body.Repository, Workstream: body.Workstream}
+		id, err := e.AddReplyMessage(r.Context(), key, body.Author, body.Text)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]int64{"id": id})
+	})
+	mux.HandleFunc("POST /internal/reply-messages/append", func(w http.ResponseWriter, r *http.Request) {
+		var body goReplyAppend
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.AppendReplyMessage(r.Context(), body.ID, body.Text); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/sessions/{id}/deliver", func(w http.ResponseWriter, r *http.Request) {
+		if err := e.DeliverSession(r.Context(), r.PathValue("id")); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}

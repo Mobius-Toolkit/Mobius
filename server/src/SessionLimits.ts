@@ -62,6 +62,8 @@ export class SessionLimits extends Context.Service<
     // resetHint is the last reset time of a rate limit of the session in milliseconds since the epoch, or 0.
     readonly resetHint: (session: number) => Effect.Effect<number>;
     readonly subscription: (session: number) => Effect.Effect<boolean>;
+    // turn tells if a turn of the session runs.
+    readonly turn: (session: number) => Effect.Effect<boolean>;
     // release forgets the session unless it ended with the subscription error, which the chat reads after the end.
     readonly release: (session: number) => Effect.Effect<void>;
   }
@@ -171,6 +173,10 @@ export class SessionLimits extends Context.Service<
       Effect.sync(() => states.get(session)?.subscription ?? false),
     );
 
+    const turn = Effect.fn("SessionLimits.turn")((session: number) =>
+      Effect.sync(() => states.get(session)?.turn ?? false),
+    );
+
     const release = Effect.fn("SessionLimits.release")((session: number) =>
       Effect.sync(() => {
         if (states.get(session)?.subscription !== true) {
@@ -179,6 +185,6 @@ export class SessionLimits extends Context.Service<
       }),
     );
 
-    return SessionLimits.of({ begin, note, end, clear, resetHint, subscription, release });
+    return SessionLimits.of({ begin, note, end, clear, resetHint, subscription, turn, release });
   });
 }

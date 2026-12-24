@@ -44,6 +44,9 @@ const recordingGoSocket = Layer.effect(
           Effect.asVoid,
           Effect.orDie,
         ),
+      addReplyMessage: () => Effect.succeed(0),
+      appendReplyMessage: () => Effect.void,
+      deliver: () => Effect.void,
       roleBindings: Ref.get(state.roles).pipe(
         Effect.map((all) => ({
           roles: all.map(({ role, harness, model }) => ({ role, bindings: [{ harness, model }] })),

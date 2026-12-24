@@ -59,6 +59,8 @@ export const GoToolResult = Schema.Struct({
   isError: Schema.Boolean,
 });
 
+const ReplyMessageBody = Schema.Struct({ id: Schema.Int });
+
 const ToolsListBody = Schema.Struct({ tools: Schema.Array(GoTool) });
 const TokenBody = Schema.Struct({ token: Schema.String });
 const ErrorBody = Schema.Struct({ error: Schema.String });
@@ -67,6 +69,7 @@ const decodeAgentsMemory = HttpClientResponse.schemaBodyJson(AgentsMemory);
 const decodeToolsList = HttpClientResponse.schemaBodyJson(ToolsListBody);
 const decodeToolResult = HttpClientResponse.schemaBodyJson(GoToolResult);
 const decodeRoleBindings = HttpClientResponse.schemaBodyJson(RoleBindings);
+const decodeReplyMessage = HttpClientResponse.schemaBodyJson(ReplyMessageBody);
 const decodeToken = HttpClientResponse.schemaBodyJson(TokenBody);
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 
@@ -93,6 +96,20 @@ export class GoSocket extends Context.Service<
       readonly workstream: number;
       readonly text: string;
     }) => Effect.Effect<void, GoSocketError>;
+    // addReplyMessage adds a chat message of the author and gives its id.
+    readonly addReplyMessage: (message: {
+      readonly organization: string;
+      readonly repository: string;
+      readonly workstream: number;
+      readonly author: string;
+      readonly text: string;
+    }) => Effect.Effect<number, GoSocketError>;
+    readonly appendReplyMessage: (message: {
+      readonly id: number;
+      readonly text: string;
+    }) => Effect.Effect<void, GoSocketError>;
+    // deliver gives the chat message of the turn of the session its delivery time, unless it has the time already.
+    readonly deliver: (session: number) => Effect.Effect<void, GoSocketError>;
     readonly roleBindings: Effect.Effect<typeof RoleBindings.Type, GoSocketError>;
     readonly agentsMemory: Effect.Effect<typeof AgentsMemory.Type, GoSocketError>;
     readonly toolsList: (request: {
@@ -159,6 +176,31 @@ export class GoSocket extends Context.Service<
       readonly text: string;
     }) {
       yield* postRaw("/internal/chat-message", message);
+    });
+
+    const addReplyMessage = Effect.fn("GoSocket.addReplyMessage")(function* (message: {
+      readonly organization: string;
+      readonly repository: string;
+      readonly workstream: number;
+      readonly author: string;
+      readonly text: string;
+    }) {
+      const response = yield* postRaw("/internal/reply-messages/add", message);
+      const body = yield* decodeReplyMessage(response).pipe(
+        Effect.mapError((cause) => new GoSocketError({ message: String(cause) })),
+      );
+      return body.id;
+    });
+
+    const appendReplyMessage = Effect.fn("GoSocket.appendReplyMessage")(function* (message: {
+      readonly id: number;
+      readonly text: string;
+    }) {
+      yield* postRaw("/internal/reply-messages/append", message);
+    });
+
+    const deliver = Effect.fn("GoSocket.deliver")(function* (session: number) {
+      yield* postRaw(`/internal/sessions/${session}/deliver`, {});
     });
 
     const roleBindings = postRaw("/internal/role-bindings", {}).pipe(
@@ -253,6 +295,9 @@ export class GoSocket extends Context.Service<
           ),
         ),
       chatMessage,
+      addReplyMessage,
+      appendReplyMessage,
+      deliver,
       roleBindings,
       agentsMemory,
       toolsList,
