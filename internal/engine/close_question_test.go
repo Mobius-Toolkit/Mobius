@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit/testserver"
 )
@@ -187,6 +188,7 @@ reply = ["Seen"]
 	t.Cleanup(func() {
 		if t.Failed() {
 			t.Logf("Lead calls = %v", leadCalls(t, server))
+			t.Logf("Lead sessions = %+v", chatSessions(t, server, leadChat, engine.LeadRole))
 		}
 	})
 
