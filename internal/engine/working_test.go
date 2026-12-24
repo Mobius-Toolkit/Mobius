@@ -57,6 +57,7 @@ func TestALeadWorksOnlyWhileATurnRuns(t *testing.T) {
 }
 
 func TestAStopEndsTheTurnAlsoWhenTheAgentDropsTheFirstCancel(t *testing.T) {
+	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
 	server, _ := connectScript(t, fake, "drop_first_cancel = true\n"+options+"[[prompts]]\nhang = true\n", keepSessionOpen)
 	changes := listen(t, server)
