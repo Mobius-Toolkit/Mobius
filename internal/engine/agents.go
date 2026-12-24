@@ -1235,61 +1235,54 @@ func (e *Engine) SessionIssueTitle(ctx context.Context, session store.Session) (
 	return &title, nil
 }
 
-// ActiveAgent is an open session with what the store holds about its Workstream, its issue and its task.
-type ActiveAgent struct {
-	Node            Node
-	WorkstreamTitle sql.NullString
-	IssueTitle      sql.NullString
-	// PullRequest is the pull request of the newest task of the issue of the session.
-	PullRequest sql.NullInt64
+// AgentsMemory is the state of the active agent list that only the memory of Go holds. Maxes has the max of each Role.
+// Writing has the chat of each chat session that has a turn that writes. Kept has the time when Mobius closes the
+// kept Harness process of each ended session that it keeps.
+type AgentsMemory struct {
+	Maxes   map[string]int `json:"maxes"`
+	Writing []WritingChat  `json:"writing"`
+	Kept    []KeptSession  `json:"kept"`
 }
 
-// AgentGroup is the open sessions of one Role, with the number of sessions that hold a slot and the max of the Role.
-type AgentGroup struct {
-	Title  string
-	Count  int
-	Max    int
-	Agents []ActiveAgent
+// WritingChat is the chat of a chat session that has a turn that writes.
+type WritingChat struct {
+	Organization string `json:"organization"`
+	Repository   string `json:"repository"`
+	Workstream   int64  `json:"workstream"`
 }
 
-// ActiveAgents is the open sessions of all organizations in one group for each Role, in the order Lead, Coordinator, Triager,
-// Implementer, Researcher, Reviewer, Judge, Curator.
-type ActiveAgents struct {
-	Groups []AgentGroup
+// KeptSession is the kept Harness process of an ended session.
+type KeptSession struct {
+	Session int64     `json:"session"`
+	Until   time.Time `json:"until"`
 }
 
-// ActiveAgents gives the open sessions with the limits of the config. A queued session is in its group, but it holds
-// no slot. A session that holds a slot can show a queue reason too, for example a pause or the phase of its check.
-func (e *Engine) ActiveAgents(ctx context.Context) (ActiveAgents, error) {
-	rows, err := e.queries.ListOpenSessions(ctx)
-	if err != nil {
-		return ActiveAgents{}, err
-	}
-	state, err := e.slotState(ctx)
-	if err != nil {
-		return ActiveAgents{}, err
-	}
-	running := state.Running
-	agents := map[string][]ActiveAgent{}
+// AgentsMemory gives the state of the active agent list that the memory of Go holds.
+func (e *Engine) AgentsMemory(ctx context.Context) (AgentsMemory, error) {
+	memory := AgentsMemory{Maxes: map[string]int{}, Writing: []WritingChat{}, Kept: []KeptSession{}}
 	roles := e.mergedRoles()
-	for _, row := range rows {
-		role := row.Session.Role
-		if _, ok := roleBinding(&roles, role); !ok {
-			continue
-		}
-		agents[role] = append(agents[role], ActiveAgent{e.node(row.Session), row.WorkstreamTitle, row.IssueTitle, row.PullRequest})
-	}
-	var active ActiveAgents
 	for _, g := range groups {
 		binding, _ := roleBinding(&roles, g.role)
-		if g.role == ImplementerRole {
-			if binding.Max, err = e.implementerMax(ctx); err != nil {
-				return ActiveAgents{}, err
-			}
-		}
-		active.Groups = append(active.Groups, AgentGroup{Title: g.title, Count: running[g.role], Max: binding.Max, Agents: agents[g.role]})
+		memory.Maxes[g.role] = binding.Max
 	}
-	return active, nil
+	implementers, err := e.implementerMax(ctx)
+	if err != nil {
+		return AgentsMemory{}, err
+	}
+	memory.Maxes[ImplementerRole] = implementers
+	e.chatsMu.Lock()
+	for key, c := range e.chats {
+		if c.writing {
+			memory.Writing = append(memory.Writing, WritingChat(key))
+		}
+	}
+	e.chatsMu.Unlock()
+	e.keptMu.Lock()
+	for _, k := range e.kept {
+		memory.Kept = append(memory.Kept, KeptSession{Session: k.row, Until: k.keptAt.Add(keepTime)})
+	}
+	e.keptMu.Unlock()
+	return memory, nil
 }
 
 // Listen gives a new channel that gets each change, and the function that removes the channel.

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
+	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit/testserver"
 )
@@ -91,20 +92,18 @@ func TestAutopilotStartsTasksOnlyUpToTheMaxOfTheBindingsWithNoHoldUntilTheHoldEn
 	}
 }
 
-func TestTheImplementerGroupOfTheAgentsPageCountsOnlyTheBindingsWithNoHoldAsItsMax(t *testing.T) {
+func TestTheImplementerMaxOfTheAgentsPageCountsOnlyTheBindingsWithNoHold(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"pause", "access"} {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
 			server, release := twoBindings(t, testkit.NewFakeGitHub(t), kind)
-			implementerMax := func() int64 {
-				for _, group := range overview(t, server).Groups {
-					if group.Name == "Implementer" {
-						return group.Max
-					}
+			implementerMax := func() int {
+				memory, err := server.Engine.AgentsMemory(t.Context())
+				if err != nil {
+					t.Fatal(err)
 				}
-				t.Fatal("no Implementer group")
-				return 0
+				return memory.Maxes[engine.ImplementerRole]
 			}
 			if got := implementerMax(); got != 4 {
 				t.Fatalf("max with a hold = %d, want 4", got)
