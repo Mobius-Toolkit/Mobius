@@ -1,6 +1,8 @@
 import { Effect, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
+import { Api } from "server/api";
 import {
-  listActiveAgents,
   listNeedsHuman,
   listWaitingWorkstreams,
   listWorkstreams,
@@ -57,12 +59,12 @@ export function organizationWorkstreams(workstreams: WorkstreamState, organizati
   );
 }
 
-const loadWorking = Effect.fnUntraced(function* () {
-  const res = yield* request(() => listActiveAgents());
-  if (res.status === 200) {
+const loadWorking = HttpApiClient.make(Api).pipe(
+  Effect.flatMap((client) => client.agents.listActiveAgents()),
+  Effect.map((res) =>
     setState({
       working: new Set(
-        res.data.data.groups
+        res.data.groups
           .flatMap((group) => group.agents)
           .filter((row) => row.agent.working)
           .map((row) =>
@@ -72,9 +74,11 @@ const loadWorking = Effect.fnUntraced(function* () {
             }),
           ),
       ),
-    });
-  }
-}, Effect.ignore);
+    }),
+  ),
+  Effect.ignore,
+  Effect.provide(FetchHttpClient.layer),
+);
 
 const loadList = request(() => listWorkstreams()).pipe(
   Effect.map((res) => {
@@ -107,7 +111,7 @@ const loadNeedsHuman = Effect.fnUntraced(function* () {
 }, Effect.ignore);
 
 export const loadWorkstreams = () =>
-  Effect.all([loadList, loadWaiting(), loadNeedsHuman(), loadWorking()], {
+  Effect.all([loadList, loadWaiting(), loadNeedsHuman(), loadWorking], {
     concurrency: "unbounded",
   }).pipe(Effect.asVoid);
 
@@ -116,7 +120,7 @@ const reloadWorkstreams = () => {
 };
 
 const reloadWorking = () => {
-  Effect.runFork(loadWorking());
+  Effect.runFork(loadWorking);
 };
 
 export function startWorkstreams(source: EventSource, onLogin: () => void) {

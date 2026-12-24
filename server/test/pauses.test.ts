@@ -49,6 +49,7 @@ const recordingGoSocket = Layer.effect(
           roles: all.map(({ role, harness, model }) => ({ role, bindings: [{ harness, model }] })),
         })),
       ),
+      agentsMemory: Effect.succeed({ maxes: {}, writing: [], kept: [] }),
       toolsList: () => Effect.succeed([]),
       toolsCall: () => Effect.succeed({ content: "", isError: false }),
       ghToken: () => Effect.succeed(""),

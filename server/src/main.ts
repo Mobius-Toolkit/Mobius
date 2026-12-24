@@ -1,6 +1,7 @@
 import { BunHttpClient, BunRuntime, BunServices } from "@effect/platform-bun";
 import { Layer } from "effect";
 import { AcpRunner } from "./AcpRunner.ts";
+import { Agents } from "./Agents.ts";
 import { Database } from "./Database.ts";
 import { Devices } from "./Devices.ts";
 import { GitHub } from "./GitHub.ts";
@@ -24,6 +25,7 @@ const Application = Layer.mergeAll(
       Devices.layer,
       Voice.layer,
       Transcript.layer,
+      Agents.layer.pipe(Layer.provide(Slots.layer)),
       McpServers.layer,
       McpOAuth.layer,
       AcpRunner.layer,
