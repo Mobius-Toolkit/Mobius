@@ -1475,6 +1475,14 @@ func (e *Engine) chat(c *chat, a *Agent, first item) error {
 			if saveErr != nil {
 				return saveErr
 			}
+			if !e.draining() {
+				e.chatsMu.Lock()
+				c.closing = false
+				e.chatsMu.Unlock()
+				if err := e.warm(c); err != nil {
+					return err
+				}
+			}
 		}
 		e.chatsMu.Lock()
 		closed := len(c.queue) == 0
@@ -1540,6 +1548,36 @@ func (e *Engine) idle(c *chat) (bool, error) {
 			return false, c.ctx.Err()
 		case <-timeout.C:
 			return true, nil
+		case <-c.wake:
+		}
+	}
+}
+
+// warm keeps the session open after the save turn, so that the cache of the Harness stays warm. It returns when an
+// item waits, when lead_warm_timeout ends, or when the drain starts. The end time is a wall-clock time, because a
+// timer stops while the Mac sleeps. The timer also ends the wait when a test fixes e.timeNow.
+func (e *Engine) warm(c *chat) error {
+	timeout := time.NewTimer(e.config.LeadWarmTimeout)
+	defer timeout.Stop()
+	end := e.timeNow().Add(e.config.LeadWarmTimeout)
+	poll := time.NewTicker(time.Second)
+	defer poll.Stop()
+	for {
+		e.chatsMu.Lock()
+		queued := len(c.queue) > 0
+		e.chatsMu.Unlock()
+		if !queued {
+			e.stopWriting(c)
+		}
+		if queued || e.draining() || !e.timeNow().Before(end) {
+			return nil
+		}
+		select {
+		case <-c.ctx.Done():
+			return c.ctx.Err()
+		case <-timeout.C:
+			return nil
+		case <-poll.C:
 		case <-c.wake:
 		}
 	}

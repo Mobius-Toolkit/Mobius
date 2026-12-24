@@ -56,8 +56,8 @@ func TestTheInitScriptRunsAgainForAnExistingBranchWhoseWorktreeIsMissing(t *test
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
 	dataDir := t.TempDir()
-	lead := "[[prompts]]\nwhen = \"comment on #41\"\n" + startImplementer + "\n" + leadStarts
-	server, _ := connectTaskIn(t, fake, dataDir, lead, "[[prompts]]\nwhen = \"Try again\"\nreply = [\"ok\"]\n\n[[prompts]]\n"+cannotDoCall, noChange)
+	lead := "[[prompts]]\nwhen = \"comment on #41\"\n" + startImplementer + "\n" + leadSeesCannotDo + leadStarts
+	server, _ := connectTaskIn(t, fake, dataDir, lead, "[[prompts]]\nwhen = \"Try again\"\nreply = [\"ok\"]\n\n[[prompts]]\n"+cannotDoCall, keepSessionOpen)
 	ran := filepath.Join(dataDir, "ran")
 	fake.SetInit(shop, fmt.Sprintf("echo run >> '%s'", ran))
 	fake.AddLabel(shop, 41, "mobius:ready", "owner")

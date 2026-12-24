@@ -159,12 +159,12 @@ func TestCloseQuestionRefusesAQuestionThatTheOwnerAnsweredOnGitHub(t *testing.T)
 	fake := testkit.NewFakeGitHub(t)
 	server, _ := connect(t, fake, `
 [[prompts]]
-when = "answer of #41"
-reply = ["Seen"]
-
-[[prompts]]
 when = "Dollars were chosen"
 call = { tool = "close_question", arguments = { repository = "owner/shop", n = 41, answer = "Dollars." } }
+
+[[prompts]]
+when = "answer of #41"
+reply = ["Seen"]
 
 [[prompts]]
 when = "dispatch of #41"
@@ -182,6 +182,7 @@ reply = ["Seen"]
 	})
 	fake.AddComment(shop, 41, "owner", "Cents.")
 	testkit.WaitFor(t, func() bool { return !slices.Contains(fake.Labels(shop, 41), "mobius:question") })
+	prompt := waitForLeadPrompt(t, server, ` answer of #41 "Add plan model" by @owner:`)
 
 	sendChat(t, server, leadChat, "Dollars were chosen")
 
@@ -189,7 +190,6 @@ reply = ["Seen"]
 		calls := leadCalls(t, server)
 		return len(calls) == 2 && calls[1]["error"] == "#41 has no open question. An answer of the Owner on GitHub closes the question, so the Lead calls no close_question for it."
 	})
-	prompt := waitForLeadPrompt(t, server, ` answer of #41 "Add plan model" by @owner:`)
 	if !strings.Contains(prompt, "> Cents.") || strings.Contains(prompt, "The Owner answered in the Lead chat:") {
 		t.Errorf("dispatch event = %q", prompt)
 	}
