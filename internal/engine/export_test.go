@@ -210,8 +210,10 @@ func (a *Agent) Stop(ctx context.Context) error {
 	return a.stop(ctx)
 }
 
-// Update gives params to the agent as a session/update of its Harness.
+// Update gives params to the agent as a session/update of its Harness, and adds its Transcript row as the Bun server
+// program does.
 func (a *Agent) Update(params json.RawMessage) {
+	_ = a.engine.addRow(context.Background(), a.id, "update", string(params), false)
 	a.update(params, false, "")
 }
 
