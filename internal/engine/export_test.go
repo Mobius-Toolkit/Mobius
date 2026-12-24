@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -34,6 +36,15 @@ func (e *Engine) ResumeNeedsHuman(ctx context.Context, repositoryName string, nu
 		return err
 	}
 	return e.resumeNeedsHuman(ctx, repository, issue, task, actor)
+}
+
+// Resume ends the pause of harness through the route of the Bun server program.
+func (e *Engine) Resume(ctx context.Context, harness string) (string, error) {
+	var answer struct {
+		Record string `json:"record"`
+	}
+	err := e.bunCall(ctx, http.MethodPost, "/api/pauses/"+url.PathEscape(harness)+"/resume", nil, &answer)
+	return answer.Record, err
 }
 
 // TimeStep calls timeStep on an engine that reads its time from clock.

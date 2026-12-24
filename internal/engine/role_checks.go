@@ -71,7 +71,7 @@ func (e *Engine) setAccess(key accessKey, err error) {
 	e.accessMu.Lock()
 	e.access[key] = state
 	e.accessMu.Unlock()
-	e.pausesChanged.notify()
+	e.notifyPauses()
 	e.WakeQueue()
 }
 
@@ -79,7 +79,7 @@ func (e *Engine) removeAccess(key accessKey) {
 	e.accessMu.Lock()
 	delete(e.access, key)
 	e.accessMu.Unlock()
-	e.pausesChanged.notify()
+	e.notifyPauses()
 	e.WakeQueue()
 }
 
@@ -161,15 +161,14 @@ func (e *Engine) checkAccess(ctx context.Context) {
 		}
 		var requestErr *acp.RequestError
 		if errors.As(err, &requestErr) {
-			now := e.timeNow()
-			if until, ok := detect(key.harness, requestErr, time.Time{}, now); ok {
+			paused, pauseErr := e.pauseQuiet(ctx, key.harness, requestErr)
+			if pauseErr != nil {
+				log.Printf("pause %s: %v", key.harness, pauseErr)
+				return
+			}
+			if paused.Paused {
 				e.removeAccess(key)
-				end, pauseErr := e.pauseQuiet(ctx, key.harness, until, "")
-				if pauseErr != nil {
-					log.Printf("pause %s: %v", key.harness, pauseErr)
-					return
-				}
-				log.Printf("usage limit of %s in access check: pause until %s", key.harness, end.UTC().Format(timeFormat))
+				log.Printf("usage limit of %s in access check: pause until %s", key.harness, *paused.Until)
 				continue
 			}
 		}

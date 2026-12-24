@@ -220,7 +220,7 @@ func (e *Engine) TurnOnDrain() Record {
 	d.mu.Unlock()
 	// The Workers that wait for a slot show the drain reason.
 	e.WakeQueue()
-	e.pausesChanged.notify()
+	e.notifyPauses()
 	e.closeChats()
 	e.publish(Change{Drain: &state})
 	if wasOn {
@@ -346,7 +346,7 @@ func (e *Engine) releaseDrain() bool {
 	d.changed.notify()
 	e.publish(Change{Drain: &DrainState{}})
 	e.WakeQueue()
-	e.pausesChanged.notify()
+	e.notifyPauses()
 	if err := e.giveDrainRefusals(context.Background(), false); err != nil {
 		log.Printf("tell the agents the calls that the drain refused: %v", err)
 	}

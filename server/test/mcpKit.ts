@@ -27,8 +27,11 @@ const fakeGoSocket = Layer.effect(
     const calls = yield* GoCalls;
     return GoSocket.of({
       publishWorkstreams: Ref.update(calls.publishes, (count) => count + 1),
+      publishPauses: Effect.void,
       publishTranscriptRow: () => Effect.void,
       record: (record) => Ref.update(calls.records, (records) => [...records, record]),
+      chatMessage: () => Effect.void,
+      roleBindings: Effect.succeed({ roles: [] }),
       toolsList: () => Effect.succeed([]),
       toolsCall: () => Effect.succeed({ content: "", isError: false }),
       ghToken: () => Effect.succeed(""),

@@ -1,4 +1,5 @@
 import { Option, Schema } from "effect";
+import { Pause as PauseSchema } from "server/api/pauses";
 import {
   GetDrainResponse,
   GetUpgradeResponse,
@@ -8,7 +9,6 @@ import {
   ListGitHubAppsResponse,
   ListInboxResponse,
   ListNeedsHumanResponse,
-  ListPausesResponse,
   ListUnreadResponse,
   ListWorkstreamsResponse,
 } from "@/api/schemas.gen";
@@ -35,7 +35,7 @@ export type GitHubApp = typeof GitHubApp.Type;
 export const CIStop = ListCIStopsResponse.fields.data.value;
 export type CIStop = typeof CIStop.Type;
 
-export const Pause = ListPausesResponse.fields.data.value;
+export const Pause = PauseSchema;
 export type Pause = typeof Pause.Type;
 
 export const Network = GetNetworkResponse.fields.data;
