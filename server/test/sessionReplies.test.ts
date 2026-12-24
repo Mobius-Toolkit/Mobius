@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Ref, type Schema } from "effect";
+import { Duration, Effect, Layer, Ref, type Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { GoSocket } from "../src/GoSocket.ts";
 import { SessionReplies } from "../src/SessionReplies.ts";
 
@@ -161,6 +162,13 @@ describe("the reply text of the agent sessions", () => {
         yield* replies.move(1, 2);
         assert.strictEqual((yield* replies.read(2)).text, "Report.");
         assert.strictEqual((yield* replies.read(1)).text, "");
+        yield* replies.begin(3);
+        yield* replies.note(3, update("agent_message_chunk", "Done."), true, false);
+        yield* replies.release(3);
+        yield* TestClock.adjust(Duration.seconds(30));
+        assert.strictEqual((yield* replies.read(3)).text, "Done.");
+        yield* TestClock.adjust(Duration.minutes(1));
+        assert.strictEqual((yield* replies.read(3)).text, "");
       }),
     ),
   );

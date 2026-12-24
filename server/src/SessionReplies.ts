@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Context, Duration, Effect, Layer, Option, Schema } from "effect";
 import { GoSocket, GoSocketError } from "./GoSocket.ts";
 
 const Update = Schema.Struct({
@@ -54,8 +54,9 @@ export class SessionReplies extends Context.Service<
       turn: boolean,
       limited: boolean,
     ) => Effect.Effect<void, GoSocketError>;
-    // The state of a session stays after its close, because Go reads the reply text of the last turn after the session
-    // ends.
+    // release removes the state of the session after the Go server has had time to read the reply text of the last turn,
+    // which it reads after the session ends.
+    readonly release: (session: number) => Effect.Effect<void>;
     // move gives the state of the session to the new session row.
     readonly move: (from: number, to: number) => Effect.Effect<void>;
   }
@@ -154,7 +155,19 @@ export class SessionReplies extends Context.Service<
         }),
       );
 
-      return SessionReplies.of({ begin, setAuthor, read, note, move });
+      const release = Effect.fn("SessionReplies.release")((session: number) =>
+        Effect.sleep(Duration.minutes(1)).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              states.delete(session);
+            }),
+          ),
+          Effect.forkDetach,
+          Effect.asVoid,
+        ),
+      );
+
+      return SessionReplies.of({ begin, setAuthor, read, note, move, release });
     }),
   );
 }
