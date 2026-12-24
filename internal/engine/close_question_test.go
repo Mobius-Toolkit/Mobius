@@ -183,6 +183,12 @@ reply = ["Seen"]
 	fake.AddComment(shop, 41, "owner", "Cents.")
 	testkit.WaitFor(t, func() bool { return !slices.Contains(fake.Labels(shop, 41), "mobius:question") })
 	prompt := waitForLeadPrompt(t, server, ` answer of #41 "Add plan model" by @owner:`)
+	testkit.WaitFor(t, func() bool { return eventDelivered(t, server) })
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("Lead calls = %v", leadCalls(t, server))
+		}
+	})
 
 	sendChat(t, server, leadChat, "Dollars were chosen")
 
