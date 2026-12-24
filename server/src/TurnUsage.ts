@@ -339,7 +339,13 @@ export class TurnUsage extends Context.Service<
             const kept = states.get(from);
             if (kept !== undefined) {
               states.delete(from);
-              states.set(to, kept);
+              states.set(to, {
+                ...fresh(kept.turn.started),
+                costTotal: kept.costTotal,
+                costBase: kept.costBase,
+                dshRecords: kept.dshRecords,
+                antigravityIdx: kept.antigravityIdx,
+              });
             }
           }),
         ),

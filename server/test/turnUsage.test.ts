@@ -350,6 +350,21 @@ describe("the usage rows of the agent turns", () => {
       }).pipe(Effect.scoped),
     );
 
+    layered.effect("a continued session has its own context", () =>
+      Effect.gen(function* () {
+        const usage = yield* TurnUsage;
+        yield* addSession(15);
+        yield* addSession(16);
+        yield* usage.update({ ...sized(9000, 200000), session: 15 });
+        yield* usage.end({ session: 15, subject: subject("claude-code"), keep: true });
+        yield* usage.continueSession(15, 16);
+        yield* usage.update({ ...sized(2000, 100000), session: 16 });
+        yield* usage.end({ session: 16, subject: subject("claude-code"), keep: false });
+        assert.deepStrictEqual(yield* context(15), { context_used: 9000, context_size: 200000 });
+        assert.deepStrictEqual(yield* context(16), { context_used: 2000, context_size: 100000 });
+      }),
+    );
+
     layered.effect("a forgotten session starts again with no cost", () =>
       Effect.gen(function* () {
         const usage = yield* TurnUsage;
