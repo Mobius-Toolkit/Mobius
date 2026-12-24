@@ -88,3 +88,25 @@ func (a *Agent) limitState() limitReading {
 	a.limitCall("/internal/limits/state", map[string]any{"session": a.id}, &state)
 	return state
 }
+
+// replyCall calls a reply route of the Bun server program and logs its error. A failed call loses only the reply text.
+func (a *Agent) replyCall(path string, request, answer any) {
+	ctx, cancel := context.WithTimeout(context.Background(), slotTimeout)
+	defer cancel()
+	if err := a.engine.bunCall(ctx, http.MethodPost, path, request, answer); err != nil {
+		log.Printf("call %s: %v", path, err)
+	}
+}
+
+// replyReading is the answer of /internal/replies/state: the reply text of the last turn after its last tool call, and
+// whether the reply text goes to a chat.
+type replyReading struct {
+	Text    string `json:"text"`
+	HasChat bool   `json:"hasChat"`
+}
+
+func (a *Agent) replyState() replyReading {
+	var state replyReading
+	a.replyCall("/internal/replies/state", map[string]any{"session": a.id}, &state)
+	return state
+}

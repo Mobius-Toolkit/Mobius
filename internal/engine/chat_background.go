@@ -100,9 +100,7 @@ func (e *Engine) sleepBackground(c *chat) (closing, queued bool, err error) {
 
 // tellBackgroundResult adds the reply text of the last turn of a to the chat, unless it is empty.
 func (e *Engine) tellBackgroundResult(c *chat, a *Agent) error {
-	a.mu.Lock()
-	text := strings.TrimSpace(a.reply.String())
-	a.mu.Unlock()
+	text := strings.TrimSpace(a.replyText())
 	if text == "" {
 		return nil
 	}

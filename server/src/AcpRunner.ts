@@ -35,6 +35,7 @@ import { withoutSecrets } from "./acp/Secrets.ts";
 import { Wire } from "./acp/Wire.ts";
 import { Hangs } from "./Hangs.ts";
 import { SessionLimits } from "./SessionLimits.ts";
+import { SessionReplies } from "./SessionReplies.ts";
 import { TranscriptWriter } from "./TranscriptWriter.ts";
 import {
   SessionFailed,
@@ -202,6 +203,7 @@ export class AcpRunner extends Context.Service<
       const hangs = yield* Hangs;
       const transcript = yield* TranscriptWriter;
       const limits = yield* SessionLimits;
+      const replies = yield* SessionReplies;
       const clock = yield* Clock.Clock;
       const services = yield* Effect.context<
         FileSystem | Path | ChildProcessSpawner.ChildProcessSpawner
@@ -619,6 +621,7 @@ export class AcpRunner extends Context.Service<
           const row = yield* Ref.get(live.row);
           yield* transcript.forget(row);
           yield* limits.release(row);
+          yield* replies.release(row);
         }
       });
 
@@ -642,6 +645,16 @@ export class AcpRunner extends Context.Service<
                   ),
                 );
               const turnLimited = yield* limits.note(row, live.harness, event.params, chunk);
+              const turn = yield* limits.turn(row);
+              yield* replies
+                .note(row, event.params, turn, turnLimited)
+                .pipe(
+                  Effect.catchTag("GoSocketError", (error) =>
+                    Effect.logWarning("The reply text of an update was not written").pipe(
+                      Effect.annotateLogs({ session: String(row), error: error.message }),
+                    ),
+                  ),
+                );
               return { ...event, limited: turnLimited };
             }),
           ),
@@ -653,6 +666,7 @@ export class AcpRunner extends Context.Service<
         const row = yield* Ref.get(live.row);
         yield* transcript.forget(row);
         yield* limits.release(row);
+        yield* replies.move(row, session);
         yield* Ref.set(live.row, session);
       });
 

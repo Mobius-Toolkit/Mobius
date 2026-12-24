@@ -12,6 +12,7 @@ import { McpHost } from "./McpHost.ts";
 import { McpOAuth } from "./McpOAuth.ts";
 import { McpServers } from "./McpServers.ts";
 import { SessionLimits } from "./SessionLimits.ts";
+import { SessionReplies } from "./SessionReplies.ts";
 import { Pauses } from "./Pauses.ts";
 import { HttpServerLayer } from "./Http.ts";
 import { Slots } from "./Slots.ts";
@@ -43,6 +44,7 @@ const Application = Layer.mergeAll(
       Hangs.layer.pipe(
         Layer.provideMerge(TranscriptWriter.layer),
         Layer.provideMerge(SessionLimits.layer),
+        Layer.provideMerge(SessionReplies.layer),
         Layer.provideMerge(GoSocket.layer),
       ),
     ),
