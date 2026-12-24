@@ -5,7 +5,12 @@ const Update = Schema.Struct({
   update: Schema.Struct({
     sessionUpdate: Schema.optional(Schema.String),
     status: Schema.optional(Schema.String),
-    content: Schema.optional(Schema.Struct({ text: Schema.optional(Schema.String) })),
+    content: Schema.optional(
+      Schema.Union([
+        Schema.Struct({ text: Schema.optional(Schema.String) }),
+        Schema.Array(Schema.Json),
+      ]),
+    ),
   }),
 });
 
@@ -49,9 +54,10 @@ export class SessionReplies extends Context.Service<
       turn: boolean,
       limited: boolean,
     ) => Effect.Effect<void, GoSocketError>;
+    // The state of a session stays after its close, because Go reads the reply text of the last turn after the session
+    // ends.
     // move gives the state of the session to the new session row.
     readonly move: (from: number, to: number) => Effect.Effect<void>;
-    readonly release: (session: number) => Effect.Effect<void>;
   }
 >()("mobius/server/SessionReplies") {
   static readonly layer = Layer.effect(
@@ -126,7 +132,7 @@ export class SessionReplies extends Context.Service<
           }
           return;
         }
-        const text = content?.text ?? "";
+        const text = content !== undefined && "text" in content ? (content.text ?? "") : "";
         state.reply += text;
         if (state.author === "") {
           return;
@@ -148,13 +154,7 @@ export class SessionReplies extends Context.Service<
         }),
       );
 
-      const release = Effect.fn("SessionReplies.release")((session: number) =>
-        Effect.sync(() => {
-          states.delete(session);
-        }),
-      );
-
-      return SessionReplies.of({ begin, setAuthor, read, note, move, release });
+      return SessionReplies.of({ begin, setAuthor, read, note, move });
     }),
   );
 }

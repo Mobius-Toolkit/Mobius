@@ -621,7 +621,6 @@ export class AcpRunner extends Context.Service<
           const row = yield* Ref.get(live.row);
           yield* transcript.forget(row);
           yield* limits.release(row);
-          yield* replies.release(row);
         }
       });
 

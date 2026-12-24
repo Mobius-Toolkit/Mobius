@@ -93,6 +93,29 @@ describe("the reply text of the agent sessions", () => {
     }),
   );
 
+  it.effect("resets the reply at a tool call whose content is a list", () =>
+    run((replies) =>
+      Effect.gen(function* () {
+        yield* replies.begin(1);
+        yield* replies.note(1, update("agent_message_chunk", "Added."), true, false);
+        yield* replies.note(
+          1,
+          {
+            update: {
+              sessionUpdate: "tool_call_update",
+              status: "completed",
+              content: [{ type: "content" }],
+            },
+          },
+          true,
+          false,
+        );
+        yield* replies.note(1, update("agent_message_chunk", "Saved."), true, false);
+        assert.strictEqual((yield* replies.read(1)).text, "Saved.");
+      }),
+    ),
+  );
+
   it.effect("adds nothing before the first prompt and while the turn is limited", () =>
     run((replies, calls) =>
       Effect.gen(function* () {
@@ -137,8 +160,7 @@ describe("the reply text of the agent sessions", () => {
         assert.deepStrictEqual(calls.added, []);
         yield* replies.move(1, 2);
         assert.strictEqual((yield* replies.read(2)).text, "Report.");
-        yield* replies.release(2);
-        assert.strictEqual((yield* replies.read(2)).text, "");
+        assert.strictEqual((yield* replies.read(1)).text, "");
       }),
     ),
   );
