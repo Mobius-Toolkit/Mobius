@@ -214,7 +214,7 @@ func (a *Agent) Stop(ctx context.Context) error {
 // program does.
 func (a *Agent) Update(params json.RawMessage) {
 	_ = a.engine.addRow(context.Background(), a.id, "update", string(params), false)
-	a.update(params, false, "")
+	a.update(params, false, "", false)
 }
 
 // CannotDo gives the reason of the last cannot_do of the agent, or "".

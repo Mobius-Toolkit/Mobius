@@ -152,17 +152,6 @@ type Agent struct {
 	// toolCallId values that have a skill_uses row.
 	copiedSkills []string
 	skillCalls   map[string]bool
-	// resetHint is the last _claude/rateLimit.resetsAt of a usage update of the session, or zero.
-	resetHint time.Time
-	// limited tells that a usage update of the turn of a prompt has the rate limit status "rejected" with no overage in
-	// use. The agent message chunks that follow are the raw text of the usage limit. It ends with the turn.
-	limited bool
-	// limitText is the raw text of the usage limit of Antigravity, or of the subscription error of Claude Code, in the
-	// reply text, or "".
-	limitText string
-	// subscription tells that the reply text of the last turn is the subscription error of Claude Code. It stays after
-	// the turn, so the chat can read it when the session fails. The next prompt clears it.
-	subscription bool
 	// account is the label and the detail of the last account notification that is not the Claude subscription, or ""
 	// after a notification of the Claude subscription.
 	account string
@@ -633,14 +622,12 @@ func (a *Agent) Prompt(ctx context.Context, text string, images []Image) error {
 		a.message = 0
 		a.reply.Reset()
 		a.cannotDo = ""
-		a.limited = false
-		a.limitText = ""
-		a.subscription = false
 		if err != nil {
 			a.mu.Unlock()
 			return err
 		}
 		a.turn = true
+		a.limitCall("/internal/limits/begin", map[string]any{"session": a.id}, nil)
 		a.stopping = false
 		a.usageCall("/internal/usage/turn-start", map[string]any{"session": a.id})
 		a.subagent = false
@@ -659,28 +646,25 @@ func (a *Agent) Prompt(ctx context.Context, text string, images []Image) error {
 		// While a retry runs, turn stays true, so a late update of the hung turn is no autonomous turn.
 		retrying = errors.Is(err, errHung) && a.retries < maxRetries
 		a.mu.Lock()
-		var incomplete *errIncomplete
-		if errors.As(err, &incomplete) && a.limited {
-			err = nil
-		}
 		// The adapter of Claude Code ends a turn that the subscription cannot serve with the error "Authentication
 		// required", also when it sent no reply text.
 		var requestErr *acp.RequestError
 		authRequired := acp.NewAuthRequired(nil)
-		if a.binding.Harness == config.ClaudeCode && errors.As(err, &requestErr) && requestErr.Code == authRequired.Code && requestErr.Message == authRequired.Message {
-			a.subscription = true
+		subscriptionFailed := a.binding.Harness == config.ClaudeCode && errors.As(err, &requestErr) && requestErr.Code == authRequired.Code && requestErr.Message == authRequired.Message
+		var turn limitTurn
+		a.limitCall("/internal/limits/end", map[string]any{"session": a.id, "authRequired": subscriptionFailed, "retrying": retrying}, &turn)
+		var incomplete *errIncomplete
+		if errors.As(err, &incomplete) && turn.Limited || subscriptionFailed {
 			err = nil
 		}
 		if err == nil {
 			a.retries = 0
 		}
-		wasLimited := a.limited && a.binding.Harness == config.Antigravity || a.subscription
-		limitText := a.limitText
-		subscription := a.subscription
+		wasLimited := turn.Limited && a.binding.Harness == config.Antigravity || turn.Subscription
+		limitText := turn.LimitText
+		subscription := turn.Subscription
 		if !retrying {
 			a.turn = false
-			a.limited = false
-			a.limitText = ""
 		}
 		a.mu.Unlock()
 		if err == nil {
@@ -782,16 +766,12 @@ func (a *Agent) clearTurn() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.turn = false
-	a.limited = false
-	a.limitText = ""
-	a.subscription = false
+	a.limitCall("/internal/limits/clear", map[string]any{"session": a.id}, nil)
 }
 
 // endedWithSubscriptionError tells if the last turn of a ended with the subscription error of Claude Code.
 func (a *Agent) endedWithSubscriptionError() bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.subscription
+	return a.limitState().Subscription
 }
 
 // setSaving tells that the next prompts are the save prompt of a chat that closes, or that they are not.
@@ -992,15 +972,15 @@ func (a *Agent) addError(ctx context.Context, message string) error {
 	return a.engine.addRow(ctx, a.id, "error", row, false)
 }
 
-func (a *Agent) update(params json.RawMessage, late bool, chunk string) {
-	if err := a.record(params, late, chunk); err != nil {
+func (a *Agent) update(params json.RawMessage, late bool, chunk string, limited bool) {
+	if err := a.record(params, late, chunk, limited); err != nil {
 		log.Printf("record an update of the session %d: %v", a.id, err)
 	}
 }
 
 // record handles the update after the Bun server program added it to the Transcript. chunk is the text of the row of
-// the message chunk or the thought chunk that the update joined.
-func (a *Agent) record(params json.RawMessage, late bool, chunk string) error {
+// the message chunk or the thought chunk that the update joined. limited is the limit state of the turn after the update.
+func (a *Agent) record(params json.RawMessage, late bool, chunk string, limited bool) error {
 	notification, err := decodeObject(params)
 	if err != nil {
 		return err
@@ -1015,47 +995,16 @@ func (a *Agent) record(params json.RawMessage, late bool, chunk string) error {
 		a.usageCall("/internal/usage/update", map[string]any{"session": a.id, "harness": a.binding.Harness, "turn": a.turn, "update": notification["update"]})
 	}
 	a.recordSkillUse(ctx, notification, kind)
-	// The unit of resetsAt is Unix seconds.
-	if resetsAt, ok := field(notification, "update", "_meta", "_claude/rateLimit", "resetsAt").(json.Number); ok {
-		if seconds, err := resetsAt.Int64(); err == nil {
-			a.resetHint = time.Unix(seconds, 0)
-		}
-	}
-	// With overage in use, the status "rejected" does not end the turn. An autonomous turn has no prompt error that
-	// starts a pause, so its raw text stays in the reply.
-	if a.turn && stringField(notification, "update", "_meta", "_claude/rateLimit", "status") == "rejected" &&
-		field(notification, "update", "_meta", "_claude/rateLimit", "isUsingOverage") != true {
-		a.limited = true
-	}
-	if kind == "agent_message_chunk" && a.turn && a.binding.Harness == config.ClaudeCode && isLimitText(chunk) {
-		a.limited = true
-	}
-	if kind == "agent_message_chunk" && a.turn && a.binding.Harness == config.Antigravity && strings.HasPrefix(chunk, "Usage Limit Reached") {
-		a.limited = true
-		a.limitText = chunk
-	}
-	if kind == "agent_message_chunk" && a.turn && a.binding.Harness == config.ClaudeCode && strings.HasPrefix(chunk, subscriptionErrorStart) {
-		a.limited = true
-		a.subscription = true
-		a.limitText = chunk
-	}
-	return a.addReply(ctx, kind, stringField(notification, "update", "status"), content)
-}
-
-// subscriptionErrorStart starts the reply text of Claude Code when it cannot use the Claude subscription.
-const subscriptionErrorStart = "Claude Code can't use your Claude subscription"
-
-// isLimitText tells if text is the raw text of a usage limit of Claude Code.
-func isLimitText(text string) bool {
-	return strings.HasPrefix(text, "You've hit your ") && strings.Contains(text, " limit")
+	return a.addReply(ctx, kind, stringField(notification, "update", "status"), content, limited)
 }
 
 // addReply adds content of an agent message chunk to the reply text, and to the chat when the session has an author.
-// After a usage update with the rate limit status "rejected", it adds nothing: the Transcript keeps the raw text.
+// While the turn is limited, it adds nothing: the Transcript keeps the raw text. An autonomous turn has no prompt error
+// that starts a pause, so its raw text stays in the reply.
 // A tool call starts a new reply text and a new chat message. The first thought or tool call of a turn delivers the
 // message of the Owner, and an agent message chunk does not. A tool_call_update with the status "failed" or "cancelled"
 // can come late, after the final text, so it keeps the reply text. The caller holds a.mu.
-func (a *Agent) addReply(ctx context.Context, kind, status, content string) error {
+func (a *Agent) addReply(ctx context.Context, kind, status, content string, limited bool) error {
 	if !a.acpPrompted {
 		return nil
 	}
@@ -1068,8 +1017,8 @@ func (a *Agent) addReply(ctx context.Context, kind, status, content string) erro
 			a.reply.Reset()
 		}
 	}
-	if kind != "agent_message_chunk" || a.limited {
-		if a.turn && !a.limited && (kind == "agent_thought_chunk" || kind == "tool_call") {
+	if kind != "agent_message_chunk" || limited {
+		if a.turn && !limited && (kind == "agent_thought_chunk" || kind == "tool_call") {
 			return a.deliverLocked(ctx)
 		}
 		return nil

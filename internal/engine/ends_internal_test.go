@@ -110,7 +110,7 @@ func TestTheReportIsTheTextAfterTheLastToolCall(t *testing.T) {
 		{"agent_message_chunk", "cents."},
 		{"agent_thought_chunk", "Done."},
 	} {
-		if err := a.addReply(t.Context(), update[0], "", update[1]); err != nil {
+		if err := a.addReply(t.Context(), update[0], "", update[1], false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -136,7 +136,7 @@ func TestAToolCallAfterTheFinalTextStartsANewReplyAndAFailedOrCancelledUpdateKee
 				{"agent_message_chunk", "", "The final text."},
 				{"tool_call_update", c.status, ""},
 			} {
-				if err := a.addReply(t.Context(), update[0], update[1], update[2]); err != nil {
+				if err := a.addReply(t.Context(), update[0], update[1], update[2], false); err != nil {
 					t.Fatal(err)
 				}
 			}

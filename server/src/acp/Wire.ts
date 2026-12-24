@@ -29,7 +29,13 @@ export class Wire {
     const { method, params, id } = message.value;
     let event: Option.Option<typeof SessionEvent.Type> = Option.none();
     if (method === "session/update" && params !== undefined) {
-      event = Option.some({ type: "update", params, late: this.#responded, chunk: "" });
+      event = Option.some({
+        type: "update",
+        params,
+        late: this.#responded,
+        chunk: "",
+        limited: false,
+      });
     } else if (
       (method === authStatusMethod || method === extensionAuthStatusMethod) &&
       params !== undefined

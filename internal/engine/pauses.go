@@ -216,9 +216,10 @@ func (a *Agent) pauseForLimit(ctx context.Context, err error) (bool, error) {
 	if !errors.As(err, &requestErr) {
 		return false, nil
 	}
-	a.mu.Lock()
-	hint := a.resetHint
-	a.mu.Unlock()
+	var hint time.Time
+	if millis := a.limitState().ResetHint; millis != 0 {
+		hint = time.UnixMilli(millis)
+	}
 	answer, pauseErr := a.pause(ctx, errorTrigger(requestErr, hint))
 	if pauseErr != nil {
 		return false, pauseErr
