@@ -972,15 +972,14 @@ func (a *Agent) addError(ctx context.Context, message string) error {
 	return a.engine.addRow(ctx, a.id, "error", row, false)
 }
 
-func (a *Agent) update(params json.RawMessage, late bool, chunk string, limited bool) {
-	if err := a.record(params, late, chunk, limited); err != nil {
+func (a *Agent) update(params json.RawMessage, late bool, limited bool) {
+	if err := a.record(params, late, limited); err != nil {
 		log.Printf("record an update of the session %d: %v", a.id, err)
 	}
 }
 
-// record handles the update after the Bun server program added it to the Transcript. chunk is the text of the row of
-// the message chunk or the thought chunk that the update joined. limited is the limit state of the turn after the update.
-func (a *Agent) record(params json.RawMessage, late bool, chunk string, limited bool) error {
+// record handles the update after the Bun server program added it to the Transcript. limited is the limit state of the turn after the update.
+func (a *Agent) record(params json.RawMessage, late bool, limited bool) error {
 	notification, err := decodeObject(params)
 	if err != nil {
 		return err
