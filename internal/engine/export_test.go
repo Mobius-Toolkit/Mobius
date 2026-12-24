@@ -212,7 +212,7 @@ func (a *Agent) Stop(ctx context.Context) error {
 
 // Update gives params to the agent as a session/update of its Harness.
 func (a *Agent) Update(params json.RawMessage) {
-	a.update(params, false)
+	a.update(params, false, "")
 }
 
 // CannotDo gives the reason of the last cannot_do of the agent, or "".

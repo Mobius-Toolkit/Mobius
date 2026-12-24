@@ -1,7 +1,8 @@
 import { Clock, Context, Duration, Effect, Layer, Option } from "effect";
 import { Activity } from "./acp/Activity.ts";
+import type { DatabaseError } from "./api/DatabaseError.ts";
 import type { PromptWatch } from "./api/Sessions.ts";
-import { GoSocket } from "./GoSocket.ts";
+import { TranscriptWriter } from "./TranscriptWriter.ts";
 
 type Watch = typeof PromptWatch.Type;
 
@@ -14,9 +15,9 @@ export interface Turn {
   readonly cancel: Effect.Effect<void>;
 }
 
-const warn = (message: string, session: number) => (error: { readonly message: string }) =>
+const warn = (message: string, session: number) => (error: DatabaseError) =>
   Effect.logWarning(message).pipe(
-    Effect.annotateLogs({ session: String(session), error: error.message }),
+    Effect.annotateLogs({ session: String(session), error: String(error.cause) }),
   );
 
 // An open tool call holds the cancel until the background timeout after the last activity, because a cancel can
@@ -43,7 +44,7 @@ export class Hangs extends Context.Service<
   }
 >()("mobius/server/Hangs") {
   static readonly make = Effect.gen(function* () {
-    const goSocket = yield* GoSocket;
+    const transcript = yield* TranscriptWriter;
     const turns = new Map<string, Activity>();
 
     const watch = Effect.fn("Hangs.watch")(function* (turn: Turn) {
@@ -66,11 +67,11 @@ export class Hangs extends Context.Service<
           return false;
         }
         lastCheck = now;
-        const rows = yield* goSocket
-          .hangCheck({ session, note: turn.watch.checkNote, text: turn.watch.checkText })
+        const rows = yield* transcript
+          .check(session, turn.watch.checkNote, turn.watch.checkText)
           .pipe(
             Effect.as(true),
-            Effect.catchTag("GoSocketError", (error) =>
+            Effect.catchTag("DatabaseError", (error) =>
               warn(
                 "The check rows of the session were not added",
                 session,
@@ -100,11 +101,11 @@ export class Hangs extends Context.Service<
           if (open > 0) {
             if (activity > notedActivity) {
               notedActivity = activity;
-              yield* goSocket
-                .hangNote({ session, text: turn.watch.openCallNote })
+              yield* transcript
+                .note(session, turn.watch.openCallNote)
                 .pipe(
                   Effect.catchTag(
-                    "GoSocketError",
+                    "DatabaseError",
                     warn("The note of the open tool call was not added", session),
                   ),
                 );

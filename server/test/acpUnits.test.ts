@@ -69,6 +69,7 @@ describe("the wire of an agent", () => {
       type: "update",
       params: { sessionId: "s", update: { sessionUpdate: "a_future_kind", x: [1, 2] } },
       late: false,
+      chunk: "",
     });
   });
 });

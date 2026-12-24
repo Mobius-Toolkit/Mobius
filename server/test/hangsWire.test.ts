@@ -2,8 +2,7 @@ import { assert, layer } from "@effect/vitest";
 import { Effect, FileSystem, Schedule, Schema } from "effect";
 import { HttpClientResponse } from "effect/http";
 import { PromptedSession } from "../src/api/Sessions.ts";
-import { TestServer } from "./testServer.ts";
-import { agentServer, post, startSession, workDirectory } from "./sessionKit.ts";
+import { agentServer, post, startSession, transcriptRows, workDirectory } from "./sessionKit.ts";
 
 const watch = {
   session: 7,
@@ -51,8 +50,7 @@ layer(agentServer({ MOBIUS_FAKE_PROMPT_HANG: "1" }), { excludeTestServices: true
         assert.isTrue(result.hung);
         assert.strictEqual(result.stopReason, "");
         yield* waitFor(exists(`${cwd}/cancel`));
-        const server = yield* TestServer;
-        assert.deepStrictEqual(server.go.hangRows, []);
+        assert.deepStrictEqual(yield* transcriptRows(7), []);
       }),
     );
   },
@@ -69,14 +67,9 @@ layer(agentServer({ MOBIUS_FAKE_PROMPT_HANG: "1", MOBIUS_FAKE_STEERING: "injecte
       const result = yield* promptWatched(started.id);
 
       assert.isTrue(result.hung);
-      const server = yield* TestServer;
-      assert.deepStrictEqual(server.go.hangRows, [
-        {
-          session: "7",
-          kind: "check",
-          note: "Mobius asks the agent for its state.",
-          text: "Tell Mobius your state.",
-        },
+      assert.deepStrictEqual(yield* transcriptRows(7), [
+        { kind: "check", json: '{"text":"Mobius asks the agent for its state."}' },
+        { kind: "prompt", json: '{"check":true,"text":"Tell Mobius your state."}' },
       ]);
       const fs = yield* FileSystem.FileSystem;
       assert.deepStrictEqual(

@@ -14,8 +14,10 @@ export const SessionMcpServer = Schema.Struct({
   env: Schema.Array(SessionPair),
 });
 
-// The limits are in milliseconds. A request that reaches its limit has failed with the text of StartTimeout.
+// session is the id of the sessions row. The Transcript rows of the updates have it. The limits are in milliseconds. A
+// request that reaches its limit has failed with the text of StartTimeout.
 export const StartSession = Schema.Struct({
+  session: Schema.Int,
   harness: Harness,
   contextLimit: Schema.Int,
   shortCache: Schema.Boolean,
@@ -81,14 +83,23 @@ export const PromptedSession = Schema.Struct({
   updates: Schema.Int,
 });
 
+export const MoveSession = Schema.Struct({ session: Schema.Int });
+
 export const SteerSession = Schema.Struct({ text: Schema.String, startTimeout: Schema.Int });
 
 export const SteeredSession = Schema.Struct({ injected: Schema.Boolean });
 
 // open is the first event of the updates stream, so the HTTP server writes the response headers before the agent writes any event.
+// An update event comes after the server wrote the Transcript row of the update. chunk is the text of the row of the
+// message chunk or the thought chunk that the update joined, and it is empty for each other update.
 export const SessionEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("open") }),
-  Schema.Struct({ type: Schema.Literal("update"), params: Schema.Json, late: Schema.Boolean }),
+  Schema.Struct({
+    type: Schema.Literal("update"),
+    params: Schema.Json,
+    late: Schema.Boolean,
+    chunk: Schema.String,
+  }),
   Schema.Struct({
     type: Schema.Literal("auth"),
     kind: Schema.String,
@@ -150,6 +161,12 @@ export class SessionsApiGroup extends HttpApiGroup.make("sessions").add(
     params: id,
     success: done,
     error: errors,
+  }),
+  HttpApiEndpoint.post("moveSession", "/internal/sessions/:id/move", {
+    params: id,
+    payload: MoveSession,
+    success: done,
+    error: SessionNotFound,
   }),
   HttpApiEndpoint.delete("closeSession", "/internal/sessions/:id", {
     params: id,

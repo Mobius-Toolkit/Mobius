@@ -17,6 +17,7 @@ import { Slots } from "./Slots.ts";
 import { Steps } from "./Steps.ts";
 import { TurnUsage } from "./TurnUsage.ts";
 import { Transcript } from "./Transcript.ts";
+import { TranscriptWriter } from "./TranscriptWriter.ts";
 import { Usage } from "./Usage.ts";
 import { Voice } from "./Voice.ts";
 
@@ -37,7 +38,12 @@ const Application = Layer.mergeAll(
       Steps.layer,
       Pauses.layer.pipe(Layer.provide(Slots.layer)),
     ]),
-    Layer.provide(Hangs.layer.pipe(Layer.provideMerge(GoSocket.layer))),
+    Layer.provide(
+      Hangs.layer.pipe(
+        Layer.provideMerge(TranscriptWriter.layer),
+        Layer.provideMerge(GoSocket.layer),
+      ),
+    ),
   ),
   Housekeeper.schedule.pipe(Layer.provide(Housekeeper.layer), Layer.provide(GitHub.layer)),
 ).pipe(Layer.provide(Database.layer), Layer.provide([BunServices.layer, BunHttpClient.layer]));

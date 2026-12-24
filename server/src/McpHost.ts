@@ -281,7 +281,7 @@ export class McpHost extends Context.Service<
           ),
         );
         if (inserted !== undefined) {
-          yield* goSocket.publishTranscriptRow(inserted);
+          yield* goSocket.publishTranscriptRow(inserted, false);
         }
       });
 

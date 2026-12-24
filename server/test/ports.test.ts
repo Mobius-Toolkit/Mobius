@@ -5,6 +5,7 @@ import { Effect, Layer, type Scope } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { GoSocket } from "../src/GoSocket.ts";
 import { Hangs } from "../src/Hangs.ts";
+import { TranscriptWriter } from "../src/TranscriptWriter.ts";
 import { McpHost } from "../src/McpHost.ts";
 import { testDatabase } from "./testDatabase.ts";
 
@@ -25,13 +26,11 @@ const fakeGoSocket = Layer.succeed(
     toolsCall: () => Effect.succeed({ content: "", isError: false }),
     ghToken: () => Effect.succeed(""),
     setBackground: () => Effect.void,
-    hangNote: () => Effect.void,
-    hangCheck: () => Effect.void,
   }),
 );
 
 const hostLayer = McpHost.layer.pipe(
-  Layer.provide(Hangs.layer),
+  Layer.provide(Hangs.layer.pipe(Layer.provide(TranscriptWriter.layer))),
   Layer.provideMerge(fakeGoSocket),
   Layer.provideMerge(
     Layer.unwrap(
