@@ -6,6 +6,7 @@ import { Database } from "./Database.ts";
 import { Devices } from "./Devices.ts";
 import { GitHub } from "./GitHub.ts";
 import { GoSocket } from "./GoSocket.ts";
+import { Hangs } from "./Hangs.ts";
 import { Housekeeper } from "./Housekeeper.ts";
 import { McpHost } from "./McpHost.ts";
 import { McpOAuth } from "./McpOAuth.ts";
@@ -13,6 +14,7 @@ import { McpServers } from "./McpServers.ts";
 import { Pauses } from "./Pauses.ts";
 import { HttpServerLayer } from "./Http.ts";
 import { Slots } from "./Slots.ts";
+import { Steps } from "./Steps.ts";
 import { TurnUsage } from "./TurnUsage.ts";
 import { Transcript } from "./Transcript.ts";
 import { Usage } from "./Usage.ts";
@@ -32,9 +34,10 @@ const Application = Layer.mergeAll(
       McpHost.layer,
       Slots.layer,
       TurnUsage.layer,
+      Steps.layer,
       Pauses.layer.pipe(Layer.provide(Slots.layer)),
     ]),
-    Layer.provide(GoSocket.layer),
+    Layer.provide(Hangs.layer.pipe(Layer.provideMerge(GoSocket.layer))),
   ),
   Housekeeper.schedule.pipe(Layer.provide(Housekeeper.layer), Layer.provide(GitHub.layer)),
 ).pipe(Layer.provide(Database.layer), Layer.provide([BunServices.layer, BunHttpClient.layer]));

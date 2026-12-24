@@ -50,14 +50,31 @@ export const ConfiguredSession = Schema.Struct({
 
 export const PromptImage = Schema.Struct({ mimeType: Schema.String, data: Schema.String });
 
+// watch asks for the watch of the hang of the turn. session is the id of the sessions row, and the limits are in
+// milliseconds. retries is the number of retry prompts that the session got. checkText is the prompt of a check, and
+// checkNote and openCallNote are the texts of the notes that the watch adds to the Transcript.
+export const PromptWatch = Schema.Struct({
+  session: Schema.Int,
+  retries: Schema.Int,
+  hangTimeout: Schema.Int,
+  backgroundTimeout: Schema.Int,
+  startTimeout: Schema.Int,
+  checkText: Schema.String,
+  checkNote: Schema.String,
+  openCallNote: Schema.String,
+});
+
 export const PromptSession = Schema.Struct({
   text: Schema.String,
   images: Schema.Array(PromptImage),
+  watch: Schema.optional(PromptWatch),
 });
 
 // updates is the number of update events and auth events that the agent wrote before the response of the prompt. The
-// updates route has sent them all when its client has counted that many events.
+// updates route has sent them all when its client has counted that many events. hung tells that the watch sent the
+// cancel after a turn with no activity and stopped the wait for the response. The stop reason is then empty.
 export const PromptedSession = Schema.Struct({
+  hung: Schema.Boolean,
   stopReason: Schema.String,
   usage: Schema.optional(Schema.Json),
   meta: Schema.optional(Schema.Json),

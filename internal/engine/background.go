@@ -64,7 +64,6 @@ func (a *Agent) track(notification map[string]any, kind string, late bool) {
 		}
 		if kind == "tool_call" || kind == "tool_call_update" {
 			a.markBackground(update)
-			a.trackOpenCalls(kind, update)
 		}
 		if kind == "tool_call_update" && running && field(update, "_meta", "claudeCode", "toolResponse", "isAsync") == true {
 			a.subagent = true
@@ -106,24 +105,6 @@ func (a *Agent) markBackground(update any) {
 		field(update, "_meta", "claudeCode", "toolResponse", "backgroundedToDeliverMessage") == true ||
 		field(update, "rawInput", "run_in_background") == true {
 		a.background = true
-	}
-}
-
-// trackOpenCalls keeps the ids of the tool calls that no update has ended. A tool_call adds its id unless its status
-// is an end status. An update with an end status removes the id. The caller holds a.mu.
-func (a *Agent) trackOpenCalls(kind string, update any) {
-	id := stringField(update, "toolCallId")
-	switch stringField(update, "status") {
-	case "completed", "failed":
-		delete(a.openCalls, id)
-	default:
-		if kind != "tool_call" {
-			return
-		}
-		if a.openCalls == nil {
-			a.openCalls = map[string]struct{}{}
-		}
-		a.openCalls[id] = struct{}{}
 	}
 }
 

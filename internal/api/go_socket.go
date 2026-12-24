@@ -64,6 +64,11 @@ type goGHTokenRequest struct {
 	Session string `json:"session"`
 }
 
+type goNoteRequest struct {
+	Note string `json:"note"`
+	Text string `json:"text"`
+}
+
 type goBackgroundRequest struct {
 	Running bool `json:"running"`
 }
@@ -73,8 +78,9 @@ type goBackgroundRequest struct {
 // the Record, POST /internal/tools/list and POST /internal/tools/call serve the tools of the Go roles, POST
 // /internal/chat-message adds a message of Mobius to a chat, POST /internal/role-bindings gives the Role bindings, POST
 // /internal/agents/memory gives the state of the active agent list that only the memory of Go holds, POST
-// /internal/gh-token gives the installation token of a session, and POST /internal/sessions/{id}/background updates the
-// background state of a session.
+// /internal/gh-token gives the installation token of a session, POST /internal/sessions/{id}/background updates the
+// background state of a session, and POST /internal/sessions/{id}/note and /check add the rows of the hang watch to its
+// Transcript.
 func GoSocketHandler(e *engine.Engine) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /internal/publish", func(w http.ResponseWriter, r *http.Request) {
@@ -184,6 +190,28 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		if err := e.SetSessionBackground(r.PathValue("id"), body.Running); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/sessions/{id}/note", func(w http.ResponseWriter, r *http.Request) {
+		var body goNoteRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.AddSessionNote(r.Context(), r.PathValue("id"), body.Text); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/sessions/{id}/check", func(w http.ResponseWriter, r *http.Request) {
+		var body goNoteRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.AddSessionCheck(r.Context(), r.PathValue("id"), body.Note, body.Text); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}

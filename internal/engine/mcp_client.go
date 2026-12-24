@@ -187,6 +187,38 @@ func (e *Engine) SetSessionBackground(session string, running bool) error {
 	return nil
 }
 
+// AddSessionNote adds a note of Mobius to the Transcript of the live session. The watch of the hang in the Bun server
+// program calls it.
+func (e *Engine) AddSessionNote(ctx context.Context, session string, text string) error {
+	a, err := e.hangAgent(session)
+	if err != nil {
+		return err
+	}
+	return a.addNote(ctx, text)
+}
+
+// AddSessionCheck adds the note of a check and the prompt row with its text to the Transcript of the live session. The
+// watch of the hang in the Bun server program calls it.
+func (e *Engine) AddSessionCheck(ctx context.Context, session, note, text string) error {
+	a, err := e.hangAgent(session)
+	if err != nil {
+		return err
+	}
+	return a.addCheckRows(ctx, note, text)
+}
+
+func (e *Engine) hangAgent(session string) (*Agent, error) {
+	id, err := strconv.ParseInt(session, 10, 64)
+	if err != nil {
+		return nil, refuse("Invalid session %q.", session)
+	}
+	a := e.liveAgent(id)
+	if a == nil {
+		return nil, refuse("The session %s is not open.", session)
+	}
+	return a, nil
+}
+
 func (e *Engine) sessionGHToken(ctx context.Context, spec Spec) (string, error) {
 	if spec.Role == CoordinatorRole {
 		repository, err := e.workstreamRepository(ctx, spec.Organization)

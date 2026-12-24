@@ -4,30 +4,62 @@ import (
 	"context"
 	"database/sql"
 	"log"
+	"net/http"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
+
+// stepRow is the request of the step route of the Bun server program. A Task of 0 means no task, and an empty Effort or
+// Result means none.
+type stepRow struct {
+	Kind         string `json:"kind"`
+	Session      int64  `json:"session"`
+	Task         int64  `json:"task"`
+	Issue        *int64 `json:"issue"`
+	Workstream   int64  `json:"workstream"`
+	Organization string `json:"organization"`
+	Repository   string `json:"repository"`
+	Role         string `json:"role"`
+	Harness      string `json:"harness"`
+	Model        string `json:"model"`
+	Effort       string `json:"effort"`
+	StartedAt    string `json:"startedAt"`
+	EndedAt      string `json:"endedAt"`
+	Attempt      *int64 `json:"attempt"`
+	Result       string `json:"result"`
+}
+
+func nullable(value sql.NullInt64) *int64 {
+	if !value.Valid {
+		return nil
+	}
+	return &value.Int64
+}
+
+func (e *Engine) addStepRow(ctx context.Context, row stepRow) error {
+	return e.bunCall(ctx, http.MethodPost, "/internal/steps", row, nil)
+}
 
 // addStep adds the step row of the session of a. The group values are the values of the session.
 func (a *Agent) addStep(ctx context.Context, kind, startedAt, endedAt string, attempt sql.NullInt64, result string) error {
 	spec := a.spec
 	binding := a.binding
-	return a.engine.queries.AddStepTime(ctx, store.AddStepTimeParams{
+	return a.engine.addStepRow(ctx, stepRow{
 		Kind:         kind,
-		Session:      sql.NullInt64{Int64: a.id, Valid: true},
-		Task:         sql.NullInt64{Int64: spec.Task, Valid: spec.Task != 0},
-		Issue:        spec.Issue,
+		Session:      a.id,
+		Task:         spec.Task,
+		Issue:        nullable(spec.Issue),
 		Workstream:   spec.Workstream,
 		Organization: spec.Organization,
 		Repository:   spec.Repository,
 		Role:         spec.Role,
-		Harness:      string(a.binding.Harness),
+		Harness:      string(binding.Harness),
 		Model:        binding.Model,
-		Effort:       sql.NullString{String: binding.Effort, Valid: binding.Effort != ""},
+		Effort:       binding.Effort,
 		StartedAt:    startedAt,
 		EndedAt:      endedAt,
-		Attempt:      attempt,
-		Result:       sql.NullString{String: result, Valid: result != ""},
+		Attempt:      nullable(attempt),
+		Result:       result,
 	})
 }
 
@@ -48,34 +80,24 @@ func (a *Agent) endStep(ctx context.Context, kind, startedAt string, attempt sql
 	}
 }
 
-// implementerSession gives the newest Implementer session of the task, or false when the task has none.
-func (e *Engine) implementerSession(ctx context.Context, task store.Task) (store.Session, bool, error) {
-	id, err := e.lastSession(ctx, task, func(session store.Session) bool { return session.Role == ImplementerRole })
-	if err != nil || !id.Valid {
-		return store.Session{}, false, err
-	}
-	session, err := e.queries.GetSession(ctx, id.Int64)
-	return session, err == nil, err
-}
-
 // addCIStep adds the ci row of the wait of the task for the CI. It starts when the task entered checks and ends now.
 // The group values are the values of session, the Implementer session of the work that the CI tested.
 func (e *Engine) addCIStep(ctx context.Context, task store.Task, session store.Session, result string) {
-	err := e.queries.AddStepTime(ctx, store.AddStepTimeParams{
+	err := e.addStepRow(ctx, stepRow{
 		Kind:         "ci",
-		Session:      sql.NullInt64{Int64: session.ID, Valid: true},
-		Task:         sql.NullInt64{Int64: task.ID, Valid: true},
-		Issue:        sql.NullInt64{Int64: task.Issue, Valid: true},
+		Session:      session.ID,
+		Task:         task.ID,
+		Issue:        &task.Issue,
 		Workstream:   task.Workstream,
 		Organization: owner(task.Repository),
 		Repository:   task.Repository,
 		Role:         session.Role,
 		Harness:      session.Harness,
 		Model:        session.Model,
-		Effort:       session.Effort,
+		Effort:       session.Effort.String,
 		StartedAt:    task.StateAt,
 		EndedAt:      now(),
-		Result:       sql.NullString{String: result, Valid: true},
+		Result:       result,
 	})
 	if err != nil {
 		log.Printf("add the CI wait of the task %d: %v", task.ID, err)

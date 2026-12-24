@@ -8,6 +8,7 @@ import { McpServersApiGroup, OperatorServersApiGroup } from "./McpServers.ts";
 import { PauseControlApiGroup, PausesApiGroup } from "./Pauses.ts";
 import { SessionsApiGroup } from "./Sessions.ts";
 import { SlotsApiGroup } from "./Slots.ts";
+import { StepsApiGroup } from "./Steps.ts";
 import { TurnUsageApiGroup } from "./TurnUsage.ts";
 import { UsageApiGroup } from "./Usage.ts";
 import { VoiceApiGroup } from "./Voice.ts";
@@ -36,4 +37,5 @@ export class Api extends HttpApi.make("mobius")
   .add(SlotsApiGroup)
   .add(PausesApiGroup)
   .add(PauseControlApiGroup)
-  .add(TurnUsageApiGroup) {}
+  .add(TurnUsageApiGroup)
+  .add(StepsApiGroup) {}

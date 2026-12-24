@@ -871,3 +871,13 @@ func (e *Engine) quietPeriodEnded(taskID int64, head string) bool {
 func failedConclusion(conclusion string) bool {
 	return conclusion == "failure" || conclusion == "timed_out" || conclusion == "cancelled"
 }
+
+// implementerSession gives the newest Implementer session of the task, or false when the task has none.
+func (e *Engine) implementerSession(ctx context.Context, task store.Task) (store.Session, bool, error) {
+	id, err := e.lastSession(ctx, task, func(session store.Session) bool { return session.Role == ImplementerRole })
+	if err != nil || !id.Valid {
+		return store.Session{}, false, err
+	}
+	session, err := e.queries.GetSession(ctx, id.Int64)
+	return session, err == nil, err
+}

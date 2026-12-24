@@ -315,6 +315,9 @@ const answer = async (id: number, method: string, params: Record<string, Schema.
     case "session/prompt": {
       promptRequest = id;
       writeFileSync("prompt.json", JSON.stringify(params["prompt"]));
+      if (process.env["MOBIUS_FAKE_PROMPT_HANG"] === "1") {
+        return;
+      }
       permissionRequest = 1000 + id;
       const dsh = kind === "dsh";
       send({

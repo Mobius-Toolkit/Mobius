@@ -15,6 +15,7 @@ import { McpProtocol, McpSchema, McpServer } from "effect/ai";
 import { HttpRouter, HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { GoSocket, type GoTool } from "./GoSocket.ts";
+import { Hangs } from "./Hangs.ts";
 import { McpHostFailed, McpKeyNotFound, type McpCaller } from "./api/McpHost.ts";
 import { compact, Row } from "./transcript/Line.ts";
 
@@ -204,6 +205,7 @@ export class McpHost extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const goSocket = yield* GoSocket;
+      const hangs = yield* Hangs;
       const entries = new Map<string, Entry>();
       const portSemaphore = Semaphore.makeUnsafe(1);
 
@@ -287,6 +289,7 @@ export class McpHost extends Context.Service<
         caller: Caller,
         args: Schema.JsonObject,
       ) {
+        yield* hangs.touch(caller.session);
         const keys = Object.keys(args);
         if (keys.some((name) => name !== "state") || !Predicate.isString(args.state)) {
           const content = "Invalid arguments for background_state.";
@@ -333,6 +336,7 @@ export class McpHost extends Context.Service<
         toolName: string,
         args: Schema.JsonObject,
       ) {
+        yield* hangs.touch(caller.session);
         const result = yield* goSocket
           .toolsCall({
             session: caller.session,
