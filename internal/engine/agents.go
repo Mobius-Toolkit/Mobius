@@ -1273,7 +1273,7 @@ func (e *Engine) AgentsMemory(ctx context.Context) (AgentsMemory, error) {
 	e.chatsMu.Lock()
 	for key, c := range e.chats {
 		if c.writing {
-			memory.Writing = append(memory.Writing, WritingChat{key.Organization, key.Repository, key.Workstream})
+			memory.Writing = append(memory.Writing, WritingChat(key))
 		}
 	}
 	e.chatsMu.Unlock()
