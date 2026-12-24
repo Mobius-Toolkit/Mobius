@@ -8,6 +8,7 @@ import { Api, HealthResponse } from "./api/Api.ts";
 import { DevicesHandlers } from "./api/DevicesHandlers.ts";
 import { McpHostHandlers } from "./api/McpHostHandlers.ts";
 import { McpServersHandlers, OperatorServersHandlers } from "./api/McpServersHandlers.ts";
+import { PauseControlHandlers, PausesHandlers } from "./api/PausesHandlers.ts";
 import { SessionsHandlers } from "./api/SessionsHandlers.ts";
 import { SlotsHandlers } from "./api/SlotsHandlers.ts";
 import { QueryErrorsLayer, UsageHandlers } from "./api/UsageHandlers.ts";
@@ -44,6 +45,8 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     SessionsHandlers,
     McpHostHandlers,
     SlotsHandlers,
+    PausesHandlers,
+    PauseControlHandlers,
   ]),
   Layer.provide([QueryErrorsLayer, RequestLimitsLayer]),
 );

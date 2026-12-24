@@ -2,9 +2,8 @@ package api
 
 import (
 	"context"
+	"net/http"
 	"time"
-
-	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 )
 
 // Pause is the usage-limit pause of a Harness.
@@ -41,53 +40,11 @@ type PauseUser struct {
 	WorkstreamTitle string `gork:"workstreamTitle"`
 }
 
-// ListPausesRequest is the request of ListPauses.
-type ListPausesRequest struct{}
-
-// ListPausesResponse is the response of ListPauses.
-type ListPausesResponse struct {
-	Body Envelope[[]Pause]
-}
-
-// ListPauses returns the pause of each Harness that has one.
-func (h *handlers) ListPauses(ctx context.Context, _ ListPausesRequest) (*ListPausesResponse, error) {
-	pauses, err := h.pauses(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return &ListPausesResponse{Body: Envelope[[]Pause]{Data: pauses}}, nil
-}
-
+// pauses reads the pause of each Harness that has one from the Bun server program.
 func (h *handlers) pauses(ctx context.Context) ([]Pause, error) {
-	rows, err := h.engine.Pauses(ctx)
-	if err != nil {
+	var answer Envelope[[]Pause]
+	if err := h.engine.CallBun(ctx, http.MethodGet, "/api/pauses", nil, &answer); err != nil {
 		return nil, err
 	}
-	pauses := make([]Pause, 0, len(rows))
-	for _, row := range rows {
-		pausedUntil, err := time.Parse(time.RFC3339Nano, row.PausedUntil)
-		if err != nil {
-			return nil, err
-		}
-		users := make([]PauseUser, 0, len(row.Users))
-		for _, user := range row.Users {
-			users = append(users, PauseUser(user))
-		}
-		pauses = append(pauses, Pause{Harness: row.Harness, PausedUntil: pausedUntil, Reason: row.Reason, Users: users})
-	}
-	return pauses, nil
-}
-
-// ResumeRequest is the request of Resume.
-type ResumeRequest struct {
-	Path struct {
-		// Harness is the name of the paused Harness
-		Harness string `gork:"harness"`
-	}
-}
-
-// Resume ends the pause of a Harness now, so the sessions that wait for it send their prompts again. A Harness with
-// no pause is no error.
-func (h *handlers) Resume(ctx context.Context, req ResumeRequest) (engine.Record, error) {
-	return h.engine.Resume(ctx, req.Path.Harness)
+	return answer.Data, nil
 }

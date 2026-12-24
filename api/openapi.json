@@ -2376,107 +2376,6 @@
         ]
       }
     },
-    "/api/pauses": {
-      "get": {
-        "description": "ListPauses returns the pause of each Harness that has one.",
-        "operationId": "ListPauses",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_Array_Pause"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          }
-        },
-        "security": [
-          {
-            "mobius_session": []
-          }
-        ],
-        "tags": [
-          "pauses"
-        ]
-      }
-    },
-    "/api/pauses/{harness}/resume": {
-      "post": {
-        "description": "Resume ends the pause of a Harness now, so the sessions that wait for it send their prompts again. A Harness with no pause is no error.",
-        "operationId": "Resume",
-        "parameters": [
-          {
-            "description": "Harness is the name of the paused Harness",
-            "in": "path",
-            "name": "harness",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecordBody"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          }
-        },
-        "security": [
-          {
-            "mobius_session": []
-          }
-        ],
-        "tags": [
-          "pauses"
-        ]
-      }
-    },
     "/api/release": {
       "get": {
         "description": "GetRelease returns the newest release of Mobius when it is newer than this program.",
@@ -7601,24 +7500,6 @@
             "description": "Data is the payload of the response",
             "items": {
               "$ref": "#/components/schemas/NeedsHuman"
-            }
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "description": "Envelope is the body of each success response."
-      },
-      "Envelope_Array_Pause": {
-        "type": "object",
-        "title": "Envelope_Array_Pause",
-        "properties": {
-          "data": {
-            "type": "array",
-            "title": "[]Pause",
-            "description": "Data is the payload of the response",
-            "items": {
-              "$ref": "#/components/schemas/Pause"
             }
           }
         },

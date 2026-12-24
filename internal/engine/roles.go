@@ -284,7 +284,7 @@ func (e *Engine) ResetRole(ctx context.Context, role string) (Record, error) {
 func (e *Engine) applyRoles(merged config.Roles) {
 	e.roles = merged
 	list := bindingList(merged.Implementer, e.moreBindings)
-	e.moveWaiters(&merged, list)
+	e.movePauseWaiters(&merged, list)
 	e.closeStaleKept(list)
 	e.publish(Change{Pauses: true})
 	e.pausesChanged.notify()

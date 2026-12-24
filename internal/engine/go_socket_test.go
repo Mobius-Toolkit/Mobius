@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -101,5 +102,59 @@ func TestTheGoSocketRefusesABodyThatIsNotValidAndAddsNoRecord(t *testing.T) {
 	}
 	if records := linkedRecords(t, server, coordinatorChat); len(records) != 0 {
 		t.Errorf("records = %+v, want none", records)
+	}
+}
+
+func TestTheRecordsRouteOfTheGoSocketAddsTheRecordLineToTheChatOfEachOrganization(t *testing.T) {
+	t.Parallel()
+	server, _ := connect(t, testkit.NewFakeGitHub(t), usageTurn)
+	body := `{"text":"You resumed the Harness devin.","chats":[],"allOrganizations":true,` +
+		`"links":[{"text":"devin","kind":"role","repository":"","number":0,"name":""}]}`
+
+	status := goSocketPost(t, server, "/internal/records", body)
+
+	if status != http.StatusNoContent {
+		t.Fatalf("status = %d", status)
+	}
+	requireLinkedRecords(t, server, coordinatorChat, linkedRecord{
+		"You resumed the Harness devin.",
+		[]apiLink{{Text: "devin", Kind: "role"}},
+	})
+}
+
+func TestTheChatMessageRouteOfTheGoSocketAddsAMessageOfMobiusToTheChat(t *testing.T) {
+	t.Parallel()
+	server, _ := connect(t, testkit.NewFakeGitHub(t), usageTurn)
+
+	status := goSocketPost(t, server, "/internal/chat-message", `{"organization":"owner","repository":"owner/shop","workstream":12,"text":"devin reached a usage limit."}`)
+
+	if status != http.StatusNoContent {
+		t.Fatalf("status = %d", status)
+	}
+	if got := chatTexts(t, server, "Mobius"); !slices.Equal(got, []string{"devin reached a usage limit."}) {
+		t.Errorf("Mobius chat messages = %q", got)
+	}
+}
+
+func TestThePublishRouteOfTheGoSocketPublishesThePauses(t *testing.T) {
+	t.Parallel()
+	server, _ := connect(t, testkit.NewFakeGitHub(t), usageTurn)
+	changes, stop := server.Engine.Listen()
+	defer stop()
+
+	status := goSocketPost(t, server, "/internal/publish", `{"workstreams":false,"pauses":true}`)
+
+	if status != http.StatusNoContent {
+		t.Fatalf("status = %d", status)
+	}
+	for {
+		select {
+		case change := <-changes:
+			if change.Pauses {
+				return
+			}
+		case <-time.After(time.Minute):
+			t.Fatal("no change of the pauses")
+		}
 	}
 }

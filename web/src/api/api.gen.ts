@@ -1439,65 +1439,6 @@ export interface EnvelopeArrayNeedsHuman {
 }
 
 /**
- * Kind is role for a Role binding, workstream for a setting of a Workstream, task for a setting of a task, and session for an open session that waits for the pause
- */
-export type PauseUserKind = typeof PauseUserKind[keyof typeof PauseUserKind];
-
-
-export const PauseUserKind = {
-  role: 'role',
-  workstream: 'workstream',
-  task: 'task',
-  session: 'session',
-} as const;
-
-/**
- * PauseUser is a user of a paused Harness.
- */
-export interface PauseUser {
-  /** Binding names the binding as "<harness> · <model>" for a Role with more than one binding, and is empty for the other users */
-  binding: string;
-  /** Kind is role for a Role binding, workstream for a setting of a Workstream, task for a setting of a task, and session for an open session that waits for the pause */
-  kind: PauseUserKind;
-  /** Number is the number of the issue of the user. It is 0 for a Role binding and for a session with no Workstream */
-  number: number;
-  /** Repository is the repository of the issue of the user: the Workstream or the task, or the Workstream of a session with no task. It is empty for a Role binding and for a session with no Workstream */
-  repository: string;
-  /** Role is the name of the Role, for example implementer */
-  role: string;
-  /** Title is the title of the issue of the user */
-  title: string;
-  /** Workstream is the number of the Workstream issue of the user. It is 0 for a Role binding and for a session with no Workstream */
-  workstream: number;
-  /** WorkstreamRepository is the repository of the Workstream of the user */
-  workstreamRepository: string;
-  /** WorkstreamTitle is the title of the Workstream of the user */
-  workstreamTitle: string;
-}
-
-/**
- * Pause is the usage-limit pause of a Harness.
- */
-export interface Pause {
-  /** Harness is the name of the paused Harness */
-  harness: string;
-  /** PausedUntil is the end of the pause */
-  pausedUntil: string;
-  /** Reason is subscription when Claude Code cannot use the Claude subscription, and empty for a usage limit */
-  reason: string;
-  /** Users are the Role bindings, the settings and the open sessions that use the Harness. The list is empty when nothing uses the Harness */
-  users: PauseUser[];
-}
-
-/**
- * Envelope is the body of each success response.
- */
-export interface EnvelopeArrayPause {
-  /** Data is the payload of the response */
-  data: Pause[];
-}
-
-/**
  * Envelope is the body of each success response.
  */
 export interface EnvelopeArrayRole {
@@ -2053,6 +1994,57 @@ export interface IssueSettingBody {
   harness?: string;
   /** Model is the model */
   model?: string;
+}
+
+/**
+ * Kind is role for a Role binding, workstream for a setting of a Workstream, task for a setting of a task, and session for an open session that waits for the pause
+ */
+export type PauseUserKind = typeof PauseUserKind[keyof typeof PauseUserKind];
+
+
+export const PauseUserKind = {
+  role: 'role',
+  workstream: 'workstream',
+  task: 'task',
+  session: 'session',
+} as const;
+
+/**
+ * PauseUser is a user of a paused Harness.
+ */
+export interface PauseUser {
+  /** Binding names the binding as "<harness> · <model>" for a Role with more than one binding, and is empty for the other users */
+  binding: string;
+  /** Kind is role for a Role binding, workstream for a setting of a Workstream, task for a setting of a task, and session for an open session that waits for the pause */
+  kind: PauseUserKind;
+  /** Number is the number of the issue of the user. It is 0 for a Role binding and for a session with no Workstream */
+  number: number;
+  /** Repository is the repository of the issue of the user: the Workstream or the task, or the Workstream of a session with no task. It is empty for a Role binding and for a session with no Workstream */
+  repository: string;
+  /** Role is the name of the Role, for example implementer */
+  role: string;
+  /** Title is the title of the issue of the user */
+  title: string;
+  /** Workstream is the number of the Workstream issue of the user. It is 0 for a Role binding and for a session with no Workstream */
+  workstream: number;
+  /** WorkstreamRepository is the repository of the Workstream of the user */
+  workstreamRepository: string;
+  /** WorkstreamTitle is the title of the Workstream of the user */
+  workstreamTitle: string;
+}
+
+/**
+ * Pause is the usage-limit pause of a Harness.
+ */
+export interface Pause {
+  /** Harness is the name of the paused Harness */
+  harness: string;
+  /** PausedUntil is the end of the pause */
+  pausedUntil: string;
+  /** Reason is subscription when Claude Code cannot use the Claude subscription, and empty for a usage limit */
+  reason: string;
+  /** Users are the Role bindings, the settings and the open sessions that use the Harness. The list is empty when nothing uses the Harness */
+  users: PauseUser[];
 }
 
 /**
@@ -4811,122 +4803,6 @@ export const listOrganizations = async ( ): Promise<listOrganizationsResponse> =
   {
 
     method: 'GET'
-
-
-  }
-);}
-
-
-
-export type listPausesResponse200 = {
-  data: EnvelopeArrayPause
-  status: 200
-}
-
-export type listPausesResponse400 = {
-  data: BadRequestResponse
-  status: 400
-}
-
-export type listPausesResponse401 = {
-  data: ErrorResponse
-  status: 401
-}
-
-export type listPausesResponse422 = {
-  data: UnprocessableEntityResponse
-  status: 422
-}
-
-export type listPausesResponse500 = {
-  data: InternalServerErrorResponse
-  status: 500
-}
-
-export type listPausesResponseSuccess = (listPausesResponse200) & {
-  headers: Headers;
-};
-export type listPausesResponseError = (listPausesResponse400 | listPausesResponse401 | listPausesResponse422 | listPausesResponse500) & {
-  headers: Headers;
-};
-
-export type listPausesResponse = (listPausesResponseSuccess | listPausesResponseError)
-
-export const getListPausesUrl = () => {
-
-
-
-
-  return `/api/pauses`
-}
-
-/**
- * ListPauses returns the pause of each Harness that has one.
- */
-export const listPauses = async ( ): Promise<listPausesResponse> => {
-
-  return customFetch<listPausesResponse>(getListPausesUrl(),
-  {
-
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-export type resumeResponse200 = {
-  data: RecordBody
-  status: 200
-}
-
-export type resumeResponse400 = {
-  data: BadRequestResponse
-  status: 400
-}
-
-export type resumeResponse401 = {
-  data: ErrorResponse
-  status: 401
-}
-
-export type resumeResponse422 = {
-  data: UnprocessableEntityResponse
-  status: 422
-}
-
-export type resumeResponse500 = {
-  data: InternalServerErrorResponse
-  status: 500
-}
-
-export type resumeResponseSuccess = (resumeResponse200) & {
-  headers: Headers;
-};
-export type resumeResponseError = (resumeResponse400 | resumeResponse401 | resumeResponse422 | resumeResponse500) & {
-  headers: Headers;
-};
-
-export type resumeResponse = (resumeResponseSuccess | resumeResponseError)
-
-export const getResumeUrl = (harness: string,) => {
-
-
-
-
-  return `/api/pauses/${harness}/resume`
-}
-
-/**
- * Resume ends the pause of a Harness now, so the sessions that wait for it send their prompts again. A Harness with no pause is no error.
- */
-export const resume = async (harness: string, ): Promise<resumeResponse> => {
-
-  return customFetch<resumeResponse>(getResumeUrl(harness),
-  {
-
-    method: 'POST'
 
 
   }

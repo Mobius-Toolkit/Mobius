@@ -21,9 +21,17 @@ type goRecordChat struct {
 }
 
 type goRecord struct {
-	Text  string            `json:"text"`
-	Chats []goRecordChat    `json:"chats"`
-	Links []engine.ChatLink `json:"links"`
+	Text             string            `json:"text"`
+	Chats            []goRecordChat    `json:"chats"`
+	Links            []engine.ChatLink `json:"links"`
+	AllOrganizations bool              `json:"allOrganizations"`
+}
+
+type goChatMessage struct {
+	Organization string `json:"organization"`
+	Repository   string `json:"repository"`
+	Workstream   int64  `json:"workstream"`
+	Text         string `json:"text"`
 }
 
 type goTranscriptRow struct {
@@ -36,6 +44,7 @@ type goTranscriptRow struct {
 
 type goPublish struct {
 	Workstreams   bool             `json:"workstreams"`
+	Pauses        bool             `json:"pauses"`
 	TranscriptRow *goTranscriptRow `json:"transcriptRow"`
 }
 
@@ -62,6 +71,7 @@ type goBackgroundRequest struct {
 // GoSocketHandler serves the internal API of the Go host for the Bun server program: POST /internal/publish tells the
 // clients that the Workstreams or a Transcript row changed, POST /internal/records adds a Record line to the chats of
 // the Record, POST /internal/tools/list and POST /internal/tools/call serve the tools of the Go roles, POST
+// /internal/chat-message adds a message of Mobius to a chat, POST /internal/role-bindings gives the Role bindings, POST
 // /internal/gh-token gives the installation token of a session, and POST /internal/sessions/{id}/background updates the
 // background state of a session.
 func GoSocketHandler(e *engine.Engine) http.Handler {
@@ -73,6 +83,9 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		if body.Workstreams {
 			e.PublishWorkstreams()
+		}
+		if body.Pauses {
+			e.PublishPauses()
 		}
 		if body.TranscriptRow != nil {
 			if err := e.PublishTranscriptRow(store.Transcript{
@@ -97,8 +110,28 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		for _, chat := range body.Chats {
 			record.Chats = append(record.Chats, engine.ChatKey{Organization: chat.Organization, Repository: chat.Repository, Workstream: chat.Workstream})
 		}
+		if body.AllOrganizations {
+			for _, organization := range e.Organizations() {
+				record.Chats = append(record.Chats, engine.ChatKey{Organization: organization})
+			}
+		}
 		e.AddRecord(r.Context(), record)
 		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/chat-message", func(w http.ResponseWriter, r *http.Request) {
+		var body goChatMessage
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		key := engine.ChatKey{Organization: body.Organization, Repository: body.Repository, Workstream: body.Workstream}
+		if err := e.AddPauseMessage(r.Context(), key, body.Text); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/role-bindings", func(w http.ResponseWriter, _ *http.Request) {
+		writeGoSocketJSON(w, map[string]any{"roles": e.PauseRoleBindings()})
 	})
 	mux.HandleFunc("POST /internal/tools/list", func(w http.ResponseWriter, r *http.Request) {
 		var body goToolsListRequest
@@ -110,7 +143,7 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			writeGoSocketError(w, err)
 			return
 		}
-		writeGoSocketJSON(w, http.StatusOK, map[string]any{"tools": tools})
+		writeGoSocketJSON(w, map[string]any{"tools": tools})
 	})
 	mux.HandleFunc("POST /internal/tools/call", func(w http.ResponseWriter, r *http.Request) {
 		var body goToolCallRequest
@@ -122,7 +155,7 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			writeGoSocketError(w, err)
 			return
 		}
-		writeGoSocketJSON(w, http.StatusOK, result)
+		writeGoSocketJSON(w, result)
 	})
 	mux.HandleFunc("POST /internal/gh-token", func(w http.ResponseWriter, r *http.Request) {
 		var body goGHTokenRequest
@@ -134,7 +167,7 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			writeGoSocketError(w, err)
 			return
 		}
-		writeGoSocketJSON(w, http.StatusOK, map[string]string{"token": token})
+		writeGoSocketJSON(w, map[string]string{"token": token})
 	})
 	mux.HandleFunc("POST /internal/sessions/{id}/background", func(w http.ResponseWriter, r *http.Request) {
 		var body goBackgroundRequest
@@ -158,9 +191,9 @@ func writeGoSocketError(w http.ResponseWriter, err error) {
 	writeError(w, status, err.Error())
 }
 
-func writeGoSocketJSON(w http.ResponseWriter, code int, value any) {
+func writeGoSocketJSON(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
+	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(value)
 }
 

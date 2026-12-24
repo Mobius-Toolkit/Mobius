@@ -19,7 +19,7 @@ const maxMessageBody = 4*5*1024*1024 + 1024*1024
 
 // Routes registers the API routes below /api/ on mux.
 // Each route but POST /api/login needs the cookie of a device login.
-// The routes below /api/usage, /api/devices and /api/voice, GET /api/agents/{id}/transcript, the routes of the MCP
+// The routes below /api/usage, /api/devices, /api/voice and /api/pauses, GET /api/agents/{id}/transcript, the routes of the MCP
 // servers and GET /api/mcp-oauth/callback and /api/mcp-oauth/client are routes of the Bun server program on the Unix
 // socket bunSocket. GET /api/mcp-oauth/client needs no device login, because an authorization server reads it.
 func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github.GitHub, e *engine.Engine, bunSocket string) *stdlib.Router {
@@ -80,8 +80,6 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	r.Get("/api/actions/{id}/recurring", h.GetActionRecurring, append(loggedIn("actions"), api.WithErrorResponses(http.StatusNotFound, http.StatusConflict))...)
 	ownerAction(e, r.Post, "/api/actions/{id}/approve", h.ApproveAction, append(loggedIn("actions"), api.WithErrorResponses(http.StatusNotFound, http.StatusConflict))...)
 	ownerAction(e, r.Post, "/api/actions/{id}/reject", h.RejectAction, append(loggedIn("actions"), api.WithErrorResponses(http.StatusNotFound, http.StatusConflict))...)
-	r.Get("/api/pauses", h.ListPauses, loggedIn("pauses")...)
-	ownerActionNoBody(e, r.Post, "/api/pauses/{harness}/resume", h.Resume, loggedIn("pauses")...)
 	r.Get("/api/network", h.GetNetwork, loggedIn("network")...)
 	r.Get("/api/switches", h.GetSwitches, loggedIn("switches")...)
 	ownerActionNoBody(e, r.Put, "/api/switches/{kind}", h.SetSwitch, loggedIn("switches")...)
@@ -118,7 +116,7 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 		bunRelease = e.BunRelease
 	}
 	bun := h.guard(BunProxy(bunSocket, bunRelease))
-	for _, path := range []string{"/api/usage", "/api/devices", "/api/voice"} {
+	for _, path := range []string{"/api/usage", "/api/devices", "/api/voice", "/api/pauses"} {
 		mux.Handle(path, bun)
 		mux.Handle(path+"/", bun)
 	}

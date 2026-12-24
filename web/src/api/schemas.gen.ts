@@ -1096,41 +1096,6 @@ export const ListOrganizationsResponse = S.Struct({
 
 
 /**
- * ListPauses returns the pause of each Harness that has one.
- */
-export const ListPausesResponse = S.Struct({
-  "data": S.Array(S.Struct({
-  "harness": S.String.annotate({ description: 'Harness is the name of the paused Harness' }),
-  "pausedUntil": S.String.check(S.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)).annotate({ description: 'PausedUntil is the end of the pause' }),
-  "reason": S.String.annotate({ description: 'Reason is subscription when Claude Code cannot use the Claude subscription, and empty for a usage limit' }),
-  "users": S.Array(S.Struct({
-  "binding": S.String.annotate({ description: 'Binding names the binding as \"<harness> · <model>\" for a Role with more than one binding, and is empty for the other users' }),
-  "kind": S.Literals(['role', 'workstream', 'task', 'session']).annotate({ description: 'Kind is role for a Role binding, workstream for a setting of a Workstream, task for a setting of a task, and session for an open session that waits for the pause' }),
-  "number": S.Number.annotate({ description: 'Number is the number of the issue of the user. It is 0 for a Role binding and for a session with no Workstream' }),
-  "repository": S.String.annotate({ description: 'Repository is the repository of the issue of the user: the Workstream or the task, or the Workstream of a session with no task. It is empty for a Role binding and for a session with no Workstream' }),
-  "role": S.String.annotate({ description: 'Role is the name of the Role, for example implementer' }),
-  "title": S.String.annotate({ description: 'Title is the title of the issue of the user' }),
-  "workstream": S.Number.annotate({ description: 'Workstream is the number of the Workstream issue of the user. It is 0 for a Role binding and for a session with no Workstream' }),
-  "workstreamRepository": S.String.annotate({ description: 'WorkstreamRepository is the repository of the Workstream of the user' }),
-  "workstreamTitle": S.String.annotate({ description: 'WorkstreamTitle is the title of the Workstream of the user' })
-}).annotate({ description: 'PauseUser is a user of a paused Harness.' })).annotate({ description: 'Users are the Role bindings, the settings and the open sessions that use the Harness. The list is empty when nothing uses the Harness' })
-}).annotate({ description: 'Pause is the usage-limit pause of a Harness.' })).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
-
-
-/**
- * Resume ends the pause of a Harness now, so the sessions that wait for it send their prompts again. A Harness with no pause is no error.
- */
-export const ResumeParams = S.Struct({
-  "harness": S.String.annotate({ description: 'Harness is the name of the paused Harness' })
-})
-
-export const ResumeResponse = S.Struct({
-  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
-}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
-
-
-/**
  * GetRelease returns the newest release of Mobius when it is newer than this program.
  */
 export const GetReleaseResponse = S.Struct({

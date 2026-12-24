@@ -162,20 +162,12 @@ type Engine struct {
 	harnessReads map[config.Harness]*harnessRead
 
 	drain drain
-	// pausing makes one pause of two sessions that reach the same usage limit, and one Inbox item of two checks on a
-	// full disk.
-	pausing sync.Mutex
-	// authPause is the pause that the last account notification of Claude Code started, or the zero value (guarded by
-	// pausing).
-	authPause store.HarnessPause
-	// pausesChanged wakes the sessions that wait for the end of a pause, and the sessions that wait for a check slot.
+	// fullDiskItem makes one Inbox item of two checks on a full disk.
+	fullDiskItem sync.Mutex
+	// pausesChanged wakes the sessions that wait for a check slot.
 	pausesChanged signal
 	// networkChanged wakes the sessions and the Workers that wait for the end of the network pause.
 	networkChanged signal
-	// pauseWaitersMu guards pauseWaiters.
-	pauseWaitersMu sync.Mutex
-	// pauseWaiters holds the agents that wait in waitForPause. Each has a channel that closes to move it.
-	pauseWaiters map[*Agent]chan struct{}
 
 	// chatOrder makes a chat message and its item take the same place in the chat and in the queue of the agent.
 	chatOrder sync.Mutex
@@ -301,6 +293,11 @@ func (e *Engine) PublishWorkstreams() {
 	e.publish(Change{Workstreams: true})
 }
 
+// PublishPauses tells the clients that the pauses changed.
+func (e *Engine) PublishPauses() {
+	e.publish(Change{Pauses: true})
+}
+
 // BunRelease gives the release tag reported by the Bun server program, and tells whether it has been read.
 func (e *Engine) BunRelease() (string, bool) {
 	if e.bun == nil {
@@ -342,7 +339,6 @@ func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engi
 		harnessReads:       map[config.Harness]*harnessRead{},
 		access:             map[accessKey]accessState{},
 		chats:              map[ChatKey]*chat{},
-		pauseWaiters:       map[*Agent]chan struct{}{},
 		triages:            map[triageKey]triage{},
 		triagerStarts:      map[triageKey]*sync.Mutex{},
 		checks:             make(chan struct{}, cfg.MaxChecks),

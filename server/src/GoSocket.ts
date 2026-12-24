@@ -22,6 +22,16 @@ export const ChatRecord = Schema.Struct({
     }),
   ),
   links: Schema.Array(ChatLink),
+  allOrganizations: Schema.optional(Schema.Boolean),
+});
+
+export const RoleBindings = Schema.Struct({
+  roles: Schema.Array(
+    Schema.Struct({
+      role: Schema.String,
+      bindings: Schema.Array(Schema.Struct({ harness: Schema.String, model: Schema.String })),
+    }),
+  ),
 });
 
 export const GoTool = Schema.Struct({
@@ -41,6 +51,7 @@ const ErrorBody = Schema.Struct({ error: Schema.String });
 
 const decodeToolsList = HttpClientResponse.schemaBodyJson(ToolsListBody);
 const decodeToolResult = HttpClientResponse.schemaBodyJson(GoToolResult);
+const decodeRoleBindings = HttpClientResponse.schemaBodyJson(RoleBindings);
 const decodeToken = HttpClientResponse.schemaBodyJson(TokenBody);
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 
@@ -57,8 +68,16 @@ export class GoSocket extends Context.Service<
   GoSocket,
   {
     readonly publishWorkstreams: Effect.Effect<void>;
+    readonly publishPauses: Effect.Effect<void>;
     readonly publishTranscriptRow: (row: typeof Row.Type) => Effect.Effect<void>;
     readonly record: (record: typeof ChatRecord.Type) => Effect.Effect<void>;
+    readonly chatMessage: (message: {
+      readonly organization: string;
+      readonly repository: string;
+      readonly workstream: number;
+      readonly text: string;
+    }) => Effect.Effect<void, GoSocketError>;
+    readonly roleBindings: Effect.Effect<typeof RoleBindings.Type, GoSocketError>;
     readonly toolsList: (request: {
       readonly session: string;
       readonly role: string;
@@ -116,6 +135,24 @@ export class GoSocket extends Context.Service<
       return yield* new GoSocketError({ message });
     });
 
+    const chatMessage = Effect.fn("GoSocket.chatMessage")(function* (message: {
+      readonly organization: string;
+      readonly repository: string;
+      readonly workstream: number;
+      readonly text: string;
+    }) {
+      yield* postRaw("/internal/chat-message", message);
+    });
+
+    const roleBindings = postRaw("/internal/role-bindings", {}).pipe(
+      Effect.flatMap((response) =>
+        decodeRoleBindings(response).pipe(
+          Effect.mapError((cause) => new GoSocketError({ message: String(cause) })),
+        ),
+      ),
+      Effect.withSpan("GoSocket.roleBindings"),
+    );
+
     const toolsList = Effect.fn("GoSocket.toolsList")(function* (request: {
       readonly session: string;
       readonly role: string;
@@ -163,6 +200,12 @@ export class GoSocket extends Context.Service<
           HttpClientRequest.bodyJsonUnsafe({ workstreams: true }),
         ),
       ),
+      publishPauses: send(
+        "/internal/publish",
+        HttpClientRequest.post("/internal/publish").pipe(
+          HttpClientRequest.bodyJsonUnsafe({ workstreams: false, pauses: true }),
+        ),
+      ),
       publishTranscriptRow: (row) =>
         HttpClientRequest.post("/internal/publish").pipe(
           HttpClientRequest.bodyJson({ workstreams: false, transcriptRow: row }),
@@ -183,6 +226,8 @@ export class GoSocket extends Context.Service<
             ),
           ),
         ),
+      chatMessage,
+      roleBindings,
       toolsList,
       toolsCall,
       ghToken,
