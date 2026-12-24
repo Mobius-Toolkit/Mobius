@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit/testserver"
 )
@@ -183,6 +184,13 @@ reply = ["Seen"]
 	fake.AddComment(shop, 41, "owner", "Cents.")
 	testkit.WaitFor(t, func() bool { return !slices.Contains(fake.Labels(shop, 41), "mobius:question") })
 	prompt := waitForLeadPrompt(t, server, ` answer of #41 "Add plan model" by @owner:`)
+	testkit.WaitFor(t, func() bool { return eventDelivered(t, server) })
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("Lead calls = %v", leadCalls(t, server))
+			t.Logf("Lead sessions = %+v", chatSessions(t, server, leadChat, engine.LeadRole))
+		}
+	})
 
 	sendChat(t, server, leadChat, "Dollars were chosen")
 
