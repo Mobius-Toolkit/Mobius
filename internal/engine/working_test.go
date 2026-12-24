@@ -56,6 +56,24 @@ func TestALeadWorksOnlyWhileATurnRuns(t *testing.T) {
 	}
 }
 
+func TestAStopEndsTheTurnAlsoWhenTheAgentDropsTheFirstCancel(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, _ := connectScript(t, fake, "drop_first_cancel = true\n"+options+"[[prompts]]\nhang = true\n", keepSessionOpen)
+	changes := listen(t, server)
+
+	sendChat(t, server, leadChat, "Plan the loyalty API")
+
+	lead := waitForChatSession(t, server, leadChat, engine.LeadRole, func(session store.Session) bool {
+		return len(promptTexts(t, server, session.ID)) == 1
+	})
+	stopChat(t, server, leadChat)
+
+	waitForChange(t, changes, func(change engine.Change) bool {
+		return change.Node != nil && change.Node.Session.ID == lead.ID && !change.Node.Working
+	})
+}
+
 func TestAnImplementerWorksUnlessItWaitsForASlotOrAPause(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
