@@ -136,6 +136,8 @@ type Agent struct {
 	ended chan struct{}
 	// stopRequested tells that a stop came while no turn ran. Prompt takes it before it sends its text.
 	stopRequested bool
+	// stopping tells that a stop came while a turn ran. resendCancel sends the cancel again until the next turn starts.
+	stopping bool
 	// stopped gets a value at each stop that comes while no turn runs, so a wait for a pause ends.
 	stopped chan struct{}
 	// pauseWaiting tells that Prompt waits for the end of a pause and sends nothing. A stop then ends the wait, also
@@ -644,6 +646,7 @@ func (a *Agent) Prompt(ctx context.Context, text string, images []Image) error {
 			return err
 		}
 		a.turn = true
+		a.stopping = false
 		a.usageCall("/internal/usage/turn-start", map[string]any{"session": a.id})
 		a.subagent = false
 		a.openCalls = nil
@@ -745,6 +748,7 @@ func (a *Agent) stop(ctx context.Context) error {
 		}
 		return nil
 	}
+	a.stopping = true
 	a.mu.Unlock()
 	return a.cancel(ctx)
 }
@@ -840,7 +844,12 @@ func (a *Agent) resendCancel(ctx context.Context) {
 		}
 		a.mu.Lock()
 		waiting := slices.Clone(a.details)
+		stopping := a.stopping
 		a.mu.Unlock()
+		if stopping {
+			_ = a.cancel(ctx)
+			continue
+		}
 		if len(waiting) == 0 {
 			continue
 		}
