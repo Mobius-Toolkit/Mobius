@@ -68,6 +68,7 @@ type Config struct {
 	StalePRAge          time.Duration           `toml:"-"`
 	LeadIdleTimeout     time.Duration           `toml:"-"`
 	LeadWarmTimeout     time.Duration           `toml:"-"`
+	LeadWarmLimit       time.Duration           `toml:"-"`
 	PollInterval        time.Duration           `toml:"-"`
 	HousekeeperInterval time.Duration           `toml:"-"`
 	Roles               Roles                   `toml:"roles"`
@@ -113,6 +114,7 @@ type file struct {
 	StalePRAge          string `toml:"stale_pr_age"`
 	LeadIdleTimeout     string `toml:"lead_idle_timeout"`
 	LeadWarmTimeout     string `toml:"lead_warm_timeout"`
+	LeadWarmLimit       string `toml:"lead_warm_limit"`
 	PollInterval        string `toml:"poll_interval"`
 	HousekeeperInterval string `toml:"housekeeper_interval"`
 }
@@ -161,6 +163,7 @@ func Parse(text []byte) (*Config, error) {
 		StalePRAge:          "168h",
 		LeadIdleTimeout:     "50m",
 		LeadWarmTimeout:     "55m",
+		LeadWarmLimit:       "8h",
 		PollInterval:        "30s",
 		HousekeeperInterval: "1h",
 	}
@@ -184,6 +187,7 @@ func Parse(text []byte) (*Config, error) {
 		{"stale_pr_age", f.StalePRAge, &config.StalePRAge},
 		{"lead_idle_timeout", f.LeadIdleTimeout, &config.LeadIdleTimeout},
 		{"lead_warm_timeout", f.LeadWarmTimeout, &config.LeadWarmTimeout},
+		{"lead_warm_limit", f.LeadWarmLimit, &config.LeadWarmLimit},
 		{"poll_interval", f.PollInterval, &config.PollInterval},
 		{"housekeeper_interval", f.HousekeeperInterval, &config.HousekeeperInterval},
 	}

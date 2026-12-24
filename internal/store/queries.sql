@@ -115,6 +115,13 @@ RETURNING *;
 -- name: GetLiveTask :one
 SELECT * FROM tasks WHERE repository = ? AND issue = ? AND state <> 'ended';
 
+-- name: HasActiveWorkstreamTask :one
+SELECT EXISTS (
+  SELECT 1 FROM tasks
+  WHERE workstream_repository = ? AND workstream = ?
+    AND state IN ('dispatched', 'queued', 'answered', 'working', 'reviewed', 'checks', 'approval', 'ready_for_review')
+) AS active;
+
 -- name: ListLiveTasks :many
 SELECT * FROM tasks WHERE repository = ? AND state <> 'ended' ORDER BY id;
 

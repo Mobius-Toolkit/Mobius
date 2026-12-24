@@ -5671,6 +5671,26 @@ func (q *Queries) HandTaskToHuman(ctx context.Context, arg HandTaskToHumanParams
 	return result.RowsAffected()
 }
 
+const hasActiveWorkstreamTask = `-- name: HasActiveWorkstreamTask :one
+SELECT EXISTS (
+  SELECT 1 FROM tasks
+  WHERE workstream_repository = ? AND workstream = ?
+    AND state IN ('dispatched', 'queued', 'answered', 'working', 'reviewed', 'checks', 'approval', 'ready_for_review')
+) AS active
+`
+
+type HasActiveWorkstreamTaskParams struct {
+	WorkstreamRepository string
+	Workstream           int64
+}
+
+func (q *Queries) HasActiveWorkstreamTask(ctx context.Context, arg HasActiveWorkstreamTaskParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasActiveWorkstreamTask, arg.WorkstreamRepository, arg.Workstream)
+	var active bool
+	err := row.Scan(&active)
+	return active, err
+}
+
 const hasClosedOwnWrite = `-- name: HasClosedOwnWrite :one
 SELECT EXISTS (
     SELECT 1 FROM own_writes
