@@ -148,7 +148,7 @@ func (a *Agent) open(ctx context.Context) error {
 		return err
 	}
 	a.key = opened.Key
-	session, err := runner.Attach(*socket, opened.ID, opened.Images, opened.Steering, a.update)
+	session, err := attachSession(*socket, opened.ID, opened.Images, opened.Steering, a.update)
 	if err != nil {
 		return err
 	}
@@ -356,8 +356,8 @@ func (e *Engine) CopySkills(ctx context.Context, session string) error {
 
 // OpenInputs is what the start of the Harness of a session reads from the state of the Go roles.
 type OpenInputs struct {
-	GHMark  string                 `json:"ghMark"`
-	Servers []runner.SessionServer `json:"servers"`
+	GHMark  string          `json:"ghMark"`
+	Servers []sessionServer `json:"servers"`
 }
 
 // OpenInputs gives the gh mark and the MCP servers of the session, and reads the fields of its Role: the maintenance
@@ -394,7 +394,7 @@ func (e *Engine) OpenInputs(ctx context.Context, session string) (OpenInputs, er
 			return OpenInputs{}, err
 		}
 	}
-	var servers []runner.MCPServer
+	var servers []sessionMCPServer
 	if spec.Role == OperatorRole {
 		ids, err := e.workstreamMcpServerIDs(ctx, spec.Repository, spec.Workstream)
 		if err != nil {
@@ -406,6 +406,6 @@ func (e *Engine) OpenInputs(ctx context.Context, session string) (OpenInputs, er
 			}
 		}
 	}
-	inputs.Servers = runner.SessionServers(servers)
+	inputs.Servers = sessionServers(servers)
 	return inputs, nil
 }

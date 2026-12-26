@@ -9,12 +9,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 )
 
 // Image is an image of a message of the Owner.
-type Image = runner.Image
+type Image struct {
+	MIMEType string
+	Data     []byte
+}
 
 // imageTypes are the MIME types of the images that a message can have.
 var imageTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
