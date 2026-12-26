@@ -299,4 +299,20 @@ layer(agentServer(), { excludeTestServices: true })("the open routes of the Bun 
       assert.deepStrictEqual(rows, [{ kind: "error" }]);
     }),
   );
+
+  it.effect("open fails with the refusal of the Harness for a model it does not list", () =>
+    Effect.gen(function* () {
+      const dir = yield* workDirectory;
+      const response = yield* post(
+        "/internal/sessions/7/open",
+        openBody(dir, "dsh", { binding: { ...binding("dsh"), model: "deepseek-v4-pro" } }),
+      );
+      assert.strictEqual(response.status, 502);
+      const failed = yield* HttpClientResponse.schemaBodyJson(Failure)(response);
+      assert.strictEqual(
+        failed.error,
+        'dsh refuses model "deepseek-v4-pro", it has: default, sonnet',
+      );
+    }),
+  );
 });
