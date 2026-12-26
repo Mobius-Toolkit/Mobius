@@ -20,7 +20,6 @@ const BackgroundRequest = Schema.Struct({ running: Schema.Boolean });
 
 const SessionRoutes = [
   "slot-start",
-  "slot-epoch",
   "slot-inputs",
   "slot-wait",
   "slot-taken",
@@ -127,6 +126,8 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
         }
       }
       switch (route) {
+        case "POST /internal/slots/epoch":
+          return HttpServerResponse.empty({ status: 204 });
         case "POST /internal/publish":
           calls.publishes.push(
             yield* Schema.decodeEffect(Schema.fromJsonString(Publish))(yield* request.text),
