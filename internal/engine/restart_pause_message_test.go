@@ -133,11 +133,14 @@ when = "Second question"`+claudeCodeLimitAfterWork, keepSessionOpen)
 	old := lastSessionID(t, first, leadChat, engine.LeadRole)
 
 	second := restartInPause(t, first, fake, dataDir)
+	waitForChatSession(t, second, leadChat, engine.LeadRole, func(session store.Session) bool { return session.ID > old })
+	testkit.WaitFor(t, func() bool { return deliveredAt(t, second, leadChat, "Second question") == "" })
 	if _, err := second.Engine.Resume(t.Context(), "claude-code"); err != nil {
 		t.Fatal(err)
 	}
 
 	waitForDeliveredMessage(t, second, leadChat, "Second question")
+	testkit.WaitFor(t, func() bool { return len(newPrompts(t, second, leadChat, engine.LeadRole, old)) > 0 })
 	if got := deliveredAt(t, second, leadChat, "First question"); got != answered {
 		t.Errorf("delivered_at of the first message = %q, want %q", got, answered)
 	}
