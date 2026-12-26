@@ -109,25 +109,10 @@ func (e *Engine) addSession(path, role string) bool {
 	return err == nil && answer.Counted
 }
 
-// trackWorker counts a Worker of role that takes a slot. It gives false while the drain is on, so the Worker stays in
-// the queue.
-func (e *Engine) trackWorker(role string) bool {
-	return e.tryTrack(role)
-}
-
 // tryTrack counts a session of role that is not a Worker. It gives false while the drain is on, so the drain holds the
 // session.
 func (e *Engine) tryTrack(role string) bool {
 	return e.addSession("/internal/drain/try-track", role)
-}
-
-// track counts a session of role that is not a Worker, also while the drain is on. It gives false after seal.
-func (e *Engine) track(role string) bool {
-	if !e.addSession("/internal/drain/track", role) {
-		return false
-	}
-	e.tellCount()
-	return true
 }
 
 // untrack ends the count of a session. A lost call leaves its row in drain_sessions, so the drain never ends. Thus a
