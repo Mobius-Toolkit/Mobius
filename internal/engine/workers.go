@@ -591,11 +591,6 @@ func (e *Engine) slotState(ctx context.Context) (slotState, error) {
 	return state, err
 }
 
-// releaseSlot frees the slot with the ticket.
-func (e *Engine) releaseSlot(ticket int64) {
-	e.slotsCallQuiet("/internal/slots/release", map[string]any{"ticket": ticket})
-}
-
 // removeSlotBinding removes the counter of the Implementer binding id. With replaceWith, the counter of the binding
 // replaceWith takes its place.
 func (e *Engine) removeSlotBinding(id int64, replaceWith *int64) {

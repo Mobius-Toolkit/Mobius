@@ -1,11 +1,14 @@
 package engine
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -33,12 +36,13 @@ func researchEngine(t *testing.T) *Engine {
 		t.Fatal(err)
 	}
 	e := New(db, gh, limits(t), Agents{})
-	e.SetBunSocket(fakeSlots(t))
+	e.SetBunSocket(fakeSlots(t, queries))
 	return e
 }
 
-// fakeSlots serves the slot routes of the Bun server program with a free slot for each session. It gives the path of its socket.
-func fakeSlots(t *testing.T) string {
+// fakeSlots serves the slot routes of the Bun server program with a free slot for each session, and the end routes that
+// end the row of the session. It gives the path of its socket.
+func fakeSlots(t *testing.T, queries *store.Queries) string {
 	t.Helper()
 	// The path of a Unix socket has a limit of about 100 bytes, and the data directory of a test can be longer.
 	dir, err := os.MkdirTemp("", "mb")
@@ -59,6 +63,16 @@ func fakeSlots(t *testing.T) string {
 		"/internal/drain/try-track": `{"counted":true}`,
 	}
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if id, ok := strings.CutPrefix(r.URL.Path, "/internal/sessions/"); ok {
+			if id, ok := strings.CutSuffix(id, "/end"); ok {
+				var body struct{ Reason string }
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				endFake(t, queries, id, body.Reason)
+			}
+			if id, ok := strings.CutSuffix(id, "/fail"); ok {
+				endFake(t, queries, id, "failed")
+			}
+		}
 		answer, ok := answers[r.URL.Path]
 		if !ok {
 			answer = `{}`
@@ -68,6 +82,17 @@ func fakeSlots(t *testing.T) string {
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
 	return socket
+}
+
+func endFake(t *testing.T, queries *store.Queries, id, reason string) {
+	number, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	if _, err := queries.EndSession(context.Background(), endParams(number, reason)); err != nil {
+		t.Error(err)
+	}
 }
 
 func TestAResearcherThatStartsAfterTheShutdownIsDeclined(t *testing.T) {

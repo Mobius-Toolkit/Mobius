@@ -133,7 +133,11 @@ func (e *Engine) track(role string) bool {
 // untrack ends the count of a session. A lost call leaves its row in drain_sessions, so the drain never ends. Thus a
 // failed call goes on in a goroutine with a growing wait, because some callers hold a lock.
 func (e *Engine) untrack() {
-	request := map[string]string{"id": rand.Text()}
+	e.untrackWith(map[string]any{"id": rand.Text()})
+}
+
+// untrackWith ends the count of the session of request. A repeat of a request with the same id ends no second count.
+func (e *Engine) untrackWith(request map[string]any) {
 	err := e.bunCall(context.Background(), http.MethodPost, "/internal/drain/untrack", request, nil)
 	if err != nil {
 		log.Printf("end the count of a session in the drain, attempt 1: %v", err)
@@ -144,7 +148,7 @@ func (e *Engine) untrack() {
 
 // untrackAgain repeats a failed untrack while the Bun server program restarts. The request keeps its id, so the Bun
 // server program ends the count of the session one time.
-func (e *Engine) untrackAgain(request map[string]string) {
+func (e *Engine) untrackAgain(request map[string]any) {
 	wait := untrackFirstWait
 	for attempt := 2; attempt <= untrackAttempts; attempt++ {
 		time.Sleep(wait)

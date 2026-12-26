@@ -7,7 +7,7 @@ export class Drain extends Context.Service<
   {
     readonly track: (role: string) => Effect.Effect<boolean, DatabaseError>;
     readonly tryTrack: (role: string) => Effect.Effect<boolean, DatabaseError>;
-    readonly untrack: (id: string) => Effect.Effect<void, DatabaseError>;
+    readonly untrack: (id: string, uncounted: boolean) => Effect.Effect<void, DatabaseError>;
   }
 >()("mobius/server/Drain") {
   static readonly layer = Layer.effect(
@@ -54,6 +54,13 @@ export class Drain extends Context.Service<
           WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 0 ORDER BY d.id LIMIT 1)`,
       });
 
+      const deleteUncounted = SqlSchema.void({
+        Request: Schema.Void,
+        execute: () => sql`
+          DELETE FROM drain_sessions
+          WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 1 ORDER BY d.id LIMIT 1)`,
+      });
+
       const add = Effect.fn("Drain.add")(
         function* (insert: typeof insertUnlessSealed, role: string) {
           const id = yield* Effect.sync(() => crypto.randomUUID());
@@ -68,12 +75,12 @@ export class Drain extends Context.Service<
       const tryTrack = (role: string) => add(insertUnlessDraining, role);
 
       const untrack = Effect.fn("Drain.untrack")(
-        (id: string) =>
+        (id: string, uncounted: boolean) =>
           sql.withTransaction(
             Effect.gen(function* () {
               const fresh = yield* recordUntrack({ id });
               if (fresh.length > 0) {
-                yield* deleteCounted();
+                yield* uncounted ? deleteUncounted() : deleteCounted();
               }
             }),
           ),

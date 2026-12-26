@@ -110,6 +110,11 @@ export class GoSocket extends Context.Service<
     }) => Effect.Effect<void, GoSocketError>;
     // deliver gives the chat message of the turn of the session its delivery time, unless it has the time already.
     readonly deliver: (session: number) => Effect.Effect<void, GoSocketError>;
+    // sessionEnded tells Go that the row of the session ended. waited tells that the session waited for a pause.
+    readonly sessionEnded: (request: {
+      readonly session: number;
+      readonly waited: boolean;
+    }) => Effect.Effect<void, GoSocketError>;
     readonly roleBindings: Effect.Effect<typeof RoleBindings.Type, GoSocketError>;
     readonly agentsMemory: Effect.Effect<typeof AgentsMemory.Type, GoSocketError>;
     readonly toolsList: (request: {
@@ -201,6 +206,13 @@ export class GoSocket extends Context.Service<
 
     const deliver = Effect.fn("GoSocket.deliver")(function* (session: number) {
       yield* postRaw(`/internal/sessions/${session}/deliver`, {});
+    });
+
+    const sessionEnded = Effect.fn("GoSocket.sessionEnded")(function* (request: {
+      readonly session: number;
+      readonly waited: boolean;
+    }) {
+      yield* postRaw(`/internal/sessions/${request.session}/ended`, { waited: request.waited });
     });
 
     const roleBindings = postRaw("/internal/role-bindings", {}).pipe(
@@ -298,6 +310,7 @@ export class GoSocket extends Context.Service<
       addReplyMessage,
       appendReplyMessage,
       deliver,
+      sessionEnded,
       roleBindings,
       agentsMemory,
       toolsList,

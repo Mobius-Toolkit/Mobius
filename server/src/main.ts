@@ -11,6 +11,7 @@ import { Housekeeper } from "./Housekeeper.ts";
 import { McpHost } from "./McpHost.ts";
 import { McpOAuth } from "./McpOAuth.ts";
 import { McpServers } from "./McpServers.ts";
+import { SessionEnd } from "./SessionEnd.ts";
 import { SessionLimits } from "./SessionLimits.ts";
 import { SessionReplies } from "./SessionReplies.ts";
 import { Pauses } from "./Pauses.ts";
@@ -40,6 +41,7 @@ const Application = Layer.mergeAll(
       TurnUsage.layer,
       Steps.layer,
       Drain.layer,
+      SessionEnd.layer.pipe(Layer.provide([Slots.layer, TurnUsage.layer, Drain.layer])),
       Pauses.layer.pipe(Layer.provide(Slots.layer)),
     ]),
     Layer.provide(
