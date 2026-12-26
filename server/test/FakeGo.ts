@@ -18,6 +18,34 @@ const ToolsCallRequest = Schema.Struct({
 const GhTokenRequest = Schema.Struct({ session: Schema.String });
 const BackgroundRequest = Schema.Struct({ running: Schema.Boolean });
 
+const SessionRoutes = [
+  "slot-start",
+  "slot-inputs",
+  "slot-wait",
+  "slot-taken",
+  "node",
+  "copy-skills",
+  "open-inputs",
+];
+const noWait = null;
+const defaultSessionAnswers: Record<string, Schema.Json> = {
+  "slot-start": { ci: false },
+  "slot-inputs": {
+    ci: false,
+    followsRole: false,
+    drain: { kind: "drain", reason: "Mobius restarts for an upgrade." },
+    draining: noWait,
+    startOff: noWait,
+    paused: noWait,
+    noAccess: noWait,
+    queue: [],
+    maxes: { implementer: 5, reviewer: 5 },
+    slots: null,
+  },
+  "slot-taken": { inQueue: true, harness: "claude-code", model: "opus", effort: "" },
+  "open-inputs": { ghMark: "", servers: [] },
+};
+
 const defaultToolsList = (): ReadonlyArray<typeof GoTool.Type> => [];
 const defaultToolsCall = (request: typeof ToolsCallRequest.Type): typeof GoToolResult.Type => ({
   content: `unknown tool ${request.name}`,
@@ -36,6 +64,11 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     readonly toolCalls: Array<typeof ToolsCallRequest.Type>;
     readonly ghTokens: Array<typeof GhTokenRequest.Type>;
     readonly backgrounds: Array<{ readonly session: string; readonly running: boolean }>;
+    readonly sessionCalls: Array<{
+      readonly session: string;
+      readonly route: string;
+      readonly body: Schema.Json;
+    }>;
   } = {
     records: [],
     publishes: [],
@@ -43,7 +76,9 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     toolCalls: [],
     ghTokens: [],
     backgrounds: [],
+    sessionCalls: [],
   };
+  const sessionAnswers = new Map<string, Schema.Json>(Object.entries(defaultSessionAnswers));
 
   let agentsMemory: typeof AgentsMemory.Type = { maxes: {}, writing: [], kept: [] };
   let toolsListHandler: (
@@ -77,7 +112,22 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
         calls.backgrounds.push({ session, running: body.running });
         return HttpServerResponse.empty({ status: 204 });
       }
+      if (request.method === "POST" && request.url.startsWith("/internal/sessions/")) {
+        const [session, name] = request.url.slice("/internal/sessions/".length).split("/");
+        if (session !== undefined && name !== undefined && SessionRoutes.includes(name)) {
+          const body = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Json))(
+            yield* request.text,
+          );
+          calls.sessionCalls.push({ session, route: name, body });
+          const answer = sessionAnswers.get(name);
+          return answer === undefined
+            ? HttpServerResponse.empty({ status: 204 })
+            : yield* HttpServerResponse.json(answer);
+        }
+      }
       switch (route) {
+        case "POST /internal/slots/epoch":
+          return HttpServerResponse.empty({ status: 204 });
         case "POST /internal/publish":
           calls.publishes.push(
             yield* Schema.decodeEffect(Schema.fromJsonString(Publish))(yield* request.text),
@@ -122,6 +172,9 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
 
   return {
     calls,
+    setSessionAnswer(route: string, answer: Schema.Json) {
+      sessionAnswers.set(route, answer);
+    },
     setAgentsMemory(memory: typeof AgentsMemory.Type) {
       agentsMemory = memory;
     },

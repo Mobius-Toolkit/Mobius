@@ -14,6 +14,7 @@ import { McpOAuth } from "./McpOAuth.ts";
 import { McpServers } from "./McpServers.ts";
 import { Session } from "./Session.ts";
 import { SessionEnd } from "./SessionEnd.ts";
+import { SessionOpen } from "./SessionOpen.ts";
 import { SessionLimits } from "./SessionLimits.ts";
 import { SessionReplies } from "./SessionReplies.ts";
 import { SessionTurns } from "./SessionTurns.ts";
@@ -43,6 +44,16 @@ const Application = Layer.mergeAll(
         Layer.provide([
           AcpRunner.layer,
           Pauses.layer.pipe(Layer.provide(Slots.layer)),
+          GoSession.layer,
+        ]),
+      ),
+      SessionOpen.layer.pipe(
+        Layer.provide([
+          AcpRunner.layer,
+          McpHost.layer,
+          Slots.layer,
+          Drain.layer,
+          Steps.layer,
           GoSession.layer,
         ]),
       ),

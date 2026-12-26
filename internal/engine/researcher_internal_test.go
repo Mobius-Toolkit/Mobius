@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -73,6 +74,10 @@ func fakeSlots(t *testing.T, queries *store.Queries) string {
 				endFake(t, queries, id, "failed")
 			}
 		}
+		if r.URL.Path == "/internal/sessions/add" {
+			addFake(t, queries, w, r)
+			return
+		}
 		answer, ok := answers[r.URL.Path]
 		if !ok {
 			answer = `{}`
@@ -82,6 +87,37 @@ func fakeSlots(t *testing.T, queries *store.Queries) string {
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
 	return socket
+}
+
+func addFake(t *testing.T, queries *store.Queries, w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Spec    openSpecJSON    `json:"spec"`
+		Binding openBindingJSON `json:"binding"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		t.Error(err)
+		return
+	}
+	queuedAt := time.Now().UTC().Format(time.RFC3339Nano)
+	session, err := queries.AddSession(context.Background(), store.AddSessionParams{
+		Role: body.Spec.Role, Harness: string(body.Binding.Harness), Model: body.Binding.Model,
+		Effort:       sql.NullString{String: body.Binding.Effort, Valid: body.Binding.Effort != ""},
+		Organization: body.Spec.Organization, Repository: body.Spec.Repository, WorkstreamRepository: body.Spec.WorkstreamRepository,
+		Workstream: body.Spec.Workstream, Issue: sql.NullInt64{Int64: nullableValue(body.Spec.Issue), Valid: body.Spec.Issue != nil},
+		Parent: sql.NullInt64{Int64: nullableValue(body.Spec.Parent), Valid: body.Spec.Parent != nil}, StartedAt: queuedAt,
+	})
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"refused": false, "session": session.ID, "queuedAt": queuedAt})
+}
+
+func nullableValue(v *int64) int64 {
+	if v == nil {
+		return 0
+	}
+	return *v
 }
 
 func endFake(t *testing.T, queries *store.Queries, id, reason string) {

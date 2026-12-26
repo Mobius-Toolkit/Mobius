@@ -32,9 +32,6 @@ const listenerBuffer = 256
 // cancelResend is the time between two tries to give the same new details to a turn that runs.
 const cancelResend = time.Second
 
-// errNoTools is the error of a Claude Code session that gets no tools/list (Mobius-rust#254).
-var errNoTools = errors.New("the session sent no tools/list, so it has no Mobius tools")
-
 // Spec is the session of an agent.
 type Spec struct {
 	// Role is a Role of the sessions table, for example LeadRole. The session runs on the Role binding of its Role.
@@ -282,117 +279,6 @@ func (e *Engine) addAgent(ctx context.Context, spec Spec) (*Agent, error) {
 	return a, nil
 }
 
-// newAgent adds the session of spec. The agent holds no slot yet.
-func (e *Engine) newAgent(ctx context.Context, spec Spec) (*Agent, error) {
-	if spec.WorkstreamRepository == "" {
-		spec.WorkstreamRepository = spec.Repository
-	}
-	roles := e.mergedRoles()
-	binding, level, err := e.sessionBinding(ctx, &roles, spec)
-	if err != nil {
-		return nil, err
-	}
-	worker := workerRoles[spec.Role]
-	if !worker && !spec.Tracked && !e.track(spec.Role) {
-		return nil, refuse("Mobius restarts for an upgrade.")
-	}
-	session, err := e.queries.AddSession(ctx, store.AddSessionParams{
-		Role:                 spec.Role,
-		Harness:              string(binding.Harness),
-		Model:                binding.Model,
-		Effort:               sql.NullString{String: binding.Effort, Valid: binding.Effort != ""},
-		Organization:         spec.Organization,
-		Repository:           spec.Repository,
-		WorkstreamRepository: spec.WorkstreamRepository,
-		Workstream:           spec.Workstream,
-		Issue:                spec.Issue,
-		Parent:               spec.Parent,
-		StartedAt:            now(),
-	})
-	if err != nil {
-		if !worker {
-			e.untrack()
-		}
-		return nil, err
-	}
-	e.publish(Change{Node: new(e.node(session))})
-	a := &Agent{engine: e, id: session.ID, spec: spec, binding: binding, level: level, tracked: !worker, queuedAt: session.StartedAt, wake: make(chan struct{}, 1)}
-	e.addLiveAgent(a)
-	return a, nil
-}
-
-// waitForSlot waits for a slot of the Role of a, and starts the session. A failed wait ends the session, like Start.
-func (a *Agent) waitForSlot(ctx context.Context) error {
-	e := a.engine
-	ended := context.WithoutCancel(ctx)
-	if err := e.takeSlot(ctx, a); err != nil {
-		a.endStep(ctx, "queue", a.queuedAt, sql.NullInt64{}, err)
-		switch {
-		case errors.Is(err, ErrLeftQueue):
-			return errors.Join(err, a.End(ended, "declined"))
-		case ctx.Err() != nil:
-			return errors.Join(err, a.End(ended, "stopped"))
-		}
-		return a.Fail(ended, err)
-	}
-	startedAt := now()
-	waited, err := e.waitsForPause(ctx, a.id)
-	var started store.Session
-	if err == nil {
-		started, err = e.queries.StartSession(ctx, store.StartSessionParams{StartedAt: startedAt, ID: a.id})
-	}
-	if err != nil {
-		a.endStep(ctx, "queue", a.queuedAt, sql.NullInt64{}, err)
-		if ctx.Err() != nil {
-			return errors.Join(err, a.End(ended, "stopped"))
-		}
-		return a.Fail(ended, err)
-	}
-	e.publish(Change{Node: new(e.node(started))})
-	if waited {
-		e.publish(Change{Pauses: true})
-	}
-	if err := a.addStep(ctx, "queue", a.queuedAt, startedAt, sql.NullInt64{}, ""); err != nil {
-		log.Printf("add the queue wait of the session %d: %v", a.id, err)
-	}
-	return nil
-}
-
-// open copies the skills into the directory of the session, starts the Harness there and configures the session. A Claude Code session with no
-// tools/list in toolsTimeout has no Mobius tools (Mobius-rust#254), so open starts its Harness again, at most
-// max_worker_restarts times.
-func (a *Agent) open(ctx context.Context) error {
-	binding := a.binding
-	if err := a.copySkills(ctx); err != nil {
-		return err
-	}
-	for restart := 0; ; restart++ {
-		if err := a.startHarness(ctx); err != nil {
-			return err
-		}
-		if binding.Harness != config.ClaudeCode || a.listed(ctx) {
-			return a.session.Configure(ctx, binding.Model, binding.Effort)
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if restart == a.engine.config.MaxWorkerRestarts {
-			return errNoTools
-		}
-		a.closeHarness()
-		if err := a.addError(ctx, "The session sent no tools/list, so it has no Mobius tools. Mobius starts the session again."); err != nil {
-			return err
-		}
-	}
-}
-
-// listed tells if the session sent its first tools/list in toolsTimeout.
-func (a *Agent) listed(ctx context.Context) bool {
-	waitCtx, cancel := context.WithTimeout(ctx, toolsTimeout)
-	defer cancel()
-	return a.engine.waitMCPListed(waitCtx, a.key)
-}
-
 // shortCacheRole tells if role gets the 5-minute prompt cache of Claude Code. The other Roles keep the default of the
 // CLI. A Role whose sessions have almost one turn pays the higher write price of the 1-hour cache and gets no hit.
 func shortCacheRole(role string) bool {
@@ -406,90 +292,6 @@ func shortCacheRole(role string) bool {
 // chromeRole tells if a session of role on harness gets the tools of Claude in Chrome.
 func chromeRole(role string, harness config.Harness) bool {
 	return (role == LeadRole || role == CoordinatorRole) && harness == config.ClaudeCode
-}
-
-// startHarness opens a new session key with the tools of the Role, and starts the Harness with it.
-func (a *Agent) startHarness(ctx context.Context) error {
-	e := a.engine
-	spec := a.spec
-	if spec.Role == CuratorRole {
-		var err error
-		if a.maintenance, err = e.organizationMaintenance(ctx, spec.Organization); err != nil && !Refused(err) {
-			return err
-		}
-	}
-	if spec.Role == LeadRole {
-		copied, err := e.queries.GetCopiedWorkstream(ctx, store.GetCopiedWorkstreamParams{Repository: spec.Repository, Number: spec.Workstream})
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		a.skills = copied.Skills
-	}
-	key, err := e.openMCPKey(ctx, a.id, spec.Role, true)
-	if err != nil {
-		return err
-	}
-	a.key = key
-	tokenURL := ghTokenURL(e.agents.Addr, a.key)
-	ghMark := ""
-	if spec.Role == LeadRole {
-		lead := caller{role: LeadRole, repository: spec.Repository, workstream: spec.Workstream}
-		mark := runner.GHMark{Repository: spec.Repository}
-		var err error
-		if mark.Here, err = e.mark(ctx, lead, spec.Repository); err != nil {
-			return err
-		}
-		if mark.Elsewhere, err = e.mark(ctx, lead, ""); err != nil {
-			return err
-		}
-		if ghMark, err = mark.Encode(); err != nil {
-			return err
-		}
-	}
-	var servers []runner.MCPServer
-	if spec.Role == OperatorRole {
-		ids, err := e.workstreamMcpServerIDs(ctx, spec.Repository, spec.Workstream)
-		if err != nil {
-			return err
-		}
-		if len(ids) > 0 {
-			if servers, err = e.operatorMcpServers(ctx, spec.Repository, spec.Workstream); err != nil {
-				return err
-			}
-		}
-	}
-	starting, err := e.setQueueWait(ctx, a.id, queueWait{waitHarnessStart, "starts " + runner.Program(a.binding.Harness)})
-	if err != nil {
-		return err
-	}
-	e.publish(Change{Node: new(e.node(starting))})
-	socket := e.bunSocket.Load()
-	if socket == nil {
-		return fmt.Errorf("the Bun server program has no socket")
-	}
-	session, err := runner.Start(ctx, *socket, a.id, a.binding.Harness, a.binding.Context, shortCacheRole(spec.Role), chromeRole(spec.Role, a.binding.Harness), spec.Dir, e.config.DataDir, mcpURL(e.agents.Addr, a.key), servers, tokenURL, ghMark, portURL(e.agents.Addr, a.key), a.update)
-	started, clearErr := e.setQueueWait(ctx, a.id, queueWait{})
-	if err != nil {
-		return err
-	}
-	a.session = session
-	if clearErr != nil {
-		return clearErr
-	}
-	e.publish(Change{Node: new(e.node(started))})
-	return e.queries.SetACPSessionID(ctx, store.SetACPSessionIDParams{AcpSessionID: sql.NullString{String: session.ID(), Valid: true}, ID: a.id})
-}
-
-// closeHarness ends the Harness process and the session key.
-func (a *Agent) closeHarness() {
-	// The session is nil when the Harness did not start.
-	if a.session != nil {
-		a.session.Close()
-	}
-	if a.key != "" {
-		a.engine.closeMCPKey(a.key)
-		a.key = ""
-	}
 }
 
 // continueSession takes the Harness process and the MCP key of a kept session, so that the tools and the
@@ -892,15 +694,6 @@ func (e *Engine) SessionEnded(ctx context.Context, session string, waited bool) 
 func (a *Agent) Fail(ctx context.Context, err error) error {
 	return errors.Join(err, a.finish(ctx, "fail", endRequest{Error: err.Error()}, nil))
 }
-
-func (a *Agent) addError(ctx context.Context, message string) error {
-	row, err := compact(map[string]string{"message": message})
-	if err != nil {
-		return err
-	}
-	return a.engine.addRow(ctx, a.id, "error", row)
-}
-
 func (a *Agent) update(params json.RawMessage, _ bool) {
 	if err := a.record(params); err != nil {
 		log.Printf("record an update of the session %d: %v", a.id, err)

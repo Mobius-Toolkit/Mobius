@@ -565,29 +565,6 @@ reply = ["Done."]
 	}
 }
 
-func TestAFailedStartEndsTheSessionWithTheError(t *testing.T) {
-	t.Parallel()
-	fake := testkit.NewFakeGitHub(t)
-	server, dataDir := connect(t, fake, "")
-	testkit.InstallFakeHarness(t, dataDir, "claude-agent-acp", "[options]\nmodel = [\"sonnet\", \"haiku\"]\n")
-
-	_, err := server.Engine.Start(t.Context(), leadSpec(t))
-
-	want := `claude-agent-acp refuses model "opus", it has: sonnet, haiku`
-	if err == nil || err.Error() != want {
-		t.Fatalf("error = %v", err)
-	}
-	nodes := tree(t, server)
-	if len(nodes) != 1 || nodes[0].Session.EndReason.String != "failed" {
-		t.Fatalf("nodes = %+v", nodes)
-	}
-	lines := transcript(t, server, nodes[0].Session.ID)
-	last := lines[len(lines)-1]
-	if last.Kind != "error" || last.Text != want || !last.Error {
-		t.Errorf("last line = %+v", last)
-	}
-}
-
 func TestTheAgentsOfAWorkstreamComeWithTheirParents(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)

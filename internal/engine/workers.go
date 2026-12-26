@@ -208,23 +208,24 @@ func (e *Engine) queuedTasks(ctx context.Context) ([]queuedTask, error) {
 }
 
 // slotWaitOf gives w for a slot route, or nil for no wait.
-func slotWaitOf(w queueWait) *slotWaitJSON {
+func slotWaitOf(w queueWait) *SlotWait {
 	if w.none() {
 		return nil
 	}
-	return &slotWaitJSON{string(w.kind), w.reason}
+	return &SlotWait{string(w.kind), w.reason}
 }
 
-type slotWaitJSON struct {
+// SlotWait is the kind and the reason of the wait of a session in the JSON of the slot routes.
+type SlotWait struct {
 	Kind   string `json:"kind"`
 	Reason string `json:"reason"`
 }
 
 type slotChoiceJSON struct {
-	ID   int64         `json:"id"`
-	Key  string        `json:"key"`
-	Max  int           `json:"max"`
-	Hold *slotWaitJSON `json:"hold"`
+	ID   int64     `json:"id"`
+	Key  string    `json:"key"`
+	Max  int       `json:"max"`
+	Hold *SlotWait `json:"hold"`
 }
 
 type slotChoicesJSON struct {
@@ -250,19 +251,6 @@ func slotChoicesOf(slots *implementerSlots) *slotChoicesJSON {
 		answer.Kept = &key
 	}
 	return answer
-}
-
-type slotTaken struct {
-	Epoch   string        `json:"epoch"`
-	InQueue bool          `json:"inQueue"`
-	Reason  *slotWaitJSON `json:"reason"`
-	Ticket  int64         `json:"ticket"`
-	Binding int64         `json:"binding"`
-}
-
-type slotVersion struct {
-	Version int64  `json:"version"`
-	Epoch   string `json:"epoch"`
 }
 
 // restoreSlots sends the held slots to the Bun server program when its epoch is new, because a restart of the program
@@ -293,179 +281,6 @@ func (e *Engine) restoreSlots(ctx context.Context, epoch string) error {
 		return err
 	}
 	e.slotEpoch = epoch
-	return nil
-}
-
-// rejoinSlots restores the held slots after a restart of the Bun server program, and puts the queued session back.
-func (e *Engine) rejoinSlots(ctx context.Context, epoch string, enter map[string]any) error {
-	if err := e.restoreSlots(ctx, epoch); err != nil {
-		return err
-	}
-	return e.slotsCall(ctx, "/internal/slots/enter", enter, nil)
-}
-
-// takeSlot holds until the network pause ends and the session of a gets a slot of its Role, and shows the reason of the wait on the session.
-// A session with a task waits at the place of its task, and the task goes from queued to working. A session with
-// no task waits behind each session that queued before it. The drain does not count a session that is not a Worker
-// while the access check of its binding holds it. The Bun server program keeps the queue and the slots.
-func (e *Engine) takeSlot(ctx context.Context, a *Agent) error {
-	if err := e.waitForNetwork(ctx); err != nil {
-		return err
-	}
-	role, task := a.spec.Role, a.spec.Task
-	worker := workerRoles[role]
-	ci := a.spec.CIFix
-	if task == 0 && a.spec.Issue.Valid && !ci {
-		var err error
-		ci, err = e.queries.IsCIFixIssue(ctx, store.IsCIFixIssueParams{Repository: a.spec.Repository, Issue: a.spec.Issue.Int64})
-		if err != nil {
-			return err
-		}
-	}
-	enter := map[string]any{"task": task, "session": a.id, "role": role, "since": nanoseconds(time.Now()), "ci": ci, "held": false}
-	var epoch slotVersion
-	if err := e.slotsCall(ctx, "/internal/slots/enter", enter, &epoch); err != nil {
-		return err
-	}
-	if err := e.restoreSlots(ctx, epoch.Epoch); err != nil {
-		return err
-	}
-	defer e.slotsCallQuiet("/internal/slots/leave", map[string]any{"task": task, "session": a.id})
-	var shown queueWait
-	var slots *implementerSlots
-	seen := slotVersion{Version: -1}
-	for {
-		if err := e.slotsCall(ctx, "/internal/slots/wait", seen, &seen); err != nil {
-			return err
-		}
-		if seen.Epoch != epoch.Epoch {
-			epoch.Epoch = seen.Epoch
-			if err := e.rejoinSlots(ctx, epoch.Epoch, enter); err != nil {
-				return err
-			}
-		}
-		if role == LeadRole {
-			if leadCI, ok := e.leadCIFix(a.spec); ok {
-				ci = leadCI
-			}
-		}
-		queue, err := e.queuedTasks(ctx)
-		if err != nil {
-			return err
-		}
-		if err := e.followBinding(ctx, a); err != nil {
-			return err
-		}
-		var paused queueWait
-		if worker {
-			if paused, err = e.pausedHarness(ctx, a.binding.Harness); err != nil {
-				return err
-			}
-		}
-		if role == ImplementerRole {
-			if slots, err = e.implementerSlots(ctx, a.spec); err != nil {
-				return err
-			}
-		}
-		startOff := false
-		if task != 0 {
-			if startOff, err = e.startOff(ctx); err != nil {
-				return err
-			}
-		}
-		noAccess := e.accessHold(a.binding)
-		if !worker {
-			if !noAccess.none() {
-				a.setUncounted(true)
-			} else if !a.setUncounted(false) {
-				noAccess = queueWait{waitDrain, drainReason}
-			}
-		}
-		var draining, stopped queueWait
-		if worker && e.draining() {
-			draining = queueWait{waitDrain, drainReason}
-		}
-		if startOff {
-			stopped = queueWait{waitStartOff, startOffReason}
-		}
-		merged := e.mergedRoles()
-		maxes := map[string]int{}
-		for _, g := range groups {
-			binding, _ := roleBinding(&merged, g.role)
-			maxes[g.role] = binding.Max
-		}
-		var taken slotTaken
-		err = e.slotsCall(ctx, "/internal/slots/take", map[string]any{
-			"task": task, "session": a.id, "role": role, "ci": ci, "followsRole": a.level == LevelRole, "worker": worker,
-			"draining": slotWaitOf(draining), "startOff": slotWaitOf(stopped), "paused": slotWaitOf(paused), "noAccess": slotWaitOf(noAccess),
-			"queue": queue, "maxes": maxes, "slots": slotChoicesOf(slots),
-		}, &taken)
-		if err != nil {
-			return err
-		}
-		if !taken.InQueue {
-			if taken.Epoch == epoch.Epoch {
-				return ErrLeftQueue
-			}
-			epoch.Epoch, seen.Version = taken.Epoch, -1
-			if err := e.rejoinSlots(ctx, epoch.Epoch, enter); err != nil {
-				return err
-			}
-			continue
-		}
-		var reason queueWait
-		if taken.Reason != nil {
-			reason = queueWait{Wait(taken.Reason.Kind), taken.Reason.Reason}
-		} else if worker && !e.trackWorker(role) {
-			// The drain can start after the check above.
-			if err := e.slotsCall(ctx, "/internal/slots/release", map[string]any{"ticket": taken.Ticket}, nil); err != nil {
-				return err
-			}
-			held := map[string]any{"task": task, "session": a.id, "role": role, "since": enter["since"], "ci": ci, "held": true}
-			if err := e.slotsCall(ctx, "/internal/slots/enter", held, nil); err != nil {
-				return err
-			}
-			reason = queueWait{waitDrain, drainReason}
-		}
-		if reason.none() {
-			a.mu.Lock()
-			a.slot, a.slotTicket, a.slotBinding = role, taken.Ticket, taken.Binding
-			a.mu.Unlock()
-			a.tracked = a.tracked || worker
-			break
-		}
-		if reason.kind == waitStartOff {
-			if err := e.holdWork(ctx, "start", a.spec.Repository, a.spec.Issue.Int64); err != nil {
-				return err
-			}
-		}
-		if reason != shown {
-			session, err := e.setQueueWait(ctx, a.id, reason)
-			if err != nil {
-				return err
-			}
-			e.publish(Change{Node: new(e.node(session))})
-			if reason.kind == waitPaused || shown.kind == waitPaused {
-				e.publish(Change{Pauses: true})
-			}
-			shown = reason
-		}
-	}
-	if slots != nil && a.level == LevelRole {
-		if err := e.useBinding(ctx, a, slots.binding(a.slotBinding)); err != nil {
-			return err
-		}
-	}
-	if task == 0 {
-		return nil
-	}
-	moved, err := e.setTaskState(ctx, store.SetTaskStateParams{State: "working", ID: task, FromState: "queued"})
-	if err != nil {
-		return err
-	}
-	if moved == 0 {
-		return ErrLeftQueue
-	}
 	return nil
 }
 

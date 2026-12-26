@@ -16,8 +16,6 @@ import (
 	"time"
 
 	"github.com/coder/acp-go-sdk"
-
-	"github.com/Mobius-Toolkit/Mobius/internal/config"
 )
 
 // Image is an image of a prompt.
@@ -129,24 +127,39 @@ type Session struct {
 	changed  chan struct{}
 }
 
-type sessionPair struct {
+// SessionPair is a header or an environment variable in the JSON of a session route.
+type SessionPair struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
 }
 
-type sessionServer struct {
+// SessionServer is an MCP server in the JSON of a session route.
+type SessionServer struct {
 	Name    string        `json:"name"`
 	URL     string        `json:"url"`
-	Headers []sessionPair `json:"headers"`
+	Headers []SessionPair `json:"headers"`
 	Command string        `json:"command"`
 	Args    []string      `json:"args"`
-	Env     []sessionPair `json:"env"`
+	Env     []SessionPair `json:"env"`
 }
 
-func sessionPairs(pairs []Pair) []sessionPair {
-	converted := make([]sessionPair, 0, len(pairs))
+func sessionPairs(pairs []Pair) []SessionPair {
+	converted := make([]SessionPair, 0, len(pairs))
 	for _, pair := range pairs {
-		converted = append(converted, sessionPair(pair))
+		converted = append(converted, SessionPair(pair))
+	}
+	return converted
+}
+
+// SessionServers gives servers in the JSON of a session route.
+func SessionServers(servers []MCPServer) []SessionServer {
+	converted := make([]SessionServer, 0, len(servers))
+	for _, server := range servers {
+		args := server.Args
+		if args == nil {
+			args = []string{}
+		}
+		converted = append(converted, SessionServer{Name: server.Name, URL: server.URL, Headers: sessionPairs(server.Headers), Command: server.Command, Args: args, Env: sessionPairs(server.Env)})
 	}
 	return converted
 }
@@ -159,41 +172,12 @@ func unixClient(socket string) *http.Client {
 	}}
 }
 
-// Start asks the Bun server program on socket to start the agent of harness in cwd with the Mobius MCP server at
-// mcpURL, and then the MCP servers of servers in their order, and to open a session.
-// With an empty mcpURL, the session has no Mobius MCP server.
+// Attach reads the updates of the session id that the Bun server program started on socket. images and steering tell what
+// the agent supports.
 // It gives the params of each session/update notification to updates, as the agent sent them. The second argument is
-// true when the agent wrote the notification after the response to the last prompt. The third argument is true when
-// the turn is limited after the notification.
-// The Transcript rows of the notifications belong to the sessions row row.
-// With chrome true, the session starts Claude Code with the flag --chrome.
-// The gh of the agent gets its token from ghTokenURL. With an empty ghTokenURL, the gh of the agent refuses to run.
-// The mobius-port of the agent gets its ports from portURL. With an empty portURL, it refuses to run.
-func Start(ctx context.Context, socket string, row int64, harness config.Harness, contextLimit int, shortCache, chrome bool, cwd, dataDir, mcpURL string, servers []MCPServer, ghTokenURL, ghMark, portURL string, updates func(json.RawMessage, bool)) (*Session, error) {
-	converted := make([]sessionServer, 0, len(servers))
-	for _, server := range servers {
-		args := server.Args
-		if args == nil {
-			args = []string{}
-		}
-		converted = append(converted, sessionServer{Name: server.Name, URL: server.URL, Headers: sessionPairs(server.Headers), Command: server.Command, Args: args, Env: sessionPairs(server.Env)})
-	}
-	session := &Session{client: unixClient(socket), updates: updates, changed: make(chan struct{}), finished: make(chan struct{})}
-	var started struct {
-		ID       string `json:"id"`
-		Images   bool   `json:"images"`
-		Steering bool   `json:"steering"`
-	}
-	err := session.call(ctx, http.MethodPost, "/internal/sessions", map[string]any{
-		"session": row, "harness": harness, "contextLimit": contextLimit, "shortCache": shortCache, "chrome": chrome,
-		"cwd": cwd, "dataDir": dataDir, "mcpUrl": mcpURL, "servers": converted,
-		"ghTokenUrl": ghTokenURL, "ghMark": ghMark, "portUrl": portURL,
-		"startTimeout": StartTimeout.Milliseconds(),
-	}, &started)
-	if err != nil {
-		return nil, err
-	}
-	session.id, session.images, session.steering = started.ID, started.Images, started.Steering
+// true when the agent wrote the notification after the response to the last prompt.
+func Attach(socket, id string, images, steering bool, updates func(json.RawMessage, bool)) (*Session, error) {
+	session := &Session{client: unixClient(socket), id: id, images: images, steering: steering, updates: updates, changed: make(chan struct{}), finished: make(chan struct{})}
 	streamCtx, stop := context.WithCancel(context.Background())
 	body, err := session.open(streamCtx)
 	if err != nil {
@@ -204,6 +188,12 @@ func Start(ctx context.Context, socket string, row int64, harness config.Harness
 	session.stop = stop
 	go session.read(body)
 	return session, nil
+}
+
+// WaitForUpdates holds until the session has handled count update events, or the session ended. The Bun server program
+// gives count in its answer to the open of the session.
+func (s *Session) WaitForUpdates(ctx context.Context, count int) error {
+	return s.waitForUpdates(ctx, count)
 }
 
 // call sends one request to the route path of the Bun server program, and decodes the answer into answer when it is not
@@ -346,24 +336,6 @@ func (s *Session) ImagesSupported() bool {
 // Steering tells if the agent puts a message into a running turn with Steer.
 func (s *Session) Steering() bool {
 	return s.steering
-}
-
-// Configure sets the model, the effort when it is not empty, and the full auto mode. The updates that the agent wrote
-// before Configure answered go to the updates function of Start before Configure returns.
-func (s *Session) Configure(ctx context.Context, model, effort string) error {
-	var answer struct {
-		Updates int `json:"updates"`
-	}
-	if err := s.call(ctx, http.MethodPost, s.path("/configure"), map[string]any{"model": model, "effort": effort, "startTimeout": StartTimeout.Milliseconds()}, &answer); err != nil {
-		var refused *SessionError
-		if errors.As(err, &refused) {
-			if waitErr := s.waitForUpdates(ctx, refused.updates); waitErr != nil {
-				return waitErr
-			}
-		}
-		return err
-	}
-	return s.waitForUpdates(ctx, answer.Updates)
 }
 
 // Prompt asks the Bun server program to run the loop of one prompt: it sends the text and then each image, and holds

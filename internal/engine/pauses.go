@@ -392,15 +392,6 @@ func (e *Engine) PausedUntil(ctx context.Context, session store.Session) (*time.
 	return e.pausedUntil(ctx, session.Harness, Wait(session.QueueWait.String))
 }
 
-// waitsForPause tells if the open session id has the queue reason of a wait for a pause.
-func (e *Engine) waitsForPause(ctx context.Context, id int64) (bool, error) {
-	session, err := e.queries.GetSession(ctx, id)
-	if err != nil {
-		return false, err
-	}
-	return Wait(session.QueueWait.String) == waitPaused, nil
-}
-
 func pauseEnd(pause store.HarnessPause) (*time.Time, error) {
 	until, err := time.Parse(time.RFC3339Nano, pause.PausedUntil)
 	if err != nil {
