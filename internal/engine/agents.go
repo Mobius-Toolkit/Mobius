@@ -94,18 +94,7 @@ type Agent struct {
 	// are never both true.
 	uncounted bool
 
-	// maintenance is the maintenance Workstream of the organization of a Curator at the start of the session. Its
-	// number is 0 when the organization has none, and when Mobius needs the issue repository in the config.
-	maintenance issueAt
-	// skills tells if the Workstream of a Lead has the label mobius:skills at the start of the session.
-	skills bool
-	// issues is the number of task issues that the Curator created. issuesMu holds the calls that create one.
-	issues   int
-	issuesMu sync.Mutex
-	// issueTitles are the titles of the task issues that the Curator created. issuesMu holds them.
-	issueTitles []string
-	// leadIssues are the issues that the Lead tool create_issue created or creates in the session. issuesMu holds them.
-	leadIssues map[leadIssueKey]*leadIssue
+	roleState
 
 	// scratch is the directory of the session below scratch/, or "".
 	scratch string
@@ -162,6 +151,22 @@ type Agent struct {
 	delivery int64
 	// cannotDo is the reason of the cannot_do of the Implementer in the last turn, or "".
 	cannotDo string
+}
+
+// roleState is the state that the Go roles keep in a session. The session code of the Bun server never reads it.
+type roleState struct {
+	// maintenance is the maintenance Workstream of the organization of a Curator at the start of the session. Its
+	// number is 0 when the organization has none, and when Mobius needs the issue repository in the config.
+	maintenance issueAt
+	// skills tells if the Workstream of a Lead has the label mobius:skills at the start of the session.
+	skills bool
+	// issues is the number of task issues that the Curator created. issuesMu holds the calls that create one.
+	issues   int
+	issuesMu sync.Mutex
+	// issueTitles are the titles of the task issues that the Curator created. issuesMu holds them.
+	issueTitles []string
+	// leadIssues are the issues that the Lead tool create_issue created or creates in the session. issuesMu holds them.
+	leadIssues map[leadIssueKey]*leadIssue
 	// report is the report text that the Implementer session knows, from its prompt or from its own submit_report
 	// call, or "" when it knows no report.
 	report string
@@ -862,6 +867,72 @@ func (a *Agent) steerDetails(ctx context.Context, details []string) bool {
 		log.Printf("add the details row of the session %d: %v", a.id, err)
 	}
 	return true
+}
+
+// takeJobState moves the held replies and the new details of j into the session.
+func (a *Agent) takeJobState(j *job) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.replies, a.details = j.replies, j.details
+	j.replies, j.details = nil, nil
+}
+
+// handOver gives the held replies and the new details of the session back to a job.
+func (a *Agent) handOver() ([]heldReply, []string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.replies, a.details
+}
+
+// takeAllDetails gives the new details that wait, joined, and clears them. The caller holds a.mu.
+func (a *Agent) takeAllDetails() string {
+	details := strings.Join(a.details, "\n\n")
+	a.details = nil
+	return details
+}
+
+// pushDetails adds text to the new details, and wakes a turn or a background wait that runs. The caller holds a.mu.
+func (a *Agent) pushDetails(text string) {
+	a.details = append(a.details, text)
+	if a.turn || a.background {
+		select {
+		case a.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// receiveDetails takes the new details that wait for the session old.
+func (a *Agent) receiveDetails(old *Agent) {
+	old.mu.Lock()
+	details := old.details
+	old.details = nil
+	old.mu.Unlock()
+	a.mu.Lock()
+	a.details = details
+	a.mu.Unlock()
+}
+
+// restoreDetails puts taken before the new details that wait.
+func (a *Agent) restoreDetails(taken string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.details = append([]string{taken}, a.details...)
+}
+
+// setCannotDo stores the reason of the cannot_do call and ends the background state.
+func (a *Agent) setCannotDo(reason string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cannotDo = reason
+	a.background = false
+}
+
+// cannotDoReason gives the reason of the cannot_do call of the last turn, or "".
+func (a *Agent) cannotDoReason() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.cannotDo
 }
 
 // replyText gives the reply text of the last turn after its last tool call.

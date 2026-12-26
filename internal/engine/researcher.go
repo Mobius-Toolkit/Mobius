@@ -192,13 +192,7 @@ func (e *Engine) moveResearcher(ctx context.Context, c caller, repository github
 	if ctx.Err() != nil {
 		return nil, next.End(context.WithoutCancel(ctx), "stopped")
 	}
-	old.mu.Lock()
-	details := old.details
-	old.details = nil
-	old.mu.Unlock()
-	next.mu.Lock()
-	next.details = details
-	next.mu.Unlock()
+	next.receiveDetails(old)
 	e.researchers[id] = next
 	return next, nil
 }
@@ -257,9 +251,7 @@ func (e *Engine) researchTurn(ctx context.Context, a *Agent, id int64, question 
 		}
 		if errors.Is(err, errMoved) {
 			if taken != "" {
-				a.mu.Lock()
-				a.details = append([]string{taken}, a.details...)
-				a.mu.Unlock()
+				a.restoreDetails(taken)
 			}
 			return "", err
 		}

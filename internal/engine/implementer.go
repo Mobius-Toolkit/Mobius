@@ -679,10 +679,7 @@ func (e *Engine) cannotDo(ctx context.Context, c caller, repository github.Repos
 	if unpushed {
 		return "", refuse("Your worktree has work that Mobius did not push. Commit your work and end the turn normally. Mobius then runs the check and pushes the work. Do not call `cannot_do` to wait for a command or for the check.")
 	}
-	c.agent.mu.Lock()
-	c.agent.cannotDo = input.Reason
-	c.agent.background = false
-	c.agent.mu.Unlock()
+	c.agent.setCannotDo(input.Reason)
 	return "Mobius ends this turn.", c.agent.cancel(ctx)
 }
 
@@ -1106,8 +1103,7 @@ func (e *Engine) implementer(ctx context.Context, j *job) error {
 		return err
 	}
 	a.job = j
-	a.replies, a.details = j.replies, j.details
-	j.replies, j.details = nil, nil
+	a.takeJobState(j)
 	// a.report is the report text that the session knows: the report of its prompt, or the report of its own
 	// submit_report call. A continued session gets a new report only when shortPrompt sends one.
 	a.report = j.report
@@ -1134,9 +1130,7 @@ func (e *Engine) implementer(ctx context.Context, j *job) error {
 	case ctx.Err() != nil:
 		return a.End(ended, "stopped")
 	case errors.Is(err, errMoved):
-		a.mu.Lock()
-		j.replies, j.details = a.replies, a.details
-		a.mu.Unlock()
+		j.replies, j.details = a.handOver()
 		return errors.Join(err, a.End(ended, "moved"))
 	case errors.Is(err, errHung):
 		return e.endHungTask(ended, a, task, j.title)
@@ -1544,9 +1538,7 @@ func (e *Engine) turnsAndChecks(ctx context.Context, a *Agent, j *job) (*result,
 			if errors.Is(err, errMoved) {
 				return nil, "", err
 			}
-			a.mu.Lock()
-			reason := a.cannotDo
-			a.mu.Unlock()
+			reason := a.cannotDoReason()
 			if reason != "" {
 				return &result{outcome: cannotDo, text: reason}, "", nil
 			}
@@ -1608,8 +1600,7 @@ func (e *Engine) takeDetails(open map[int64]*Agent, id int64, a *Agent, last boo
 	defer e.detailsMu.Unlock()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	details := strings.Join(a.details, "\n\n")
-	a.details = nil
+	details := a.takeAllDetails()
 	if last && details == "" {
 		delete(open, id)
 	}
@@ -1627,13 +1618,7 @@ func (e *Engine) addDetails(open map[int64]*Agent, id int64, text string) bool {
 	}
 	a.mu.Lock()
 	e.detailsMu.Unlock()
-	a.details = append(a.details, text)
-	if a.turn || a.background {
-		select {
-		case a.wake <- struct{}{}:
-		default:
-		}
-	}
+	a.pushDetails(text)
 	a.mu.Unlock()
 	return true
 }
