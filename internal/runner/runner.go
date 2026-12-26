@@ -490,6 +490,15 @@ func values(option *acp.SessionConfigOptionSelect) []string {
 	return values
 }
 
+// PromptResult is the result of session/prompt.
+type PromptResult struct {
+	StopReason acp.StopReason `json:"stopReason"`
+	// Usage is the raw usage field, a draft of ACP, or nil.
+	Usage json.RawMessage `json:"usage"`
+	// Meta is the raw _meta field, or nil.
+	Meta json.RawMessage `json:"_meta"`
+}
+
 // Prompt sends text and holds until the turn ends.
 func (p *Probe) Prompt(ctx context.Context, text string) (PromptResult, error) {
 	return acp.SendRequest[PromptResult](p.conn, ctx, acp.AgentMethodSessionPrompt, acp.PromptRequest{SessionId: p.id, Prompt: []acp.ContentBlock{acp.TextBlock(text)}})

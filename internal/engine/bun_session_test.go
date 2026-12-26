@@ -1,4 +1,4 @@
-package runner
+package engine
 
 import (
 	"context"
@@ -59,7 +59,7 @@ func TestWaitForUpdatesHoldsUntilTheAttachedSessionHandledTheUpdates(t *testing.
 
 	var mu sync.Mutex
 	var got []string
-	session, err := Attach(socket, "sess-1", true, false, func(params json.RawMessage, _ bool) {
+	session, err := attachSession(socket, "sess-1", true, false, func(params json.RawMessage, _ bool) {
 		mu.Lock()
 		got = append(got, string(params))
 		mu.Unlock()

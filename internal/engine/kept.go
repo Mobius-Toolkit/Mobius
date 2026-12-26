@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
-	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 )
 
 // keepTime is the time that Mobius keeps the Harness session of an Implementer round open for the next round of the
@@ -16,14 +15,14 @@ const keepTime = 60 * time.Minute
 
 // beforeKeep runs after the row of the done round ends and before the engine stores the kept session. A test uses it
 // to stop the task in the window between the end of the round and the keep.
-var beforeKeep = func(int64, *runner.Session) {}
+var beforeKeep = func(int64, *bunSession) {}
 
 var afterContinue func(*Agent)
 
 // keptSession is the open Harness process of an Implementer round that a later round of the same task continues. The
 // row of the earlier round is ended, so a kept session holds no Worker slot.
 type keptSession struct {
-	session *runner.Session
+	session *bunSession
 	key     string
 	// row is the id of the sessions row of the round whose process this is.
 	row int64

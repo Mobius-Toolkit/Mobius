@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/engine"
-	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit/testserver"
 )
@@ -32,7 +31,7 @@ func waitForKeptChange(t *testing.T, changes <-chan engine.Change, session int64
 
 // requireKeptUntilClears starts the first round, waits for its kept session, runs remove, and checks that the node of
 // the round loses KeptUntil, in the change and in the tree.
-func requireKeptUntilClears(t *testing.T, remove func(server *testserver.Server, fake *testkit.FakeGitHub, kept *runner.Session)) {
+func requireKeptUntilClears(t *testing.T, remove func(server *testserver.Server, fake *testkit.FakeGitHub, kept *engine.BunSession)) {
 	t.Helper()
 	fake := testkit.NewFakeGitHub(t)
 	server, _ := keptServer(t, fake, commits, noChange)
@@ -110,28 +109,28 @@ func TestAContinuedRoundMovesKeptUntilToItsOwnRow(t *testing.T) {
 
 func TestTheEndOfKeepTimeRemovesKeptUntil(t *testing.T) {
 	t.Parallel()
-	requireKeptUntilClears(t, func(server *testserver.Server, _ *testkit.FakeGitHub, _ *runner.Session) {
+	requireKeptUntilClears(t, func(server *testserver.Server, _ *testkit.FakeGitHub, _ *engine.BunSession) {
 		server.Engine.SetClock(func() time.Time { return time.Now().Add(61 * time.Minute) })
 	})
 }
 
 func TestTheEndOfTheHarnessProcessRemovesKeptUntil(t *testing.T) {
 	t.Parallel()
-	requireKeptUntilClears(t, func(_ *testserver.Server, _ *testkit.FakeGitHub, kept *runner.Session) {
+	requireKeptUntilClears(t, func(_ *testserver.Server, _ *testkit.FakeGitHub, kept *engine.BunSession) {
 		kept.Close()
 	})
 }
 
 func TestTheEndOfTheTaskRemovesKeptUntil(t *testing.T) {
 	t.Parallel()
-	requireKeptUntilClears(t, func(server *testserver.Server, _ *testkit.FakeGitHub, _ *runner.Session) {
+	requireKeptUntilClears(t, func(server *testserver.Server, _ *testkit.FakeGitHub, _ *engine.BunSession) {
 		sendChat(t, server, leadChat, "Decline it")
 	})
 }
 
 func TestTheStopOfTheTaskRemovesKeptUntil(t *testing.T) {
 	t.Parallel()
-	requireKeptUntilClears(t, func(_ *testserver.Server, fake *testkit.FakeGitHub, _ *runner.Session) {
+	requireKeptUntilClears(t, func(_ *testserver.Server, fake *testkit.FakeGitHub, _ *engine.BunSession) {
 		testkit.WaitFor(t, func() bool { return hasLabel(fake, "mobius:working") })
 		fake.RemoveLabel(shop, 41, "mobius:working", "owner")
 	})
@@ -139,7 +138,7 @@ func TestTheStopOfTheTaskRemovesKeptUntil(t *testing.T) {
 
 func TestAChangeOfTheImplementerRoleRemovesKeptUntil(t *testing.T) {
 	t.Parallel()
-	requireKeptUntilClears(t, func(server *testserver.Server, _ *testkit.FakeGitHub, _ *runner.Session) {
+	requireKeptUntilClears(t, func(server *testserver.Server, _ *testkit.FakeGitHub, _ *engine.BunSession) {
 		setRoleModel(t, server, engine.ImplementerRole, "opus")
 	})
 }

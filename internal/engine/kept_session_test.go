@@ -16,7 +16,6 @@ import (
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/engine"
-	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit/testserver"
@@ -96,23 +95,23 @@ func waitForImplementerSessions(t *testing.T, server *testserver.Server, count i
 }
 
 // waitForKept waits until the engine keeps a Harness session for the task of the issue.
-func waitForKept(t *testing.T, server *testserver.Server, issue int64) *runner.Session {
+func waitForKept(t *testing.T, server *testserver.Server, issue int64) *engine.BunSession {
 	t.Helper()
 	task := liveTask(t, server, issue)
-	return testkit.WaitForValue(t, func() (*runner.Session, bool) {
+	return testkit.WaitForValue(t, func() (*engine.BunSession, bool) {
 		kept := server.Engine.KeptSession(task.ID)
 		return kept, kept != nil
 	})
 }
 
 // keptOf gives the Harness session that the engine keeps for the task of #41, or nil.
-func keptOf(t *testing.T, server *testserver.Server) *runner.Session {
+func keptOf(t *testing.T, server *testserver.Server) *engine.BunSession {
 	t.Helper()
 	return server.Engine.KeptSession(liveTask(t, server, 41).ID)
 }
 
 // waitForClosedKept waits until the engine no longer keeps the task session and its Harness process ended.
-func waitForClosedKept(t *testing.T, server *testserver.Server, taskID int64, kept *runner.Session) {
+func waitForClosedKept(t *testing.T, server *testserver.Server, taskID int64, kept *engine.BunSession) {
 	t.Helper()
 	testkit.WaitFor(t, func() bool {
 		return server.Engine.KeptSession(taskID) == nil && !kept.Alive()
@@ -530,10 +529,10 @@ func TestAStoppedTaskClosesTheKeptImplementerSession(t *testing.T) {
 func TestAStopWhileTheRoundEndsClosesTheKeptImplementerSession(t *testing.T) {
 	fake := testkit.NewFakeGitHub(t)
 	server, _ := keptServer(t, fake, commits, noChange)
-	kept := make(chan *runner.Session, 1)
+	kept := make(chan *engine.BunSession, 1)
 	done := make(chan struct{})
 	var stopFailure string
-	restore := engine.SetBeforeKeep(func(_ int64, session *runner.Session) {
+	restore := engine.SetBeforeKeep(func(_ int64, session *engine.BunSession) {
 		defer close(done)
 		kept <- session
 		fake.RemoveLabel(shop, 41, "mobius:working", "owner")
@@ -562,7 +561,7 @@ func TestAStopWhileTheRoundEndsClosesTheKeptImplementerSession(t *testing.T) {
 		return task.ID, err == nil
 	})
 
-	var session *runner.Session
+	var session *engine.BunSession
 	select {
 	case session = <-kept:
 	case <-time.After(time.Minute):
@@ -584,8 +583,8 @@ func TestAChangeOfTheImplementerRoleDuringARoundClosesItsProcess(t *testing.T) {
 	fake := testkit.NewFakeGitHub(t)
 	server, dataDir := keptServer(t, fake, commits, noChange)
 	var once sync.Once
-	kept := make(chan *runner.Session, 1)
-	restore := engine.SetBeforeKeep(func(_ int64, session *runner.Session) {
+	kept := make(chan *engine.BunSession, 1)
+	restore := engine.SetBeforeKeep(func(_ int64, session *engine.BunSession) {
 		once.Do(func() {
 			kept <- session
 			setRoleModel(t, server, engine.ImplementerRole, "opus")

@@ -1,4 +1,4 @@
-package runner
+package engine
 
 import (
 	"bufio"
@@ -16,45 +16,32 @@ import (
 	"time"
 
 	"github.com/coder/acp-go-sdk"
+
+	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 )
 
-// Image is an image of a prompt.
-type Image struct {
-	MIMEType string
-	Data     []byte
-}
-
-// Pair is a header or an environment variable of an MCP server. Its value is a secret.
-type Pair struct {
+// sessionEnvPair is a header or an environment variable of an MCP server. Its value is a secret.
+type sessionEnvPair struct {
 	Name  string
 	Value string
 }
 
-// MCPServer is an MCP server that a session gets after the Mobius MCP server. A server with a Command is a stdio server
+// sessionMCPServer is an MCP server that a session gets after the Mobius MCP server. A server with a Command is a stdio server
 // with Args and Env. Any other server is an http server with URL and Headers.
-type MCPServer struct {
+type sessionMCPServer struct {
 	Name    string
 	URL     string
-	Headers []Pair
+	Headers []sessionEnvPair
 	Command string
 	Args    []string
-	Env     []Pair
+	Env     []sessionEnvPair
 }
 
-// PromptResult is the result of session/prompt.
-type PromptResult struct {
-	StopReason acp.StopReason `json:"stopReason"`
-	// Usage is the raw usage field, a draft of ACP, or nil.
-	Usage json.RawMessage `json:"usage"`
-	// Meta is the raw _meta field, or nil.
-	Meta json.RawMessage `json:"_meta"`
-}
-
-// Turn is one Prompt of a session for the Bun server program. Saving tells that the prompt is the save prompt of a
+// sessionTurn is one Prompt of a session for the Bun server program. Saving tells that the prompt is the save prompt of a
 // chat that closes, which waits for no pause. FollowsRole tells that the session got its binding from its Role. Dir and
 // Subject are the fields of the usage row of the turn. The limits and the texts are the settings of the loop of the
 // retries, the pauses and the autonomous turns.
-type Turn struct {
+type sessionTurn struct {
 	Text        string
 	Images      []Image
 	Saving      bool
@@ -70,46 +57,46 @@ type Turn struct {
 	RetryText string
 }
 
-// Outcome is how a Prompt ended: OutcomeDone, OutcomeMoved or OutcomeHung.
-type Outcome string
+// turnOutcome is how a Prompt ended: outcomeDone, outcomeMoved or outcomeHung.
+type turnOutcome string
 
 // The outcomes of a Prompt: the turn ended, the Role of the session moved to another Harness while it waited for a pause,
 // or the agent had no activity after the last retry.
 const (
-	OutcomeDone  Outcome = "done"
-	OutcomeMoved Outcome = "moved"
-	OutcomeHung  Outcome = "hung"
+	outcomeDone  turnOutcome = "done"
+	outcomeMoved turnOutcome = "moved"
+	outcomeHung  turnOutcome = "hung"
 )
 
-// TurnResult is the answer of a Prompt. CannotDo is the reason of the cannot_do call of the last turn, or "".
-type TurnResult struct {
-	Outcome  Outcome
+// turnResult is the answer of a Prompt. CannotDo is the reason of the cannot_do call of the last turn, or "".
+type turnResult struct {
+	Outcome  turnOutcome
 	CannotDo string
 }
 
-// SessionError is the error of a request that the Bun server program refused. It wraps the error of the agent when the
+// sessionError is the error of a request that the Bun server program refused. It wraps the error of the agent when the
 // agent gave one.
-type SessionError struct {
+type sessionError struct {
 	text string
 	acp  *acp.RequestError
 	// updates is the number of events that the agent wrote before its error answer to a prompt or a configure request.
 	updates int
 }
 
-func (e *SessionError) Error() string {
+func (e *sessionError) Error() string {
 	return e.text
 }
 
-func (e *SessionError) Unwrap() error {
+func (e *sessionError) Unwrap() error {
 	if e.acp == nil {
 		return nil
 	}
 	return e.acp
 }
 
-// Session is one ACP session of a Harness. The Bun server program runs the Harness process and the ACP connection. The
+// bunSession is one ACP session of a Harness. The Bun server program runs the Harness process and the ACP connection. The
 // session calls the routes of the program on its Unix socket.
-type Session struct {
+type bunSession struct {
 	client   *http.Client
 	id       string
 	images   bool
@@ -127,39 +114,39 @@ type Session struct {
 	changed  chan struct{}
 }
 
-// SessionPair is a header or an environment variable in the JSON of a session route.
-type SessionPair struct {
+// sessionPair is a header or an environment variable in the JSON of a session route.
+type sessionPair struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
 }
 
-// SessionServer is an MCP server in the JSON of a session route.
-type SessionServer struct {
+// sessionServer is an MCP server in the JSON of a session route.
+type sessionServer struct {
 	Name    string        `json:"name"`
 	URL     string        `json:"url"`
-	Headers []SessionPair `json:"headers"`
+	Headers []sessionPair `json:"headers"`
 	Command string        `json:"command"`
 	Args    []string      `json:"args"`
-	Env     []SessionPair `json:"env"`
+	Env     []sessionPair `json:"env"`
 }
 
-func sessionPairs(pairs []Pair) []SessionPair {
-	converted := make([]SessionPair, 0, len(pairs))
+func sessionPairs(pairs []sessionEnvPair) []sessionPair {
+	converted := make([]sessionPair, 0, len(pairs))
 	for _, pair := range pairs {
-		converted = append(converted, SessionPair(pair))
+		converted = append(converted, sessionPair(pair))
 	}
 	return converted
 }
 
-// SessionServers gives servers in the JSON of a session route.
-func SessionServers(servers []MCPServer) []SessionServer {
-	converted := make([]SessionServer, 0, len(servers))
+// sessionServers gives servers in the JSON of a session route.
+func sessionServers(servers []sessionMCPServer) []sessionServer {
+	converted := make([]sessionServer, 0, len(servers))
 	for _, server := range servers {
 		args := server.Args
 		if args == nil {
 			args = []string{}
 		}
-		converted = append(converted, SessionServer{Name: server.Name, URL: server.URL, Headers: sessionPairs(server.Headers), Command: server.Command, Args: args, Env: sessionPairs(server.Env)})
+		converted = append(converted, sessionServer{Name: server.Name, URL: server.URL, Headers: sessionPairs(server.Headers), Command: server.Command, Args: args, Env: sessionPairs(server.Env)})
 	}
 	return converted
 }
@@ -172,12 +159,12 @@ func unixClient(socket string) *http.Client {
 	}}
 }
 
-// Attach reads the updates of the session id that the Bun server program started on socket. images and steering tell what
+// attachSession reads the updates of the session id that the Bun server program started on socket. images and steering tell what
 // the agent supports.
 // It gives the params of each session/update notification to updates, as the agent sent them. The second argument is
 // true when the agent wrote the notification after the response to the last prompt.
-func Attach(socket, id string, images, steering bool, updates func(json.RawMessage, bool)) (*Session, error) {
-	session := &Session{client: unixClient(socket), id: id, images: images, steering: steering, updates: updates, changed: make(chan struct{}), finished: make(chan struct{})}
+func attachSession(socket, id string, images, steering bool, updates func(json.RawMessage, bool)) (*bunSession, error) {
+	session := &bunSession{client: unixClient(socket), id: id, images: images, steering: steering, updates: updates, changed: make(chan struct{}), finished: make(chan struct{})}
 	streamCtx, stop := context.WithCancel(context.Background())
 	body, err := session.open(streamCtx)
 	if err != nil {
@@ -192,13 +179,13 @@ func Attach(socket, id string, images, steering bool, updates func(json.RawMessa
 
 // WaitForUpdates holds until the session has handled count update events, or the session ended. The Bun server program
 // gives count in its answer to the open of the session.
-func (s *Session) WaitForUpdates(ctx context.Context, count int) error {
+func (s *bunSession) WaitForUpdates(ctx context.Context, count int) error {
 	return s.waitForUpdates(ctx, count)
 }
 
 // call sends one request to the route path of the Bun server program, and decodes the answer into answer when it is not
 // nil.
-func (s *Session) call(ctx context.Context, method, path string, request, answer any) error {
+func (s *bunSession) call(ctx context.Context, method, path string, request, answer any) error {
 	var body io.Reader
 	if request != nil {
 		text, err := json.Marshal(request)
@@ -218,7 +205,7 @@ func (s *Session) call(ctx context.Context, method, path string, request, answer
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
-		return refusal(response)
+		return sessionRefusal(response)
 	}
 	if answer == nil {
 		return nil
@@ -226,7 +213,7 @@ func (s *Session) call(ctx context.Context, method, path string, request, answer
 	return json.NewDecoder(response.Body).Decode(answer)
 }
 
-func refusal(response *http.Response) error {
+func sessionRefusal(response *http.Response) error {
 	var failure struct {
 		Error   string `json:"error"`
 		Updates int    `json:"updates"`
@@ -239,18 +226,18 @@ func refusal(response *http.Response) error {
 	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&failure); err != nil || failure.Error == "" {
 		return fmt.Errorf("the Bun server program answered with status %d", response.StatusCode)
 	}
-	refused := &SessionError{text: failure.Error, updates: failure.Updates}
+	refused := &sessionError{text: failure.Error, updates: failure.Updates}
 	if failure.ACP != nil {
 		refused.acp = &acp.RequestError{Code: failure.ACP.Code, Message: failure.ACP.Message, Data: failure.ACP.Data}
 	}
 	return refused
 }
 
-func (s *Session) path(suffix string) string {
+func (s *bunSession) path(suffix string) string {
 	return "/internal/sessions/" + url.PathEscape(s.id) + suffix
 }
 
-func (s *Session) open(ctx context.Context) (io.ReadCloser, error) {
+func (s *bunSession) open(ctx context.Context) (io.ReadCloser, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://bun"+s.path("/updates"), nil)
 	if err != nil {
 		return nil, err
@@ -261,14 +248,14 @@ func (s *Session) open(ctx context.Context) (io.ReadCloser, error) {
 	}
 	if response.StatusCode != http.StatusOK {
 		defer func() { _ = response.Body.Close() }()
-		return nil, refusal(response)
+		return nil, sessionRefusal(response)
 	}
 	return response.Body, nil
 }
 
 // read gives each event of the updates route to the session, in order, until the route ends. The end of the route is
 // also the end of the session.
-func (s *Session) read(body io.ReadCloser) {
+func (s *bunSession) read(body io.ReadCloser) {
 	defer close(s.finished)
 	defer func() { _ = body.Close() }()
 	lines := bufio.NewScanner(body)
@@ -310,7 +297,7 @@ func (s *Session) read(body io.ReadCloser) {
 	s.markEnded()
 }
 
-func (s *Session) markEnded() {
+func (s *bunSession) markEnded() {
 	s.mu.Lock()
 	s.ended = true
 	s.notify()
@@ -318,45 +305,45 @@ func (s *Session) markEnded() {
 }
 
 // notify wakes each waiter. The caller holds mu.
-func (s *Session) notify() {
+func (s *bunSession) notify() {
 	close(s.changed)
 	s.changed = make(chan struct{})
 }
 
 // ID gives the ACP session id.
-func (s *Session) ID() string {
+func (s *bunSession) ID() string {
 	return s.id
 }
 
 // ImagesSupported tells if the agent declared that it reads the images of a prompt.
-func (s *Session) ImagesSupported() bool {
+func (s *bunSession) ImagesSupported() bool {
 	return s.images
 }
 
 // Steering tells if the agent puts a message into a running turn with Steer.
-func (s *Session) Steering() bool {
+func (s *bunSession) Steering() bool {
 	return s.steering
 }
 
 // Prompt asks the Bun server program to run the loop of one prompt: it sends the text and then each image, and holds
 // until the turn ends. The loop does the retries, the wait for a pause and the wait for an autonomous turn. The updates
 // of the turn go to the updates function of Start before Prompt returns.
-func (s *Session) Prompt(ctx context.Context, turn Turn) (TurnResult, error) {
+func (s *bunSession) Prompt(ctx context.Context, turn sessionTurn) (turnResult, error) {
 	images := make([]map[string]string, 0, len(turn.Images))
 	for _, image := range turn.Images {
 		images = append(images, map[string]string{"mimeType": image.MIMEType, "data": base64.StdEncoding.EncodeToString(image.Data)})
 	}
 	var answer struct {
-		Outcome  Outcome `json:"outcome"`
-		CannotDo string  `json:"cannotDo"`
-		Updates  int     `json:"updates"`
+		Outcome  turnOutcome `json:"outcome"`
+		CannotDo string      `json:"cannotDo"`
+		Updates  int         `json:"updates"`
 	}
 	request := map[string]any{
 		"text": turn.Text, "images": images, "saving": turn.Saving, "followsRole": turn.FollowsRole,
 		"dir": turn.Dir, "subject": turn.Subject,
 		"limits": map[string]any{
 			"hangTimeout": turn.HangTimeout.Milliseconds(), "backgroundTimeout": turn.BackgroundTimeout.Milliseconds(),
-			"absorbTimeout": turn.AbsorbTimeout.Milliseconds(), "startTimeout": StartTimeout.Milliseconds(),
+			"absorbTimeout": turn.AbsorbTimeout.Milliseconds(), "startTimeout": runner.StartTimeout.Milliseconds(),
 			"maxRetries": turn.MaxRetries,
 		},
 		"texts": map[string]any{
@@ -365,23 +352,23 @@ func (s *Session) Prompt(ctx context.Context, turn Turn) (TurnResult, error) {
 		},
 	}
 	if err := s.call(ctx, http.MethodPost, s.path("/prompt"), request, &answer); err != nil {
-		var refused *SessionError
+		var refused *sessionError
 		if !errors.As(err, &refused) {
-			return TurnResult{}, err
+			return turnResult{}, err
 		}
 		if waitErr := s.waitForUpdates(ctx, refused.updates); waitErr != nil {
-			return TurnResult{}, waitErr
+			return turnResult{}, waitErr
 		}
-		return TurnResult{}, err
+		return turnResult{}, err
 	}
 	if err := s.waitForUpdates(ctx, answer.Updates); err != nil {
-		return TurnResult{}, err
+		return turnResult{}, err
 	}
-	return TurnResult{Outcome: answer.Outcome, CannotDo: answer.CannotDo}, nil
+	return turnResult{Outcome: answer.Outcome, CannotDo: answer.CannotDo}, nil
 }
 
 // waitForUpdates holds until the session has handled count update events, or the session ended.
-func (s *Session) waitForUpdates(ctx context.Context, count int) error {
+func (s *bunSession) waitForUpdates(ctx context.Context, count int) error {
 	for {
 		s.mu.Lock()
 		done := s.received >= count || s.ended
@@ -399,70 +386,70 @@ func (s *Session) waitForUpdates(ctx context.Context, count int) error {
 }
 
 // Steer puts text into the turn of a prompt that sends its text, and gives true when the agent took it. running is false
-// while no turn sends a prompt: the agent then changes nothing. The request has the limit StartTimeout.
-func (s *Session) Steer(ctx context.Context, text string) (running, injected bool, err error) {
+// while no turn sends a prompt: the agent then changes nothing. The request has the limit runner.StartTimeout.
+func (s *bunSession) Steer(ctx context.Context, text string) (running, injected bool, err error) {
 	var answer struct {
 		Running  bool `json:"running"`
 		Injected bool `json:"injected"`
 	}
-	err = s.call(ctx, http.MethodPost, s.path("/steer"), map[string]any{"text": text, "startTimeout": StartTimeout.Milliseconds()}, &answer)
+	err = s.call(ctx, http.MethodPost, s.path("/steer"), map[string]any{"text": text, "startTimeout": runner.StartTimeout.Milliseconds()}, &answer)
 	return answer.Running, answer.Injected, err
 }
 
 // Cancel asks the agent to end the turn of the session that runs. With sending, it does nothing while no turn sends a
 // prompt.
-func (s *Session) Cancel(ctx context.Context, sending bool) error {
+func (s *bunSession) Cancel(ctx context.Context, sending bool) error {
 	return s.call(ctx, http.MethodPost, s.path("/cancel"), map[string]any{"sending": sending}, nil)
 }
 
 // Stop asks the Bun server program to stop the turn that runs. While no turn runs, or while a prompt waits for a pause,
 // it only marks the stop, so no prompt goes out and no cancel reaches an autonomous turn.
-func (s *Session) Stop(ctx context.Context) error {
+func (s *bunSession) Stop(ctx context.Context) error {
 	return s.call(ctx, http.MethodPost, s.path("/stop"), map[string]any{"action": "request"}, nil)
 }
 
 // TakeStop clears the mark of a stop.
-func (s *Session) TakeStop(ctx context.Context) error {
+func (s *bunSession) TakeStop(ctx context.Context) error {
 	return s.call(ctx, http.MethodPost, s.path("/stop"), map[string]any{"action": "take"}, nil)
 }
 
 // SetDelivery sets the chat message that gets its delivery time at the first work update of the next turn, or 0 for no
 // message.
-func (s *Session) SetDelivery(ctx context.Context, message int64) error {
+func (s *bunSession) SetDelivery(ctx context.Context, message int64) error {
 	return s.call(ctx, http.MethodPost, s.path("/delivery"), map[string]any{"action": "set", "message": message}, nil)
 }
 
 // Deliver gives the chat message of SetDelivery its delivery time, unless it has the time already.
-func (s *Session) Deliver(ctx context.Context) error {
+func (s *bunSession) Deliver(ctx context.Context) error {
 	return s.call(ctx, http.MethodPost, s.path("/delivery"), map[string]any{"action": "deliver", "message": 0}, nil)
 }
 
 // CannotDo gives the reason of the cannot_do call to the Bun server program.
-func (s *Session) CannotDo(ctx context.Context, reason string) error {
+func (s *bunSession) CannotDo(ctx context.Context, reason string) error {
 	return s.call(ctx, http.MethodPost, s.path("/cannot-do"), map[string]any{"reason": reason}, nil)
 }
 
 // Move makes the Transcript rows of the later updates belong to the sessions row row.
-func (s *Session) Move(ctx context.Context, row int64) error {
+func (s *bunSession) Move(ctx context.Context, row int64) error {
 	return s.call(ctx, http.MethodPost, s.path("/move"), map[string]any{"session": row}, nil)
 }
 
 // SetUpdates makes the session send its session/update notifications to updates.
-func (s *Session) SetUpdates(updates func(json.RawMessage, bool)) {
+func (s *bunSession) SetUpdates(updates func(json.RawMessage, bool)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.updates = updates
 }
 
 // Alive tells if the Harness process of the session runs.
-func (s *Session) Alive() bool {
+func (s *bunSession) Alive() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return !s.ended
 }
 
 // Close ends the agent process and each process that the agent started.
-func (s *Session) Close() {
+func (s *bunSession) Close() {
 	closeCtx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	// The Bun server program also ends the session when it is not running.

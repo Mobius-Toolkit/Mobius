@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
-	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
@@ -74,7 +73,7 @@ type Agent struct {
 	// level is the level of binding: LevelTask, LevelWorkstream or LevelRole.
 	level   string
 	key     string
-	session *runner.Session
+	session *bunSession
 	// queuedAt is the time when the session was added.
 	queuedAt string
 	// slot is the Role of the slot that the session holds, or "".
@@ -338,7 +337,7 @@ func (a *Agent) Prompt(ctx context.Context, text string, images []Image) error {
 		defer close(resent)
 		a.resendDetails(resendCtx)
 	}()
-	result, err := a.session.Prompt(ctx, runner.Turn{
+	result, err := a.session.Prompt(ctx, sessionTurn{
 		Text:              text,
 		Images:            images,
 		Saving:            a.isSaving(),
@@ -360,9 +359,9 @@ func (a *Agent) Prompt(ctx context.Context, text string, images []Image) error {
 	a.cannotDo = result.CannotDo
 	a.mu.Unlock()
 	switch result.Outcome {
-	case runner.OutcomeMoved:
+	case outcomeMoved:
 		return errMoved
-	case runner.OutcomeHung:
+	case outcomeHung:
 		return errHung
 	}
 	return nil

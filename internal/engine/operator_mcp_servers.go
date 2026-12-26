@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 
-	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
@@ -48,7 +47,7 @@ func (e *Engine) workstreamMcpServerIDs(ctx context.Context, repository string, 
 // operatorMcpServers asks the Bun server program for the servers that the Owner selected for the Workstream, with their
 // secrets: first the http servers, then the stdio servers, each http server with a fresh OAuth token. The error of a
 // server whose token fails names the server, and has no token.
-func (e *Engine) operatorMcpServers(ctx context.Context, repository string, workstream int64) ([]runner.MCPServer, error) {
+func (e *Engine) operatorMcpServers(ctx context.Context, repository string, workstream int64) ([]sessionMCPServer, error) {
 	socket := e.bunSocket.Load()
 	if socket == nil {
 		return nil, fmt.Errorf("the Bun server program has no socket")
@@ -92,10 +91,10 @@ func (e *Engine) operatorMcpServers(ctx context.Context, repository string, work
 	return nil, fmt.Errorf("the Bun server program answered with status %d", response.StatusCode)
 }
 
-func runnerMcpServers(servers []McpServer) []runner.MCPServer {
-	converted := make([]runner.MCPServer, 0, len(servers))
+func runnerMcpServers(servers []McpServer) []sessionMCPServer {
+	converted := make([]sessionMCPServer, 0, len(servers))
 	for _, server := range servers {
-		converted = append(converted, runner.MCPServer{
+		converted = append(converted, sessionMCPServer{
 			Name: server.Name, URL: server.URL, Headers: runnerPairs(server.Headers),
 			Command: server.Command, Args: server.Args, Env: runnerPairs(server.Env),
 		})
@@ -103,10 +102,10 @@ func runnerMcpServers(servers []McpServer) []runner.MCPServer {
 	return converted
 }
 
-func runnerPairs(pairs []McpPair) []runner.Pair {
-	converted := make([]runner.Pair, 0, len(pairs))
+func runnerPairs(pairs []McpPair) []sessionEnvPair {
+	converted := make([]sessionEnvPair, 0, len(pairs))
 	for _, pair := range pairs {
-		converted = append(converted, runner.Pair{Name: pair.Name, Value: pair.Value})
+		converted = append(converted, sessionEnvPair(pair))
 	}
 	return converted
 }

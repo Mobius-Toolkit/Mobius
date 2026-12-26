@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
-	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
@@ -120,7 +119,7 @@ func (e *Engine) AccessChecked() bool {
 }
 
 // KeptSession gives the Harness session that the engine keeps for the task, or nil.
-func (e *Engine) KeptSession(task int64) *runner.Session {
+func (e *Engine) KeptSession(task int64) *bunSession {
 	e.keptMu.Lock()
 	defer e.keptMu.Unlock()
 	k := e.kept[task]
@@ -235,7 +234,7 @@ func (e *Engine) StopWorker(task int64) {
 
 // SetBeforeKeep sets the function that runs after the row of a done round ends and before the engine stores the kept
 // session, and gives the function that sets the old one. A test that calls it is serial.
-func SetBeforeKeep(hook func(int64, *runner.Session)) func() {
+func SetBeforeKeep(hook func(int64, *bunSession)) func() {
 	old := beforeKeep
 	beforeKeep = hook
 	return func() { beforeKeep = old }
@@ -447,3 +446,6 @@ func ParseSkill(text string) (description string, allRoles bool, roles, problems
 	info := parseSkill(text)
 	return info.description, info.allRoles, info.roles, info.problems
 }
+
+// BunSession is the client of the session routes of the Bun server program.
+type BunSession = bunSession
