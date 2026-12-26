@@ -150,6 +150,14 @@ export const DeliveryTurn = Schema.Struct({
   message: Schema.Int,
 });
 
+export const WaitPause = Schema.Struct({
+  harness: Schema.String,
+  role: Schema.String,
+  followsRole: Schema.Boolean,
+});
+
+export const PauseWaited = Schema.Struct({ outcome: Schema.Literals(["done", "moved"]) });
+
 export const CannotDoTurn = Schema.Struct({ reason: Schema.String });
 
 // open is the first event of the updates stream, so the HTTP server writes the response headers before the agent writes any event.
@@ -237,6 +245,13 @@ export class SessionsApiGroup extends HttpApiGroup.make("sessions").add(
     params: id,
     payload: DeliveryTurn,
     success: done,
+    error: turnErrors,
+  }),
+  // The id is the row of a session that has no agent yet. The answer comes when the Harness has no pause.
+  HttpApiEndpoint.post("waitPauseSession", "/internal/sessions/:id/wait-pause", {
+    params: id,
+    payload: WaitPause,
+    success: PauseWaited,
     error: turnErrors,
   }),
   HttpApiEndpoint.post("cannotDoSession", "/internal/sessions/:id/cannot-do", {

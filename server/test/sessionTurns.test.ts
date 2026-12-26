@@ -46,6 +46,14 @@ const open = Effect.gen(function* () {
 }).pipe(Effect.provide(SessionTurns.layer.pipe(Layer.provide(go))));
 
 describe("the autonomous turns of a session", () => {
+  it.effect("take the activity of a tool call while no prompt runs", () =>
+    Effect.gen(function* () {
+      const { turns, state } = yield* open;
+      yield* turns.touch(1, 500);
+      assert.strictEqual(state.activity.last, 500);
+    }),
+  );
+
   it.effect("start with a work update while no prompt runs, and end with the end of the turn", () =>
     Effect.gen(function* () {
       const { turns, state } = yield* open;

@@ -74,6 +74,8 @@ export class SessionTurns extends Context.Service<
   {
     // open gives the turn state of the session row, and keeps the activity of its agent.
     readonly open: (session: number, activity: Activity) => Effect.Effect<TurnState>;
+    // touch records the activity of a Mobius tool call, also while no prompt runs.
+    readonly touch: (session: number, now: number) => Effect.Effect<void>;
     readonly find: (session: number) => Effect.Effect<Option.Option<TurnState>>;
     // note follows the autonomous turns of a Claude Code agent. An autonomous turn is a turn that the CLI starts alone,
     // for example when a background task ends. A turn that Mobius started sends all its updates before the response of
@@ -120,6 +122,10 @@ export class SessionTurns extends Context.Service<
         states.set(session, state);
         return state;
       });
+
+      const touch = Effect.fn("SessionTurns.touch")((session: number, now: number) =>
+        Effect.sync(() => states.get(session)?.activity.touch(now)),
+      );
 
       const find = Effect.fn("SessionTurns.find")((session: number) =>
         Effect.sync(() => Option.fromNullishOr(states.get(session))),
@@ -192,7 +198,7 @@ export class SessionTurns extends Context.Service<
         state.delivery = 0;
       });
 
-      return SessionTurns.of({ open, find, note, deliver, move, release });
+      return SessionTurns.of({ open, touch, find, note, deliver, move, release });
     }),
   );
 }

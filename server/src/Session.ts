@@ -95,6 +95,13 @@ export class Session extends Context.Service<
     ) => Effect.Effect<typeof PromptedTurn.Type, SessionFailed | SessionNotFound | DatabaseError>;
     // stop asks the agent to end the turn that runs. While no turn runs, or while a prompt waits for a pause, it only marks
     // the stop, so no prompt goes out and no cancel reaches an autonomous turn.
+    // waitBeforeOpen holds until the Harness has no pause, for a session row that has no agent yet.
+    readonly waitBeforeOpen: (
+      row: number,
+      harness: string,
+      role: string,
+      followsRole: boolean,
+    ) => Effect.Effect<"done" | "moved", SessionFailed | DatabaseError>;
     readonly stop: (
       id: string,
       action: "request" | "take",
@@ -163,7 +170,8 @@ export class Session extends Context.Service<
       // again before it goes on. After seal, it does not go on: it waits until the restart ends it.
       const waitForPause = Effect.fn("Session.waitForPause")(function* (
         row: number,
-        state: TurnState,
+        stopped: Queue.Queue<void>,
+        stopRequested: () => boolean,
         info: { readonly harness: string },
         role: string,
         followsRole: boolean,
@@ -186,10 +194,10 @@ export class Session extends Context.Service<
                   epoch,
                 })
                 .pipe(Effect.map((answer) => Option.some(answer))),
-              Queue.take(state.stopped).pipe(Effect.as(Option.none())),
+              Queue.take(stopped).pipe(Effect.as(Option.none())),
             );
             if (Option.isNone(result)) {
-              if (state.stopRequested) {
+              if (stopRequested()) {
                 yield* viaGo(go.count(row, "count"));
                 if (shown) {
                   yield* viaGo(go.pauseShown(row, null));
@@ -454,7 +462,14 @@ export class Session extends Context.Service<
               return;
             }
             state.pauseWaiting = true;
-            const waited = yield* waitForPause(row, state, info, role, request.followsRole).pipe(
+            const waited = yield* waitForPause(
+              row,
+              state.stopped,
+              () => state.stopRequested,
+              info,
+              role,
+              request.followsRole,
+            ).pipe(
               Effect.ensuring(
                 Effect.sync(() => {
                   state.pauseWaiting = false;
@@ -583,6 +598,22 @@ export class Session extends Context.Service<
         return { outcome, cannotDo: state.cannotDo, updates: yield* runner.updates(id) };
       });
 
+      const waitBeforeOpen = Effect.fn("Session.waitBeforeOpen")(function* (
+        row: number,
+        harness: string,
+        role: string,
+        followsRole: boolean,
+      ) {
+        const stopped = yield* Queue.sliding<void>(1);
+        return yield* waitForPause(row, stopped, () => false, { harness }, role, followsRole).pipe(
+          Effect.as("done" as const),
+          Effect.catchTags({
+            Moved: () => Effect.succeed("moved" as const),
+            Stopped: () => Effect.succeed("done" as const),
+          }),
+        );
+      });
+
       const stop = Effect.fn("Session.stop")(function* (id: string, action: "request" | "take") {
         const { state } = yield* stateOf(id);
         if (action === "take") {
@@ -637,7 +668,7 @@ export class Session extends Context.Service<
         state.cannotDo = reason;
       });
 
-      return Session.of({ prompt, stop, cancel, steer, delivery, cannotDo });
+      return Session.of({ prompt, waitBeforeOpen, stop, cancel, steer, delivery, cannotDo });
     }),
   );
 }

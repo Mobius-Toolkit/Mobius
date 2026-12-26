@@ -7,6 +7,7 @@ import { GoSocket } from "../src/GoSocket.ts";
 import { Hangs } from "../src/Hangs.ts";
 import { TranscriptWriter } from "../src/TranscriptWriter.ts";
 import { McpHost } from "../src/McpHost.ts";
+import { SessionTurns } from "../src/SessionTurns.ts";
 import { testDatabase } from "./testDatabase.ts";
 
 const firstPort = 20000;
@@ -35,6 +36,7 @@ const fakeGoSocket = Layer.succeed(
 
 const hostLayer = McpHost.layer.pipe(
   Layer.provide(Hangs.layer.pipe(Layer.provide(TranscriptWriter.layer))),
+  Layer.provide(SessionTurns.layer),
   Layer.provideMerge(fakeGoSocket),
   Layer.provideMerge(
     Layer.unwrap(

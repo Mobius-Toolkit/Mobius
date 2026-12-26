@@ -33,6 +33,11 @@ export const SessionsHandlers = HttpApiBuilder.group(
       .handle("deliverSession", ({ params, payload }) =>
         session.delivery(params.id, payload.action, payload.message).pipe(Effect.as({})),
       )
+      .handle("waitPauseSession", ({ params, payload }) =>
+        session
+          .waitBeforeOpen(Number(params.id), payload.harness, payload.role, payload.followsRole)
+          .pipe(Effect.map((outcome) => ({ outcome }))),
+      )
       .handle("cannotDoSession", ({ params, payload }) =>
         session.cannotDo(params.id, payload.reason).pipe(Effect.as({})),
       )
