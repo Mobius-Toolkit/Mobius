@@ -59,23 +59,43 @@ type PromptResult struct {
 	Usage json.RawMessage `json:"usage"`
 	// Meta is the raw _meta field, or nil.
 	Meta json.RawMessage `json:"_meta"`
-	// Hung tells that the watch of the hang sent the cancel and stopped the wait for the response. The other fields are
-	// then empty.
-	Hung bool
 }
 
-// Watch asks the Bun server program to watch the hang of the turn of a prompt. Session is the id of the sessions
-// row, and Retries is the number of retry prompts that the session got. The Bun server program sends the cancel after
-// HangTimeout with no activity. CheckText is the prompt of a check, CheckNote is its note, and OpenCallNote is the note
-// of a wait for an open tool call. A check and an open tool call wait at most BackgroundTimeout.
-type Watch struct {
-	Session           int64
-	Retries           int
-	HangTimeout       time.Duration
+// Turn is one Prompt of a session for the Bun server program. Saving tells that the prompt is the save prompt of a
+// chat that closes, which waits for no pause. FollowsRole tells that the session got its binding from its Role. Dir and
+// Subject are the fields of the usage row of the turn. The limits and the texts are the settings of the loop of the
+// retries, the pauses and the autonomous turns.
+type Turn struct {
+	Text        string
+	Images      []Image
+	Saving      bool
+	FollowsRole bool
+	Dir         string
+	Subject     map[string]any
+	HangTimeout time.Duration
+	// BackgroundTimeout is the time after which a check and an open tool call wait no more.
 	BackgroundTimeout time.Duration
-	CheckText         string
-	CheckNote         string
-	OpenCallNote      string
+	AbsorbTimeout     time.Duration
+	MaxRetries        int
+	// RetryText is the retry prompt of the Role. It is also the prompt of a check.
+	RetryText string
+}
+
+// Outcome is how a Prompt ended: OutcomeDone, OutcomeMoved or OutcomeHung.
+type Outcome string
+
+// The outcomes of a Prompt: the turn ended, the Role of the session moved to another Harness while it waited for a pause,
+// or the agent had no activity after the last retry.
+const (
+	OutcomeDone  Outcome = "done"
+	OutcomeMoved Outcome = "moved"
+	OutcomeHung  Outcome = "hung"
+)
+
+// TurnResult is the answer of a Prompt. CannotDo is the reason of the cannot_do call of the last turn, or "".
+type TurnResult struct {
+	Outcome  Outcome
+	CannotDo string
 }
 
 // SessionError is the error of a request that the Bun server program refused. It wraps the error of the agent when the
@@ -359,56 +379,46 @@ func (s *Session) Configure(ctx context.Context, model, effort string) error {
 	return s.waitForUpdates(ctx, answer.Updates)
 }
 
-// Prompt sends text and then each image, and holds until the turn ends. The updates of the turn go to the updates
-// function of Start before Prompt returns. A prompt with no text has no text block. An error of the agent is an
-// *acp.RequestError.
-func (s *Session) Prompt(ctx context.Context, text string, images []Image) (PromptResult, error) {
-	return s.prompt(ctx, text, images, nil)
-}
-
-// PromptWatched is Prompt with the watch of the hang of its turn.
-func (s *Session) PromptWatched(ctx context.Context, text string, images []Image, watch Watch) (PromptResult, error) {
-	return s.prompt(ctx, text, images, &watch)
-}
-
-func (s *Session) prompt(ctx context.Context, text string, images []Image, watch *Watch) (PromptResult, error) {
-	sent := make([]map[string]string, 0, len(images))
-	for _, image := range images {
-		sent = append(sent, map[string]string{"mimeType": image.MIMEType, "data": base64.StdEncoding.EncodeToString(image.Data)})
+// Prompt asks the Bun server program to run the loop of one prompt: it sends the text and then each image, and holds
+// until the turn ends. The loop does the retries, the wait for a pause and the wait for an autonomous turn. The updates
+// of the turn go to the updates function of Start before Prompt returns.
+func (s *Session) Prompt(ctx context.Context, turn Turn) (TurnResult, error) {
+	images := make([]map[string]string, 0, len(turn.Images))
+	for _, image := range turn.Images {
+		images = append(images, map[string]string{"mimeType": image.MIMEType, "data": base64.StdEncoding.EncodeToString(image.Data)})
 	}
 	var answer struct {
-		Hung       bool            `json:"hung"`
-		StopReason string          `json:"stopReason"`
-		Usage      json.RawMessage `json:"usage"`
-		Meta       json.RawMessage `json:"meta"`
-		Updates    int             `json:"updates"`
+		Outcome  Outcome `json:"outcome"`
+		CannotDo string  `json:"cannotDo"`
+		Updates  int     `json:"updates"`
 	}
-	request := map[string]any{"text": text, "images": sent}
-	if watch != nil {
-		request["watch"] = map[string]any{
-			"session": watch.Session, "retries": watch.Retries,
-			"hangTimeout": watch.HangTimeout.Milliseconds(), "backgroundTimeout": watch.BackgroundTimeout.Milliseconds(),
-			"startTimeout": StartTimeout.Milliseconds(),
-			"checkText":    watch.CheckText, "checkNote": watch.CheckNote, "openCallNote": watch.OpenCallNote,
-		}
+	request := map[string]any{
+		"text": turn.Text, "images": images, "saving": turn.Saving, "followsRole": turn.FollowsRole,
+		"dir": turn.Dir, "subject": turn.Subject,
+		"limits": map[string]any{
+			"hangTimeout": turn.HangTimeout.Milliseconds(), "backgroundTimeout": turn.BackgroundTimeout.Milliseconds(),
+			"absorbTimeout": turn.AbsorbTimeout.Milliseconds(), "startTimeout": StartTimeout.Milliseconds(),
+			"maxRetries": turn.MaxRetries,
+		},
+		"texts": map[string]any{
+			"retry": turn.RetryText, "hangFor": turn.HangTimeout.String(), "backgroundFor": turn.BackgroundTimeout.String(),
+			"absorbFor": turn.AbsorbTimeout.String(),
+		},
 	}
 	if err := s.call(ctx, http.MethodPost, s.path("/prompt"), request, &answer); err != nil {
 		var refused *SessionError
 		if !errors.As(err, &refused) {
-			return PromptResult{}, err
+			return TurnResult{}, err
 		}
 		if waitErr := s.waitForUpdates(ctx, refused.updates); waitErr != nil {
-			return PromptResult{}, waitErr
+			return TurnResult{}, waitErr
 		}
-		if refused.acp != nil {
-			return PromptResult{}, refused.acp
-		}
-		return PromptResult{}, err
+		return TurnResult{}, err
 	}
 	if err := s.waitForUpdates(ctx, answer.Updates); err != nil {
-		return PromptResult{}, err
+		return TurnResult{}, err
 	}
-	return PromptResult{StopReason: acp.StopReason(answer.StopReason), Usage: answer.Usage, Meta: answer.Meta, Hung: answer.Hung}, nil
+	return TurnResult{Outcome: answer.Outcome, CannotDo: answer.CannotDo}, nil
 }
 
 // waitForUpdates holds until the session has handled count update events, or the session ended.
@@ -429,19 +439,48 @@ func (s *Session) waitForUpdates(ctx context.Context, count int) error {
 	}
 }
 
-// Steer puts text into the turn of the session that runs, and gives true when the agent took it. With no running turn,
-// the agent changes nothing and Steer gives false. The request has the limit StartTimeout.
-func (s *Session) Steer(ctx context.Context, text string) (bool, error) {
+// Steer puts text into the turn of a prompt that sends its text, and gives true when the agent took it. running is false
+// while no turn sends a prompt: the agent then changes nothing. The request has the limit StartTimeout.
+func (s *Session) Steer(ctx context.Context, text string) (running, injected bool, err error) {
 	var answer struct {
+		Running  bool `json:"running"`
 		Injected bool `json:"injected"`
 	}
-	err := s.call(ctx, http.MethodPost, s.path("/steer"), map[string]any{"text": text, "startTimeout": StartTimeout.Milliseconds()}, &answer)
-	return answer.Injected, err
+	err = s.call(ctx, http.MethodPost, s.path("/steer"), map[string]any{"text": text, "startTimeout": StartTimeout.Milliseconds()}, &answer)
+	return answer.Running, answer.Injected, err
 }
 
-// Cancel asks the agent to end the turn of the session that runs.
-func (s *Session) Cancel(ctx context.Context) error {
-	return s.call(ctx, http.MethodPost, s.path("/cancel"), nil, nil)
+// Cancel asks the agent to end the turn of the session that runs. With sending, it does nothing while no turn sends a
+// prompt.
+func (s *Session) Cancel(ctx context.Context, sending bool) error {
+	return s.call(ctx, http.MethodPost, s.path("/cancel"), map[string]any{"sending": sending}, nil)
+}
+
+// Stop asks the Bun server program to stop the turn that runs. While no turn runs, or while a prompt waits for a pause,
+// it only marks the stop, so no prompt goes out and no cancel reaches an autonomous turn.
+func (s *Session) Stop(ctx context.Context) error {
+	return s.call(ctx, http.MethodPost, s.path("/stop"), map[string]any{"action": "request"}, nil)
+}
+
+// TakeStop clears the mark of a stop.
+func (s *Session) TakeStop(ctx context.Context) error {
+	return s.call(ctx, http.MethodPost, s.path("/stop"), map[string]any{"action": "take"}, nil)
+}
+
+// SetDelivery sets the chat message that gets its delivery time at the first work update of the next turn, or 0 for no
+// message.
+func (s *Session) SetDelivery(ctx context.Context, message int64) error {
+	return s.call(ctx, http.MethodPost, s.path("/delivery"), map[string]any{"action": "set", "message": message}, nil)
+}
+
+// Deliver gives the chat message of SetDelivery its delivery time, unless it has the time already.
+func (s *Session) Deliver(ctx context.Context) error {
+	return s.call(ctx, http.MethodPost, s.path("/delivery"), map[string]any{"action": "deliver", "message": 0}, nil)
+}
+
+// CannotDo gives the reason of the cannot_do call to the Bun server program.
+func (s *Session) CannotDo(ctx context.Context, reason string) error {
+	return s.call(ctx, http.MethodPost, s.path("/cannot-do"), map[string]any{"reason": reason}, nil)
 }
 
 // Move makes the Transcript rows of the later updates belong to the sessions row row.

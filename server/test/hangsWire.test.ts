@@ -1,28 +1,21 @@
 import { assert, layer } from "@effect/vitest";
 import { Effect, FileSystem, Schedule, Schema } from "effect";
-import { HttpClientResponse } from "effect/http";
-import { PromptedSession } from "../src/api/Sessions.ts";
-import { agentServer, post, startSession, transcriptRows, workDirectory } from "./sessionKit.ts";
+import { agentServer, prompt, startSession, transcriptRows, workDirectory } from "./sessionKit.ts";
 
-const watch = {
-  session: 7,
-  retries: 0,
+const bounds = {
   hangTimeout: 300,
   backgroundTimeout: 60_000,
+  absorbTimeout: 30_000,
   startTimeout: 30_000,
-  checkText: "Tell Mobius your state.",
-  checkNote: "Mobius asks the agent for its state.",
-  openCallNote: "A tool call is open.",
+  maxRetries: 0,
 };
 
-const promptWatched = Effect.fn("promptWatched")(function* (id: string) {
-  const response = yield* post(`/internal/sessions/${id}/prompt`, {
-    text: "Work.",
-    images: [],
-    watch,
-  });
-  return yield* HttpClientResponse.schemaBodyJson(PromptedSession)(response);
-});
+const texts = {
+  retry: "Tell Mobius your state.",
+  hangFor: "300ms",
+  backgroundFor: "1m0s",
+  absorbFor: "30s",
+};
 
 const exists = Effect.fn("exists")(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -43,14 +36,19 @@ layer(agentServer({ MOBIUS_FAKE_PROMPT_HANG: "1" }), { excludeTestServices: true
     it.effect("cancels the turn with no activity and answers that the prompt hung", () =>
       Effect.gen(function* () {
         const cwd = yield* workDirectory;
-        const started = yield* startSession(cwd);
+        const started = yield* startSession(cwd, { session: 7 });
 
-        const result = yield* promptWatched(started.id);
+        const result = yield* prompt(started.id, "Work.", { limits: bounds, texts });
 
-        assert.isTrue(result.hung);
-        assert.strictEqual(result.stopReason, "");
+        assert.strictEqual(result.outcome, "hung");
         yield* waitFor(exists(`${cwd}/cancel`));
-        assert.deepStrictEqual(yield* transcriptRows(7), []);
+        assert.deepStrictEqual(yield* transcriptRows(7), [
+          { kind: "prompt", json: '{"text":"Work."}' },
+          {
+            kind: "check",
+            json: '{"text":"The agent had no activity for 300ms after 0 retries. Mobius stops the session."}',
+          },
+        ]);
       }),
     );
   },
@@ -62,13 +60,18 @@ layer(agentServer({ MOBIUS_FAKE_PROMPT_HANG: "1", MOBIUS_FAKE_STEERING: "injecte
   it.effect("asks the agent for its state first, and cancels when it has no activity after", () =>
     Effect.gen(function* () {
       const cwd = yield* workDirectory;
-      const started = yield* startSession(cwd);
+      const started = yield* startSession(cwd, { session: 7 });
 
-      const result = yield* promptWatched(started.id);
+      const result = yield* prompt(started.id, "Work.", { limits: bounds, texts });
 
-      assert.isTrue(result.hung);
-      assert.deepStrictEqual(yield* transcriptRows(7), [
-        { kind: "check", json: '{"text":"Mobius asks the agent for its state."}' },
+      assert.strictEqual(result.outcome, "hung");
+      const rows = yield* transcriptRows(7);
+      assert.deepStrictEqual(rows.slice(0, 3), [
+        { kind: "prompt", json: '{"text":"Work."}' },
+        {
+          kind: "check",
+          json: '{"text":"The agent had no activity for 300ms. Mobius asks the agent for its state and does not stop the turn."}',
+        },
         { kind: "prompt", json: '{"check":true,"text":"Tell Mobius your state."}' },
       ]);
       const fs = yield* FileSystem.FileSystem;
@@ -85,3 +88,34 @@ layer(agentServer({ MOBIUS_FAKE_PROMPT_HANG: "1", MOBIUS_FAKE_STEERING: "injecte
     }),
   );
 });
+
+layer(agentServer({ MOBIUS_FAKE_PROMPT_HANG: "1" }), { excludeTestServices: true })(
+  "the retries of a hung prompt",
+  (it) => {
+    it.effect("sends the retry prompt after each hang, and stops after the last retry", () =>
+      Effect.gen(function* () {
+        const cwd = yield* workDirectory;
+        const started = yield* startSession(cwd, { session: 7 });
+
+        const result = yield* prompt(started.id, "Work.", {
+          limits: { ...bounds, maxRetries: 1 },
+          texts,
+        });
+
+        assert.strictEqual(result.outcome, "hung");
+        assert.deepStrictEqual(yield* transcriptRows(7), [
+          { kind: "prompt", json: '{"text":"Work."}' },
+          {
+            kind: "check",
+            json: '{"text":"The agent had no activity for 300ms. Mobius stopped the turn and sends retry 1 of 1."}',
+          },
+          { kind: "prompt", json: '{"text":"Tell Mobius your state."}' },
+          {
+            kind: "check",
+            json: '{"text":"The agent had no activity for 300ms after 1 retries. Mobius stops the session."}',
+          },
+        ]);
+      }),
+    );
+  },
+);

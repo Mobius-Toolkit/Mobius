@@ -18,8 +18,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/coder/acp-go-sdk"
-
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
@@ -101,40 +99,13 @@ type Agent struct {
 	// keep runs in SessionEnded of the end that has it. mu holds it.
 	keep func()
 
-	mu       sync.Mutex
-	prompted bool
-	// acpPrompted tells that the ACP session got at least one prompt, across continued rounds too.
-	acpPrompted bool
-	// turn tells that a turn runs: Prompt sent its text and the agent did not end the turn.
-	turn bool
-	// activity is the time of the last activity of the agent, or of the last prompt.
-	activity time.Time
-	// subagent tells that the current prompt started a background subagent.
-	subagent bool
+	mu sync.Mutex
 	// background tells that the session started a background task and the agent did not tell with background_state
 	// that it ended. subagentCalls are the ids of the tool calls of subagents.
 	background    bool
 	subagentCalls map[string]struct{}
-	// autonomous tells that a turn runs that no prompt of Mobius started.
-	autonomous bool
-	// autonomousEnd is the time of the end of an autonomous turn while a prompt runs, until the next work update.
-	// Otherwise it is zero.
-	autonomousEnd time.Time
-	// ended gets a value at each autonomousEnd.
-	ended chan struct{}
-	// stopRequested tells that a stop came while no turn ran. Prompt takes it before it sends its text.
-	stopRequested bool
-	// stopping tells that a stop came while a turn ran. resendCancel sends the cancel again until the next turn starts.
-	stopping bool
-	// stopped gets a value at each stop that comes while no turn runs, so a wait for a pause ends.
-	stopped chan struct{}
-	// pauseWaiting tells that Prompt waits for the end of a pause and sends nothing. A stop then ends the wait, also
-	// while turn is true for a retry.
-	pauseWaiting bool
 	// saving tells that the prompt is the save prompt of a chat that closes. Such a prompt waits for no pause.
 	saving bool
-	// retries is the number of retry prompts that Prompt sent since the last normal end of a turn.
-	retries int
 	// details are the new details from the Owner that the next prompt of the Implementer or the Researcher carries.
 	details []string
 	// wake tells the running Prompt, or the sleep of waitBackground, that new details wait. Only the goroutine of that
@@ -147,9 +118,8 @@ type Agent struct {
 	// account is the label and the detail of the last account notification that is not the Claude subscription, or ""
 	// after a notification of the Claude subscription.
 	account string
-	// delivery is the id of the chat message of the turn that has no delivery time yet, or 0.
-	delivery int64
-	// cannotDo is the reason of the cannot_do of the Implementer in the last turn, or "".
+	// cannotDo is the reason of the cannot_do of the Implementer in the last turn, or "". The Bun server program holds
+	// the state of the turn, and Prompt copies the reason from its answer.
 	cannotDo string
 }
 
@@ -346,7 +316,7 @@ func (e *Engine) newAgent(ctx context.Context, spec Spec) (*Agent, error) {
 		return nil, err
 	}
 	e.publish(Change{Node: new(e.node(session))})
-	a := &Agent{engine: e, id: session.ID, spec: spec, binding: binding, level: level, tracked: !worker, queuedAt: session.StartedAt, wake: make(chan struct{}, 1), stopped: make(chan struct{}, 1), ended: make(chan struct{}, 1)}
+	a := &Agent{engine: e, id: session.ID, spec: spec, binding: binding, level: level, tracked: !worker, queuedAt: session.StartedAt, wake: make(chan struct{}, 1)}
 	e.addLiveAgent(a)
 	return a, nil
 }
@@ -526,9 +496,6 @@ func (a *Agent) closeHarness() {
 // continueSession takes the Harness process and the MCP key of a kept session, so that the tools and the
 // session/update notifications act for the row of a.
 func (a *Agent) continueSession(ctx context.Context, k *keptSession) error {
-	a.mu.Lock()
-	a.acpPrompted = k.acpPrompted
-	a.mu.Unlock()
 	a.session = k.session
 	a.key = k.key
 	a.binding = k.binding
@@ -554,219 +521,69 @@ func (a *Agent) ID() int64 {
 	return a.id
 }
 
-// Prompt adds text to the Transcript, sends it with images, and holds until the turn ends. The Transcript row has
-// only the type and the size of each image. When the agent cannot read images, Prompt sends a note in place of them.
-// While the Harness has a pause, Prompt waits for its end before it sends text, and a stop ends the wait. After a usage
-// limit, Prompt sends text again after the end of the pause. The save prompt of a closing chat waits for no pause: it is
-// not sent during a pause, and a usage limit of it ends Prompt with no second send.
+// Prompt adds text to the Transcript, sends it with images, and holds until the turn ends. The Bun server program runs
+// the loop of the prompt: the retries after a hang or an incomplete turn, the wait for a pause of the Harness, the send
+// again after a usage limit and the wait for an autonomous turn. The Transcript row has only the type and the size of
+// each image. When the agent cannot read images, Prompt sends a note in place of them. A stop ends the wait for a pause.
+// The save prompt of a closing chat waits for no pause: it is not sent during a pause, and a usage limit of it ends
+// Prompt with no second send.
 func (a *Agent) Prompt(ctx context.Context, text string, images []Image) error {
 	if len(images) > 0 && !a.session.ImagesSupported() {
 		text += imagesNote(text, len(images))
 		images = nil
 	}
-	retrying := false
-	lead := ""
-	for {
-		if !retrying {
-			err := a.waitQuiet(ctx)
-			if errors.Is(err, errStopped) {
-				a.takeStop()
-				return nil
-			}
-			if errors.Is(err, errCannotDone) {
-				return nil
-			}
-			if errors.Is(err, errHung) {
-				var retry string
-				retry, err = a.retryHang(ctx)
-				text = retry + "\n\n" + lead + text
-				lead = ""
-			}
-			if err != nil {
-				return err
-			}
-		}
-		row, err := compact(promptRow(lead+text, images))
-		if err != nil {
-			return err
-		}
-		paused, err := a.engine.harnessPause(ctx, a.binding.Harness)
-		if err != nil {
-			return err
-		}
-		if paused != nil {
-			if a.isSaving() {
-				a.clearTurn()
-				return nil
-			}
-			a.setPauseWaiting(true)
-			err := a.waitForPause(ctx, a.stopped)
-			a.setPauseWaiting(false)
-			if errors.Is(err, errStopped) {
-				a.clearTurn()
-				a.takeStop()
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-		}
-		a.mu.Lock()
-		if a.stopRequested {
-			a.stopRequested = false
-			a.mu.Unlock()
-			return nil
-		}
-		err = a.engine.addRow(ctx, a.id, "prompt", row, !a.prompted)
-		a.prompted = true
-		a.acpPrompted = true
-		a.replyCall("/internal/replies/begin", map[string]any{"session": a.id}, nil)
-		a.cannotDo = ""
-		if err != nil {
-			a.mu.Unlock()
-			return err
-		}
-		a.turn = true
-		a.limitCall("/internal/limits/begin", map[string]any{"session": a.id}, nil)
-		a.stopping = false
-		a.usageCall("/internal/usage/turn-start", map[string]any{"session": a.id})
-		a.subagent = false
-		a.autonomousEnd = time.Time{}
-		a.activity = time.Now()
-		a.mu.Unlock()
-		resendCtx, stopResend := context.WithCancel(ctx)
-		resent := make(chan struct{})
-		go func() {
-			defer close(resent)
-			a.resendCancel(resendCtx)
-		}()
-		err = a.sendPrompt(ctx, lead+text, images)
-		stopResend()
-		<-resent
-		// While a retry runs, turn stays true, so a late update of the hung turn is no autonomous turn.
-		retrying = errors.Is(err, errHung) && a.retries < maxRetries
-		a.mu.Lock()
-		// The adapter of Claude Code ends a turn that the subscription cannot serve with the error "Authentication
-		// required", also when it sent no reply text.
-		var requestErr *acp.RequestError
-		authRequired := acp.NewAuthRequired(nil)
-		subscriptionFailed := a.binding.Harness == config.ClaudeCode && errors.As(err, &requestErr) && requestErr.Code == authRequired.Code && requestErr.Message == authRequired.Message
-		var turn limitTurn
-		a.limitCall("/internal/limits/end", map[string]any{"session": a.id, "authRequired": subscriptionFailed, "retrying": retrying}, &turn)
-		var incomplete *errIncomplete
-		if errors.As(err, &incomplete) && turn.Limited || subscriptionFailed {
-			err = nil
-		}
-		if err == nil {
-			a.retries = 0
-		}
-		wasLimited := turn.Limited && a.binding.Harness == config.Antigravity || turn.Subscription
-		limitText := turn.LimitText
-		subscription := turn.Subscription
-		if !retrying {
-			a.turn = false
-		}
-		a.mu.Unlock()
-		if err == nil {
-			if wasLimited {
-				if err := a.pauseForReplyLimit(ctx, limitText, subscription); err != nil {
-					return err
-				}
-				if a.isSaving() {
-					return nil
-				}
-				continue
-			}
-			return nil
-		}
-		if errors.Is(err, errHung) {
-			if text, err = a.retryHang(ctx); err != nil {
-				return err
-			}
-			images = nil
-			lead = ""
-			continue
-		}
-		if incomplete != nil {
-			if a.retries >= maxRetries {
-				return errors.Join(fmt.Errorf("the turn ended with the stop reason %s after %d retries", incomplete.reason, maxRetries), a.addNote(ctx, fmt.Sprintf("The turn ended with the stop reason %s after %d retries. Mobius sends no more retries.", incomplete.reason, maxRetries)))
-			}
-			a.retries++
-			if err := a.addNote(ctx, fmt.Sprintf("The turn ended with the stop reason %s before the work was complete. Mobius sends retry %d of %d.", incomplete.reason, a.retries, maxRetries)); err != nil {
-				return err
-			}
-			lead = fmt.Sprintf(incompletePrompt, incomplete.reason) + "\n\n"
-			continue
-		}
-		limited, limitErr := a.pauseForLimit(ctx, err)
-		if limitErr != nil {
-			return errors.Join(err, limitErr)
-		}
-		if !limited {
-			return err
-		}
-		if a.isSaving() {
-			return nil
-		}
+	resendCtx, stopResend := context.WithCancel(ctx)
+	resent := make(chan struct{})
+	go func() {
+		defer close(resent)
+		a.resendDetails(resendCtx)
+	}()
+	result, err := a.session.Prompt(ctx, runner.Turn{
+		Text:              text,
+		Images:            images,
+		Saving:            a.isSaving(),
+		FollowsRole:       a.level == LevelRole,
+		Dir:               a.spec.Dir,
+		Subject:           a.usageSubject(),
+		HangTimeout:       hangTimeout,
+		BackgroundTimeout: backgroundTimeout,
+		AbsorbTimeout:     absorbTimeout,
+		MaxRetries:        maxRetries,
+		RetryText:         retryText(a.spec.Role),
+	})
+	stopResend()
+	<-resent
+	if err != nil {
+		return err
 	}
+	a.mu.Lock()
+	a.cannotDo = result.CannotDo
+	a.mu.Unlock()
+	switch result.Outcome {
+	case runner.OutcomeMoved:
+		return errMoved
+	case runner.OutcomeHung:
+		return errHung
+	}
+	return nil
 }
 
-// stop asks the agent to end the turn that runs. While no turn runs, or while Prompt waits for a pause, stop only sets
-// stopRequested, so Prompt sends no prompt and no cancel reaches an autonomous turn.
+// stop asks the agent to end the turn that runs. While no turn runs, or while Prompt waits for a pause, stop only marks
+// the stop, so Prompt sends no prompt and no cancel reaches an autonomous turn.
 func (a *Agent) stop(ctx context.Context) error {
-	a.mu.Lock()
-	if !a.turn || a.pauseWaiting {
-		a.stopRequested = true
-		a.mu.Unlock()
-		select {
-		case a.stopped <- struct{}{}:
-		default:
-		}
-		return nil
-	}
-	a.stopping = true
-	a.mu.Unlock()
-	return a.cancel(ctx)
+	return a.session.Stop(ctx)
 }
 
 // setDelivery sets the message that gets its delivery time at the first work update of the next turn.
 func (a *Agent) setDelivery(id int64) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.delivery = id
+	if err := a.session.SetDelivery(context.Background(), id); err != nil {
+		log.Printf("set the delivery of the session %d: %v", a.id, err)
+	}
 }
 
 // deliver gives the message of setDelivery its delivery time, unless it has the time already.
 func (a *Agent) deliver(ctx context.Context) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.deliverLocked(ctx)
-}
-
-// deliverLocked is deliver for a caller that holds a.mu.
-func (a *Agent) deliverLocked(ctx context.Context) error {
-	if a.delivery == 0 {
-		return nil
-	}
-	if err := a.engine.deliverMessage(ctx, a.delivery); err != nil {
-		return err
-	}
-	a.delivery = 0
-	return nil
-}
-
-func (a *Agent) setPauseWaiting(waiting bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.pauseWaiting = waiting
-}
-
-// clearTurn ends the turn that a retry kept open, when Prompt gives up the retry with no send.
-func (a *Agent) clearTurn() {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.turn = false
-	a.limitCall("/internal/limits/clear", map[string]any{"session": a.id}, nil)
+	return a.session.Deliver(ctx)
 }
 
 // endedWithSubscriptionError tells if the last turn of a ended with the subscription error of Claude Code.
@@ -787,23 +604,24 @@ func (a *Agent) isSaving() bool {
 	return a.saving
 }
 
-// takeStop clears stopRequested.
+// takeStop clears the mark of a stop.
 func (a *Agent) takeStop() {
-	a.mu.Lock()
-	a.stopRequested = false
-	a.mu.Unlock()
+	if err := a.session.TakeStop(context.Background()); err != nil {
+		log.Printf("clear the stop of the session %d: %v", a.id, err)
+	}
 }
 
 // cancel asks the agent to end the turn that runs.
 func (a *Agent) cancel(ctx context.Context) error {
-	return a.session.Cancel(ctx)
+	return a.session.Cancel(ctx, false)
 }
 
-// resendCancel gives the new details that wait to the agent until ctx ends, at each wake and each cancelResend. When
-// the Harness has steering, it first puts the details into the running turn, and the turn continues. When a steering
-// request fails, or gives no injection, resendCancel sends no more steering request, and it sends the cancel. A cancel
-// that the agent gets before it reads the prompt request does not end the turn.
-func (a *Agent) resendCancel(ctx context.Context) {
+// resendDetails gives the new details that wait to the agent until ctx ends, at each wake and each cancelResend. It acts
+// only while a turn sends a prompt. When the Harness has steering, it first puts the details into the running turn, and
+// the turn continues. When a steering request fails, or gives no injection, resendDetails sends no more steering
+// request, and it sends the cancel. A cancel that the agent gets before it reads the prompt request does not end the
+// turn.
+func (a *Agent) resendDetails(ctx context.Context) {
 	ticker := time.NewTicker(cancelResend)
 	defer ticker.Stop()
 	steer := a.session.Steering()
@@ -816,28 +634,25 @@ func (a *Agent) resendCancel(ctx context.Context) {
 		}
 		a.mu.Lock()
 		waiting := slices.Clone(a.details)
-		stopping := a.stopping
 		a.mu.Unlock()
-		if stopping {
-			_ = a.cancel(ctx)
-			continue
-		}
 		if len(waiting) == 0 {
 			continue
 		}
 		if steer {
-			if a.steerDetails(ctx, waiting) {
+			running, injected := a.steerDetails(ctx, waiting)
+			if !running || injected {
 				continue
 			}
 			steer = false
 		}
-		_ = a.cancel(ctx)
+		_ = a.session.Cancel(ctx, true)
 	}
 }
 
-// steerDetails puts the details into the running turn, and gives true when the agent took them. Then it removes them
-// from a.details and adds a prompt row with their text. Details that arrived during the request stay.
-func (a *Agent) steerDetails(ctx context.Context, details []string) bool {
+// steerDetails puts the details into the running turn. It gives running false while no turn sends a prompt, and
+// injected true when the agent took the details. Then it removes them from a.details and adds a prompt row with their
+// text. Details that arrived during the request stay.
+func (a *Agent) steerDetails(ctx context.Context, details []string) (running, injected bool) {
 	subject := "task"
 	switch a.spec.Role {
 	case ResearcherRole:
@@ -846,27 +661,30 @@ func (a *Agent) steerDetails(ctx context.Context, details []string) bool {
 		subject = "work"
 	}
 	text := detailsPrompt(subject, strings.Join(details, "\n\n"))
-	injected, err := a.session.Steer(ctx, text)
-	if err != nil && ctx.Err() == nil {
-		log.Printf("steer the session %d: %v", a.id, err)
+	running, injected, err := a.session.Steer(ctx, text)
+	if err != nil {
+		if ctx.Err() == nil {
+			log.Printf("steer the session %d: %v", a.id, err)
+		}
+		return true, false
 	}
-	if !injected {
-		return false
+	if !running || !injected {
+		return running, false
 	}
 	row, err := compact(promptRow(text, nil))
 	if err != nil {
 		log.Printf("add the details row of the session %d: %v", a.id, err)
-		return true
+		return true, true
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if len(a.details) >= len(details) && slices.Equal(a.details[:len(details)], details) {
 		a.details = a.details[len(details):]
 	}
-	if err := a.engine.addRow(context.WithoutCancel(ctx), a.id, "prompt", row, false); err != nil {
+	if err := a.engine.addRow(context.WithoutCancel(ctx), a.id, "prompt", row); err != nil {
 		log.Printf("add the details row of the session %d: %v", a.id, err)
 	}
-	return true
+	return true, true
 }
 
 // takeJobState moves the held replies and the new details of j into the session.
@@ -891,14 +709,13 @@ func (a *Agent) takeAllDetails() string {
 	return details
 }
 
-// pushDetails adds text to the new details, and wakes a turn or a background wait that runs. The caller holds a.mu.
+// pushDetails adds text to the new details, and wakes a turn or a background wait that runs. A wake while no turn sends a
+// prompt changes nothing. The caller holds a.mu.
 func (a *Agent) pushDetails(text string) {
 	a.details = append(a.details, text)
-	if a.turn || a.background {
-		select {
-		case a.wake <- struct{}{}:
-		default:
-		}
+	select {
+	case a.wake <- struct{}{}:
+	default:
 	}
 }
 
@@ -920,12 +737,13 @@ func (a *Agent) restoreDetails(taken string) {
 	a.details = append([]string{taken}, a.details...)
 }
 
-// setCannotDo stores the reason of the cannot_do call and ends the background state.
-func (a *Agent) setCannotDo(reason string) {
+// setCannotDo gives the reason of the cannot_do call to the Bun server program and ends the background state.
+func (a *Agent) setCannotDo(ctx context.Context, reason string) error {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	a.cannotDo = reason
 	a.background = false
+	a.mu.Unlock()
+	return a.session.CannotDo(ctx, reason)
 }
 
 // cannotDoReason gives the reason of the cannot_do call of the last turn, or "".
@@ -1082,17 +900,18 @@ func (a *Agent) addError(ctx context.Context, message string) error {
 	if err != nil {
 		return err
 	}
-	return a.engine.addRow(ctx, a.id, "error", row, false)
+	return a.engine.addRow(ctx, a.id, "error", row)
 }
 
-func (a *Agent) update(params json.RawMessage, late bool) {
-	if err := a.record(params, late); err != nil {
+func (a *Agent) update(params json.RawMessage, _ bool) {
+	if err := a.record(params); err != nil {
 		log.Printf("record an update of the session %d: %v", a.id, err)
 	}
 }
 
-// record handles the update after the Bun server program added it to the Transcript.
-func (a *Agent) record(params json.RawMessage, late bool) error {
+// record handles the update after the Bun server program handled it: it added the Transcript row, followed the turn and
+// read the usage.
+func (a *Agent) record(params json.RawMessage) error {
 	notification, err := decodeObject(params)
 	if err != nil {
 		return err
@@ -1101,18 +920,15 @@ func (a *Agent) record(params json.RawMessage, late bool) error {
 	ctx := context.Background()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.track(notification, kind, late)
-	if kind == "usage_update" {
-		a.usageCall("/internal/usage/update", map[string]any{"session": a.id, "harness": a.binding.Harness, "turn": a.turn, "update": notification["update"]})
-	}
+	a.track(notification, kind)
 	a.recordSkillUse(ctx, notification, kind)
 	return nil
 }
 
 // addRow asks the Bun server program to add a Transcript row of the session. The Bun server program sends the line to
-// the listeners through go.sock. folded tells that the row is the first prompt of the session.
-func (e *Engine) addRow(ctx context.Context, session int64, kind, data string, folded bool) error {
-	return e.bunCall(ctx, http.MethodPost, "/internal/transcript-rows", map[string]any{"session": session, "kind": kind, "json": data, "folded": folded}, nil)
+// the listeners through go.sock.
+func (e *Engine) addRow(ctx context.Context, session int64, kind, data string) error {
+	return e.bunCall(ctx, http.MethodPost, "/internal/transcript-rows", map[string]any{"session": session, "kind": kind, "json": data, "folded": false}, nil)
 }
 
 func (e *Engine) publishRow(row store.Transcript, folded bool) error {
@@ -1438,25 +1254,11 @@ const (
 	implementerRetryAdvice = "If you cannot do the work, call `cannot_do` with the reason."
 )
 
-// incompletePrompt is the start of the prompt that follows a turn with an incomplete stop reason. It has the stop
-// reason as its argument.
-const incompletePrompt = "Your previous turn ended with the stop reason `%s` before your work was complete. Read the state of your work and continue. The prompt of that turn follows."
-
 // hangTimeout is the time with no activity after which a running turn is hung.
 var hangTimeout = 15 * time.Minute
 
 // errHung is the error of a prompt that hung after the last retry.
 var errHung = errors.New("the agent had no activity after the last retry")
-
-// errIncomplete is the error of a prompt that the Harness ended with the stop reason max_tokens, max_turn_requests or
-// refusal. The agent did not complete its work.
-type errIncomplete struct {
-	reason acp.StopReason
-}
-
-func (e *errIncomplete) Error() string {
-	return fmt.Sprintf("the turn ended with the stop reason %s before the work was complete", e.reason)
-}
 
 func retryText(role string) string {
 	if role == ImplementerRole {
@@ -1465,71 +1267,13 @@ func retryText(role string) string {
 	return fmt.Sprintf(retryPrompt, retryAdvice)
 }
 
-// retryHang counts a hang and gives the retry prompt. After the last retry, it adds a note and gives errHung.
-func (a *Agent) retryHang(ctx context.Context) (string, error) {
-	if a.retries >= maxRetries {
-		return "", errors.Join(errHung, a.addNote(ctx, fmt.Sprintf("The agent had no activity for %s after %d retries. Mobius stops the session.", hangTimeout, maxRetries)))
-	}
-	a.retries++
-	if err := a.addNote(ctx, fmt.Sprintf("The agent had no activity for %s. Mobius stopped the turn and sends retry %d of %d.", hangTimeout, a.retries, maxRetries)); err != nil {
-		return "", err
-	}
-	return retryText(a.spec.Role), nil
-}
-
-// sendPrompt sends text and images and holds until the response of the agent. The Bun server program watches the
-// turn. When the turn has no activity for hangTimeout, it sends the cancel and stops the wait for the response, and
-// sendPrompt gives errHung. When the Harness absorbed the prompt into an autonomous turn, the cancel ends the prompt,
-// and sendPrompt adds a note and gives nil: the autonomous turn did the work.
-func (a *Agent) sendPrompt(ctx context.Context, text string, images []Image) error {
-	promptCtx, stop := context.WithCancel(ctx)
-	defer stop()
-	absorbed := make(chan bool, 1)
-	go func() { absorbed <- a.watchAbsorbed(promptCtx) }()
-	a.mu.Lock()
-	retries := a.retries
-	a.mu.Unlock()
-	result, err := a.session.PromptWatched(promptCtx, text, images, runner.Watch{
-		Session:           a.id,
-		Retries:           retries,
-		HangTimeout:       hangTimeout,
-		BackgroundTimeout: backgroundTimeout,
-		CheckText:         retryText(a.spec.Role),
-		CheckNote:         fmt.Sprintf("The agent had no activity for %s. Mobius asks the agent for its state and does not stop the turn.", hangTimeout),
-		OpenCallNote:      fmt.Sprintf("The agent had no activity for %s and a tool call is open. Mobius sends no cancel until %s after the last activity.", hangTimeout, backgroundTimeout),
-	})
-	if result.Hung {
-		err = errHung
-	}
-	a.endUsageTurn(result, err)
-	stop()
-	if result.Hung {
-		<-absorbed
-		return errHung
-	}
-	if <-absorbed {
-		return a.addNote(ctx, fmt.Sprintf("The agent ended an autonomous turn and had no more work for %s, so the prompt had no response. Mobius cancelled the prompt and counts the turn as complete.", absorbTimeout))
-	}
-	if err == nil && slices.Contains([]acp.StopReason{acp.StopReasonMaxTokens, acp.StopReasonMaxTurnRequests, acp.StopReasonRefusal}, result.StopReason) {
-		return &errIncomplete{reason: result.StopReason}
-	}
-	return err
-}
-
-// touch records activity of the agent now.
-func (a *Agent) touch() {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.activity = time.Now()
-}
-
 // addNote adds a row of Mobius with text to the Transcript.
 func (a *Agent) addNote(ctx context.Context, text string) error {
 	row, err := compact(map[string]string{"text": text})
 	if err != nil {
 		return err
 	}
-	return a.engine.addRow(ctx, a.id, "check", row, false)
+	return a.engine.addRow(ctx, a.id, "check", row)
 }
 
 // hungText tells the Owner that Mobius stopped the session after its hangs.

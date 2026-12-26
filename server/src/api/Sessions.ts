@@ -1,5 +1,7 @@
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
+import { DatabaseError } from "./DatabaseError.ts";
+import { UsageSubject } from "./TurnUsage.ts";
 
 export const Harness = Schema.Literals(["claude-code", "antigravity", "devin", "dsh", "codex"]);
 
@@ -66,28 +68,89 @@ export const PromptWatch = Schema.Struct({
   openCallNote: Schema.String,
 });
 
-export const PromptSession = Schema.Struct({
+export const AgentPrompt = Schema.Struct({
   text: Schema.String,
   images: Schema.Array(PromptImage),
   watch: Schema.optional(PromptWatch),
 });
 
-// updates is the number of update events and auth events that the agent wrote before the response of the prompt. The
-// updates route has sent them all when its client has counted that many events. hung tells that the watch sent the
-// cancel after a turn with no activity and stopped the wait for the response. The stop reason is then empty.
-export const PromptedSession = Schema.Struct({
+// hung tells that the watch sent the cancel after a turn with no activity and stopped the wait for the response. The stop
+// reason is then empty.
+export const AgentPrompted = Schema.Struct({
   hung: Schema.Boolean,
   stopReason: Schema.String,
   usage: Schema.optional(Schema.Json),
   meta: Schema.optional(Schema.Json),
-  updates: Schema.Int,
 });
 
 export const MoveSession = Schema.Struct({ session: Schema.Int });
 
-export const SteerSession = Schema.Struct({ text: Schema.String, startTimeout: Schema.Int });
+export const AgentSteer = Schema.Struct({ text: Schema.String, startTimeout: Schema.Int });
 
-export const SteeredSession = Schema.Struct({ injected: Schema.Boolean });
+export const AgentSteered = Schema.Struct({ injected: Schema.Boolean });
+
+// The limits are in milliseconds. maxRetries is the number of retry prompts that a session gets.
+export const TurnLimits = Schema.Struct({
+  hangTimeout: Schema.Int,
+  backgroundTimeout: Schema.Int,
+  absorbTimeout: Schema.Int,
+  startTimeout: Schema.Int,
+  maxRetries: Schema.Int,
+});
+
+// retry is the retry prompt of the Role. It is also the prompt of a check. hangFor, backgroundFor and absorbFor are the
+// times of the limits as the notes show them.
+export const TurnTexts = Schema.Struct({
+  retry: Schema.String,
+  hangFor: Schema.String,
+  backgroundFor: Schema.String,
+  absorbFor: Schema.String,
+});
+
+// PromptTurn is one Prompt of a session: the loop of the retries, the pauses and the autonomous turns. saving tells that
+// the prompt is the save prompt of a chat that closes, which waits for no pause. followsRole tells that the session got its
+// binding from its Role, so a pause can move it. subject and dir are the fields of the usage row of the turn.
+export const PromptTurn = Schema.Struct({
+  text: Schema.String,
+  images: Schema.Array(PromptImage),
+  saving: Schema.Boolean,
+  followsRole: Schema.Boolean,
+  dir: Schema.String,
+  subject: UsageSubject,
+  limits: TurnLimits,
+  texts: TurnTexts,
+});
+
+// outcome is "moved" when the Role of the session changed its Harness while the session waited for a pause, and "hung"
+// when the agent had no activity after the last retry. cannotDo is the reason of the cannot_do call of the last turn, or "".
+// updates is the number of update events and auth events that the session handled. The updates route has sent them all
+// when its client has counted that many events.
+export const PromptedTurn = Schema.Struct({
+  outcome: Schema.Literals(["done", "moved", "hung"]),
+  cannotDo: Schema.String,
+  updates: Schema.Int,
+});
+
+// running tells that a turn sends a prompt. A steer while no turn sends a prompt changes nothing.
+export const SteerTurn = Schema.Struct({ text: Schema.String, startTimeout: Schema.Int });
+
+export const SteeredTurn = Schema.Struct({ running: Schema.Boolean, injected: Schema.Boolean });
+
+// sending limits the cancel to a turn that sends a prompt.
+export const CancelTurn = Schema.Struct({ sending: Schema.Boolean });
+
+// A request stops the turn that runs. While no turn runs, or while a prompt waits for a pause, it only marks the stop, so
+// no prompt goes out and no cancel reaches an autonomous turn. A take clears the mark.
+export const StopTurn = Schema.Struct({ action: Schema.Literals(["request", "take"]) });
+
+// A set gives the message that gets its delivery time at the first work update of the next turn, or 0 for no message. A
+// deliver gives the message its delivery time now.
+export const DeliveryTurn = Schema.Struct({
+  action: Schema.Literals(["set", "deliver"]),
+  message: Schema.Int,
+});
+
+export const CannotDoTurn = Schema.Struct({ reason: Schema.String });
 
 // open is the first event of the updates stream, so the HTTP server writes the response headers before the agent writes any event.
 // An update event comes after the server wrote the Transcript row of the update. limited tells that
@@ -132,6 +195,7 @@ export class SessionNotFound extends Schema.TaggedError<SessionNotFound>()(
 const id = { id: Schema.String };
 const done = Schema.Struct({});
 const errors = [SessionFailed, SessionNotFound];
+const turnErrors = [SessionFailed, SessionNotFound, DatabaseError];
 
 export class SessionsApiGroup extends HttpApiGroup.make("sessions").add(
   HttpApiEndpoint.post("startSession", "/internal/sessions", {
@@ -147,20 +211,39 @@ export class SessionsApiGroup extends HttpApiGroup.make("sessions").add(
   }),
   HttpApiEndpoint.post("promptSession", "/internal/sessions/:id/prompt", {
     params: id,
-    payload: PromptSession,
-    success: PromptedSession,
-    error: errors,
+    payload: PromptTurn,
+    success: PromptedTurn,
+    error: turnErrors,
   }),
   HttpApiEndpoint.post("steerSession", "/internal/sessions/:id/steer", {
     params: id,
-    payload: SteerSession,
-    success: SteeredSession,
-    error: errors,
+    payload: SteerTurn,
+    success: SteeredTurn,
+    error: turnErrors,
   }),
   HttpApiEndpoint.post("cancelSession", "/internal/sessions/:id/cancel", {
     params: id,
+    payload: CancelTurn,
     success: done,
-    error: errors,
+    error: turnErrors,
+  }),
+  HttpApiEndpoint.post("stopSession", "/internal/sessions/:id/stop", {
+    params: id,
+    payload: StopTurn,
+    success: done,
+    error: turnErrors,
+  }),
+  HttpApiEndpoint.post("deliverSession", "/internal/sessions/:id/delivery", {
+    params: id,
+    payload: DeliveryTurn,
+    success: done,
+    error: turnErrors,
+  }),
+  HttpApiEndpoint.post("cannotDoSession", "/internal/sessions/:id/cannot-do", {
+    params: id,
+    payload: CannotDoTurn,
+    success: done,
+    error: SessionNotFound,
   }),
   HttpApiEndpoint.post("moveSession", "/internal/sessions/:id/move", {
     params: id,

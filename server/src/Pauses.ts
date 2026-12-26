@@ -137,6 +137,7 @@ export class Pauses extends Context.Service<
       request: typeof FreeBindingRequest.Type,
     ) => Effect.Effect<boolean, DatabaseError>;
     readonly endDue: (now: DateTime.Utc) => Effect.Effect<void, DatabaseError>;
+    readonly isPaused: (harness: string) => Effect.Effect<boolean, DatabaseError>;
   }
 >()("mobius/server/Pauses") {
   static readonly layer = Layer.effect(
@@ -625,6 +626,7 @@ export class Pauses extends Context.Service<
         endAuthPause,
         hasFreeBinding,
         endDue,
+        isPaused: (harness) => database(getPause(harness)).pipe(Effect.map(Option.isSome)),
       });
     }),
   );

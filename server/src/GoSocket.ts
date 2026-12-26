@@ -108,8 +108,8 @@ export class GoSocket extends Context.Service<
       readonly id: number;
       readonly text: string;
     }) => Effect.Effect<void, GoSocketError>;
-    // deliver gives the chat message of the turn of the session its delivery time, unless it has the time already.
-    readonly deliver: (session: number) => Effect.Effect<void, GoSocketError>;
+    // deliver gives the chat message its delivery time, unless it has the time already.
+    readonly deliver: (message: number) => Effect.Effect<void, GoSocketError>;
     // sessionEnded tells Go that the row of the session ended. waited tells that the session waited for a pause.
     readonly sessionEnded: (request: {
       readonly session: number;
@@ -204,8 +204,8 @@ export class GoSocket extends Context.Service<
       yield* postRaw("/internal/reply-messages/append", message);
     });
 
-    const deliver = Effect.fn("GoSocket.deliver")(function* (session: number) {
-      yield* postRaw(`/internal/sessions/${session}/deliver`, {});
+    const deliver = Effect.fn("GoSocket.deliver")(function* (message: number) {
+      yield* postRaw(`/internal/messages/${message}/deliver`, {});
     });
 
     const sessionEnded = Effect.fn("GoSocket.sessionEnded")(function* (request: {

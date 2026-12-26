@@ -1,5 +1,6 @@
 import { Context, Duration, Effect, Layer, Option, Schema } from "effect";
 import { GoSocket, GoSocketError } from "./GoSocket.ts";
+import { SessionTurns } from "./SessionTurns.ts";
 
 const Update = Schema.Struct({
   update: Schema.Struct({
@@ -65,6 +66,7 @@ export class SessionReplies extends Context.Service<
     SessionReplies,
     Effect.gen(function* () {
       const go = yield* GoSocket;
+      const turns = yield* SessionTurns;
       const states = new Map<number, State>();
 
       const stateOf = (session: number): State => {
@@ -129,7 +131,7 @@ export class SessionReplies extends Context.Service<
         }
         if (kind !== "agent_message_chunk" || limited) {
           if (turn && !limited && (kind === "agent_thought_chunk" || kind === "tool_call")) {
-            yield* go.deliver(session);
+            yield* turns.deliver(session);
           }
           return;
         }

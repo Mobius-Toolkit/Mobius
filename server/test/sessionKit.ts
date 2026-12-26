@@ -4,10 +4,11 @@ import { SqlClient } from "effect/sql";
 import { Effect, FileSystem, Layer, Schema, Stream } from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 import {
-  PromptedSession,
+  PromptedTurn,
+  type PromptTurn,
   SessionEvent,
   StartedSession,
-  SteeredSession,
+  SteeredTurn,
   type StartSession,
 } from "../src/api/Sessions.ts";
 import { makeTestServer, TestServer } from "./testServer.ts";
@@ -91,17 +92,67 @@ export const Failure = Schema.Struct({
   acp: Schema.optional(Schema.Struct({ code: Schema.Int, message: Schema.String })),
 });
 
-export const prompt = Effect.fn("prompt")(function* (id: string, text: string) {
-  const response = yield* post(`/internal/sessions/${id}/prompt`, { text, images: [] });
-  return yield* HttpClientResponse.schemaBodyJson(PromptedSession)(response);
+export const turnBody = (
+  text: string,
+  overrides: Partial<typeof PromptTurn.Type> = {},
+): typeof PromptTurn.Type => ({
+  text,
+  images: [],
+  saving: false,
+  followsRole: true,
+  dir: "",
+  subject: {
+    task: 0,
+    issue: null,
+    workstream: 12,
+    organization: "owner",
+    repository: "owner/shop",
+    role: "implementer",
+    harness: "claude-code",
+    model: "opus",
+    effort: "",
+  },
+  limits: {
+    hangTimeout: 900_000,
+    backgroundTimeout: 3_600_000,
+    absorbTimeout: 30_000,
+    startTimeout: 30_000,
+    maxRetries: 3,
+  },
+  texts: { retry: "Retry.", hangFor: "15m0s", backgroundFor: "1h0m0s", absorbFor: "30s" },
+  ...overrides,
+});
+
+export const prompt = Effect.fn("prompt")(function* (
+  id: string,
+  text: string,
+  overrides: Partial<typeof PromptTurn.Type> = {},
+) {
+  const response = yield* post(`/internal/sessions/${id}/prompt`, turnBody(text, overrides));
+  return yield* HttpClientResponse.schemaBodyJson(PromptedTurn)(response);
 });
 
 export const steer = Effect.fn("steer")(function* (id: string, text: string) {
   const response = yield* post(`/internal/sessions/${id}/steer`, { text, startTimeout: 30_000 });
-  return yield* HttpClientResponse.schemaBodyJson(SteeredSession)(response);
+  return yield* HttpClientResponse.schemaBodyJson(SteeredTurn)(response);
 });
 
 export const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(SessionEvent));
+
+// The events that the agent wrote before the prompt answered. The prompt answers after the session handled them all, so
+// they wait in the queue of the updates route.
+export const eventsOfPrompt = Effect.fn("eventsOfPrompt")(function* (id: string) {
+  const server = yield* TestServer;
+  const response = yield* server.client.get(`/internal/sessions/${id}/updates`);
+  return yield* response.stream.pipe(
+    Stream.decodeText(),
+    Stream.splitLines,
+    Stream.mapEffect((line) => decodeEvent(line)),
+    Stream.filter((event) => event.type !== "open"),
+    Stream.interruptWhen(Effect.sleep("300 millis")),
+    Stream.runCollect,
+  );
+});
 
 // The first count session events of the updates route of the session, ignoring the initial open event.
 export const events = Effect.fn("events")(function* (id: string, count: number) {

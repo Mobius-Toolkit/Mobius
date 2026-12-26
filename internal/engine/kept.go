@@ -32,8 +32,7 @@ type keptSession struct {
 	// level is the level of binding: LevelTask, LevelWorkstream or LevelRole.
 	level string
 	// keptAt is the time of the keep, from e.timeNow.
-	keptAt      time.Time
-	acpPrompted bool
+	keptAt time.Time
 	// copiedSkills are the names of the skills that Mobius copied into the Harness process.
 	copiedSkills []string
 	// brief, project, issue, comments and report are the texts that the session got, so a later short prompt sends only a

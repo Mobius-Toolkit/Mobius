@@ -79,7 +79,6 @@ var (
 	BeforeFirstPrompt        = &beforeFirstPrompt
 	LeadFetchTimeout         = &leadFetchTimeout
 	AfterContinue            = &afterContinue
-	OnWaitQuiet              = &onWaitQuiet
 	Cores                    = cores
 	FailedRetry              = failedRetry
 )
@@ -187,7 +186,7 @@ func (e *Engine) Seal() DrainEnd {
 
 // HarnessRuns tells if the Harness process of the session takes a cancel.
 func (a *Agent) HarnessRuns() bool {
-	return a.session.Cancel(context.Background()) == nil
+	return a.session.Cancel(context.Background(), false) == nil
 }
 
 // ClosePaused closes the Harness of each session that waits for the end of a pause.
@@ -213,7 +212,7 @@ func (a *Agent) Stop(ctx context.Context) error {
 // Update gives params to the agent as a session/update of its Harness, and adds its Transcript row as the Bun server
 // program does.
 func (a *Agent) Update(params json.RawMessage) {
-	_ = a.engine.addRow(context.Background(), a.id, "update", string(params), false)
+	_ = a.engine.addRow(context.Background(), a.id, "update", string(params))
 	a.update(params, false)
 }
 
@@ -240,11 +239,6 @@ func SetBeforeKeep(hook func(int64, *runner.Session)) func() {
 	old := beforeKeep
 	beforeKeep = hook
 	return func() { beforeKeep = old }
-}
-
-// DeliverMessage sets the delivery time of a message of the Owner.
-func (e *Engine) DeliverMessage(ctx context.Context, id int64) error {
-	return e.deliverMessage(ctx, id)
 }
 
 // AcknowledgeComment adds the reaction of an agent that gets the comment id of the repository.
