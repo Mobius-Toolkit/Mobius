@@ -926,7 +926,7 @@ func (a *Agent) finish(ctx context.Context, action string, request endRequest, k
 	request.Tracked = a.tracked
 	request.Uncounted = a.uncounted
 	a.mu.Unlock()
-	err := a.engine.bunCall(ctx, http.MethodPost, "/internal/sessions/"+strconv.FormatInt(a.id, 10)+"/"+action, request, nil)
+	err := a.engine.bunCall(context.WithoutCancel(ctx), http.MethodPost, "/internal/sessions/"+strconv.FormatInt(a.id, 10)+"/"+action, request, nil)
 	if err != nil && strings.HasPrefix(err.Error(), "call the Bun server program") {
 		a.releaseAfterLostCall(request)
 	}
@@ -935,6 +935,7 @@ func (a *Agent) finish(ctx context.Context, action string, request endRequest, k
 }
 
 // releaseAfterLostCall frees the slot and the count in the drain when the call did not reach the Bun server program.
+// The call ignores the cancel of its context, so a transport error is a lost connection and not a cancel after the send.
 func (a *Agent) releaseAfterLostCall(request endRequest) {
 	e := a.engine
 	if request.SlotTicket > 0 {
