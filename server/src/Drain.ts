@@ -46,18 +46,18 @@ export class Drain extends Context.Service<
           WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 0 ORDER BY d.id LIMIT 1)`,
       });
 
-      const add = (insert: typeof insertUnlessSealed, role: string) =>
-        Effect.gen(function* () {
+      const add = Effect.fn("Drain.add")(
+        function* (insert: typeof insertUnlessSealed, role: string) {
           const id = yield* Effect.sync(() => crypto.randomUUID());
           const rows = yield* insert({ id, role });
           return rows.length > 0;
-        }).pipe(Effect.mapError((cause) => new DatabaseError({ cause })));
-
-      const track = Effect.fn("Drain.track")((role: string) => add(insertUnlessSealed, role));
-
-      const tryTrack = Effect.fn("Drain.tryTrack")((role: string) =>
-        add(insertUnlessDraining, role),
+        },
+        Effect.mapError((cause) => new DatabaseError({ cause })),
       );
+
+      const track = (role: string) => add(insertUnlessSealed, role);
+
+      const tryTrack = (role: string) => add(insertUnlessDraining, role);
 
       const untrack = deleteCounted().pipe(
         Effect.mapError((cause) => new DatabaseError({ cause })),
