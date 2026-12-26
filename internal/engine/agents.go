@@ -902,6 +902,17 @@ func (a *Agent) pushDetails(text string) {
 	}
 }
 
+// receiveDetails takes the new details that wait for the session old.
+func (a *Agent) receiveDetails(old *Agent) {
+	old.mu.Lock()
+	details := old.details
+	old.details = nil
+	old.mu.Unlock()
+	a.mu.Lock()
+	a.details = details
+	a.mu.Unlock()
+}
+
 // restoreDetails puts taken before the new details that wait.
 func (a *Agent) restoreDetails(taken string) {
 	a.mu.Lock()
