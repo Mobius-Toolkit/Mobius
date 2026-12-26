@@ -1,7 +1,8 @@
 package engine_test
 
 import (
-	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -185,11 +186,12 @@ hang = true
 func TestAnOwnerMessageDoesNotCancelAnAutonomousTurnThatHoldsTheWaitPromptOfAnIdleLead(t *testing.T) {
 	shortBackgroundCheck(t, time.Hour)
 	fake := testkit.NewFakeGitHub(t)
+	end := filepath.Join(t.TempDir(), "end")
 	lead := `
 [[prompts]]
 updates = ['` + asyncAgentStart + `']
 reply = ["A helper starts."]
-later = { after = "10ms", updates = ['` + workUpdate + `'] }
+later = { after = "10ms", updates = ['` + workUpdate + `'], then = { wait_for = "` + end + `", updates = ['` + endUpdate + `'] } }
 
 [[prompts]]
 reply = ["The second answer."]
@@ -208,7 +210,9 @@ call = { tool = "background_state", arguments = { state = "done" } }
 	sendChat(t, server, leadChat, "A second question")
 
 	testkit.WaitFor(t, func() bool { return server.Engine.ChatQueued(leadChat) == 0 })
-	server.Engine.ChatAgent(leadChat).Update(fmt.Appendf(nil, agentUpdate, endUpdate))
+	if err := os.WriteFile(end, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	session := endedChatSession(t, server, 0)
 	prompts := promptTexts(t, server, session.ID)

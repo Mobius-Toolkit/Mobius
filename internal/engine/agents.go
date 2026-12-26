@@ -671,7 +671,7 @@ func (a *Agent) steerDetails(ctx context.Context, details []string) (running, in
 	if !running || !injected {
 		return running, false
 	}
-	row, err := compact(promptRow(text, nil))
+	row, err := compact(map[string]string{"text": text})
 	if err != nil {
 		log.Printf("add the details row of the session %d: %v", a.id, err)
 		return true, true

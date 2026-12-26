@@ -284,6 +284,8 @@ export class Session extends Context.Service<
           if (!busy) {
             return;
           }
+          // The wait ends with a failure when the session closed.
+          yield* runner.sessionInfo(id);
           yield* Effect.sleep(quietPoll);
         }
       });

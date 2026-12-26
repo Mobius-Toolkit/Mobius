@@ -43,6 +43,12 @@ func TestGoSocketAnswers400ForUnknownSessionAnd204ForTranscriptRowPublish(t *tes
 		{http.MethodPost, "/internal/tools/call", `{"session":"999","role":"lead","name":"list_tasks","arguments":{}}`, "The session 999 is not open."},
 		{http.MethodPost, "/internal/gh-token", `{"session":"999"}`, "The session 999 is not open."},
 		{http.MethodPost, "/internal/sessions/abc/background", `{"running":true}`, `Invalid session "abc".`},
+		{http.MethodPost, "/internal/sessions/999/pause-session", `{}`, "The session 999 is not open."},
+		{http.MethodPost, "/internal/sessions/999/moves", `{}`, "The session 999 is not open."},
+		{http.MethodPost, "/internal/sessions/999/pause-shown", `{"until":null}`, "The session 999 is not open."},
+		{http.MethodPost, "/internal/sessions/999/count", `{"mode":"count"}`, "The session 999 is not open."},
+		{http.MethodPost, "/internal/sessions/abc/count", `{"mode":"count"}`, `Invalid session "abc".`},
+		{http.MethodPost, "/internal/messages/abc/deliver", `{}`, "The message id is not valid."},
 		{http.MethodPost, "/internal/tools/list", `{`, "The body is not valid."},
 	} {
 		req := httptest.NewRequest(testCase.method, testCase.path, strings.NewReader(testCase.body))

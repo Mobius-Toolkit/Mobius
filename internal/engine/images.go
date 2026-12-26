@@ -160,21 +160,3 @@ func imagesNote(text string, count int) string {
 	}
 	return "\n\n" + note
 }
-
-type imageInfo struct {
-	MIMEType string `json:"mimeType"`
-	Size     int    `json:"size"`
-}
-
-// promptRow gives the Transcript row of a prompt. The row has no image data, because each Transcript event sends the
-// full row to the client.
-func promptRow(text string, images []Image) any {
-	row := struct {
-		Text   string      `json:"text"`
-		Images []imageInfo `json:"images,omitempty"`
-	}{Text: text}
-	for _, image := range images {
-		row.Images = append(row.Images, imageInfo{image.MIMEType, len(image.Data)})
-	}
-	return row
-}

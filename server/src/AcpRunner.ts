@@ -92,10 +92,9 @@ const Prompted = Schema.Struct({
 
 const Steered = Schema.Struct({ outcome: Schema.optional(Schema.String) });
 
-const UsageUpdateParams = Schema.Struct({
-  update: Schema.Struct({ sessionUpdate: Schema.String }),
-});
+const UsageUpdateParams = Schema.Struct({ update: Schema.Json });
 const decodeUsageUpdate = Schema.decodeUnknownOption(UsageUpdateParams);
+const isUsageUpdate = Schema.is(Schema.Struct({ sessionUpdate: Schema.Literal("usage_update") }));
 
 const dshModel = Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String]));
 const decodeDshModel = Schema.decodeUnknownOption(dshModel);
@@ -694,15 +693,12 @@ export class AcpRunner extends Context.Service<
         yield* turns.note(row, event.params, event.late, yield* Clock.currentTimeMillis);
         const state = yield* turns.find(row);
         const usageUpdate = decodeUsageUpdate(event.params);
-        if (
-          Option.isSome(usageUpdate) &&
-          usageUpdate.value.update.sessionUpdate === "usage_update"
-        ) {
+        if (Option.isSome(usageUpdate) && isUsageUpdate(usageUpdate.value.update)) {
           yield* usage.update({
             session: row,
             harness: live.harness,
             turn: Option.isSome(state) && state.value.turn,
-            update: Option.getOrElse(decodeJson(event.params), () => ({})),
+            update: usageUpdate.value.update,
           });
         }
         return { ...event, limited: turnLimited };
