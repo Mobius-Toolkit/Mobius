@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"time"
 )
 
 // drainReason is the queue reason of a Worker that the drain holds.
@@ -15,6 +16,12 @@ const drainReason = "Mobius prepares an upgrade"
 const (
 	chatRole    = "chat"
 	upgradeRole = "npm upgrade"
+)
+
+const (
+	untrackAttempts  = 10
+	untrackFirstWait = 100 * time.Millisecond
+	untrackLastWait  = 2 * time.Second
 )
 
 // DrainEnd tells how a drain ended.
@@ -122,9 +129,21 @@ func (e *Engine) track(role string) bool {
 	return true
 }
 
+// untrack ends the count of a session. A lost call leaves its row in drain_sessions, so the drain never ends. Thus it
+// tries again with a growing wait while the Bun server program restarts.
 func (e *Engine) untrack() {
-	if err := e.bunCall(context.Background(), http.MethodPost, "/internal/drain/untrack", nil, nil); err != nil {
-		log.Printf("end the count of a session in the drain: %v", err)
+	wait := untrackFirstWait
+	for attempt := 1; ; attempt++ {
+		err := e.bunCall(context.Background(), http.MethodPost, "/internal/drain/untrack", nil, nil)
+		if err == nil {
+			break
+		}
+		log.Printf("end the count of a session in the drain, attempt %d: %v", attempt, err)
+		if attempt == untrackAttempts {
+			break
+		}
+		time.Sleep(wait)
+		wait = min(2*wait, untrackLastWait)
 	}
 	e.tellCount()
 }
