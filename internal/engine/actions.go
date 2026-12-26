@@ -49,7 +49,6 @@ func approvedTool[In any](e *Engine, c caller, resolve func(context.Context, cal
 			if ctx.Value(approvedRun{}) != nil {
 				return call(ctx, c, resolve, name, arguments, run)
 			}
-			c.agent.touch()
 			var text string
 			repository, err := resolve(ctx, c)
 			if err == nil {

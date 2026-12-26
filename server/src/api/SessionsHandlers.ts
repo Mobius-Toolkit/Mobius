@@ -2,6 +2,7 @@ import { Effect, Schema, Stream } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import { HttpServerResponse } from "effect/http";
 import { AcpRunner } from "../AcpRunner.ts";
+import { Session } from "../Session.ts";
 import { Api } from "./Api.ts";
 import { SessionEvent } from "./Sessions.ts";
 
@@ -14,13 +15,32 @@ export const SessionsHandlers = HttpApiBuilder.group(
   "sessions",
   Effect.fn(function* (handlers) {
     const runner = yield* AcpRunner;
+    const session = yield* Session;
 
     return handlers
       .handle("startSession", ({ payload }) => runner.start(payload))
       .handle("configureSession", ({ params, payload }) => runner.configure(params.id, payload))
-      .handle("promptSession", ({ params, payload }) => runner.prompt(params.id, payload))
-      .handle("steerSession", ({ params, payload }) => runner.steer(params.id, payload))
-      .handle("cancelSession", ({ params }) => runner.cancel(params.id).pipe(Effect.as({})))
+      .handle("promptSession", ({ params, payload }) => session.prompt(params.id, payload))
+      .handle("steerSession", ({ params, payload }) =>
+        session.steer(params.id, payload.text, payload.startTimeout),
+      )
+      .handle("cancelSession", ({ params, payload }) =>
+        session.cancel(params.id, payload.sending).pipe(Effect.as({})),
+      )
+      .handle("stopSession", ({ params, payload }) =>
+        session.stop(params.id, payload.action).pipe(Effect.as({})),
+      )
+      .handle("deliverSession", ({ params, payload }) =>
+        session.delivery(params.id, payload.action, payload.message).pipe(Effect.as({})),
+      )
+      .handle("waitPauseSession", ({ params, payload }) =>
+        session
+          .waitBeforeOpen(Number(params.id), payload.harness, payload.role, payload.followsRole)
+          .pipe(Effect.map((outcome) => ({ outcome }))),
+      )
+      .handle("cannotDoSession", ({ params, payload }) =>
+        session.cannotDo(params.id, payload.reason).pipe(Effect.as({})),
+      )
       .handle("moveSession", ({ params, payload }) =>
         runner.move(params.id, payload.session).pipe(Effect.as({})),
       )

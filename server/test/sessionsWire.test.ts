@@ -6,6 +6,7 @@ import { TestServer } from "./testServer.ts";
 import {
   agentServer,
   decodeEvent,
+  eventsOfPrompt,
   events,
   Failure,
   messageText,
@@ -14,6 +15,7 @@ import {
   startBody,
   startSession,
   steer,
+  turnBody,
   workDirectory,
 } from "./sessionKit.ts";
 
@@ -64,16 +66,13 @@ layer(agentServer(), { excludeTestServices: true })(
             effort: "low",
             startTimeout: 30_000,
           });
-          const result = yield* prompt(started.id, "Call list_tasks.");
-          const seen = yield* events(started.id, result.updates);
+          yield* prompt(started.id, "Call list_tasks.");
+          const seen = yield* eventsOfPrompt(started.id);
           yield* close(started.id);
           assert.strictEqual(configured.status, 200);
           assert.match(started.id, /^fake-session-[0-9]+$/);
           assert.isTrue(started.images);
           assert.isFalse(started.steering);
-          assert.strictEqual(result.stopReason, "end_turn");
-          assert.deepStrictEqual(result.usage, { inputTokens: 3, outputTokens: 4 });
-          assert.deepStrictEqual(result.meta, { model: "fake" });
           assert.strictEqual(
             messageText(seen),
             'mcp [{"type":"http","name":"mobius","url":"http://127.0.0.1:1/mcp/key","headers":[]}]; set model=sonnet effort=low mode=bypassPermissions; permission always',
@@ -85,8 +84,8 @@ layer(agentServer(), { excludeTestServices: true })(
       Effect.gen(function* () {
         const cwd = yield* workDirectory;
         const started = yield* startSession(cwd, { mcpUrl: "" });
-        const result = yield* prompt(started.id, "Say the servers.");
-        const seen = yield* events(started.id, result.updates);
+        yield* prompt(started.id, "Say the servers.");
+        const seen = yield* eventsOfPrompt(started.id);
         yield* close(started.id);
         assert.strictEqual(messageText(seen), "mcp []; set ; permission always");
       }),
@@ -138,10 +137,10 @@ layer(agentServer(), { excludeTestServices: true })(
       Effect.gen(function* () {
         const cwd = yield* workDirectory;
         const started = yield* startSession(cwd);
-        const response = yield* post(`/internal/sessions/${started.id}/prompt`, {
-          text: "Look.",
-          images: [{ mimeType: "image/png", data: "aGk=" }],
-        });
+        const response = yield* post(
+          `/internal/sessions/${started.id}/prompt`,
+          turnBody("Look.", { images: [{ mimeType: "image/png", data: "aGk=" }] }),
+        );
         yield* close(started.id);
         assert.strictEqual(response.status, 200);
         assert.deepStrictEqual(yield* readJson(`${cwd}/prompt.json`), [
@@ -202,7 +201,7 @@ layer(agentServer(), { excludeTestServices: true })(
 
     it.effect("answer 404 for a session that does not exist", () =>
       Effect.gen(function* () {
-        const response = yield* post("/internal/sessions/none/prompt", { text: "x", images: [] });
+        const response = yield* post("/internal/sessions/none/prompt", turnBody("x"));
         assert.strictEqual(response.status, 404);
       }),
     );
@@ -212,7 +211,7 @@ layer(agentServer(), { excludeTestServices: true })(
         const cwd = yield* workDirectory;
         const fs = yield* FileSystem.FileSystem;
         const started = yield* startSession(cwd);
-        const response = yield* post(`/internal/sessions/${started.id}/cancel`, {});
+        const response = yield* post(`/internal/sessions/${started.id}/cancel`, { sending: false });
         yield* waitFor(fs.exists(`${cwd}/cancel`));
         yield* close(started.id);
         assert.strictEqual(response.status, 200);
@@ -258,7 +257,7 @@ layer(agentServer(), { excludeTestServices: true })(
           const result = yield* prompt(started.id, "Call list_tasks.");
           const next = yield* Queue.take(seen).pipe(Effect.timeout("2 seconds"));
           assert.strictEqual(next.type, "update");
-          assert.isAbove(result.updates, 0);
+          assert.strictEqual(result.outcome, "done");
           yield* close(started.id);
           yield* Fiber.join(reader).pipe(Effect.timeout("2 seconds"));
         }),
@@ -273,10 +272,9 @@ layer(agentServer({ MOBIUS_FAKE_FUTURE: "1", MOBIUS_FAKE_LATE: "1", MOBIUS_FAKE_
     Effect.gen(function* () {
       const cwd = yield* workDirectory;
       const started = yield* startSession(cwd);
-      const result = yield* prompt(started.id, "Go.");
-      const seen = yield* events(started.id, 4);
+      yield* prompt(started.id, "Go.");
+      const seen = yield* eventsOfPrompt(started.id);
       yield* close(started.id);
-      assert.strictEqual(result.updates, 3);
       assert.deepStrictEqual(
         seen.map((event) => event.type),
         ["update", "update", "auth", "update"],
@@ -320,39 +318,47 @@ layer(agentServer({ MOBIUS_FAKE_AUTH_AT_START: "1" }), { excludeTestServices: tr
   },
 );
 
-layer(agentServer({ MOBIUS_FAKE_STEERING: "injected" }), { excludeTestServices: true })(
-  "the steering of a session",
-  (it) => {
-    it.effect(
-      "send the message with the idle behavior promptRequired, and give true for injected",
-      () =>
-        Effect.gen(function* () {
-          const cwd = yield* workDirectory;
-          const started = yield* startSession(cwd);
-          const answer = yield* steer(started.id, "Tell Mobius your state.");
-          yield* close(started.id);
-          assert.isTrue(started.steering);
-          assert.isTrue(answer.injected);
-          assert.deepStrictEqual(yield* readJson(`${cwd}/steering.json`), {
-            sessionId: started.id,
-            prompt: [{ type: "text", text: "Tell Mobius your state." }],
-            _meta: { steering: { idleBehavior: "promptRequired" } },
-          });
-        }),
-    );
-  },
-);
+layer(agentServer({ MOBIUS_FAKE_STEERING: "injected", MOBIUS_FAKE_PROMPT_HANG: "1" }), {
+  excludeTestServices: true,
+})("the steering of a session", (it) => {
+  it.effect(
+    "send the message with the idle behavior promptRequired, and give true for injected",
+    () =>
+      Effect.gen(function* () {
+        const cwd = yield* workDirectory;
+        const started = yield* startSession(cwd);
+        yield* Effect.forkChild(prompt(started.id, "Work."));
+        const answer = yield* steer(started.id, "Tell Mobius your state.").pipe(
+          Effect.repeat({
+            schedule: Schedule.spaced("50 millis"),
+            while: (steered) => !steered.running,
+          }),
+          Effect.timeout("10 seconds"),
+        );
+        yield* close(started.id);
+        assert.isTrue(started.steering);
+        assert.isTrue(answer.injected);
+        assert.deepStrictEqual(yield* readJson(`${cwd}/steering.json`), {
+          sessionId: started.id,
+          prompt: [{ type: "text", text: "Tell Mobius your state." }],
+          _meta: { steering: { idleBehavior: "promptRequired" } },
+        });
+      }),
+  );
+});
 
 layer(agentServer({ MOBIUS_FAKE_STEERING: "promptRequired" }), { excludeTestServices: true })(
   "the steering of a session with no running turn",
   (it) => {
-    it.effect("give false for an outcome other than injected", () =>
+    it.effect("send nothing and tell that no turn runs", () =>
       Effect.gen(function* () {
         const cwd = yield* workDirectory;
+        const fs = yield* FileSystem.FileSystem;
         const started = yield* startSession(cwd);
         const answer = yield* steer(started.id, "Tell Mobius your state.");
         yield* close(started.id);
-        assert.isFalse(answer.injected);
+        assert.deepStrictEqual(answer, { running: false, injected: false });
+        assert.isFalse(yield* fs.exists(`${cwd}/steering.json`));
       }),
     );
   },
@@ -572,8 +578,8 @@ layer(agentServer({ MOBIUS_FAKE_OPTIONS: "dsh" }), { excludeTestServices: true }
           effort: "high",
           startTimeout: 30_000,
         });
-        const result = yield* prompt(started.id, "Say the options.");
-        const seen = yield* events(started.id, result.updates);
+        yield* prompt(started.id, "Say the options.");
+        const seen = yield* eventsOfPrompt(started.id);
         yield* close(started.id);
         assert.strictEqual(configured.status, 200);
         assert.strictEqual(
@@ -617,8 +623,8 @@ layer(agentServer({ MOBIUS_FAKE_OPTIONS: "codex", NO_BROWSER: "0" }), {
           effort: "high",
           startTimeout: 30_000,
         });
-        const result = yield* prompt(started.id, "Say the options.");
-        const seen = yield* events(started.id, result.updates);
+        yield* prompt(started.id, "Say the options.");
+        const seen = yield* eventsOfPrompt(started.id);
         yield* close(started.id);
         assert.strictEqual(
           messageText(seen),

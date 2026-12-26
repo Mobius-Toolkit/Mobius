@@ -4,8 +4,6 @@ import (
 	"context"
 	"log"
 	"net/http"
-
-	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 )
 
 // usageSubject gives the fields of the session that the usage rows of the Bun server program need.
@@ -38,33 +36,6 @@ func (e *Engine) usageCallQuiet(path string, request any) {
 	if err := e.bunCall(ctx, http.MethodPost, path, request, nil); err != nil {
 		log.Printf("call %s: %v", path, err)
 	}
-}
-
-// endUsageTurn sends the end of a turn: the Bun server program adds the usage row of the turn.
-func (a *Agent) endUsageTurn(result runner.PromptResult, promptErr error) {
-	acpSession := ""
-	a.mu.Lock()
-	if a.session != nil {
-		acpSession = a.session.ID()
-	}
-	a.mu.Unlock()
-	a.usageCall("/internal/usage/turn-end", map[string]any{
-		"session":    a.id,
-		"subject":    a.usageSubject(),
-		"acpSession": acpSession,
-		"dir":        a.spec.Dir,
-		"stopReason": result.StopReason,
-		"failed":     promptErr != nil,
-		"usage":      result.Usage,
-		"meta":       result.Meta,
-	})
-}
-
-// limitTurn is the limit state of a turn that the Bun server program read at its end.
-type limitTurn struct {
-	Limited      bool   `json:"limited"`
-	LimitText    string `json:"limitText"`
-	Subscription bool   `json:"subscription"`
 }
 
 // limitCall calls a limit route of the Bun server program and logs its error. A failed call loses only the detect of a

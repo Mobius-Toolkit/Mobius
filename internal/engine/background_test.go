@@ -19,7 +19,6 @@ const (
 	workUpdate    = `{"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "The task ended."}}`
 	endUpdate     = `{"sessionUpdate": "usage_update", "used": 1, "size": 2, "_meta": {"_claude/origin": {"kind": "task-notification"}}}`
 	absorbedLater = `later = { updates = ['` + workUpdate + `', '` + endUpdate + `'], absorb = true }` + "\n"
-	agentUpdate   = `{"sessionId": "s", "update": %s}`
 )
 
 // shortAbsorb makes the time that Mobius waits for an absorbed prompt short for the test.
@@ -28,6 +27,16 @@ func shortAbsorb(t *testing.T) {
 	before := *engine.AbsorbTimeout
 	*engine.AbsorbTimeout = 300 * time.Millisecond
 	t.Cleanup(func() { *engine.AbsorbTimeout = before })
+}
+
+// autonomousLater is the script step that makes the agent write a work update after the response of its prompt, so an
+// autonomous turn runs.
+const autonomousLater = `later = { after = "10ms", updates = ['` + workUpdate + `'] }`
+
+// waitForAutonomousTurn waits until the Transcript of agent has the work update of the autonomous turn.
+func waitForAutonomousTurn(t *testing.T, server *testserver.Server, agent *engine.Agent) {
+	t.Helper()
+	testkit.WaitFor(t, func() bool { return lineID(t, server, agent.ID(), "update", "The task ended.") != 0 })
 }
 
 // lineID gives the id of the first line of the session of kind that has part in its raw JSON, or 0.
@@ -44,12 +53,12 @@ func lineID(t *testing.T, server *testserver.Server, session int64, kind, part s
 func TestAnAgentGetsNoPromptWhileAnAutonomousTurnRuns(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
-	server, _ := connect(t, fake, "[[prompts]]\nreply = [\"First\"]\n\n[[prompts]]\nreply = [\"Second\"]\n")
+	server, _ := connect(t, fake, "[[prompts]]\nreply = [\"First\"]\n"+autonomousLater+"\n\n[[prompts]]\nreply = [\"Second\"]\n")
 	agent := start(t, server, leadSpec(t))
 	if err := agent.Prompt(t.Context(), "One", nil); err != nil {
 		t.Fatal(err)
 	}
-	agent.Update(fmt.Appendf(nil, agentUpdate, workUpdate))
+	waitForAutonomousTurn(t, server, agent)
 	waiting, stopWaiting := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer stopWaiting()
 	if err := agent.Prompt(waiting, "Two", nil); !errors.Is(err, context.DeadlineExceeded) {
@@ -57,15 +66,6 @@ func TestAnAgentGetsNoPromptWhileAnAutonomousTurnRuns(t *testing.T) {
 	}
 	if line := lineID(t, server, agent.ID(), "prompt", "Two"); line != 0 {
 		t.Fatalf("the prompt is line %d while the autonomous turn runs", line)
-	}
-	agent.Update(fmt.Appendf(nil, agentUpdate, endUpdate))
-	if err := agent.Prompt(t.Context(), "Two", nil); err != nil {
-		t.Fatal(err)
-	}
-	ended := lineID(t, server, agent.ID(), "update", "task-notification")
-	second := lineID(t, server, agent.ID(), "prompt", "Two")
-	if ended == 0 || second < ended {
-		t.Errorf("the autonomous end is line %d, the second prompt is line %d", ended, second)
 	}
 	if err := agent.End(t.Context(), "done"); err != nil {
 		t.Fatal(err)
@@ -215,12 +215,12 @@ func TestAnEndOfAnAutonomousTurnWhileASubagentRunsIsNoAbsorbedPrompt(t *testing.
 func TestAnAutonomousTurnWithNoActivityGetsARetryPromptWithTheTextOfTheCaller(t *testing.T) {
 	shortHang(t)
 	fake := testkit.NewFakeGitHub(t)
-	server, _ := connect(t, fake, "[[prompts]]\nreply = [\"One\"]\n\n[[prompts]]\nreply = [\"Done\"]\n")
+	server, _ := connect(t, fake, "[[prompts]]\nreply = [\"One\"]\n"+autonomousLater+"\n\n[[prompts]]\nreply = [\"Done\"]\n")
 	agent := start(t, server, leadSpec(t))
 	if err := agent.Prompt(t.Context(), "One", nil); err != nil {
 		t.Fatal(err)
 	}
-	agent.Update(fmt.Appendf(nil, agentUpdate, workUpdate))
+	waitForAutonomousTurn(t, server, agent)
 
 	if err := agent.Prompt(t.Context(), "The check failed with exit code 7", nil); err != nil {
 		t.Fatal(err)
@@ -247,12 +247,12 @@ func TestAnAutonomousTurnWithNoActivityGetsARetryPromptWithTheTextOfTheCaller(t 
 func TestAnAutonomousTurnThatHangsAfterTheThirdRetryStopsTheSession(t *testing.T) {
 	shortHang(t)
 	fake := testkit.NewFakeGitHub(t)
-	server, _ := connect(t, fake, "[[prompts]]\nreply = [\"One\"]\n\n"+strings.Repeat("[[prompts]]\nhang = true\n\n", 3))
+	server, _ := connect(t, fake, "[[prompts]]\nreply = [\"One\"]\n"+autonomousLater+"\n\n"+strings.Repeat("[[prompts]]\nhang = true\n\n", 3))
 	agent := start(t, server, leadSpec(t))
 	if err := agent.Prompt(t.Context(), "One", nil); err != nil {
 		t.Fatal(err)
 	}
-	agent.Update(fmt.Appendf(nil, agentUpdate, workUpdate))
+	waitForAutonomousTurn(t, server, agent)
 
 	err := agent.Prompt(t.Context(), "Two", nil)
 

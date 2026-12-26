@@ -686,7 +686,6 @@ func toolOf[In any](c caller, resolve func(context.Context, caller) (github.Repo
 		Description: description,
 		Properties:  properties,
 		Run: func(ctx context.Context, arguments json.RawMessage) (string, error) {
-			c.agent.touch()
 			return call(ctx, c, resolve, name, arguments, run)
 		},
 	}

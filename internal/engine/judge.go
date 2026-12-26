@@ -9,8 +9,10 @@ import (
 	"io/fs"
 	"log"
 	"maps"
+	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -473,8 +475,15 @@ func (e *Engine) judgeTurn(ctx context.Context, a *Agent, j judgeJob) error {
 		items.WriteString(item.text)
 	}
 	prompt := fmt.Sprintf("%s\n%s# Brief\n\n%s\n\n%s# Issue\n\n#%d %s\n\n%s\n\n# Items\n%s", judgePrompt, sections, brief, project, j.task.Issue, j.title, j.body, items.String())
-	if err := a.waitForPause(ctx, nil); err != nil {
+	var waited struct {
+		Outcome string `json:"outcome"`
+	}
+	waitRequest := map[string]any{"harness": string(a.binding.Harness), "role": a.spec.Role, "followsRole": a.level == LevelRole}
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/sessions/"+strconv.FormatInt(a.id, 10)+"/wait-pause", waitRequest, &waited); err != nil {
 		return err
+	}
+	if waited.Outcome == "moved" {
+		return errMoved
 	}
 	if err := a.open(ctx); err != nil {
 		return err

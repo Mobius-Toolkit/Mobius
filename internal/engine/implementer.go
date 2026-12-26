@@ -679,7 +679,9 @@ func (e *Engine) cannotDo(ctx context.Context, c caller, repository github.Repos
 	if unpushed {
 		return "", refuse("Your worktree has work that Mobius did not push. Commit your work and end the turn normally. Mobius then runs the check and pushes the work. Do not call `cannot_do` to wait for a command or for the check.")
 	}
-	c.agent.setCannotDo(input.Reason)
+	if err := c.agent.setCannotDo(ctx, input.Reason); err != nil {
+		return "", err
+	}
 	return "Mobius ends this turn.", c.agent.cancel(ctx)
 }
 
@@ -1232,7 +1234,6 @@ func (e *Engine) keepImplementer(ctx context.Context, a *Agent, task store.Task,
 	k := &keptSession{row: a.id, binding: a.binding, level: a.level, keptAt: e.timeNow(), brief: j.brief, project: j.project, issue: j.issueBody, comments: j.comments}
 	err := a.end(ctx, string(done), func() {
 		a.mu.Lock()
-		k.acpPrompted = a.acpPrompted
 		k.copiedSkills = a.copiedSkills
 		k.report = a.report
 		a.mu.Unlock()
@@ -1773,7 +1774,7 @@ func (a *Agent) checkPhase(ctx context.Context, phase queueWait, text string) er
 	if err != nil {
 		return err
 	}
-	return e.addRow(ctx, a.id, "check", row, false)
+	return e.addRow(ctx, a.id, "check", row)
 }
 
 // waitForCheckSlot takes a check slot. While the drain is on, the drain does not count the session, and the session

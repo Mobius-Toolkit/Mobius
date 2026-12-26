@@ -1,4 +1,5 @@
 import {
+  Clock,
   Context,
   DateTime,
   Deferred,
@@ -16,6 +17,7 @@ import { HttpRouter, HttpServerError, HttpServerRequest, HttpServerResponse } fr
 import { SqlClient, SqlSchema } from "effect/sql";
 import { GoSocket, type GoTool } from "./GoSocket.ts";
 import { Hangs } from "./Hangs.ts";
+import { SessionTurns } from "./SessionTurns.ts";
 import { McpHostFailed, McpKeyNotFound, type McpCaller } from "./api/McpHost.ts";
 import { compact, Row } from "./transcript/Line.ts";
 
@@ -206,6 +208,7 @@ export class McpHost extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const goSocket = yield* GoSocket;
       const hangs = yield* Hangs;
+      const turns = yield* SessionTurns;
       const entries = new Map<string, Entry>();
       const portSemaphore = Semaphore.makeUnsafe(1);
 
@@ -285,11 +288,16 @@ export class McpHost extends Context.Service<
         }
       });
 
+      const touch = Effect.fn("McpHost.touch")(function* (session: string) {
+        yield* hangs.touch(session);
+        yield* turns.touch(Number(session), yield* Clock.currentTimeMillis);
+      });
+
       const handleBackgroundState = Effect.fn("McpHost.handleBackgroundState")(function* (
         caller: Caller,
         args: Schema.JsonObject,
       ) {
-        yield* hangs.touch(caller.session);
+        yield* touch(caller.session);
         const keys = Object.keys(args);
         if (keys.some((name) => name !== "state") || !Predicate.isString(args.state)) {
           const content = "Invalid arguments for background_state.";
@@ -336,7 +344,7 @@ export class McpHost extends Context.Service<
         toolName: string,
         args: Schema.JsonObject,
       ) {
-        yield* hangs.touch(caller.session);
+        yield* touch(caller.session);
         const result = yield* goSocket
           .toolsCall({
             session: caller.session,

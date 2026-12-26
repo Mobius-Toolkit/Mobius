@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/engine"
@@ -86,11 +87,25 @@ type goBackgroundRequest struct {
 	Running bool `json:"running"`
 }
 
+type goPauseShownRequest struct {
+	Until *string `json:"until"`
+}
+
+type goAuthRequest struct {
+	Kind   string `json:"kind"`
+	Label  string `json:"label"`
+	Detail string `json:"detail"`
+}
+
+type goCountRequest struct {
+	Mode string `json:"mode"`
+}
+
 // GoSocketHandler serves the internal API of the Go host for the Bun server program: POST /internal/publish tells the
 // clients that the Workstreams or a Transcript row changed, POST /internal/records adds a Record line to the chats of
 // the Record, POST /internal/tools/list and POST /internal/tools/call serve the tools of the Go roles, POST
 // /internal/chat-message adds a message of Mobius to a chat, POST /internal/reply-messages/add and /append add the
-// reply text of a session to a chat, POST /internal/sessions/{id}/deliver gives the message of its turn a delivery
+// reply text of a session to a chat, POST /internal/messages/{id}/deliver gives a chat message its delivery
 // time, POST /internal/sessions/{id}/ended finishes the end of a session, POST /internal/role-bindings gives the Role bindings, POST
 // /internal/agents/memory gives the state of the active agent list that only the memory of Go holds, POST
 // /internal/gh-token gives the installation token of a session, POST /internal/sessions/{id}/background updates the
@@ -175,12 +190,70 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("POST /internal/sessions/{id}/deliver", func(w http.ResponseWriter, r *http.Request) {
-		if err := e.DeliverSession(r.Context(), r.PathValue("id")); err != nil {
+	mux.HandleFunc("POST /internal/messages/{id}/deliver", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "The message id is not valid.")
+			return
+		}
+		if err := e.DeliverMessage(r.Context(), id); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/sessions/{id}/pause-session", func(w http.ResponseWriter, r *http.Request) {
+		session, err := e.SessionPause(r.Context(), r.PathValue("id"))
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]any{"session": session})
+	})
+	mux.HandleFunc("POST /internal/sessions/{id}/moves", func(w http.ResponseWriter, r *http.Request) {
+		moves, err := e.SessionMovesOnPause(r.Context(), r.PathValue("id"))
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]bool{"moves": moves})
+	})
+	mux.HandleFunc("POST /internal/pause-roles", func(w http.ResponseWriter, _ *http.Request) {
+		writeGoSocketJSON(w, map[string]any{"roles": e.PauseHarnesses()})
+	})
+	mux.HandleFunc("POST /internal/sessions/{id}/pause-shown", func(w http.ResponseWriter, r *http.Request) {
+		var body goPauseShownRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.ShowSessionPause(r.Context(), r.PathValue("id"), body.Until); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/sessions/{id}/auth", func(w http.ResponseWriter, r *http.Request) {
+		var body goAuthRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.AuthSession(r.PathValue("id"), body.Kind, body.Label, body.Detail); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/sessions/{id}/count", func(w http.ResponseWriter, r *http.Request) {
+		var body goCountRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		counted, err := e.CountSession(r.PathValue("id"), body.Mode)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]bool{"counted": counted})
 	})
 	mux.HandleFunc("POST /internal/sessions/{id}/ended", func(w http.ResponseWriter, r *http.Request) {
 		var body goEndedRequest

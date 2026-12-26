@@ -5,15 +5,18 @@ import { Agents } from "./Agents.ts";
 import { Database } from "./Database.ts";
 import { Devices } from "./Devices.ts";
 import { GitHub } from "./GitHub.ts";
+import { GoSession } from "./GoSession.ts";
 import { GoSocket } from "./GoSocket.ts";
 import { Hangs } from "./Hangs.ts";
 import { Housekeeper } from "./Housekeeper.ts";
 import { McpHost } from "./McpHost.ts";
 import { McpOAuth } from "./McpOAuth.ts";
 import { McpServers } from "./McpServers.ts";
+import { Session } from "./Session.ts";
 import { SessionEnd } from "./SessionEnd.ts";
 import { SessionLimits } from "./SessionLimits.ts";
 import { SessionReplies } from "./SessionReplies.ts";
+import { SessionTurns } from "./SessionTurns.ts";
 import { Pauses } from "./Pauses.ts";
 import { HttpServerLayer } from "./Http.ts";
 import { Slots } from "./Slots.ts";
@@ -36,6 +39,13 @@ const Application = Layer.mergeAll(
       McpServers.layer,
       McpOAuth.layer,
       AcpRunner.layer,
+      Session.layer.pipe(
+        Layer.provide([
+          AcpRunner.layer,
+          Pauses.layer.pipe(Layer.provide(Slots.layer)),
+          GoSession.layer,
+        ]),
+      ),
       McpHost.layer,
       Slots.layer,
       TurnUsage.layer,
@@ -49,7 +59,10 @@ const Application = Layer.mergeAll(
         Layer.provideMerge(TranscriptWriter.layer),
         Layer.provideMerge(SessionLimits.layer),
         Layer.provideMerge(SessionReplies.layer),
+        Layer.provideMerge(SessionTurns.layer),
+        Layer.provideMerge(TurnUsage.layer),
         Layer.provideMerge(GoSocket.layer),
+        Layer.provideMerge(GoSession.layer),
       ),
     ),
   ),

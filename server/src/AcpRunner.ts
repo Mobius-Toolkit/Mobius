@@ -33,23 +33,26 @@ import { agentCommand, findProgram, fullAutoModes, program } from "./acp/Command
 import { markEnv, newMark, stopMarked } from "./acp/Marks.ts";
 import { withoutSecrets } from "./acp/Secrets.ts";
 import { Wire } from "./acp/Wire.ts";
+import { GoSession } from "./GoSession.ts";
 import { Hangs } from "./Hangs.ts";
 import { SessionLimits } from "./SessionLimits.ts";
 import { SessionReplies } from "./SessionReplies.ts";
+import { SessionTurns } from "./SessionTurns.ts";
 import { TranscriptWriter } from "./TranscriptWriter.ts";
+import { TurnUsage } from "./TurnUsage.ts";
 import {
   SessionFailed,
   SessionNotFound,
   type ConfiguredSession,
   type ConfigureSession,
-  type PromptedSession,
-  type PromptSession,
+  type AgentPrompted,
+  type AgentPrompt,
   type SessionEvent,
   type SessionMcpServer,
   type StartedSession,
   type StartSession,
-  type SteeredSession,
-  type SteerSession,
+  type AgentSteered,
+  type AgentSteer,
 } from "./api/Sessions.ts";
 
 type Harness = typeof StartSession.Type.harness;
@@ -89,6 +92,10 @@ const Prompted = Schema.Struct({
 });
 
 const Steered = Schema.Struct({ outcome: Schema.optional(Schema.String) });
+
+const UsageUpdateParams = Schema.Struct({ update: Schema.Json });
+const decodeUsageUpdate = Schema.decodeUnknownOption(UsageUpdateParams);
+const isUsageUpdate = Schema.is(Schema.Struct({ sessionUpdate: Schema.Literal("usage_update") }));
 
 const dshModel = Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String]));
 const decodeDshModel = Schema.decodeUnknownOption(dshModel);
@@ -158,7 +165,15 @@ interface Live {
   readonly harness: Harness;
   readonly scope: Scope.Closeable;
   readonly connection: ClientConnection;
+  // incoming has the events that the agent wrote. A fiber of the session handles each of them, and then it adds it to
+  // events.
+  readonly incoming: Queue.Queue<typeof SessionEvent.Type, Cause.Done>;
   readonly events: Queue.Queue<typeof SessionEvent.Type, Cause.Done>;
+  // handled is the number of update events and auth events that the fiber has handled. changed gets a value at each
+  // change of handled and at the end of the fiber.
+  readonly handled: Ref.Ref<number>;
+  readonly changed: Queue.Queue<void>;
+  readonly finished: Ref.Ref<boolean>;
   readonly wire: Wire;
   readonly activity: Activity;
   readonly options: Ref.Ref<ReadonlyArray<SessionConfigOption>>;
@@ -179,13 +194,26 @@ export class AcpRunner extends Context.Service<
     ): Effect.Effect<typeof ConfiguredSession.Type, SessionFailed | SessionNotFound>;
     prompt(
       id: string,
-      request: typeof PromptSession.Type,
-    ): Effect.Effect<typeof PromptedSession.Type, SessionFailed | SessionNotFound>;
+      request: typeof AgentPrompt.Type,
+    ): Effect.Effect<typeof AgentPrompted.Type, SessionFailed | SessionNotFound>;
     steer(
       id: string,
-      request: typeof SteerSession.Type,
-    ): Effect.Effect<typeof SteeredSession.Type, SessionFailed | SessionNotFound>;
+      request: typeof AgentSteer.Type,
+    ): Effect.Effect<typeof AgentSteered.Type, SessionFailed | SessionNotFound>;
     cancel(id: string): Effect.Effect<void, SessionFailed | SessionNotFound>;
+    // sessionInfo gives the sessions row of the session, the Harness, and what the agent supports.
+    // updates gives the number of update events and auth events that the session handled.
+    updates(id: string): Effect.Effect<number, SessionNotFound>;
+    sessionInfo(id: string): Effect.Effect<
+      {
+        readonly row: number;
+        readonly harness: Harness;
+        readonly images: boolean;
+        readonly steering: boolean;
+        readonly activity: Activity;
+      },
+      SessionNotFound
+    >;
     // move makes the Transcript rows of the later updates belong to the sessions row session, for a kept session that a
     // new row continues.
     move(id: string, session: number): Effect.Effect<void, SessionNotFound>;
@@ -204,6 +232,9 @@ export class AcpRunner extends Context.Service<
       const transcript = yield* TranscriptWriter;
       const limits = yield* SessionLimits;
       const replies = yield* SessionReplies;
+      const turns = yield* SessionTurns;
+      const goSession = yield* GoSession;
+      const usage = yield* TurnUsage;
       const clock = yield* Clock.Clock;
       const services = yield* Effect.context<
         FileSystem | Path | ChildProcessSpawner.ChildProcessSpawner
@@ -275,6 +306,7 @@ export class AcpRunner extends Context.Service<
 
         const wire = new Wire();
         const activity = new Activity();
+        const incoming = yield* Queue.unbounded<typeof SessionEvent.Type, Cause.Done>();
         const events = yield* Queue.unbounded<typeof SessionEvent.Type, Cause.Done>();
         const outgoing = yield* Queue.unbounded<Uint8Array>();
         yield* Stream.fromQueue(outgoing).pipe(
@@ -292,7 +324,7 @@ export class AcpRunner extends Context.Service<
               if (event.value.type === "update") {
                 activity.note(event.value.params, clock.currentTimeMillisUnsafe());
               }
-              Queue.offerUnsafe(events, event.value);
+              Queue.offerUnsafe(incoming, event.value);
             }
             return Option.isNone(event);
           }),
@@ -316,8 +348,8 @@ export class AcpRunner extends Context.Service<
           return { outcome: permission(asked.value.options) };
         });
         const endEvents = () => {
-          Queue.offerUnsafe(events, { type: "end" });
-          Queue.endUnsafe(events);
+          Queue.offerUnsafe(incoming, { type: "end" });
+          Queue.endUnsafe(incoming);
         };
         const connection = app.connect(ndJsonStream(output, input));
         yield* Effect.promise(() => connection.closed).pipe(
@@ -377,7 +409,11 @@ export class AcpRunner extends Context.Service<
           harness: request.harness,
           scope,
           connection,
+          incoming,
           events,
+          handled: yield* Ref.make(0),
+          changed: yield* Queue.sliding<void>(1),
+          finished: yield* Ref.make(false),
           wire,
           activity,
           options,
@@ -385,6 +421,8 @@ export class AcpRunner extends Context.Service<
           images: initialized.agentCapabilities?.promptCapabilities?.image === true,
           steering: initialized["_meta"]?.steering?.supported === true,
         };
+        yield* turns.open(request.session, activity);
+        yield* Effect.forkDetach(pump(live));
         return live;
       });
 
@@ -498,7 +536,7 @@ export class AcpRunner extends Context.Service<
 
       const steerLive = Effect.fn("AcpRunner.steerLive")(function* (
         live: Live,
-        request: typeof SteerSession.Type,
+        request: typeof AgentSteer.Type,
       ) {
         const response = yield* limited(
           live,
@@ -521,7 +559,7 @@ export class AcpRunner extends Context.Service<
 
       const steer = Effect.fn("AcpRunner.steer")(function* (
         id: string,
-        request: typeof SteerSession.Type,
+        request: typeof AgentSteer.Type,
       ) {
         return yield* steerLive(yield* find(id), request);
       });
@@ -538,7 +576,7 @@ export class AcpRunner extends Context.Service<
 
       const prompt = Effect.fn("AcpRunner.prompt")(function* (
         id: string,
-        request: typeof PromptSession.Type,
+        request: typeof AgentPrompt.Type,
       ) {
         const live = yield* find(id);
         const text: ContentBlock[] =
@@ -600,16 +638,18 @@ export class AcpRunner extends Context.Service<
               updates: live.wire.responseAt,
             });
           }),
+          Effect.tapError((error) => handled(live, error.updates ?? 0)),
         );
         if (Option.isNone(response)) {
-          return { hung: true, stopReason: "", updates: live.wire.events };
+          yield* handled(live, live.wire.events);
+          return { hung: true, stopReason: "" };
         }
+        yield* handled(live, live.wire.responseAt);
         return {
           hung: false,
           stopReason: response.value.stopReason,
           usage: response.value.usage,
           meta: response.value["_meta"],
-          updates: live.wire.responseAt,
         };
       });
 
@@ -622,43 +662,109 @@ export class AcpRunner extends Context.Service<
           yield* transcript.forget(row);
           yield* limits.release(row);
           yield* replies.release(row);
+          yield* turns.release(row);
         }
+      });
+
+      const handleUpdate = Effect.fn("AcpRunner.handleUpdate")(function* (
+        live: Live,
+        event: Extract<typeof SessionEvent.Type, { type: "update" }>,
+      ) {
+        const row = yield* Ref.get(live.row);
+        const chunk = yield* transcript
+          .update(row, event.params)
+          .pipe(
+            Effect.catchTag("DatabaseError", (error) =>
+              Effect.logWarning("The Transcript row of an update was not written").pipe(
+                Effect.annotateLogs({ session: String(row), error: String(error.cause) }),
+                Effect.as(""),
+              ),
+            ),
+          );
+        const turnLimited = yield* limits.note(row, live.harness, event.params, chunk);
+        const turn = yield* limits.turn(row);
+        yield* replies
+          .note(row, event.params, turn, turnLimited)
+          .pipe(
+            Effect.catchTag("GoSocketError", (error) =>
+              Effect.logWarning("The reply text of an update was not written").pipe(
+                Effect.annotateLogs({ session: String(row), error: error.message }),
+              ),
+            ),
+          );
+        yield* turns.note(row, event.params, event.late, yield* Clock.currentTimeMillis);
+        const state = yield* turns.find(row);
+        const usageUpdate = decodeUsageUpdate(event.params);
+        if (Option.isSome(usageUpdate) && isUsageUpdate(usageUpdate.value.update)) {
+          yield* usage.update({
+            session: row,
+            harness: live.harness,
+            turn: Option.isSome(state) && state.value.turn,
+            update: usageUpdate.value.update,
+          });
+        }
+        return { ...event, limited: turnLimited };
+      });
+
+      // pump gives each event of the agent its effects in order, and then adds it to the events that a client reads. It ends
+      // with the incoming events.
+      const pump = Effect.fn("AcpRunner.pump")(function* (live: Live) {
+        yield* Stream.fromQueue(live.incoming).pipe(
+          Stream.runForEach(
+            Effect.fn(function* (event) {
+              if (event.type === "auth") {
+                yield* goSession
+                  .auth(yield* Ref.get(live.row), event)
+                  .pipe(
+                    Effect.catchTag("GoSocketError", (error) =>
+                      Effect.logWarning("The account notification was not handled").pipe(
+                        Effect.annotateLogs({ error: error.message }),
+                      ),
+                    ),
+                  );
+              }
+              const handled = event.type === "update" ? yield* handleUpdate(live, event) : event;
+              yield* Queue.offer(live.events, handled);
+              if (event.type !== "end") {
+                yield* Ref.update(live.handled, (count) => count + 1);
+                yield* Queue.offer(live.changed, undefined);
+              }
+            }),
+          ),
+          Effect.ensuring(
+            Ref.set(live.finished, true).pipe(
+              Effect.andThen(Queue.offer(live.changed, undefined)),
+              Effect.andThen(Queue.end(live.events)),
+            ),
+          ),
+        );
+      });
+
+      // handled holds until the fiber of the session has handled count update events and auth events, or ended.
+      const handled = Effect.fn("AcpRunner.handled")(function* (live: Live, count: number) {
+        while (!(yield* Ref.get(live.finished)) && (yield* Ref.get(live.handled)) < count) {
+          yield* Queue.take(live.changed);
+        }
+      });
+
+      const updates = Effect.fn("AcpRunner.updates")(function* (id: string) {
+        return yield* Ref.get((yield* find(id)).handled);
       });
 
       const events = Effect.fn("AcpRunner.events")(function* (id: string) {
         const live = yield* find(id);
-        return Stream.fromQueue(live.events).pipe(
-          Stream.mapEffect(
-            Effect.fn(function* (event): Effect.fn.Return<typeof SessionEvent.Type> {
-              if (event.type !== "update") {
-                return event;
-              }
-              const row = yield* Ref.get(live.row);
-              const chunk = yield* transcript
-                .update(row, event.params)
-                .pipe(
-                  Effect.catchTag("DatabaseError", (error) =>
-                    Effect.logWarning("The Transcript row of an update was not written").pipe(
-                      Effect.annotateLogs({ session: String(row), error: String(error.cause) }),
-                      Effect.as(""),
-                    ),
-                  ),
-                );
-              const turnLimited = yield* limits.note(row, live.harness, event.params, chunk);
-              const turn = yield* limits.turn(row);
-              yield* replies
-                .note(row, event.params, turn, turnLimited)
-                .pipe(
-                  Effect.catchTag("GoSocketError", (error) =>
-                    Effect.logWarning("The reply text of an update was not written").pipe(
-                      Effect.annotateLogs({ session: String(row), error: error.message }),
-                    ),
-                  ),
-                );
-              return { ...event, limited: turnLimited };
-            }),
-          ),
-        );
+        return Stream.fromQueue(live.events);
+      });
+
+      const sessionInfo = Effect.fn("AcpRunner.sessionInfo")(function* (id: string) {
+        const live = yield* find(id);
+        return {
+          row: yield* Ref.get(live.row),
+          harness: live.harness,
+          images: live.images,
+          steering: live.steering,
+          activity: live.activity,
+        };
       });
 
       const move = Effect.fn("AcpRunner.move")(function* (id: string, session: number) {
@@ -667,10 +773,22 @@ export class AcpRunner extends Context.Service<
         yield* transcript.forget(row);
         yield* limits.release(row);
         yield* replies.move(row, session);
+        yield* turns.move(row, session);
         yield* Ref.set(live.row, session);
       });
 
-      return AcpRunner.of({ start, configure, prompt, steer, cancel, close, move, events });
+      return AcpRunner.of({
+        start,
+        configure,
+        prompt,
+        steer,
+        cancel,
+        sessionInfo,
+        updates,
+        close,
+        move,
+        events,
+      });
     }),
   );
 }

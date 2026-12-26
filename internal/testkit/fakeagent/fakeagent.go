@@ -66,6 +66,8 @@
 //	                        # an error also starts its later
 //	later = { after = "100ms", call = { tool = "cannot_do", arguments = { reason = "No." } } }
 //	                        # with call, the agent calls the tool of the Mobius MCP server before it sends the updates
+//	later = { after = "10ms", updates = ['{"sessionUpdate": "plan", "entries": []}'], then = { wait_for = "/tmp/go", updates = [...] } }
+//	                        # with then, the agent starts the later of then after it sent the updates
 //	later = { updates = ['{"sessionUpdate": "plan", "entries": []}'], absorb = true }
 //	                        # with absorb, the agent sends the updates when the next session/prompt arrives, and that
 //	                        # prompt gets no response before session/cancel, which ends it as cancelled, as Claude
@@ -178,6 +180,7 @@ type later struct {
 	Updates []string `toml:"updates"`
 	Absorb  bool     `toml:"absorb"`
 	Call    *call    `toml:"call"`
+	Then    *later   `toml:"then"`
 }
 
 type call struct {
@@ -846,8 +849,11 @@ func (a *agent) startLater(sessionID, mcpURL string, l later) error {
 		}
 		for _, update := range l.Updates {
 			if err := a.send(context.Background(), sessionID, json.RawMessage(update)); err != nil {
-				break
+				return
 			}
+		}
+		if l.Then != nil {
+			_ = a.startLater(sessionID, mcpURL, *l.Then)
 		}
 	}()
 	return nil

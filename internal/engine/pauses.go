@@ -6,12 +6,12 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/coder/acp-go-sdk"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
-	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
@@ -55,24 +55,22 @@ func errorTrigger(err *acp.RequestError, hint time.Time) pauseTrigger {
 	return pauseTrigger{"kind": "error", "error": failure, "hint": text}
 }
 
-func replyTrigger(text string, subscription bool) pauseTrigger {
-	return pauseTrigger{"kind": "reply", "text": text, "subscription": subscription}
-}
-
 var accountTrigger = pauseTrigger{"kind": "account"}
 
-type pauseChatJSON struct {
+// PauseChat is the chat of the Workstream of a session that a pause writes to.
+type PauseChat struct {
 	Organization string `json:"organization"`
 	Repository   string `json:"repository"`
 	Workstream   int64  `json:"workstream"`
 }
 
-type pauseSessionJSON struct {
-	HasChat bool          `json:"hasChat"`
-	Chat    pauseChatJSON `json:"chat"`
-	Subject string        `json:"subject"`
-	Account string        `json:"account"`
-	Moves   bool          `json:"moves"`
+// PauseSession has the fields of a session for the message of a pause.
+type PauseSession struct {
+	HasChat bool      `json:"hasChat"`
+	Chat    PauseChat `json:"chat"`
+	Subject string    `json:"subject"`
+	Account string    `json:"account"`
+	Moves   bool      `json:"moves"`
 }
 
 type pauseAnswer struct {
@@ -80,23 +78,10 @@ type pauseAnswer struct {
 	Until  *string `json:"until"`
 }
 
-type pauseRolesJSON struct {
+// PauseRoleHarnesses are the Harnesses that a moving Role accepts.
+type PauseRoleHarnesses struct {
 	Role      string   `json:"role"`
 	Harnesses []string `json:"harnesses"`
-}
-
-type pauseVersion struct {
-	Version int64  `json:"version"`
-	Epoch   string `json:"epoch"`
-}
-
-type pauseWait struct {
-	pauseVersion
-	Moved bool `json:"moved"`
-	Pause *struct {
-		Until  string `json:"until"`
-		Reason string `json:"reason"`
-	} `json:"pause"`
 }
 
 // pauseCall calls a pause route of the Bun server program. It gives the error of ctx when ctx ended.
@@ -134,8 +119,8 @@ func (e *Engine) notifyPauses() {
 
 // pauseRoles gives the Harnesses that each moving Role accepts in roles: for the Implementer, the Harness of each
 // binding of implementers.
-func pauseRoles(roles *config.Roles, implementers []ImplementerBinding) []pauseRolesJSON {
-	list := make([]pauseRolesJSON, 0, len(movingRoles))
+func pauseRoles(roles *config.Roles, implementers []ImplementerBinding) []PauseRoleHarnesses {
+	list := make([]PauseRoleHarnesses, 0, len(movingRoles))
 	for _, role := range movingRoles {
 		harnesses := []string{}
 		if role == ImplementerRole {
@@ -146,7 +131,7 @@ func pauseRoles(roles *config.Roles, implementers []ImplementerBinding) []pauseR
 			binding, _ := roleBinding(roles, role)
 			harnesses = append(harnesses, string(binding.Harness))
 		}
-		list = append(list, pauseRolesJSON{role, harnesses})
+		list = append(list, PauseRoleHarnesses{role, harnesses})
 	}
 	return list
 }
@@ -174,70 +159,152 @@ func pauseSubject(spec Spec) string {
 	return subject
 }
 
-// pause pauses the Harness of a for trigger. A session that saves its chat adds no chat message.
-func (a *Agent) pause(ctx context.Context, trigger pauseTrigger) (pauseAnswer, error) {
-	var session *pauseSessionJSON
-	if !a.isSaving() {
-		spec := a.spec
-		hasChat := a.replyState().HasChat
-		moves := false
-		if !hasChat {
-			var err error
-			if moves, err = a.movesOnPause(ctx); err != nil {
-				return pauseAnswer{}, err
-			}
-		}
-		a.mu.Lock()
-		account := a.account
-		a.mu.Unlock()
-		session = &pauseSessionJSON{
-			HasChat: hasChat,
-			Chat:    pauseChatJSON{spec.Organization, spec.WorkstreamRepository, spec.Workstream},
-			Subject: pauseSubject(spec),
-			Account: account,
-			Moves:   moves,
+// pauseSession gives the fields of the session of a for the message of a pause, or nil for a session that saves its
+// chat: it adds no chat message.
+func (a *Agent) pauseSession(ctx context.Context) (*PauseSession, error) {
+	if a.isSaving() {
+		return nil, nil
+	}
+	spec := a.spec
+	hasChat := a.replyState().HasChat
+	moves := false
+	if !hasChat {
+		var err error
+		if moves, err = a.movesOnPause(ctx); err != nil {
+			return nil, err
 		}
 	}
+	a.mu.Lock()
+	account := a.account
+	a.mu.Unlock()
+	return &PauseSession{
+		HasChat: hasChat,
+		Chat:    PauseChat{spec.Organization, spec.WorkstreamRepository, spec.Workstream},
+		Subject: pauseSubject(spec),
+		Account: account,
+		Moves:   moves,
+	}, nil
+}
+
+// pause pauses the Harness of a for trigger.
+func (a *Agent) pause(ctx context.Context, trigger pauseTrigger) (pauseAnswer, error) {
+	session, err := a.pauseSession(ctx)
+	if err != nil {
+		return pauseAnswer{}, err
+	}
 	var answer pauseAnswer
-	err := a.engine.pauseCall(ctx, "/internal/pauses/pause", map[string]any{"harness": string(a.binding.Harness), "trigger": trigger, "session": session}, &answer)
+	err = a.engine.pauseCall(ctx, "/internal/pauses/pause", map[string]any{"harness": string(a.binding.Harness), "trigger": trigger, "session": session}, &answer)
 	return answer, err
 }
 
-// pauseForReplyLimit pauses the Harness of a until the reset time in text, or for the wait of a usage limit with no
-// reset time. The subscription error of Claude Code has no reset time, so subscription pauses for that wait.
-func (a *Agent) pauseForReplyLimit(ctx context.Context, text string, subscription bool) error {
-	_, err := a.pause(ctx, replyTrigger(text, subscription))
-	return err
+// livePauseAgent gives the open session of the id in text for a route of the Bun server program.
+func (e *Engine) livePauseAgent(session string) (*Agent, error) {
+	id, err := strconv.ParseInt(session, 10, 64)
+	if err != nil {
+		return nil, refuse("Invalid session %q.", session)
+	}
+	a := e.liveAgent(id)
+	if a == nil {
+		return nil, refuse("The session %s is not open.", session)
+	}
+	return a, nil
 }
 
-// pauseForLimit gives true when err of a prompt is a usage limit of the Harness of a. Then it pauses the Harness.
-func (a *Agent) pauseForLimit(ctx context.Context, err error) (bool, error) {
-	var requestErr *acp.RequestError
-	if !errors.As(err, &requestErr) {
-		return false, nil
+// SessionPause gives the fields of the session for the message of a pause, or nil for a session that saves its chat.
+func (e *Engine) SessionPause(ctx context.Context, session string) (*PauseSession, error) {
+	a, err := e.livePauseAgent(session)
+	if err != nil {
+		return nil, err
 	}
-	var hint time.Time
-	if millis := a.limitState().ResetHint; millis != 0 {
-		hint = time.UnixMilli(millis)
+	return a.pauseSession(ctx)
+}
+
+// SessionMovesOnPause tells if the session goes on another Harness while its Harness has a pause.
+func (e *Engine) SessionMovesOnPause(ctx context.Context, session string) (bool, error) {
+	a, err := e.livePauseAgent(session)
+	if err != nil {
+		return false, err
 	}
-	answer, pauseErr := a.pause(ctx, errorTrigger(requestErr, hint))
-	if pauseErr != nil {
-		return false, pauseErr
+	return a.movesOnPause(ctx)
+}
+
+// PauseHarnesses gives the Harnesses that each moving Role accepts.
+func (e *Engine) PauseHarnesses() []PauseRoleHarnesses {
+	roles := e.mergedRoles()
+	return pauseRoles(&roles, e.implementerList())
+}
+
+// ShowSessionPause shows the end of the pause that the session waits for in its queue reason, or with nil until it
+// clears the reason.
+func (e *Engine) ShowSessionPause(ctx context.Context, session string, until *string) error {
+	a, err := e.livePauseAgent(session)
+	if err != nil {
+		return err
 	}
-	return answer.Paused, nil
+	if until == nil {
+		return a.clearPauseReason(ctx)
+	}
+	reason, err := pausedReason(store.HarnessPause{Harness: string(a.binding.Harness), PausedUntil: *until})
+	if err != nil {
+		return err
+	}
+	queued, err := e.setQueueWait(ctx, a.id, queueWait{waitPaused, reason})
+	if err != nil {
+		return err
+	}
+	e.publish(Change{Node: new(e.node(queued))})
+	e.publish(Change{Pauses: true})
+	e.publishChat(a)
+	return nil
+}
+
+// Session count modes of CountSession.
+const (
+	CountAgain = "count"
+	CountNever = "uncount"
+	CountDrain = "draining"
+)
+
+// CountSession changes the count of the session in the drain. It gives false when the session must count again after
+// seal.
+func (e *Engine) CountSession(session, mode string) (bool, error) {
+	a, err := e.livePauseAgent(session)
+	if err != nil {
+		return false, err
+	}
+	switch mode {
+	case CountAgain:
+		return a.setUncounted(false), nil
+	case CountNever:
+		return a.setUncounted(true), nil
+	case CountDrain:
+		return a.setUncounted(e.draining()), nil
+	}
+	return false, refuse("Invalid count mode %q.", mode)
+}
+
+// AuthSession handles an account notification of the session. The Bun server program calls it in the order of the
+// events of the session, so a pause of the notification comes before the pause of the turn that follows it.
+func (e *Engine) AuthSession(session, kind, label, detail string) error {
+	a, err := e.livePauseAgent(session)
+	if err != nil {
+		return err
+	}
+	a.authStatus(kind, label, detail)
+	return nil
 }
 
 // authStatus handles an account notification of Claude Code. An account that is not the Claude subscription pauses
 // the Harness for a usage limit with no reset time, before the turn fails. It does not change the turn that runs: a
 // turn that ends with no error keeps its reply and is not sent again. The Claude subscription ends that pause. The
 // notification auth/status_update is a part of ACP, so the other Harnesses can send it too: they pause no Harness.
-func (a *Agent) authStatus(status runner.AuthStatus) {
+func (a *Agent) authStatus(kind, label, detail string) {
 	if a.binding.Harness != config.ClaudeCode {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), slotTimeout)
 	defer cancel()
-	if status.Kind == "account" {
+	if kind == "account" {
 		a.mu.Lock()
 		a.account = ""
 		a.mu.Unlock()
@@ -246,9 +313,9 @@ func (a *Agent) authStatus(status runner.AuthStatus) {
 		}
 		return
 	}
-	account := status.Label
-	if status.Detail != "" {
-		account += " (" + status.Detail + ")"
+	account := label
+	if detail != "" {
+		account += " (" + detail + ")"
 	}
 	a.mu.Lock()
 	a.account = account
@@ -285,103 +352,6 @@ func (e *Engine) hasFreeImplementerBinding(ctx context.Context, harness config.H
 	}
 	err := e.pauseCall(ctx, "/internal/pauses/has-free-binding", map[string]any{"harness": string(harness), "bindings": bindings}, &answer)
 	return answer.Free, err
-}
-
-// waitPause asks the Bun server program for the pause of a. It holds until the pauses change after seen, or until the
-// session of a must move. A value on stop cancels the call, and stopped tells that it did.
-func (e *Engine) waitPause(ctx context.Context, a *Agent, seen pauseVersion, stop <-chan struct{}) (answer pauseWait, stopped bool, err error) {
-	waitCtx, cancel := context.WithCancel(ctx)
-	fired := make(chan bool, 1)
-	go func() {
-		select {
-		case <-stop:
-			fired <- true
-			cancel()
-		case <-waitCtx.Done():
-			fired <- false
-		}
-	}()
-	roles := e.mergedRoles()
-	err = e.pauseCall(waitCtx, "/internal/pauses/wait", map[string]any{
-		"session": a.id, "harness": string(a.binding.Harness), "role": a.spec.Role, "followsRole": a.level == LevelRole,
-		"roles": pauseRoles(&roles, e.implementerList()), "since": seen.Version, "epoch": seen.Epoch,
-	}, &answer)
-	cancel()
-	return answer, <-fired, err
-}
-
-// waitForPause holds until the Harness of a has no pause. The session shows the pause in its queue reason while it
-// waits. While the drain is on, the drain does not count the session. After the end of the pause, the session counts
-// again before it goes on. After seal, it does not go on: it waits until abortDrain or the restart ends it. A session of
-// a moving Role gives errMoved when the Harness of its Role changes. An Implementer session that follows the Role also
-// gives errMoved when a binding with another Harness has no hold. A value on stop gives errStopped when a stop is
-// pending. A nil stop never ends the wait.
-func (a *Agent) waitForPause(ctx context.Context, stop <-chan struct{}) error {
-	e := a.engine
-	defer e.pauseCallQuiet("/internal/pauses/forget", map[string]any{"session": a.id})
-	shown := false
-	seen := pauseVersion{Version: -1}
-	for {
-		answer, stopped, err := e.waitPause(ctx, a, seen, stop)
-		if stopped {
-			a.mu.Lock()
-			pending := a.stopRequested
-			a.mu.Unlock()
-			if pending {
-				a.setUncounted(false)
-				if shown {
-					if err := a.clearPauseReason(ctx); err != nil {
-						return err
-					}
-				}
-				return errStopped
-			}
-		}
-		if err != nil {
-			if stopped && ctx.Err() == nil {
-				continue
-			}
-			return err
-		}
-		seen = answer.pauseVersion
-		if answer.Moved {
-			return errMoved
-		}
-		if answer.Pause == nil {
-			if !a.setUncounted(false) {
-				continue
-			}
-			if !shown {
-				return nil
-			}
-			return a.clearPauseReason(ctx)
-		}
-		moves, err := a.movesOnPause(ctx)
-		if err != nil {
-			return err
-		}
-		if moves {
-			if !a.setUncounted(false) {
-				continue
-			}
-			return errMoved
-		}
-		if !shown {
-			reason, err := pausedReason(store.HarnessPause{Harness: string(a.binding.Harness), PausedUntil: answer.Pause.Until, Reason: answer.Pause.Reason})
-			if err != nil {
-				return err
-			}
-			queued, err := e.setQueueWait(ctx, a.id, queueWait{waitPaused, reason})
-			if err != nil {
-				return err
-			}
-			e.publish(Change{Node: new(e.node(queued))})
-			e.publish(Change{Pauses: true})
-			e.publishChat(a)
-			shown = true
-		}
-		a.setUncounted(e.draining())
-	}
 }
 
 // clearPauseReason removes the queue reason of a wait for a pause from the session of a.

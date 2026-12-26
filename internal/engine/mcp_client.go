@@ -183,7 +183,6 @@ func (e *Engine) SetSessionBackground(session string, running bool) error {
 	if a == nil {
 		return refuse("The session %s is not open.", session)
 	}
-	a.touch()
 	a.setBackground(running)
 	return nil
 }
@@ -204,17 +203,9 @@ func (e *Engine) AppendReplyMessage(ctx context.Context, id int64, text string) 
 	return nil
 }
 
-// DeliverSession gives the message of the turn of the live session its delivery time.
-func (e *Engine) DeliverSession(ctx context.Context, session string) error {
-	id, err := strconv.ParseInt(session, 10, 64)
-	if err != nil {
-		return refuse("Invalid session %q.", session)
-	}
-	a := e.liveAgent(id)
-	if a == nil {
-		return refuse("The session %s is not open.", session)
-	}
-	return a.deliver(ctx)
+// DeliverMessage gives the chat message of the turn of a session its delivery time.
+func (e *Engine) DeliverMessage(ctx context.Context, id int64) error {
+	return e.deliverMessage(ctx, id)
 }
 
 func (e *Engine) sessionGHToken(ctx context.Context, spec Spec) (string, error) {

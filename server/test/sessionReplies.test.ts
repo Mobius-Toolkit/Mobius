@@ -2,7 +2,9 @@ import { assert, describe, it } from "@effect/vitest";
 import { Duration, Effect, Layer, Ref, type Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { GoSocket } from "../src/GoSocket.ts";
+import { Activity } from "../src/acp/Activity.ts";
 import { SessionReplies } from "../src/SessionReplies.ts";
+import { SessionTurns } from "../src/SessionTurns.ts";
 
 const chat = { organization: "owner", repository: "owner/plants", workstream: 12 };
 
@@ -17,7 +19,11 @@ interface Calls {
 }
 
 const run = <A>(
-  body: (replies: SessionReplies["Service"], calls: Calls) => Effect.Effect<A, unknown>,
+  body: (
+    replies: SessionReplies["Service"],
+    calls: Calls,
+    turns: SessionTurns["Service"],
+  ) => Effect.Effect<A, unknown>,
 ) =>
   Effect.gen(function* () {
     const calls: Calls = { added: [], appended: [], delivered: [] };
@@ -37,7 +43,7 @@ const run = <A>(
           }),
         appendReplyMessage: (message) =>
           Effect.sync(() => void calls.appended.push(`${message.id}:${message.text}`)),
-        deliver: (session) => Effect.sync(() => void calls.delivered.push(session)),
+        deliver: (message) => Effect.sync(() => void calls.delivered.push(message)),
         sessionEnded: () => Effect.void,
         roleBindings: Effect.succeed({ roles: [] }),
         agentsMemory: Effect.succeed({ maxes: {}, writing: [], kept: [] }),
@@ -47,10 +53,15 @@ const run = <A>(
         setBackground: () => Effect.void,
       }),
     );
-    const replies = yield* SessionReplies.pipe(
-      Effect.provide(SessionReplies.layer.pipe(Layer.provide(go))),
+    const { replies, turns } = yield* Effect.all({
+      replies: SessionReplies,
+      turns: SessionTurns,
+    }).pipe(
+      Effect.provide(
+        SessionReplies.layer.pipe(Layer.provideMerge(SessionTurns.layer), Layer.provide(go)),
+      ),
     );
-    return yield* body(replies, calls);
+    return yield* body(replies, calls, turns);
   });
 
 describe("the reply text of the agent sessions", () => {
@@ -135,8 +146,10 @@ describe("the reply text of the agent sessions", () => {
   it.effect(
     "grows one chat message until a tool call and delivers at the first thought or tool call",
     () =>
-      run((replies, calls) =>
+      run((replies, calls, turns) =>
         Effect.gen(function* () {
+          const state = yield* turns.open(1, new Activity());
+          state.delivery = 77;
           yield* replies.begin(1);
           yield* replies.setAuthor(1, "Lead", chat);
           yield* replies.note(1, update("agent_message_chunk", "One "), true, false);
@@ -147,7 +160,7 @@ describe("the reply text of the agent sessions", () => {
           assert.deepStrictEqual(calls, {
             added: ["Lead:One ", "Lead:Three."],
             appended: ["41:two."],
-            delivered: [1],
+            delivered: [77],
           });
         }),
       ),
