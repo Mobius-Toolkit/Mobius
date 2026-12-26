@@ -48,6 +48,13 @@ func TestGoSocketAnswers400ForUnknownSessionAnd204ForTranscriptRowPublish(t *tes
 		{http.MethodPost, "/internal/sessions/999/pause-shown", `{"until":null}`, "The session 999 is not open."},
 		{http.MethodPost, "/internal/sessions/999/count", `{"mode":"count"}`, "The session 999 is not open."},
 		{http.MethodPost, "/internal/sessions/abc/count", `{"mode":"count"}`, `Invalid session "abc".`},
+		{http.MethodPost, "/internal/sessions/999/slot-start", `{}`, "The session 999 is not open."},
+		{http.MethodPost, "/internal/sessions/999/slot-inputs", `{"ci":false}`, "The session 999 is not open."},
+		{http.MethodPost, "/internal/sessions/999/slot-wait", `{"wait":null,"pauses":false}`, "The session 999 is not open."},
+		{http.MethodPost, "/internal/sessions/999/slot-taken", `{"ticket":1,"binding":0}`, "The session 999 is not open."},
+		{http.MethodPost, "/internal/sessions/abc/node", `{}`, `Invalid session "abc".`},
+		{http.MethodPost, "/internal/sessions/999/copy-skills", `{}`, "The session 999 is not open."},
+		{http.MethodPost, "/internal/sessions/999/open-inputs", `{}`, "The session 999 is not open."},
 		{http.MethodPost, "/internal/messages/abc/deliver", `{}`, "The message id is not valid."},
 		{http.MethodPost, "/internal/tools/list", `{`, "The body is not valid."},
 	} {

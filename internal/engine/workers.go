@@ -222,9 +222,9 @@ type SlotWait struct {
 }
 
 type slotChoiceJSON struct {
-	ID   int64         `json:"id"`
-	Key  string        `json:"key"`
-	Max  int           `json:"max"`
+	ID   int64     `json:"id"`
+	Key  string    `json:"key"`
+	Max  int       `json:"max"`
 	Hold *SlotWait `json:"hold"`
 }
 

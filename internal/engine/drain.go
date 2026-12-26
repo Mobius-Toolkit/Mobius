@@ -115,15 +115,6 @@ func (e *Engine) tryTrack(role string) bool {
 	return e.addSession("/internal/drain/try-track", role)
 }
 
-// track counts a session of role that is not a Worker, also while the drain is on. It gives false after seal.
-func (e *Engine) track(role string) bool {
-	if !e.addSession("/internal/drain/track", role) {
-		return false
-	}
-	e.tellCount()
-	return true
-}
-
 // untrack ends the count of a session. A lost call leaves its row in drain_sessions, so the drain never ends. Thus a
 // failed call goes on in a goroutine with a growing wait, because some callers hold a lock.
 func (e *Engine) untrack() {

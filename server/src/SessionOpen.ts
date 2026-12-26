@@ -155,7 +155,7 @@ export class SessionOpen extends Context.Service<
         let ci = started.ci;
         const since = (yield* Clock.currentTimeNanos).toString();
         const entered = yield* slots.enter({ task, session: row, role, since, ci, held: false });
-        yield* viaGo(go.slotEpoch(row, entered.epoch));
+        yield* viaGo(go.slotEpoch(entered.epoch));
         let shown: typeof SlotWait.Type | null = null;
         let seen = -1;
         const taken = yield* Effect.gen(function* () {

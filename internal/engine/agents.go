@@ -694,15 +694,6 @@ func (e *Engine) SessionEnded(ctx context.Context, session string, waited bool) 
 func (a *Agent) Fail(ctx context.Context, err error) error {
 	return errors.Join(err, a.finish(ctx, "fail", endRequest{Error: err.Error()}, nil))
 }
-
-func (a *Agent) addError(ctx context.Context, message string) error {
-	row, err := compact(map[string]string{"message": message})
-	if err != nil {
-		return err
-	}
-	return a.engine.addRow(ctx, a.id, "error", row)
-}
-
 func (a *Agent) update(params json.RawMessage, _ bool) {
 	if err := a.record(params); err != nil {
 		log.Printf("record an update of the session %d: %v", a.id, err)

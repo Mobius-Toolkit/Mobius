@@ -59,7 +59,7 @@ export class GoSession extends Context.Service<
     ) => Effect.Effect<typeof SlotInputs.Type, GoSocketError>;
     // slotEpoch tells the Go host the epoch of the slots. After a restart of the Bun server program, the host sends the held
     // slots again.
-    readonly slotEpoch: (session: number, epoch: string) => Effect.Effect<void, GoSocketError>;
+    readonly slotEpoch: (epoch: string) => Effect.Effect<void, GoSocketError>;
     // slotWait shows the reason of the wait of the session in its queue reason, or clears it with null. pauses tells that
     // the list of pauses changes with the reason.
     readonly slotWait: (
@@ -139,8 +139,7 @@ export class GoSession extends Context.Service<
         ),
       slotStart: (session) => readStarted(`/internal/sessions/${session}/slot-start`, {}),
       slotInputs: (session, ci) => readInputs(`/internal/sessions/${session}/slot-inputs`, { ci }),
-      slotEpoch: (session, epoch) =>
-        post(`/internal/sessions/${session}/slot-epoch`, { epoch }).pipe(Effect.asVoid),
+      slotEpoch: (epoch) => post("/internal/slots/epoch", { epoch }).pipe(Effect.asVoid),
       slotWait: (session, wait, pauses) =>
         post(`/internal/sessions/${session}/slot-wait`, { wait, pauses }).pipe(Effect.asVoid),
       slotTaken: (session, ticket, binding) =>

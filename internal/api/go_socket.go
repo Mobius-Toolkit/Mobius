@@ -285,7 +285,7 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		writeGoSocketJSON(w, goSlotStartAnswer{CI: ci})
 	})
-	mux.HandleFunc("POST /internal/sessions/{id}/slot-epoch", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /internal/slots/epoch", func(w http.ResponseWriter, r *http.Request) {
 		var body goSlotEpochRequest
 		if !readGoSocketBody(w, r, &body) {
 			return

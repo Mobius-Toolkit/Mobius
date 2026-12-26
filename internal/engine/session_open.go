@@ -176,11 +176,11 @@ func (e *Engine) SlotEpoch(ctx context.Context, epoch string) error {
 type SlotInputs struct {
 	CI          bool             `json:"ci"`
 	FollowsRole bool             `json:"followsRole"`
-	Drain       *SlotWait    `json:"drain"`
-	Draining    *SlotWait    `json:"draining"`
-	StartOff    *SlotWait    `json:"startOff"`
-	Paused      *SlotWait    `json:"paused"`
-	NoAccess    *SlotWait    `json:"noAccess"`
+	Drain       *SlotWait        `json:"drain"`
+	Draining    *SlotWait        `json:"draining"`
+	StartOff    *SlotWait        `json:"startOff"`
+	Paused      *SlotWait        `json:"paused"`
+	NoAccess    *SlotWait        `json:"noAccess"`
 	Queue       []queuedTask     `json:"queue"`
 	Maxes       map[string]int   `json:"maxes"`
 	Slots       *slotChoicesJSON `json:"slots"`
