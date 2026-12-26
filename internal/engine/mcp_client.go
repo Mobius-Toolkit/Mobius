@@ -313,13 +313,6 @@ func (e *Engine) setMCPCaller(ctx context.Context, key string, session int64, ro
 	}, nil)
 }
 
-func (e *Engine) waitMCPListed(ctx context.Context, key string) bool {
-	var answer struct {
-		Version string `json:"version"`
-	}
-	return e.bunCall(ctx, http.MethodGet, "/internal/mcp/keys/"+url.PathEscape(key)+"/listed", nil, &answer) == nil
-}
-
 func (e *Engine) closeMCPKey(key string) {
 	if key == "" {
 		return

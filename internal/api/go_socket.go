@@ -101,6 +101,28 @@ type goCountRequest struct {
 	Mode string `json:"mode"`
 }
 
+type goSlotStartAnswer struct {
+	CI bool `json:"ci"`
+}
+
+type goSlotEpochRequest struct {
+	Epoch string `json:"epoch"`
+}
+
+type goSlotInputsRequest struct {
+	CI bool `json:"ci"`
+}
+
+type goSlotWaitRequest struct {
+	Wait   *engine.SlotWait `json:"wait"`
+	Pauses bool             `json:"pauses"`
+}
+
+type goSlotTakenRequest struct {
+	Ticket  int64 `json:"ticket"`
+	Binding int64 `json:"binding"`
+}
+
 // GoSocketHandler serves the internal API of the Go host for the Bun server program: POST /internal/publish tells the
 // clients that the Workstreams or a Transcript row changed, POST /internal/records adds a Record line to the chats of
 // the Record, POST /internal/tools/list and POST /internal/tools/call serve the tools of the Go roles, POST
@@ -254,6 +276,82 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		writeGoSocketJSON(w, map[string]bool{"counted": counted})
+	})
+	mux.HandleFunc("POST /internal/sessions/{id}/slot-start", func(w http.ResponseWriter, r *http.Request) {
+		ci, err := e.SlotStart(r.Context(), r.PathValue("id"))
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, goSlotStartAnswer{CI: ci})
+	})
+	mux.HandleFunc("POST /internal/sessions/{id}/slot-epoch", func(w http.ResponseWriter, r *http.Request) {
+		var body goSlotEpochRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.SlotEpoch(r.Context(), body.Epoch); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/sessions/{id}/slot-inputs", func(w http.ResponseWriter, r *http.Request) {
+		var body goSlotInputsRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		inputs, err := e.SlotInputs(r.Context(), r.PathValue("id"), body.CI)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, inputs)
+	})
+	mux.HandleFunc("POST /internal/sessions/{id}/slot-wait", func(w http.ResponseWriter, r *http.Request) {
+		var body goSlotWaitRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.SlotWait(r.Context(), r.PathValue("id"), body.Wait, body.Pauses); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/sessions/{id}/slot-taken", func(w http.ResponseWriter, r *http.Request) {
+		var body goSlotTakenRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		inQueue, binding, err := e.SlotTaken(r.Context(), r.PathValue("id"), body.Ticket, body.Binding)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]any{"inQueue": inQueue, "harness": binding.Harness, "model": binding.Model, "effort": binding.Effort})
+	})
+	mux.HandleFunc("POST /internal/sessions/{id}/node", func(w http.ResponseWriter, r *http.Request) {
+		if err := e.PublishSessionNode(r.Context(), r.PathValue("id")); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/sessions/{id}/copy-skills", func(w http.ResponseWriter, r *http.Request) {
+		if err := e.CopySkills(r.Context(), r.PathValue("id")); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/sessions/{id}/open-inputs", func(w http.ResponseWriter, r *http.Request) {
+		inputs, err := e.OpenInputs(r.Context(), r.PathValue("id"))
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, inputs)
 	})
 	mux.HandleFunc("POST /internal/sessions/{id}/ended", func(w http.ResponseWriter, r *http.Request) {
 		var body goEndedRequest

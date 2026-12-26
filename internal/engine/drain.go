@@ -109,12 +109,6 @@ func (e *Engine) addSession(path, role string) bool {
 	return err == nil && answer.Counted
 }
 
-// trackWorker counts a Worker of role that takes a slot. It gives false while the drain is on, so the Worker stays in
-// the queue.
-func (e *Engine) trackWorker(role string) bool {
-	return e.tryTrack(role)
-}
-
 // tryTrack counts a session of role that is not a Worker. It gives false while the drain is on, so the drain holds the
 // session.
 func (e *Engine) tryTrack(role string) bool {
