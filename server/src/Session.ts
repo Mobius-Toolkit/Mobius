@@ -227,11 +227,12 @@ export class Session extends Context.Service<
               }
               return yield* new Moved();
             }
+            // A restart that sees the pause reason must find the session uncounted, so the count comes first.
+            yield* viaGo(go.count(row, "draining"));
             if (!shown) {
               yield* viaGo(go.pauseShown(row, answer.pause.until));
               shown = true;
             }
-            yield* viaGo(go.count(row, "draining"));
           }
         });
         yield* wait.pipe(Effect.ensuring(pauses.forget(row)));

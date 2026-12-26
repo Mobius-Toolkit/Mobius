@@ -35,6 +35,11 @@ export class GoSession extends Context.Service<
       until: string | null,
     ) => Effect.Effect<void, GoSocketError>;
     // count gives false when the session must count again after seal.
+    // auth gives the account notification of the session to the Go host, and holds until the host handled it.
+    readonly auth: (
+      session: number,
+      status: { readonly kind: string; readonly label: string; readonly detail: string },
+    ) => Effect.Effect<void, GoSocketError>;
     readonly count: (session: number, mode: CountMode) => Effect.Effect<boolean, GoSocketError>;
   }
 >()("mobius/server/GoSession") {
@@ -86,6 +91,8 @@ export class GoSession extends Context.Service<
       pauseRoles: readRoles("/internal/pause-roles", {}).pipe(Effect.map((answer) => answer.roles)),
       pauseShown: (session, until) =>
         post(`/internal/sessions/${session}/pause-shown`, { until }).pipe(Effect.asVoid),
+      auth: (session, status) =>
+        post(`/internal/sessions/${session}/auth`, status).pipe(Effect.asVoid),
       count: (session, mode) =>
         readCounted(`/internal/sessions/${session}/count`, { mode }).pipe(
           Effect.map((answer) => answer.counted),

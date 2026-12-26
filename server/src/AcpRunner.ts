@@ -33,6 +33,7 @@ import { agentCommand, findProgram, fullAutoModes, program } from "./acp/Command
 import { markEnv, newMark, stopMarked } from "./acp/Marks.ts";
 import { withoutSecrets } from "./acp/Secrets.ts";
 import { Wire } from "./acp/Wire.ts";
+import { GoSession } from "./GoSession.ts";
 import { Hangs } from "./Hangs.ts";
 import { SessionLimits } from "./SessionLimits.ts";
 import { SessionReplies } from "./SessionReplies.ts";
@@ -232,6 +233,7 @@ export class AcpRunner extends Context.Service<
       const limits = yield* SessionLimits;
       const replies = yield* SessionReplies;
       const turns = yield* SessionTurns;
+      const goSession = yield* GoSession;
       const usage = yield* TurnUsage;
       const clock = yield* Clock.Clock;
       const services = yield* Effect.context<
@@ -710,6 +712,17 @@ export class AcpRunner extends Context.Service<
         yield* Stream.fromQueue(live.incoming).pipe(
           Stream.runForEach(
             Effect.fn(function* (event) {
+              if (event.type === "auth") {
+                yield* goSession
+                  .auth(yield* Ref.get(live.row), event)
+                  .pipe(
+                    Effect.catchTag("GoSocketError", (error) =>
+                      Effect.logWarning("The account notification was not handled").pipe(
+                        Effect.annotateLogs({ error: error.message }),
+                      ),
+                    ),
+                  );
+              }
               const handled = event.type === "update" ? yield* handleUpdate(live, event) : event;
               yield* Queue.offer(live.events, handled);
               if (event.type !== "end") {

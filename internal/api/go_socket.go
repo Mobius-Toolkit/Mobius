@@ -91,6 +91,12 @@ type goPauseShownRequest struct {
 	Until *string `json:"until"`
 }
 
+type goAuthRequest struct {
+	Kind   string `json:"kind"`
+	Label  string `json:"label"`
+	Detail string `json:"detail"`
+}
+
 type goCountRequest struct {
 	Mode string `json:"mode"`
 }
@@ -221,6 +227,17 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		if err := e.ShowSessionPause(r.Context(), r.PathValue("id"), body.Until); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/sessions/{id}/auth", func(w http.ResponseWriter, r *http.Request) {
+		var body goAuthRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.AuthSession(r.PathValue("id"), body.Kind, body.Label, body.Detail); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}

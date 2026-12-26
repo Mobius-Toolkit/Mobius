@@ -43,15 +43,6 @@ type MCPServer struct {
 	Env     []Pair
 }
 
-// AuthStatus is the account that Claude Code uses. Kind is "account" for the Claude subscription. The other kinds are
-// "api_key", "gateway", "external" and "none" (logged out). It has no email: the notification has one, and nothing
-// reads it.
-type AuthStatus struct {
-	Kind   string
-	Label  string
-	Detail string
-}
-
 // PromptResult is the result of session/prompt.
 type PromptResult struct {
 	StopReason acp.StopReason `json:"stopReason"`
@@ -129,11 +120,8 @@ type Session struct {
 	finished chan struct{}
 
 	mu sync.Mutex
-	// updates receives each session/update event. auth receives each account event. Until SetAuth, pending holds the
-	// last one.
+	// updates receives each session/update event.
 	updates func(json.RawMessage, bool)
-	auth    func(AuthStatus)
-	pending *AuthStatus
 	// received is the number of update events and auth events that the session has handled. changed closes at each change of received
 	// and ended.
 	received int
@@ -320,7 +308,6 @@ func (s *Session) read(body io.ReadCloser) {
 			s.notify()
 			s.mu.Unlock()
 		case "auth":
-			s.receiveAuth(AuthStatus{Kind: event.Kind, Label: event.Label, Detail: event.Detail})
 			s.mu.Lock()
 			s.received++
 			s.notify()
@@ -493,31 +480,6 @@ func (s *Session) SetUpdates(updates func(json.RawMessage, bool)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.updates = updates
-}
-
-// SetAuth makes the session send its account notifications to auth. The agent sends the first notification at its
-// start, before Start returns, so SetAuth also sends the last notification that came before it.
-func (s *Session) SetAuth(auth func(AuthStatus)) {
-	s.mu.Lock()
-	s.auth = auth
-	pending := s.pending
-	s.pending = nil
-	s.mu.Unlock()
-	if pending != nil {
-		auth(*pending)
-	}
-}
-
-func (s *Session) receiveAuth(status AuthStatus) {
-	s.mu.Lock()
-	auth := s.auth
-	if auth == nil {
-		s.pending = &status
-	}
-	s.mu.Unlock()
-	if auth != nil {
-		auth(status)
-	}
 }
 
 // Alive tells if the Harness process of the session runs.

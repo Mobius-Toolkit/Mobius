@@ -62,6 +62,7 @@ const Application = Layer.mergeAll(
         Layer.provideMerge(SessionTurns.layer),
         Layer.provideMerge(TurnUsage.layer),
         Layer.provideMerge(GoSocket.layer),
+        Layer.provideMerge(GoSession.layer),
       ),
     ),
   ),

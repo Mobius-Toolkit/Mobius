@@ -473,7 +473,6 @@ func (a *Agent) startHarness(ctx context.Context) error {
 		return err
 	}
 	a.session = session
-	session.SetAuth(a.authStatus)
 	if clearErr != nil {
 		return clearErr
 	}
@@ -506,7 +505,6 @@ func (a *Agent) continueSession(ctx context.Context, k *keptSession) error {
 		return err
 	}
 	a.session.SetUpdates(a.update)
-	a.session.SetAuth(a.authStatus)
 	if err := a.engine.setMCPCaller(ctx, a.key, a.id, a.spec.Role, true); err != nil {
 		return err
 	}

@@ -12,7 +12,6 @@ import (
 	"github.com/coder/acp-go-sdk"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
-	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
@@ -284,17 +283,28 @@ func (e *Engine) CountSession(session, mode string) (bool, error) {
 	return false, refuse("Invalid count mode %q.", mode)
 }
 
+// AuthSession handles an account notification of the session. The Bun server program calls it in the order of the
+// events of the session, so a pause of the notification comes before the pause of the turn that follows it.
+func (e *Engine) AuthSession(session, kind, label, detail string) error {
+	a, err := e.livePauseAgent(session)
+	if err != nil {
+		return err
+	}
+	a.authStatus(kind, label, detail)
+	return nil
+}
+
 // authStatus handles an account notification of Claude Code. An account that is not the Claude subscription pauses
 // the Harness for a usage limit with no reset time, before the turn fails. It does not change the turn that runs: a
 // turn that ends with no error keeps its reply and is not sent again. The Claude subscription ends that pause. The
 // notification auth/status_update is a part of ACP, so the other Harnesses can send it too: they pause no Harness.
-func (a *Agent) authStatus(status runner.AuthStatus) {
+func (a *Agent) authStatus(kind, label, detail string) {
 	if a.binding.Harness != config.ClaudeCode {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), slotTimeout)
 	defer cancel()
-	if status.Kind == "account" {
+	if kind == "account" {
 		a.mu.Lock()
 		a.account = ""
 		a.mu.Unlock()
@@ -303,9 +313,9 @@ func (a *Agent) authStatus(status runner.AuthStatus) {
 		}
 		return
 	}
-	account := status.Label
-	if status.Detail != "" {
-		account += " (" + status.Detail + ")"
+	account := label
+	if detail != "" {
+		account += " (" + detail + ")"
 	}
 	a.mu.Lock()
 	a.account = account
