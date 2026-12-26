@@ -927,8 +927,25 @@ func (a *Agent) finish(ctx context.Context, action string, request endRequest, k
 	request.Uncounted = a.uncounted
 	a.mu.Unlock()
 	err := a.engine.bunCall(ctx, http.MethodPost, "/internal/sessions/"+strconv.FormatInt(a.id, 10)+"/"+action, request, nil)
+	if err != nil && strings.HasPrefix(err.Error(), "call the Bun server program") {
+		a.releaseAfterLostCall(request)
+	}
 	a.forget()
 	return err
+}
+
+// releaseAfterLostCall frees the slot and the count in the drain when the call did not reach the Bun server program.
+func (a *Agent) releaseAfterLostCall(request endRequest) {
+	e := a.engine
+	if request.SlotTicket > 0 {
+		e.slotsCallQuiet("/internal/slots/release", map[string]any{"ticket": request.SlotTicket})
+	}
+	if request.Tracked {
+		e.untrack()
+	}
+	if request.Uncounted {
+		_ = e.changeCount(e.queries.DeleteUncountedDrainSession)
+	}
 }
 
 // forget removes the session from the memory of Go. The Bun server program released the slot and the count in the

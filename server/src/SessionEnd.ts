@@ -102,13 +102,16 @@ export class SessionEnd extends Context.Service<
           yield* endRow({ session, endedAt, reason: request.reason }).pipe(
             Effect.mapError((cause) => new DatabaseError({ cause })),
           );
+          // The kept Harness process stays open unless the hook ran its keep step, so a failed hook fails the end.
           yield* goSocket
             .sessionEnded({ session, waited })
             .pipe(
               Effect.catchTag("GoSocketError", (error) =>
-                Effect.logWarning("The Go server did not finish the end of the session").pipe(
-                  Effect.annotateLogs({ session, error: error.message }),
-                ),
+                request.keep
+                  ? Effect.fail(new SessionEndFailed({ error: error.message }))
+                  : Effect.logWarning("The Go server did not finish the end of the session").pipe(
+                      Effect.annotateLogs({ session, error: error.message }),
+                    ),
               ),
             );
         }).pipe(Effect.ensuring(release(request)));

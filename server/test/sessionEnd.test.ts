@@ -5,7 +5,7 @@ import { Context, Effect, FileSystem, Layer, Ref } from "effect";
 import { SqlClient } from "effect/sql";
 import type { EndSession } from "../src/api/SessionEnd.ts";
 import { Drain } from "../src/Drain.ts";
-import { GoSocket } from "../src/GoSocket.ts";
+import { GoSocket, GoSocketError } from "../src/GoSocket.ts";
 import { SessionEnd } from "../src/SessionEnd.ts";
 import { Slots } from "../src/Slots.ts";
 import { TranscriptWriter } from "../src/TranscriptWriter.ts";
@@ -19,6 +19,7 @@ class Calls extends Context.Service<
   {
     readonly released: Ref.Ref<ReadonlyArray<number>>;
     readonly usageEnds: Ref.Ref<ReadonlyArray<boolean>>;
+    readonly hookFails: Ref.Ref<boolean>;
     readonly ended: Ref.Ref<ReadonlyArray<{ readonly session: number; readonly waited: boolean }>>;
   }
 >()("test/Calls") {
@@ -28,6 +29,7 @@ class Calls extends Context.Service<
       return {
         released: yield* Ref.make<ReadonlyArray<number>>([]),
         usageEnds: yield* Ref.make<ReadonlyArray<boolean>>([]),
+        hookFails: yield* Ref.make(false),
         ended: yield* Ref.make<
           ReadonlyArray<{ readonly session: number; readonly waited: boolean }>
         >([]),
@@ -87,7 +89,14 @@ const fakeGoSocket = Layer.effect(
       addReplyMessage: () => Effect.succeed(0),
       appendReplyMessage: () => Effect.void,
       deliver: () => Effect.void,
-      sessionEnded: (request) => Ref.update(calls.ended, (all) => [...all, request]),
+      sessionEnded: (request) =>
+        Ref.get(calls.hookFails).pipe(
+          Effect.flatMap((fails) =>
+            fails
+              ? Effect.fail(new GoSocketError({ message: "no hook" }))
+              : Ref.update(calls.ended, (all) => [...all, request]),
+          ),
+        ),
       roleBindings: Effect.succeed({ roles: [] }),
       agentsMemory: Effect.succeed({ maxes: {}, writing: [], kept: [] }),
       toolsList: () => Effect.succeed([]),
@@ -248,6 +257,23 @@ describe("the end and the release of the agent sessions", () => {
         assert.strictEqual(failure._tag, "SessionEndFailed");
         assert.deepStrictEqual(yield* Ref.get(calls.released), [3]);
         assert.isNull((yield* row())?.endedAt);
+      }),
+    );
+
+    layered.effect("a failed hook fails the end of a kept session and releases the slot", () =>
+      Effect.gen(function* () {
+        yield* open(null);
+        const calls = yield* Calls;
+        yield* Ref.set(calls.released, []);
+        yield* Ref.set(calls.hookFails, true);
+        const ending = yield* SessionEnd;
+
+        const failure = yield* Effect.flip(
+          ending.end(session, request({ keep: true, slotTicket: 5 })),
+        ).pipe(Effect.ensuring(Ref.set(calls.hookFails, false)));
+
+        assert.strictEqual(failure._tag, "SessionEndFailed");
+        assert.deepStrictEqual(yield* Ref.get(calls.released), [5]);
       }),
     );
 
