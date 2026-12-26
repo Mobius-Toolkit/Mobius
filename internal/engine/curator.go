@@ -532,10 +532,10 @@ func (e *Engine) curatorRolesSection(a *Agent) (string, error) {
 		}
 		c := caller{
 			role: callerRole,
-			agent: &Agent{
+			agent: &Agent{roleState: roleState{
 				skills:      true,
 				maintenance: issueAt{number: 1},
-			},
+			}},
 		}
 		tools := e.tools(c)
 		if slices.Contains(backgroundRoles, c.role) {

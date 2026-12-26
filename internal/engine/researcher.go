@@ -257,9 +257,7 @@ func (e *Engine) researchTurn(ctx context.Context, a *Agent, id int64, question 
 		}
 		if errors.Is(err, errMoved) {
 			if taken != "" {
-				a.mu.Lock()
-				a.details = append([]string{taken}, a.details...)
-				a.mu.Unlock()
+				a.restoreDetails(taken)
 			}
 			return "", err
 		}
