@@ -1,4 +1,4 @@
-import { Clock, Context, DateTime, Duration, Effect, Exit, Layer, Option, Schema } from "effect";
+import { Context, DateTime, Duration, Effect, Exit, Layer, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { AcpRunner } from "./AcpRunner.ts";
 import { DatabaseError } from "./api/DatabaseError.ts";
@@ -153,7 +153,7 @@ export class SessionOpen extends Context.Service<
         const { task, role } = spec;
         const started = yield* viaGo(go.slotStart(row));
         let ci = started.ci;
-        const since = (yield* Clock.currentTimeNanos).toString();
+        const { since } = request;
         const entered = yield* slots.enter({ task, session: row, role, since, ci, held: false });
         yield* viaGo(go.slotEpoch(entered.epoch));
         let shown: typeof SlotWait.Type | null = null;

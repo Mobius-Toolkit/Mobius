@@ -46,6 +46,7 @@ export const WaitSlot = Schema.Struct({
   binding: OpenBinding,
   worker: Schema.Boolean,
   queuedAt: Schema.String,
+  since: Schema.String,
 });
 
 // left tells that the task of the session left the queue.

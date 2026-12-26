@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
@@ -42,6 +44,9 @@ func openSpecOf(spec Spec) openSpecJSON {
 func openBindingOf(binding config.RoleBinding) openBindingJSON {
 	return openBindingJSON{Harness: binding.Harness, Model: binding.Model, Effort: binding.Effort, Context: binding.Context}
 }
+
+// bunRetryDelay is the time between two calls of a slot wait that the restart of the Bun server program ended.
+const bunRetryDelay = 200 * time.Millisecond
 
 // newAgent adds the session of spec. The agent holds no slot yet.
 func (e *Engine) newAgent(ctx context.Context, spec Spec) (*Agent, error) {
@@ -84,9 +89,24 @@ func (a *Agent) waitForSlot(ctx context.Context) error {
 	var waited struct {
 		Left bool `json:"left"`
 	}
-	err := e.slotsCall(ctx, "/internal/sessions/"+strconv.FormatInt(a.id, 10)+"/wait-slot", map[string]any{
-		"spec": openSpecOf(a.spec), "binding": openBindingOf(a.binding), "worker": workerRoles[a.spec.Role], "queuedAt": a.queuedAt,
-	}, &waited)
+	since := nanoseconds(time.Now())
+	var err error
+	for {
+		err = e.slotsCall(ctx, "/internal/sessions/"+strconv.FormatInt(a.id, 10)+"/wait-slot", map[string]any{
+			"spec": openSpecOf(a.spec), "binding": openBindingOf(a.binding), "worker": workerRoles[a.spec.Role], "queuedAt": a.queuedAt, "since": since,
+		}, &waited)
+		var lost *url.Error
+		if !errors.As(err, &lost) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			err = ctx.Err()
+		case <-time.After(bunRetryDelay):
+			continue
+		}
+		break
+	}
 	if err == nil && waited.Left {
 		err = ErrLeftQueue
 	}
