@@ -24,11 +24,14 @@ export class NotYet extends Schema.TaggedError<NotYet>()("NotYet", {
   seen: Schema.String,
 }) {}
 
-export const retryNotYet = Effect.retry({
-  schedule: Schedule.spaced(Duration.millis(25)),
-  times: 2000,
-  while: (error: unknown) => Predicate.isTagged(error, "NotYet"),
-});
+export const retryNotYet = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.retry({
+      schedule: Schedule.spaced(Duration.millis(25)),
+      times: 2000,
+      while: (error) => Predicate.isTagged(error, "NotYet"),
+    }),
+  );
 
 export const waitForValue = <A, E, R>(attempt: Effect.Effect<Option.Option<A>, E, R>) =>
   attempt.pipe(
