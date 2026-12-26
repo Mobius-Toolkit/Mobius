@@ -48,7 +48,7 @@ func (e *Engine) refuseInDrain(ctx context.Context, c caller, tool, noun string,
 	d := &e.drain
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if !d.on {
+	if on, _ := e.drainFlags(); !on {
 		return nil
 	}
 	if role := c.agent.spec.Role; role == LeadRole || role == CoordinatorRole {

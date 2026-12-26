@@ -308,10 +308,14 @@ func (e *Engine) BunRelease() (string, bool) {
 
 // New gives the Engine of the database db and of the GitHub Apps of gh with the settings of cfg.
 func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engine {
+	queries := store.New(db)
+	if _, err := db.Exec("UPDATE drain_state SET draining = 0, sealed = 0"); err != nil {
+		log.Printf("reset the state of the drain: %v", err)
+	}
 	return &Engine{
 		db:                 db,
 		upgradeState:       UpgradeState{Step: UpgradeIdle},
-		queries:            store.New(db),
+		queries:            queries,
 		github:             gh,
 		config:             cfg,
 		roles:              cfg.Roles,

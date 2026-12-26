@@ -34,7 +34,9 @@ func TestARequestStaysInTheStoreWhenTheDrainIsSealedAtTheDeliveryOfTheResult(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.drain.sealed = true
+	if err := e.queries.SetDrainSealed(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
 	a := &Agent{engine: e, id: 1, spec: Spec{Role: CuratorRole, Organization: "owner", Repository: "owner/shop"}}
 
 	err = e.answerRequests(t.Context(), a, requests, 0, "")

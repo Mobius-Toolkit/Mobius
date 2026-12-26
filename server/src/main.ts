@@ -16,6 +16,7 @@ import { SessionReplies } from "./SessionReplies.ts";
 import { Pauses } from "./Pauses.ts";
 import { HttpServerLayer } from "./Http.ts";
 import { Slots } from "./Slots.ts";
+import { Drain } from "./Drain.ts";
 import { Steps } from "./Steps.ts";
 import { TurnUsage } from "./TurnUsage.ts";
 import { Transcript } from "./Transcript.ts";
@@ -38,6 +39,7 @@ const Application = Layer.mergeAll(
       Slots.layer,
       TurnUsage.layer,
       Steps.layer,
+      Drain.layer,
       Pauses.layer.pipe(Layer.provide(Slots.layer)),
     ]),
     Layer.provide(

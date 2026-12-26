@@ -484,20 +484,6 @@ func (q *Queries) AddDrainRefusal(ctx context.Context, arg AddDrainRefusalParams
 	return err
 }
 
-const addDrainSession = `-- name: AddDrainSession :exec
-INSERT INTO drain_sessions (id, role) VALUES (?, ?)
-`
-
-type AddDrainSessionParams struct {
-	ID   string
-	Role string
-}
-
-func (q *Queries) AddDrainSession(ctx context.Context, arg AddDrainSessionParams) error {
-	_, err := q.db.ExecContext(ctx, addDrainSession, arg.ID, arg.Role)
-	return err
-}
-
 const addFixRound = `-- name: AddFixRound :execrows
 UPDATE tasks SET fix_rounds = fix_rounds + 1, total_fix_rounds = total_fix_rounds + 1 WHERE id = ?1 AND fix_rounds < ?2
 `
@@ -2235,16 +2221,6 @@ func (q *Queries) DeleteCopiedWorkstreamsOf(ctx context.Context, repository stri
 	return err
 }
 
-const deleteCountedDrainSession = `-- name: DeleteCountedDrainSession :exec
-DELETE FROM drain_sessions
-WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 0 ORDER BY d.id LIMIT 1)
-`
-
-func (q *Queries) DeleteCountedDrainSession(ctx context.Context) error {
-	_, err := q.db.ExecContext(ctx, deleteCountedDrainSession)
-	return err
-}
-
 const deleteCuratorRequest = `-- name: DeleteCuratorRequest :exec
 DELETE FROM curator_requests WHERE id = ?
 `
@@ -3689,6 +3665,22 @@ func (q *Queries) GetDeploymentTodoOfItem(ctx context.Context, inboxItem int64) 
 		&i.DismissedAt,
 		&i.AfterMerge,
 	)
+	return i, err
+}
+
+const getDrainState = `-- name: GetDrainState :one
+SELECT draining, sealed FROM drain_state
+`
+
+type GetDrainStateRow struct {
+	Draining int64
+	Sealed   int64
+}
+
+func (q *Queries) GetDrainState(ctx context.Context) (GetDrainStateRow, error) {
+	row := q.db.QueryRowContext(ctx, getDrainState)
+	var i GetDrainStateRow
+	err := row.Scan(&i.Draining, &i.Sealed)
 	return i, err
 }
 
@@ -11904,6 +11896,19 @@ func (q *Queries) ResetTaskCounters(ctx context.Context, id int64) error {
 	return err
 }
 
+const sealDrain = `-- name: SealDrain :execrows
+UPDATE drain_state SET sealed = 1
+WHERE draining = 1 AND NOT EXISTS (SELECT 1 FROM drain_sessions WHERE uncounted = 0)
+`
+
+func (q *Queries) SealDrain(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, sealDrain)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setACPSessionID = `-- name: SetACPSessionID :exec
 UPDATE sessions SET acp_session_id = ? WHERE id = ?
 `
@@ -12376,6 +12381,24 @@ type SetDeploymentTodoMandatoryParams struct {
 
 func (q *Queries) SetDeploymentTodoMandatory(ctx context.Context, arg SetDeploymentTodoMandatoryParams) error {
 	_, err := q.db.ExecContext(ctx, setDeploymentTodoMandatory, arg.Mandatory, arg.ID)
+	return err
+}
+
+const setDrainSealed = `-- name: SetDrainSealed :exec
+UPDATE drain_state SET sealed = ?
+`
+
+func (q *Queries) SetDrainSealed(ctx context.Context, sealed int64) error {
+	_, err := q.db.ExecContext(ctx, setDrainSealed, sealed)
+	return err
+}
+
+const setDraining = `-- name: SetDraining :exec
+UPDATE drain_state SET draining = ?
+`
+
+func (q *Queries) SetDraining(ctx context.Context, draining int64) error {
+	_, err := q.db.ExecContext(ctx, setDraining, draining)
 	return err
 }
 
