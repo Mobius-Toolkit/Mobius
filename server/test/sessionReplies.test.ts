@@ -38,6 +38,7 @@ const run = <A>(
         appendReplyMessage: (message) =>
           Effect.sync(() => void calls.appended.push(`${message.id}:${message.text}`)),
         deliver: (session) => Effect.sync(() => void calls.delivered.push(session)),
+        sessionEnded: () => Effect.void,
         roleBindings: Effect.succeed({ roles: [] }),
         agentsMemory: Effect.succeed({ maxes: {}, writing: [], kept: [] }),
         toolsList: () => Effect.succeed([]),

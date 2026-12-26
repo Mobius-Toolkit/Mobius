@@ -78,6 +78,10 @@ type goGHTokenRequest struct {
 	Session string `json:"session"`
 }
 
+type goEndedRequest struct {
+	Waited bool `json:"waited"`
+}
+
 type goBackgroundRequest struct {
 	Running bool `json:"running"`
 }
@@ -87,7 +91,7 @@ type goBackgroundRequest struct {
 // the Record, POST /internal/tools/list and POST /internal/tools/call serve the tools of the Go roles, POST
 // /internal/chat-message adds a message of Mobius to a chat, POST /internal/reply-messages/add and /append add the
 // reply text of a session to a chat, POST /internal/sessions/{id}/deliver gives the message of its turn a delivery
-// time, POST /internal/role-bindings gives the Role bindings, POST
+// time, POST /internal/sessions/{id}/ended finishes the end of a session, POST /internal/role-bindings gives the Role bindings, POST
 // /internal/agents/memory gives the state of the active agent list that only the memory of Go holds, POST
 // /internal/gh-token gives the installation token of a session, POST /internal/sessions/{id}/background updates the
 // background state of a session.
@@ -173,6 +177,17 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 	})
 	mux.HandleFunc("POST /internal/sessions/{id}/deliver", func(w http.ResponseWriter, r *http.Request) {
 		if err := e.DeliverSession(r.Context(), r.PathValue("id")); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/sessions/{id}/ended", func(w http.ResponseWriter, r *http.Request) {
+		var body goEndedRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.SessionEnded(r.Context(), r.PathValue("id"), body.Waited); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}

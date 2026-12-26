@@ -8,6 +8,7 @@ export class Drain extends Context.Service<
     readonly track: (role: string) => Effect.Effect<boolean, DatabaseError>;
     readonly tryTrack: (role: string) => Effect.Effect<boolean, DatabaseError>;
     readonly untrack: (id: string) => Effect.Effect<void, DatabaseError>;
+    readonly untrackUncounted: Effect.Effect<void, DatabaseError>;
   }
 >()("mobius/server/Drain") {
   static readonly layer = Layer.effect(
@@ -54,6 +55,13 @@ export class Drain extends Context.Service<
           WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 0 ORDER BY d.id LIMIT 1)`,
       });
 
+      const deleteUncounted = SqlSchema.void({
+        Request: Schema.Void,
+        execute: () => sql`
+          DELETE FROM drain_sessions
+          WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 1 ORDER BY d.id LIMIT 1)`,
+      });
+
       const add = Effect.fn("Drain.add")(
         function* (insert: typeof insertUnlessSealed, role: string) {
           const id = yield* Effect.sync(() => crypto.randomUUID());
@@ -80,7 +88,12 @@ export class Drain extends Context.Service<
         Effect.mapError((cause) => new DatabaseError({ cause })),
       );
 
-      return Drain.of({ track, tryTrack, untrack });
+      const untrackUncounted = deleteUncounted().pipe(
+        Effect.mapError((cause) => new DatabaseError({ cause })),
+        Effect.withSpan("Drain.untrackUncounted"),
+      );
+
+      return Drain.of({ track, tryTrack, untrack, untrackUncounted });
     }),
   );
 }

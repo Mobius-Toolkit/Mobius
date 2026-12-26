@@ -108,6 +108,8 @@ type Agent struct {
 
 	// scratch is the directory of the session below scratch/, or "".
 	scratch string
+	// keep runs in SessionEnded of the end that has it. mu holds it.
+	keep func()
 
 	mu       sync.Mutex
 	prompted bool
@@ -891,66 +893,99 @@ func (a *Agent) End(ctx context.Context, reason string) error {
 	return a.end(ctx, reason, nil)
 }
 
-// end ends the agent and the session with reason. keep runs after the row ends, and before release frees the drain
-// count, so the kept Harness process is stored before a drain can complete. Nil closes the Harness. When keep != nil
-// and end returns an error before keep ran, the caller closes the Harness.
+// endRequest is the request of the routes /end and /fail of the Bun server program for the session of a.
+type endRequest struct {
+	Reason     string         `json:"reason"`
+	Keep       bool           `json:"keep"`
+	Subject    map[string]any `json:"subject"`
+	Scratch    string         `json:"scratch"`
+	SlotTicket int64          `json:"slotTicket"`
+	Tracked    bool           `json:"tracked"`
+	Uncounted  bool           `json:"uncounted"`
+	Error      string         `json:"error,omitempty"`
+}
+
+// end ends the agent and the session with reason. keep runs after the row ends, and before the count of the session in
+// the drain ends, so the kept Harness process is stored before a drain can complete. Nil closes the Harness. When
+// keep != nil and end returns an error before keep ran, the caller closes the Harness.
 func (a *Agent) end(ctx context.Context, reason string, keep func()) error {
+	return a.finish(ctx, "end", endRequest{Reason: reason, Keep: keep != nil}, keep)
+}
+
+// finish calls the route action of the Bun server program for the session of a, and then forgets the memory of Go that
+// belongs to the session.
+func (a *Agent) finish(ctx context.Context, action string, request endRequest, keep func()) error {
 	if keep == nil {
 		a.closeHarness()
 	}
-	defer a.release()
-	a.usageCall("/internal/usage/end", map[string]any{"session": a.id, "subject": a.usageSubject(), "keep": keep != nil})
-	if a.scratch != "" {
-		if err := os.RemoveAll(a.scratch); err != nil {
-			return err
-		}
+	a.mu.Lock()
+	a.keep = keep
+	request.Subject = a.usageSubject()
+	request.Scratch = a.scratch
+	request.SlotTicket = a.slotTicket
+	request.Tracked = a.tracked
+	request.Uncounted = a.uncounted
+	a.mu.Unlock()
+	err := a.engine.bunCall(ctx, http.MethodPost, "/internal/sessions/"+strconv.FormatInt(a.id, 10)+"/"+action, request, nil)
+	a.forget()
+	return err
+}
+
+// forget removes the session from the memory of Go. The Bun server program released the slot and the count in the
+// drain.
+func (a *Agent) forget() {
+	e := a.engine
+	e.removeLiveAgent(a.id)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.slot, a.slotTicket = "", 0
+	counted := a.tracked || a.uncounted
+	if a.uncounted {
+		e.holdUncounted(a, false)
 	}
-	waited, err := a.engine.waitsForPause(ctx, a.id)
+	a.tracked, a.uncounted = false, false
+	if counted {
+		e.tellCount()
+	}
+}
+
+// SessionEnded is the hook of the Bun server program after the row of the session ended: it tells the clients, stores
+// the kept session, and starts a Curator.
+func (e *Engine) SessionEnded(ctx context.Context, session string, waited bool) error {
+	id, err := strconv.ParseInt(session, 10, 64)
+	if err != nil {
+		return refuse("Invalid session %q.", session)
+	}
+	row, err := e.queries.GetSession(ctx, id)
 	if err != nil {
 		return err
 	}
-	session, err := a.engine.queries.EndSession(ctx, endParams(a.id, reason))
-	if err != nil {
-		return err
-	}
-	a.engine.publish(Change{Node: new(a.engine.node(session))})
+	e.publish(Change{Node: new(e.node(row))})
 	if waited {
-		a.engine.publish(Change{Pauses: true})
+		e.publish(Change{Pauses: true})
 	}
+	a := e.liveAgent(id)
+	if a == nil {
+		return nil
+	}
+	a.mu.Lock()
+	keep := a.keep
+	a.keep = nil
+	a.mu.Unlock()
 	if keep != nil {
 		keep()
 	}
 	if spec := a.spec; spec.Role != CuratorRole && spec.Repository != "" {
-		if err := a.engine.startCuratorAfterEnds(ctx, spec.Repository); err != nil {
+		if err := e.startCuratorAfterEnds(ctx, spec.Repository); err != nil {
 			log.Printf("start a Curator of %s: %v", spec.Repository, err)
 		}
 	}
 	return nil
 }
 
-// release frees the slot of the session and its count in the drain.
-func (a *Agent) release() {
-	a.engine.removeLiveAgent(a.id)
-	if a.slot != "" {
-		a.engine.releaseSlot(a.slotTicket)
-		a.slot, a.slotTicket = "", 0
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.tracked {
-		a.engine.untrack()
-		a.tracked = false
-	}
-	if a.uncounted {
-		_ = a.engine.changeCount(a.engine.queries.DeleteUncountedDrainSession)
-		a.engine.holdUncounted(a, false)
-		a.uncounted = false
-	}
-}
-
 // Fail adds err to the Transcript, and ends the agent and the session with the reason "failed". It gives err.
 func (a *Agent) Fail(ctx context.Context, err error) error {
-	return errors.Join(err, a.addError(ctx, err.Error()), a.End(ctx, "failed"))
+	return errors.Join(err, a.finish(ctx, "fail", endRequest{Error: err.Error()}, nil))
 }
 
 func (a *Agent) addError(ctx context.Context, message string) error {
