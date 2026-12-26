@@ -10,6 +10,7 @@ import { SessionLimitsApiGroup } from "./SessionLimits.ts";
 import { SessionRepliesApiGroup } from "./SessionReplies.ts";
 import { SessionsApiGroup } from "./Sessions.ts";
 import { SlotsApiGroup } from "./Slots.ts";
+import { DrainApiGroup } from "./Drain.ts";
 import { StepsApiGroup } from "./Steps.ts";
 import { TranscriptRowsApiGroup } from "./TranscriptRows.ts";
 import { TurnUsageApiGroup } from "./TurnUsage.ts";
@@ -44,4 +45,5 @@ export class Api extends HttpApi.make("mobius")
   .add(PauseControlApiGroup)
   .add(TurnUsageApiGroup)
   .add(StepsApiGroup)
+  .add(DrainApiGroup)
   .add(TranscriptRowsApiGroup) {}

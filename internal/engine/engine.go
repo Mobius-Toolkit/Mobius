@@ -468,6 +468,12 @@ func (e *Engine) stopWorkers() {
 // that the earlier run started.
 // The sessions of the earlier run have no Harness process. Call Recover before Run and before the first session.
 func (e *Engine) Recover(ctx context.Context) error {
+	if err := e.queries.SetDraining(ctx, 0); err != nil {
+		return err
+	}
+	if err := e.queries.SetDrainSealed(ctx, 0); err != nil {
+		return err
+	}
 	if err := e.loadRoles(ctx); err != nil {
 		return err
 	}

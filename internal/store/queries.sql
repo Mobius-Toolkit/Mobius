@@ -2448,13 +2448,6 @@ SELECT EXISTS (
       AND julianday(time) >= julianday(CAST(sqlc.arg(since) AS TEXT))
 );
 
--- name: AddDrainSession :exec
-INSERT INTO drain_sessions (id, role) VALUES (?, ?);
-
--- name: DeleteCountedDrainSession :exec
-DELETE FROM drain_sessions
-WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 0 ORDER BY d.id LIMIT 1);
-
 -- name: UncountDrainSession :exec
 UPDATE drain_sessions SET uncounted = 1
 WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 0 ORDER BY d.id LIMIT 1);
@@ -2472,3 +2465,19 @@ SELECT count(*) FROM drain_sessions WHERE uncounted = 0;
 
 -- name: DeleteDrainSessions :exec
 DELETE FROM drain_sessions;
+
+-- name: GetDrainState :one
+SELECT draining, sealed FROM drain_state;
+
+-- name: SetDraining :exec
+UPDATE drain_state SET draining = ?;
+
+-- name: SetDrainSealed :exec
+UPDATE drain_state SET sealed = ?;
+
+-- name: SealDrain :execrows
+UPDATE drain_state SET sealed = 1
+WHERE draining = 1 AND NOT EXISTS (SELECT 1 FROM drain_sessions WHERE uncounted = 0);
+
+-- name: DeleteDrainUntracks :exec
+DELETE FROM drain_untracks;

@@ -4,10 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"log"
+	"net/http"
 	"slices"
 	"sync"
-
-	"github.com/Mobius-Toolkit/Mobius/internal/store"
+	"time"
 )
 
 // drainReason is the queue reason of a Worker that the drain holds.
@@ -17,6 +17,12 @@ const drainReason = "Mobius prepares an upgrade"
 const (
 	chatRole    = "chat"
 	upgradeRole = "npm upgrade"
+)
+
+const (
+	untrackAttempts  = 10
+	untrackFirstWait = 100 * time.Millisecond
+	untrackLastWait  = 2 * time.Second
 )
 
 // DrainEnd tells how a drain ended.
@@ -36,34 +42,39 @@ type DrainState struct {
 	Waiting int
 }
 
-// drain is the drain for an upgrade. While on, no Worker takes a slot. The table drain_sessions holds a row for each
-// session and each npm upgrade that the drain waits for: a Worker from its slot, each other session from its start, and
-// an npm upgrade of installNewest. A row with uncounted set belongs to a session that waits for the end of a pause. The
-// rows are interchangeable, because a caller of untrack gives no id.
+// drain is the drain for an upgrade. While on, no Worker takes a slot. The table drain_state holds the flags: draining,
+// and sealed by seal, so that a sealed drain accepts no new session and ignores a cancel. Only Go writes the flags, with
+// mu held. The table drain_sessions holds a row for each session and each npm upgrade that the drain waits for: a Worker
+// from its slot, each other session from its start, and an npm upgrade of installNewest. The Bun server program writes
+// the rows of track, tryTrack and untrack. A row with uncounted set belongs to a session that waits for the end of a
+// pause. The rows are interchangeable, because a caller of untrack gives no id.
 type drain struct {
 	mu sync.Mutex
-	on bool
 	// uncounted are the sessions that wait for the end of a pause, so closePaused can close their Harness.
 	uncounted []*Agent
-	// sealed is set by seal: a sealed drain accepts no new session and ignores a cancel.
-	sealed bool
 	// changed wakes Drain at each change.
 	changed signal
 }
 
+// drainFlags reads the flags of the drain. A failed read gives false for both.
+func (e *Engine) drainFlags() (on, sealed bool) {
+	row, err := e.queries.GetDrainState(context.Background())
+	if err != nil {
+		log.Printf("read the state of the drain: %v", err)
+		return false, false
+	}
+	return row.Draining != 0, row.Sealed != 0
+}
+
 func (e *Engine) draining() bool {
-	d := &e.drain
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.on
+	on, _ := e.drainFlags()
+	return on
 }
 
 // sealed tells if the drain is sealed for the restart.
 func (e *Engine) sealed() bool {
-	d := &e.drain
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.sealed
+	_, sealed := e.drainFlags()
+	return sealed
 }
 
 // count gives the number of sessions and npm upgrades that the drain waits for. The caller holds d.mu.
@@ -83,13 +94,19 @@ func (e *Engine) waiting() int {
 	return n
 }
 
-// addSession adds the row of a session of role. The caller holds d.mu.
-func (e *Engine) addSession(role string) bool {
-	err := e.queries.AddDrainSession(context.Background(), store.AddDrainSessionParams{ID: rand.Text(), Role: role})
+// trackAnswer is the answer of the track routes of the Bun server program.
+type trackAnswer struct {
+	Counted bool `json:"counted"`
+}
+
+// addSession asks the Bun server program to add the row of a session of role at path.
+func (e *Engine) addSession(path, role string) bool {
+	var answer trackAnswer
+	err := e.bunCall(context.Background(), http.MethodPost, path, map[string]string{"role": role}, &answer)
 	if err != nil {
 		log.Printf("count the %s session in the drain: %v", role, err)
 	}
-	return err == nil
+	return err == nil && answer.Counted
 }
 
 // trackWorker counts a Worker of role that takes a slot. It gives false while the drain is on, so the Worker stays in
@@ -101,33 +118,44 @@ func (e *Engine) trackWorker(role string) bool {
 // tryTrack counts a session of role that is not a Worker. It gives false while the drain is on, so the drain holds the
 // session.
 func (e *Engine) tryTrack(role string) bool {
-	d := &e.drain
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.on {
-		return false
-	}
-	return e.addSession(role)
+	return e.addSession("/internal/drain/try-track", role)
 }
 
 // track counts a session of role that is not a Worker, also while the drain is on. It gives false after seal.
 func (e *Engine) track(role string) bool {
-	d := &e.drain
-	d.mu.Lock()
-	if d.sealed || !e.addSession(role) {
-		d.mu.Unlock()
+	if !e.addSession("/internal/drain/track", role) {
 		return false
 	}
-	state := DrainState{d.on, e.waiting()}
-	d.mu.Unlock()
-	if state.On {
-		e.publish(Change{Drain: &state})
-	}
+	e.tellCount()
 	return true
 }
 
+// untrack ends the count of a session. A lost call leaves its row in drain_sessions, so the drain never ends. Thus a
+// failed call goes on in a goroutine with a growing wait, because some callers hold a lock.
 func (e *Engine) untrack() {
-	_ = e.changeCount(e.queries.DeleteCountedDrainSession)
+	request := map[string]string{"id": rand.Text()}
+	err := e.bunCall(context.Background(), http.MethodPost, "/internal/drain/untrack", request, nil)
+	if err != nil {
+		log.Printf("end the count of a session in the drain, attempt 1: %v", err)
+		go e.untrackAgain(request)
+	}
+	e.tellCount()
+}
+
+// untrackAgain repeats a failed untrack while the Bun server program restarts. The request keeps its id, so the Bun
+// server program ends the count of the session one time.
+func (e *Engine) untrackAgain(request map[string]string) {
+	wait := untrackFirstWait
+	for attempt := 2; attempt <= untrackAttempts; attempt++ {
+		time.Sleep(wait)
+		wait = min(2*wait, untrackLastWait)
+		err := e.bunCall(context.Background(), http.MethodPost, "/internal/drain/untrack", request, nil)
+		if err == nil {
+			e.tellCount()
+			return
+		}
+		log.Printf("end the count of a session in the drain, attempt %d: %v", attempt, err)
+	}
 }
 
 // changeCount runs change on the rows of the drain, and tells the new count. It gives the error of change.
@@ -135,16 +163,25 @@ func (e *Engine) changeCount(change func(context.Context) error) error {
 	d := &e.drain
 	d.mu.Lock()
 	err := change(context.Background())
+	d.mu.Unlock()
 	if err != nil {
 		log.Printf("change the sessions of the drain: %v", err)
 	}
-	state := DrainState{d.on, e.waiting()}
+	e.tellCount()
+	return err
+}
+
+// tellCount tells the count of the drain to the clients while the drain is on, and wakes Drain.
+func (e *Engine) tellCount() {
+	d := &e.drain
+	d.mu.Lock()
+	on, _ := e.drainFlags()
+	state := DrainState{on, e.waiting()}
 	d.mu.Unlock()
 	if state.On {
 		e.publish(Change{Drain: &state})
 	}
 	d.changed.notify()
-	return err
 }
 
 // setUncounted stops the count of a session of a in the drain, and starts it again with uncounted false. A session that
@@ -173,7 +210,7 @@ func (a *Agent) setUncounted(uncounted bool) bool {
 func (e *Engine) countAgain() bool {
 	counted := true
 	err := e.changeCount(func(ctx context.Context) error {
-		if e.drain.sealed {
+		if e.sealed() {
 			counted = false
 			return nil
 		}
@@ -198,7 +235,8 @@ func (e *Engine) Draining() DrainState {
 	d := &e.drain
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return DrainState{d.on, e.waiting()}
+	on, _ := e.drainFlags()
+	return DrainState{on, e.waiting()}
 }
 
 // Drain holds each new Worker in the queue, asks each chat to close, and waits until no session and no npm upgrade
@@ -214,9 +252,11 @@ func (e *Engine) Drain(ctx context.Context) (DrainEnd, error) {
 func (e *Engine) TurnOnDrain() Record {
 	d := &e.drain
 	d.mu.Lock()
-	wasOn := d.on
-	d.on = true
-	state := DrainState{d.on, e.waiting()}
+	wasOn, _ := e.drainFlags()
+	if err := e.queries.SetDraining(context.Background(), 1); err != nil {
+		log.Printf("turn on the drain: %v", err)
+	}
+	state := DrainState{true, e.waiting()}
 	d.mu.Unlock()
 	// The Workers that wait for a slot show the drain reason.
 	e.WakeQueue()
@@ -252,11 +292,7 @@ func (e *Engine) WaitForDrain(ctx context.Context) (DrainEnd, error) {
 // CancelDrain ends the drain: the held Workers take their slots, and the waiting events go to the Leads. It does
 // nothing to a sealed drain. It gives a Record with no chat when it ended no drain.
 func (e *Engine) CancelDrain() Record {
-	d := &e.drain
-	d.mu.Lock()
-	sealed := d.sealed
-	d.mu.Unlock()
-	if sealed || !e.releaseDrain() {
+	if e.sealed() || !e.releaseDrain() {
 		return Record{}
 	}
 	return e.organizationRecord("You turned off the drain.")
@@ -268,20 +304,17 @@ func (e *Engine) CancelDrain() Record {
 func (e *Engine) seal() DrainEnd {
 	d := &e.drain
 	d.mu.Lock()
-	if !d.on {
-		d.mu.Unlock()
+	defer d.mu.Unlock()
+	if on, _ := e.drainFlags(); !on {
 		return Cancelled
 	}
-	n, err := e.count()
+	sealed, err := e.queries.SealDrain(context.Background())
 	if err != nil {
-		log.Printf("count the sessions of the drain before the seal: %v", err)
+		log.Printf("seal the drain: %v", err)
 	}
-	if err != nil || n > 0 {
-		d.mu.Unlock()
+	if err != nil || sealed == 0 {
 		return ""
 	}
-	d.sealed = true
-	d.mu.Unlock()
 	return Drained
 }
 
@@ -323,7 +356,9 @@ func (e *Engine) abortDrain() {
 	d := &e.drain
 	e.chatOrder.Lock()
 	d.mu.Lock()
-	d.sealed = false
+	if err := e.queries.SetDrainSealed(context.Background(), 0); err != nil {
+		log.Printf("unseal the drain: %v", err)
+	}
 	d.mu.Unlock()
 	for key, items := range e.sealedApprovals {
 		e.handedChats[key] = true
@@ -337,11 +372,13 @@ func (e *Engine) abortDrain() {
 func (e *Engine) releaseDrain() bool {
 	d := &e.drain
 	d.mu.Lock()
-	if !d.on {
+	if on, _ := e.drainFlags(); !on {
 		d.mu.Unlock()
 		return false
 	}
-	d.on = false
+	if err := e.queries.SetDraining(context.Background(), 0); err != nil {
+		log.Printf("turn off the drain: %v", err)
+	}
 	d.mu.Unlock()
 	d.changed.notify()
 	e.publish(Change{Drain: &DrainState{}})
