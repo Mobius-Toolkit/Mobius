@@ -129,23 +129,30 @@ func (e *Engine) track(role string) bool {
 	return true
 }
 
-// untrack ends the count of a session. A lost call leaves its row in drain_sessions, so the drain never ends. Thus it
-// tries again with a growing wait while the Bun server program restarts.
+// untrack ends the count of a session. A lost call leaves its row in drain_sessions, so the drain never ends. Thus a
+// failed call goes on in a goroutine with a growing wait, because some callers hold a lock.
 func (e *Engine) untrack() {
-	wait := untrackFirstWait
-	for attempt := 1; ; attempt++ {
-		err := e.bunCall(context.Background(), http.MethodPost, "/internal/drain/untrack", nil, nil)
-		if err == nil {
-			break
-		}
-		log.Printf("end the count of a session in the drain, attempt %d: %v", attempt, err)
-		if attempt == untrackAttempts {
-			break
-		}
-		time.Sleep(wait)
-		wait = min(2*wait, untrackLastWait)
+	err := e.bunCall(context.Background(), http.MethodPost, "/internal/drain/untrack", nil, nil)
+	if err != nil {
+		log.Printf("end the count of a session in the drain, attempt 1: %v", err)
+		go e.untrackAgain()
 	}
 	e.tellCount()
+}
+
+// untrackAgain repeats a failed untrack while the Bun server program restarts.
+func (e *Engine) untrackAgain() {
+	wait := untrackFirstWait
+	for attempt := 2; attempt <= untrackAttempts; attempt++ {
+		time.Sleep(wait)
+		wait = min(2*wait, untrackLastWait)
+		err := e.bunCall(context.Background(), http.MethodPost, "/internal/drain/untrack", nil, nil)
+		if err == nil {
+			e.tellCount()
+			return
+		}
+		log.Printf("end the count of a session in the drain, attempt %d: %v", attempt, err)
+	}
 }
 
 // changeCount runs change on the rows of the drain, and tells the new count. It gives the error of change.
