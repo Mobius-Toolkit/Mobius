@@ -20,18 +20,25 @@ export const voiceServices = Layer.mergeAll(BunServices.layer, FetchHttpClient.l
 // The tests wait for real processes and real sockets, so they run with the real clock.
 export const timeout = 60_000;
 
-class NotYet extends Schema.TaggedError<NotYet>()("NotYet", {}) {}
+export class NotYet extends Schema.TaggedError<NotYet>()("NotYet", {
+  seen: Schema.String,
+}) {}
+
+export const retryNotYet = Effect.retry({
+  schedule: Schedule.spaced(Duration.millis(25)),
+  times: 2000,
+  while: (error: unknown) => Predicate.isTagged(error, "NotYet"),
+});
 
 export const waitForValue = <A, E, R>(attempt: Effect.Effect<Option.Option<A>, E, R>) =>
   attempt.pipe(
     Effect.flatMap(
-      Option.match({ onNone: () => Effect.fail(new NotYet()), onSome: Effect.succeed }),
+      Option.match({
+        onNone: () => Effect.fail(new NotYet({ seen: "" })),
+        onSome: Effect.succeed,
+      }),
     ),
-    Effect.retry({
-      schedule: Schedule.spaced(Duration.millis(25)),
-      times: 2000,
-      while: (error) => Predicate.isTagged(error, "NotYet"),
-    }),
+    retryNotYet,
   );
 
 export const waitUntil = <E, R>(check: Effect.Effect<boolean, E, R>) =>

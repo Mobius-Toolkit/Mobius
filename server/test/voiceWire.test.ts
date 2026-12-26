@@ -1,10 +1,10 @@
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { assert, describe, it, layer } from "@effect/vitest";
-import { Effect, FileSystem, Layer, Option, Schema } from "effect";
+import { Effect, FileSystem, Layer, Schema } from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Conversion, LiveText, Recording, VoiceLanguage } from "../src/api/Voice.ts";
-import { timeout, voiceServices, waitForValue, waitUntil } from "./voiceKit.ts";
+import { NotYet, retryNotYet, timeout, voiceServices, waitUntil } from "./voiceKit.ts";
 import { makeTestServer, TestServer } from "./testServer.ts";
 import { answers } from "./voiceKit.ts";
 
@@ -56,13 +56,14 @@ const conversionOf = (response: HttpClientResponse.HttpClientResponse) =>
   );
 
 const finished = (server: Server, id: string) =>
-  waitForValue(
-    server.client.get(`/api/voice/conversions/${id}`).pipe(
-      Effect.flatMap(conversionOf),
-      Effect.map((conversion) =>
-        conversion.state === "converting" ? Option.none() : Option.some(conversion),
-      ),
+  server.client.get(`/api/voice/conversions/${id}`).pipe(
+    Effect.flatMap(conversionOf),
+    Effect.flatMap((conversion) =>
+      conversion.state === "converting"
+        ? Effect.fail(new NotYet({ seen: JSON.stringify(conversion) }))
+        : Effect.succeed(conversion),
     ),
+    retryNotYet,
   );
 
 const createRecording = (server: Server) =>
