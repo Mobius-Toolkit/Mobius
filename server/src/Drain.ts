@@ -7,8 +7,7 @@ export class Drain extends Context.Service<
   {
     readonly track: (role: string) => Effect.Effect<boolean, DatabaseError>;
     readonly tryTrack: (role: string) => Effect.Effect<boolean, DatabaseError>;
-    readonly untrack: (id: string) => Effect.Effect<void, DatabaseError>;
-    readonly untrackUncounted: Effect.Effect<void, DatabaseError>;
+    readonly untrack: (id: string, uncounted: boolean) => Effect.Effect<void, DatabaseError>;
   }
 >()("mobius/server/Drain") {
   static readonly layer = Layer.effect(
@@ -76,24 +75,19 @@ export class Drain extends Context.Service<
       const tryTrack = (role: string) => add(insertUnlessDraining, role);
 
       const untrack = Effect.fn("Drain.untrack")(
-        (id: string) =>
+        (id: string, uncounted: boolean) =>
           sql.withTransaction(
             Effect.gen(function* () {
               const fresh = yield* recordUntrack({ id });
               if (fresh.length > 0) {
-                yield* deleteCounted();
+                yield* uncounted ? deleteUncounted() : deleteCounted();
               }
             }),
           ),
         Effect.mapError((cause) => new DatabaseError({ cause })),
       );
 
-      const untrackUncounted = deleteUncounted().pipe(
-        Effect.mapError((cause) => new DatabaseError({ cause })),
-        Effect.withSpan("Drain.untrackUncounted"),
-      );
-
-      return Drain.of({ track, tryTrack, untrack, untrackUncounted });
+      return Drain.of({ track, tryTrack, untrack });
     }),
   );
 }

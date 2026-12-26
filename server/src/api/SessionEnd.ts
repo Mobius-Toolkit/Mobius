@@ -14,6 +14,7 @@ export const EndSession = Schema.Struct({
   slotTicket: Schema.Int,
   tracked: Schema.Boolean,
   uncounted: Schema.Boolean,
+  untrackId: Schema.String,
 });
 
 // error is the text of the Transcript row that the end adds before it ends the session with the reason "failed".

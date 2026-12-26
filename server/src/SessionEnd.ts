@@ -1,4 +1,4 @@
-import { Context, DateTime, Effect, FileSystem, Layer, Schema } from "effect";
+import { Context, DateTime, Duration, Effect, Schedule, FileSystem, Layer, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
 import { type EndSession, type FailSession, SessionEndFailed } from "./api/SessionEnd.ts";
@@ -60,14 +60,12 @@ export class SessionEnd extends Context.Service<
           if (request.slotTicket > 0) {
             yield* slots.release(request.slotTicket);
           }
-          if (request.tracked) {
-            const id = yield* Effect.sync(() => crypto.randomUUID());
-            yield* drain.untrack(id);
-          }
-          if (request.uncounted) {
-            yield* drain.untrackUncounted;
+          if (request.tracked || request.uncounted) {
+            yield* drain.untrack(request.untrackId, request.uncounted);
           }
         },
+        // The untrack id makes a repeat end no second count.
+        Effect.retry({ times: 5, schedule: Schedule.spaced(Duration.seconds(1)) }),
         Effect.catchTag("DatabaseError", (error) =>
           Effect.logError("The release of the count of a session in the drain failed").pipe(
             Effect.annotateLogs({ error: String(error.cause) }),

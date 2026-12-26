@@ -67,8 +67,8 @@ describe("the drain tracking of the agent sessions", () => {
         yield* drain.track("chat");
         yield* drain.track("judge");
         yield* sql`UPDATE drain_sessions SET uncounted = 1 WHERE role = 'judge'`;
-        yield* drain.untrack("a");
-        yield* drain.untrack("b");
+        yield* drain.untrack("a", false);
+        yield* drain.untrack("b", false);
         assert.deepStrictEqual(yield* roles(), [{ role: "judge" }]);
       }),
     );
@@ -79,8 +79,8 @@ describe("the drain tracking of the agent sessions", () => {
         const drain = yield* Drain;
         yield* drain.track("chat");
         yield* drain.track("judge");
-        yield* drain.untrack("same");
-        yield* drain.untrack("same");
+        yield* drain.untrack("same", false);
+        yield* drain.untrack("same", false);
         assert.strictEqual((yield* roles()).length, 1);
       }),
     );

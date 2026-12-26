@@ -5,7 +5,11 @@ import { DatabaseError } from "./DatabaseError.ts";
 export const TrackSession = Schema.Struct({ role: Schema.String });
 
 // id is the id of one untrack request. A repeated request with the same id ends no second count.
-export const Untrack = Schema.Struct({ id: Schema.String });
+// uncounted tells that the request ends the count of a session that the drain does not count.
+export const Untrack = Schema.Struct({
+  id: Schema.String,
+  uncounted: Schema.optional(Schema.Boolean),
+});
 
 // counted is false when the drain refuses the session: a drain that is on refuses a tryTrack, and a sealed drain
 // refuses a track.

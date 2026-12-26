@@ -140,6 +140,7 @@ const request = (overrides: Partial<typeof EndSession.Type> = {}): typeof EndSes
   slotTicket: 0,
   tracked: false,
   uncounted: false,
+  untrackId: "end-1",
   ...overrides,
 });
 
@@ -149,6 +150,7 @@ const open = Effect.fn("open")(function* (queueWait: string | null) {
   yield* sql`DELETE FROM transcript`;
   yield* sql`DELETE FROM sessions`;
   yield* sql`DELETE FROM drain_sessions`;
+  yield* sql`DELETE FROM drain_untracks`;
   yield* sql`INSERT INTO sessions (id, role, harness, model, repository, workstream, started_at, queue_reason, queue_wait) VALUES (${session}, 'implementer', 'claude', 'opus', 'owner/shop', 12, '2026-10-05T00:00:00Z', ${queueWait === null ? null : "waits"}, ${queueWait})`;
 });
 
@@ -219,6 +221,21 @@ describe("the end and the release of the agent sessions", () => {
         yield* ending.end(session, request({ uncounted: true }));
 
         assert.deepStrictEqual(yield* counts(), [{ uncounted: 0 }]);
+      }),
+    );
+
+    layered.effect("a repeated end with the same untrack id ends no second count", () =>
+      Effect.gen(function* () {
+        yield* open(null);
+        const drain = yield* Drain;
+        yield* drain.track("chat");
+        yield* drain.track("judge");
+        const ending = yield* SessionEnd;
+
+        yield* ending.end(session, request({ tracked: true }));
+        yield* ending.end(session, request({ tracked: true }));
+
+        assert.strictEqual((yield* counts()).length, 1);
       }),
     );
 

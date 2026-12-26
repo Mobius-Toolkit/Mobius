@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	_ "embed"
 	"encoding/json"
@@ -902,6 +903,7 @@ type endRequest struct {
 	SlotTicket int64          `json:"slotTicket"`
 	Tracked    bool           `json:"tracked"`
 	Uncounted  bool           `json:"uncounted"`
+	UntrackID  string         `json:"untrackId"`
 	Error      string         `json:"error,omitempty"`
 }
 
@@ -925,6 +927,7 @@ func (a *Agent) finish(ctx context.Context, action string, request endRequest, k
 	request.SlotTicket = a.slotTicket
 	request.Tracked = a.tracked
 	request.Uncounted = a.uncounted
+	request.UntrackID = rand.Text()
 	a.mu.Unlock()
 	err := a.engine.bunCall(context.WithoutCancel(ctx), http.MethodPost, "/internal/sessions/"+strconv.FormatInt(a.id, 10)+"/"+action, request, nil)
 	if err != nil && strings.HasPrefix(err.Error(), "call the Bun server program") {
@@ -935,17 +938,14 @@ func (a *Agent) finish(ctx context.Context, action string, request endRequest, k
 }
 
 // releaseAfterLostCall frees the slot and the count in the drain when the call did not reach the Bun server program.
-// The call ignores the cancel of its context, so a transport error is a lost connection and not a cancel after the send.
+// The untrack id is the one of the request, so a repeat after a call that Bun already served ends no second count.
 func (a *Agent) releaseAfterLostCall(request endRequest) {
 	e := a.engine
 	if request.SlotTicket > 0 {
 		e.slotsCallQuiet("/internal/slots/release", map[string]any{"ticket": request.SlotTicket})
 	}
-	if request.Tracked {
-		e.untrack()
-	}
-	if request.Uncounted {
-		_ = e.changeCount(e.queries.DeleteUncountedDrainSession)
+	if request.Tracked || request.Uncounted {
+		e.untrackWith(map[string]any{"id": request.UntrackID, "uncounted": request.Uncounted})
 	}
 }
 
