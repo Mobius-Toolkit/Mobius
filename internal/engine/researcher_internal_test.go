@@ -52,9 +52,11 @@ func fakeSlots(t *testing.T) string {
 		t.Fatal(err)
 	}
 	answers := map[string]string{
-		"/internal/slots/enter": `{"version":0,"epoch":"fake"}`,
-		"/internal/slots/wait":  `{"version":1,"epoch":"fake"}`,
-		"/internal/slots/take":  `{"epoch":"fake","inQueue":true,"reason":null,"ticket":1,"binding":0}`,
+		"/internal/slots/enter":     `{"version":0,"epoch":"fake"}`,
+		"/internal/slots/wait":      `{"version":1,"epoch":"fake"}`,
+		"/internal/slots/take":      `{"epoch":"fake","inQueue":true,"reason":null,"ticket":1,"binding":0}`,
+		"/internal/drain/track":     `{"counted":true}`,
+		"/internal/drain/try-track": `{"counted":true}`,
 	}
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		answer, ok := answers[r.URL.Path]
