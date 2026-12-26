@@ -6,6 +6,9 @@ export const TrackSession = Schema.Struct({ role: Schema.String });
 
 // counted is false when the drain refuses the session: a drain that is on refuses a tryTrack, and a sealed drain
 // refuses a track.
+// id is the id of one untrack request. A repeated request with the same id ends no second count.
+export const Untrack = Schema.Struct({ id: Schema.String });
+
 export const Tracked = Schema.Struct({ counted: Schema.Boolean });
 
 export class DrainApiGroup extends HttpApiGroup.make("drain")
@@ -25,6 +28,7 @@ export class DrainApiGroup extends HttpApiGroup.make("drain")
   )
   .add(
     HttpApiEndpoint.post("untrack", "/internal/drain/untrack", {
+      payload: Untrack,
       success: Schema.Struct({}),
       error: DatabaseError,
     }),

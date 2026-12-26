@@ -5,3 +5,7 @@ CREATE TABLE drain_state (
 );
 
 INSERT INTO drain_state (id, draining, sealed) VALUES (1, 0, 0);
+
+CREATE TABLE drain_untracks (
+    id TEXT PRIMARY KEY
+);

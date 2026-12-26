@@ -7,7 +7,7 @@ export class Drain extends Context.Service<
   {
     readonly track: (role: string) => Effect.Effect<boolean, DatabaseError>;
     readonly tryTrack: (role: string) => Effect.Effect<boolean, DatabaseError>;
-    readonly untrack: Effect.Effect<void, DatabaseError>;
+    readonly untrack: (id: string) => Effect.Effect<void, DatabaseError>;
   }
 >()("mobius/server/Drain") {
   static readonly layer = Layer.effect(
@@ -39,6 +39,14 @@ export class Drain extends Context.Service<
           RETURNING id`,
       });
 
+      // The request row and the delete are one transaction, so a repeated request finds its row and deletes nothing.
+      const recordUntrack = SqlSchema.findAll({
+        Request: Row,
+        Result: Row,
+        execute: (request) => sql`
+          INSERT OR IGNORE INTO drain_untracks (id) VALUES (${request.id}) RETURNING id`,
+      });
+
       const deleteCounted = SqlSchema.void({
         Request: Schema.Void,
         execute: () => sql`
@@ -59,7 +67,16 @@ export class Drain extends Context.Service<
 
       const tryTrack = (role: string) => add(insertUnlessDraining, role);
 
-      const untrack = deleteCounted().pipe(
+      const untrack = Effect.fn("Drain.untrack")(
+        (id: string) =>
+          sql.withTransaction(
+            Effect.gen(function* () {
+              const fresh = yield* recordUntrack({ id });
+              if (fresh.length > 0) {
+                yield* deleteCounted();
+              }
+            }),
+          ),
         Effect.mapError((cause) => new DatabaseError({ cause })),
       );
 

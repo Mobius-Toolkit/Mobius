@@ -16,6 +16,6 @@ export const DrainHandlers = HttpApiBuilder.group(
       .handle("tryTrack", ({ payload }) =>
         drain.tryTrack(payload.role).pipe(Effect.map((counted) => ({ counted }))),
       )
-      .handle("untrack", () => drain.untrack.pipe(Effect.as({})));
+      .handle("untrack", ({ payload }) => drain.untrack(payload.id).pipe(Effect.as({})));
   }),
 );

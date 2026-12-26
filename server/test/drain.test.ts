@@ -18,6 +18,7 @@ const services = Drain.layer.pipe(
 const reset = Effect.fn("reset")(function* (draining: number, sealed: number) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`DELETE FROM drain_sessions`;
+  yield* sql`DELETE FROM drain_untracks`;
   yield* sql`UPDATE drain_state SET draining = ${draining}, sealed = ${sealed}`;
 });
 
@@ -66,9 +67,21 @@ describe("the drain tracking of the agent sessions", () => {
         yield* drain.track("chat");
         yield* drain.track("judge");
         yield* sql`UPDATE drain_sessions SET uncounted = 1 WHERE role = 'judge'`;
-        yield* drain.untrack;
-        yield* drain.untrack;
+        yield* drain.untrack("a");
+        yield* drain.untrack("b");
         assert.deepStrictEqual(yield* roles(), [{ role: "judge" }]);
+      }),
+    );
+
+    layered.effect("a repeated untrack request with the same id removes no second row", () =>
+      Effect.gen(function* () {
+        yield* reset(0, 0);
+        const drain = yield* Drain;
+        yield* drain.track("chat");
+        yield* drain.track("judge");
+        yield* drain.untrack("same");
+        yield* drain.untrack("same");
+        assert.strictEqual((yield* roles()).length, 1);
       }),
     );
   });

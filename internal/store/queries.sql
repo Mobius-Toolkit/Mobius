@@ -2478,3 +2478,6 @@ UPDATE drain_state SET sealed = ?;
 -- name: SealDrain :execrows
 UPDATE drain_state SET sealed = 1
 WHERE draining = 1 AND NOT EXISTS (SELECT 1 FROM drain_sessions WHERE uncounted = 0);
+
+-- name: DeleteDrainUntracks :exec
+DELETE FROM drain_untracks;

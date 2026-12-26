@@ -2293,6 +2293,15 @@ func (q *Queries) DeleteDrainSessions(ctx context.Context) error {
 	return err
 }
 
+const deleteDrainUntracks = `-- name: DeleteDrainUntracks :exec
+DELETE FROM drain_untracks
+`
+
+func (q *Queries) DeleteDrainUntracks(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteDrainUntracks)
+	return err
+}
+
 const deleteFinishedOutgoingChanges = `-- name: DeleteFinishedOutgoingChanges :exec
 DELETE FROM outgoing_changes WHERE status <> 'pending' AND julianday(created_at) < julianday(?)
 `
