@@ -38,7 +38,7 @@ func (e *Engine) recordInitFailure(ctx context.Context, a *Agent, j *job, result
 	if err != nil || len(breaks) > 0 {
 		return err
 	}
-	commit, err := runner.RevParse(ctx, e.config.DataDir, a.spec.Dir, "HEAD")
+	commit, err := runner.RevParse(ctx, e.config.DataDir, a.dir, "HEAD")
 	if err != nil {
 		return err
 	}
@@ -48,7 +48,7 @@ func (e *Engine) recordInitFailure(ctx context.Context, a *Agent, j *job, result
 		Session:    a.id,
 		CommitSha:  commit,
 		Result:     result,
-		Output:     tail(e.hidePaths(output, a.spec.Dir), logTail),
+		Output:     tail(e.hidePaths(output, a.dir), logTail),
 		CreatedAt:  now(),
 	})
 }

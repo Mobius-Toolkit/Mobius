@@ -140,12 +140,12 @@ func (e *Engine) research(ctx context.Context, c caller, repository github.Repos
 		}
 		return err
 	}
-	a.spec.Dir = runner.ResearchDir(e.config.DataDir, repository.FullName, a.id)
+	a.dir = runner.ResearchDir(e.config.DataDir, repository.FullName, a.id)
 	report, err := e.researchTurn(ctx, a, id, question)
 	a.closeHarness()
 	ended := context.WithoutCancel(ctx)
 	if errors.Is(err, errMoved) && ctx.Err() == nil {
-		if err := errors.Join(e.removeCopy(ended, repository.FullName, a.spec.Dir), a.End(ended, "moved")); err != nil {
+		if err := errors.Join(e.removeCopy(ended, repository.FullName, a.dir), a.End(ended, "moved")); err != nil {
 			log.Printf("Researcher %d: end the moved session %d: %v", id, a.id, err)
 		}
 		next, err := e.moveResearcher(ctx, c, repository, id, question, a)
@@ -156,7 +156,7 @@ func (e *Engine) research(ctx context.Context, c caller, repository github.Repos
 	}
 	stopped := e.leave(ctx, id)
 	if stopped {
-		return errors.Join(e.removeCopy(ended, repository.FullName, a.spec.Dir), a.End(ended, "stopped"))
+		return errors.Join(e.removeCopy(ended, repository.FullName, a.dir), a.End(ended, "stopped"))
 	}
 	text := report
 	if err != nil {
@@ -166,7 +166,7 @@ func (e *Engine) research(ctx context.Context, c caller, repository github.Repos
 	if beforeRemoveResearchCopy != nil {
 		beforeRemoveResearchCopy()
 	}
-	remove := e.removeCopy(ended, repository.FullName, a.spec.Dir)
+	remove := e.removeCopy(ended, repository.FullName, a.dir)
 	switch {
 	case errors.Is(err, errHung):
 		return errors.Join(delivery, remove, a.endHung(ended))
@@ -212,7 +212,7 @@ func (e *Engine) researchTurn(ctx context.Context, a *Agent, id int64, question 
 	if err != nil {
 		return "", err
 	}
-	if err := e.addCopy(ctx, repository, a.spec.Dir); err != nil {
+	if err := e.addCopy(ctx, repository, a.dir); err != nil {
 		return "", err
 	}
 	files := assetFiles{}

@@ -139,7 +139,7 @@ func (e *Engine) operate(ctx context.Context, c caller, repository github.Reposi
 // operateTurn makes the directory of the Operator a and runs its turn. It gives the report: the reply text after the
 // last tool call.
 func (e *Engine) operateTurn(ctx context.Context, repository github.Repository, a *Agent, directory, text string) (string, error) {
-	if err := os.MkdirAll(a.spec.Dir, 0o750); err != nil {
+	if err := os.MkdirAll(a.dir, 0o750); err != nil {
 		return "", err
 	}
 	row, err := e.brief(ctx, repository.FullName, a.spec.Workstream)
@@ -153,7 +153,7 @@ func (e *Engine) operateTurn(ctx context.Context, repository github.Repository, 
 	if err := e.findLeadAssets(repository.FullName, text, files); err != nil {
 		return "", err
 	}
-	memory, err := readMemory(a.spec.Dir)
+	memory, err := readMemory(a.dir)
 	if err != nil {
 		return "", err
 	}

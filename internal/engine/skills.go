@@ -24,29 +24,29 @@ import (
 func (a *Agent) copySkills(ctx context.Context) error {
 	e := a.engine
 	folder := a.binding.Harness.SkillDirectory()
-	_, err := os.Stat(filepath.Join(a.spec.Dir, ".git"))
+	_, err := os.Stat(filepath.Join(a.dir, ".git"))
 	worktree := err == nil
 	if !worktree {
-		if err := os.RemoveAll(filepath.Join(a.spec.Dir, folder)); err != nil {
+		if err := os.RemoveAll(filepath.Join(a.dir, folder)); err != nil {
 			return err
 		}
 		_, err := a.exportSkills(ctx, folder, false)
 		return err
 	}
-	earlier, err := runner.Excluded(ctx, e.config.DataDir, a.spec.Dir)
+	earlier, err := runner.Excluded(ctx, e.config.DataDir, a.dir)
 	if err != nil {
 		return err
 	}
 	for _, pattern := range earlier {
 		earlierFolder := strings.Trim(pattern, "/")
-		tracked, err := runner.Tracked(ctx, e.config.DataDir, a.spec.Dir, earlierFolder)
+		tracked, err := runner.Tracked(ctx, e.config.DataDir, a.dir, earlierFolder)
 		if err != nil {
 			return err
 		}
 		if tracked {
-			err = runner.CleanUntracked(ctx, e.config.DataDir, a.spec.Dir, earlierFolder)
+			err = runner.CleanUntracked(ctx, e.config.DataDir, a.dir, earlierFolder)
 		} else {
-			err = os.RemoveAll(filepath.Join(a.spec.Dir, earlierFolder))
+			err = os.RemoveAll(filepath.Join(a.dir, earlierFolder))
 		}
 		if err != nil {
 			return err
@@ -56,14 +56,14 @@ func (a *Agent) copySkills(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return runner.ExcludeFromStatus(ctx, e.config.DataDir, a.spec.Dir, excluded)
+	return runner.ExcludeFromStatus(ctx, e.config.DataDir, a.dir, excluded)
 }
 
 // exportSkills copies the skills into folder and gives the exclude pattern of each copied skill. In a worktree, it
 // skips a skill whose folder exists.
 func (a *Agent) exportSkills(ctx context.Context, folder string, worktree bool) ([]string, error) {
 	e := a.engine
-	repository, ok := e.github.SkillRepository(a.spec.Organization)
+	repository, ok := e.github.SkillRepository(a.organization)
 	if !ok {
 		return nil, nil
 	}
@@ -79,7 +79,7 @@ func (a *Agent) exportSkills(ctx context.Context, folder string, worktree bool) 
 	}
 	var own []string
 	repositoryFolder := ""
-	if _, name, found := strings.Cut(a.spec.Repository, "/"); found {
+	if _, name, found := strings.Cut(a.repository, "/"); found {
 		repositoryFolder = path.Join("repos", name)
 		own, err = runner.SkillNames(ctx, e.config.DataDir, repository.FullName, repository.DefaultBranch, repositoryFolder)
 		if err != nil {
@@ -100,7 +100,7 @@ func (a *Agent) exportSkills(ctx context.Context, folder string, worktree bool) 
 			if !parseSkill(text).goesTo(a.roleName()) {
 				continue
 			}
-			_, err = os.Stat(filepath.Join(a.spec.Dir, folder, name))
+			_, err = os.Stat(filepath.Join(a.dir, folder, name))
 			if worktree && !errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
@@ -110,7 +110,7 @@ func (a *Agent) exportSkills(ctx context.Context, folder string, worktree bool) 
 		if len(copied) == 0 {
 			continue
 		}
-		err := runner.Export(ctx, e.config.DataDir, repository.FullName, repository.DefaultBranch, group.folder, filepath.Join(a.spec.Dir, folder), copied...)
+		err := runner.Export(ctx, e.config.DataDir, repository.FullName, repository.DefaultBranch, group.folder, filepath.Join(a.dir, folder), copied...)
 		if err != nil {
 			return excluded, err
 		}
@@ -123,14 +123,13 @@ func (a *Agent) exportSkills(ctx context.Context, folder string, worktree bool) 
 func (a *Agent) addSessionSkills(ctx context.Context, names []string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	spec := a.spec
 	for _, name := range names {
 		a.copiedSkills = append(a.copiedSkills, name)
 		err := a.engine.queries.AddSessionSkill(ctx, store.AddSessionSkillParams{
 			Session:      a.id,
-			Organization: spec.Organization,
-			Repository:   spec.Repository,
-			Role:         spec.Role,
+			Organization: a.organization,
+			Repository:   a.repository,
+			Role:         a.role,
 			Harness:      string(a.binding.Harness),
 			Skill:        name,
 			CopiedAt:     now(),
@@ -224,12 +223,11 @@ func (a *Agent) recordSkillUse(ctx context.Context, notification map[string]any,
 	if slices.Contains(a.copiedSkills, skill) {
 		source = "mobius"
 	}
-	spec := a.spec
 	err := a.engine.queries.AddSkillUse(ctx, store.AddSkillUseParams{
 		Session:      a.id,
-		Organization: spec.Organization,
-		Repository:   spec.Repository,
-		Role:         spec.Role,
+		Organization: a.organization,
+		Repository:   a.repository,
+		Role:         a.role,
 		Harness:      string(a.binding.Harness),
 		Skill:        skill,
 		Source:       source,
@@ -252,7 +250,7 @@ func (a *Agent) readSkill(file string) string {
 		return ""
 	}
 	if !filepath.IsAbs(file) {
-		file = filepath.Join(a.spec.Dir, file)
+		file = filepath.Join(a.dir, file)
 	}
 	return a.viewedSkill(file)
 }
@@ -262,7 +260,7 @@ func (a *Agent) readSkill(file string) string {
 // command is not parsed further.
 func (a *Agent) commandSkill(command string) string {
 	folder := a.binding.Harness.SkillDirectory() + "/"
-	absolute := filepath.Join(a.spec.Dir, a.binding.Harness.SkillDirectory()) + string(filepath.Separator)
+	absolute := filepath.Join(a.dir, a.binding.Harness.SkillDirectory()) + string(filepath.Separator)
 	for offset := 0; offset < len(command); {
 		index := strings.Index(command[offset:], "SKILL.md")
 		if index < 0 {
@@ -345,7 +343,7 @@ func pathStart(command string, index int) bool {
 // viewedSkill gives the name of the skill whose SKILL.md in the skill folder of the session directory is the file, or an
 // empty text for another file.
 func (a *Agent) viewedSkill(file string) string {
-	folder := filepath.Join(a.spec.Dir, a.binding.Harness.SkillDirectory()) + string(filepath.Separator)
+	folder := filepath.Join(a.dir, a.binding.Harness.SkillDirectory()) + string(filepath.Separator)
 	rest, found := strings.CutPrefix(filepath.Clean(file), folder)
 	if !found {
 		return ""
@@ -359,7 +357,7 @@ func (a *Agent) viewedSkill(file string) string {
 
 // roleName gives the name of the Role of a in the config.
 func (a *Agent) roleName() string {
-	index := slices.IndexFunc(groups, func(g group) bool { return g.role == a.spec.Role })
+	index := slices.IndexFunc(groups, func(g group) bool { return g.role == a.role })
 	return groups[index].name
 }
 

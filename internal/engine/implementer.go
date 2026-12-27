@@ -672,7 +672,7 @@ func (e *Engine) cannotDo(ctx context.Context, c caller, repository github.Repos
 	if err != nil {
 		return "", err
 	}
-	unpushed, err := runner.HasUnpushedWork(ctx, e.config.DataDir, c.agent.spec.Dir, task.Branch.String, repository.DefaultBranch)
+	unpushed, err := runner.HasUnpushedWork(ctx, e.config.DataDir, c.agent.dir, task.Branch.String, repository.DefaultBranch)
 	if err != nil {
 		return "", err
 	}
@@ -710,7 +710,7 @@ func (e *Engine) holdReply(ctx context.Context, c caller, repository github.Repo
 	if err != nil {
 		return "", err
 	}
-	unpushed, err := runner.HasUnpushedWork(ctx, e.config.DataDir, c.agent.spec.Dir, task.Branch.String, repository.DefaultBranch)
+	unpushed, err := runner.HasUnpushedWork(ctx, e.config.DataDir, c.agent.dir, task.Branch.String, repository.DefaultBranch)
 	if err != nil {
 		return "", err
 	}
@@ -1172,10 +1172,10 @@ func (e *Engine) implementer(ctx context.Context, j *job) error {
 			next:   fmt.Sprintf("Merge the base branch into the branch of PR #%d and resolve the conflicts. Then Resume.", j.pullRequest.GetNumber()),
 		})
 	case noCommits:
-		return e.handOver(ended, task, j.title, fmt.Sprintf("the branch has no commit, so GitHub opened no pull request. Mobius added mobius:needs-human. GitHub gave this error: %s. The work of the Implementer is in %s.", r.text, a.spec.Dir), stopNotice{
+		return e.handOver(ended, task, j.title, fmt.Sprintf("the branch has no commit, so GitHub opened no pull request. Mobius added mobius:needs-human. GitHub gave this error: %s. The work of the Implementer is in %s.", r.text, a.dir), stopNotice{
 			reason: "No commit",
 			text:   "The branch has no commit, so GitHub opened no pull request.",
-			output: fmt.Sprintf("GitHub gave this error: %s\nThe worktree is %s.", r.text, a.spec.Dir),
+			output: fmt.Sprintf("GitHub gave this error: %s\nThe worktree is %s.", r.text, a.dir),
 			next:   "Read the Transcript of the Implementer. Commit the work in the worktree, or tell the Lead the next step. Then Resume.",
 		})
 	case noChange:
@@ -1185,10 +1185,10 @@ func (e *Engine) implementer(ctx context.Context, j *job) error {
 			next:   "Resume starts a new fix round with the open review threads. With no open thread, the round gets no finding of the Lead, so the Lead must send the findings again after the Resume.",
 		})
 	case mergeConflict:
-		return e.handOver(ended, task, j.title, fmt.Sprintf("the local branch diverged from origin/%s, and the merge had conflicts. Mobius pushed nothing and added mobius:needs-human. Git gave this error: %s. Resume gives the same conflict. First, in %s, merge origin/%s into the local branch and resolve the conflicts, or reset the local branch to origin/%s.", j.branch, r.text, a.spec.Dir, j.branch, j.branch), stopNotice{
+		return e.handOver(ended, task, j.title, fmt.Sprintf("the local branch diverged from origin/%s, and the merge had conflicts. Mobius pushed nothing and added mobius:needs-human. Git gave this error: %s. Resume gives the same conflict. First, in %s, merge origin/%s into the local branch and resolve the conflicts, or reset the local branch to origin/%s.", j.branch, r.text, a.dir, j.branch, j.branch), stopNotice{
 			reason: "Local branch diverged",
 			text:   "The local branch diverged from the remote branch, and the merge had conflicts. Mobius pushed nothing.",
-			output: fmt.Sprintf("Git gave this error: %s\nThe local branch is in %s.", r.text, a.spec.Dir),
+			output: fmt.Sprintf("Git gave this error: %s\nThe local branch is in %s.", r.text, a.dir),
 			next:   "Merge the remote branch into the local branch and resolve the conflicts, or reset the local branch to the remote branch. Then Resume.",
 		})
 	}
@@ -1362,7 +1362,7 @@ func stopText(task store.Task, title, reason string) string {
 // implement makes the worktree, runs the turns of the agent with the local check, and delivers the work.
 func (e *Engine) implement(ctx context.Context, a *Agent, j *job) (result, error) {
 	dataDir := e.config.DataDir
-	worktree := a.spec.Dir
+	worktree := a.dir
 	prepareStartedAt := now()
 	added, err := e.prepareWorktree(ctx, j, worktree)
 	a.endStep(ctx, "prepare", prepareStartedAt, sql.NullInt64{}, err)
@@ -1470,7 +1470,7 @@ func (e *Engine) prepareWorktree(ctx context.Context, j *job, worktree string) (
 // initWorktree runs .mobius/init of the new worktree of a. It gives the section that starts the first prompt when the
 // script fails or does not end in check_timeout, and an empty text in each other case.
 func (e *Engine) initWorktree(ctx context.Context, a *Agent, j *job) (string, error) {
-	if _, err := os.Stat(filepath.Join(a.spec.Dir, ".mobius", "init")); errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(a.dir, ".mobius", "init")); errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}
 	if err := a.checkPhase(ctx, initRunsWait, ".mobius/init started."); err != nil {
@@ -1483,7 +1483,7 @@ func (e *Engine) initWorktree(ctx context.Context, a *Agent, j *job) (string, er
 		a.endStep(ctx, "init", startedAt, sql.NullInt64{}, err)
 		return "", err
 	}
-	output, passed, err := runner.Init(ctx, e.config.DataDir, a.spec.Dir, e.agents.Path, portURL(e.agents.Addr, portKey), e.config.CheckTimeout)
+	output, passed, err := runner.Init(ctx, e.config.DataDir, a.dir, e.agents.Path, portURL(e.agents.Addr, portKey), e.config.CheckTimeout)
 	e.closePorts(portKey)
 	if err != nil {
 		a.endStep(ctx, "init", startedAt, sql.NullInt64{}, err)
@@ -1552,7 +1552,7 @@ func (e *Engine) turnsAndChecks(ctx context.Context, a *Agent, j *job) (*result,
 			}
 		}
 		if !timedOut && attempts < e.config.MaxCheckAttempts {
-			uncommitted, err := runner.HasUncommittedChanges(ctx, e.config.DataDir, a.spec.Dir)
+			uncommitted, err := runner.HasUncommittedChanges(ctx, e.config.DataDir, a.dir)
 			if err != nil {
 				return nil, "", err
 			}
@@ -1719,7 +1719,7 @@ func (e *Engine) check(ctx context.Context, a *Agent, j *job, attempt sql.NullIn
 			var portKey string
 			portKey, err = e.openPorts(ctx)
 			if err == nil {
-				output, passed, err = runner.Check(ctx, e.config.DataDir, a.spec.Dir, e.agents.Path, portURL(e.agents.Addr, portKey), e.config.CheckTimeout)
+				output, passed, err = runner.Check(ctx, e.config.DataDir, a.dir, e.agents.Path, portURL(e.agents.Addr, portKey), e.config.CheckTimeout)
 				e.closePorts(portKey)
 			}
 			if err != nil {
@@ -1833,7 +1833,7 @@ func hasNoCommits(err error) bool {
 // brought new commits, pushes, opens the draft pull request of a new ticket, posts the held replies, and adds the
 // Mobius check run of the head. Each try uses the installation token of the last poll (Mobius-rust#398).
 func (e *Engine) push(ctx context.Context, a *Agent, j *job, failedLog string, merged bool) (result, error) {
-	dataDir, worktree := e.config.DataDir, a.spec.Dir
+	dataDir, worktree := e.config.DataDir, a.dir
 	repository, err := e.repository(j.task.Repository)
 	if err != nil {
 		return result{}, err

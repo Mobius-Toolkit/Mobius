@@ -183,11 +183,11 @@ func (e *Engine) diagnose(ctx context.Context, row store.CiDiagnosis) error {
 	if err := e.queries.SetCIDiagnosisSession(ctx, store.SetCIDiagnosisSessionParams{Session: sql.NullInt64{Int64: a.id, Valid: true}, ID: row.ID}); err != nil {
 		return a.Fail(ended, err)
 	}
-	a.spec.Dir = runner.DiagnoserDir(e.config.DataDir, row.Repository, a.id)
+	a.dir = runner.DiagnoserDir(e.config.DataDir, row.Repository, a.id)
 	logs := filepath.Join(e.config.DataDir, "scratch", strconv.FormatInt(a.id, 10))
 	err = e.diagnoseTurn(ctx, a, row, logs)
 	a.closeHarness()
-	err = errors.Join(err, e.removeCopy(ended, row.Repository, a.spec.Dir), os.RemoveAll(logs))
+	err = errors.Join(err, e.removeCopy(ended, row.Repository, a.dir), os.RemoveAll(logs))
 	switch {
 	case ctx.Err() != nil:
 		return a.End(ended, "stopped")
@@ -230,7 +230,7 @@ func (e *Engine) diagnoseTurn(ctx context.Context, a *Agent, row store.CiDiagnos
 	e.gitMu.Lock()
 	err = e.fetch(ctx, repository, token)
 	if err == nil {
-		err = runner.AddDetachedWorktree(ctx, e.config.DataDir, row.Repository, a.spec.Dir, row.Head)
+		err = runner.AddDetachedWorktree(ctx, e.config.DataDir, row.Repository, a.dir, row.Head)
 	}
 	e.gitMu.Unlock()
 	if err != nil {
