@@ -71,6 +71,16 @@ func testAMessageThatWaitsForAPauseGoesToANewSessionAfterTheRestart(t *testing.T
 	fake := testkit.NewFakeGitHub(t)
 	first, dataDir := connectWith(t, fake, "[[prompts]]"+claudeCodeLimitAfterWork, keepSessionOpen)
 	const text = "Plan the loyalty API"
+	current := first
+	t.Cleanup(func() {
+		if !t.Failed() {
+			return
+		}
+		logRows(t, current, "session", "SELECT id, role, started_at, ended_at, end_reason, queue_reason FROM sessions ORDER BY id")
+		for _, message := range chatView(t, current, key).Messages {
+			t.Logf("message %d of %s: delivered %q, stopped %q, failed %q, cancelled %q", message.ID, message.Author, message.DeliveredAt.String, message.StoppedAt.String, message.FailedAt.String, message.CancelledAt.String)
+		}
+	})
 
 	if err := first.Engine.SendChat(t.Context(), key, "a1", text, nil, nil, nil, false, 0); err != nil {
 		t.Fatal(err)
@@ -81,6 +91,7 @@ func testAMessageThatWaitsForAPauseGoesToANewSessionAfterTheRestart(t *testing.T
 	old := lastSessionID(t, first, key, role)
 
 	second := restartInPause(t, first, fake, dataDir)
+	current = second
 
 	waitForChatSession(t, second, key, role, func(session store.Session) bool { return session.ID > old })
 	if got := deliveredAt(t, second, key, text); got != "" {
