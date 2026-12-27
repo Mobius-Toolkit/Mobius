@@ -152,7 +152,7 @@ func (e *Engine) runCurator(ctx context.Context, repository string) error {
 		return refuse("Mobius stops, so no Curator starts now.")
 	}
 	organization, _, _ := strings.Cut(repository, "/")
-	a, err := e.newAgent(ctx, Spec{Role: CuratorRole, Organization: organization, Repository: repository})
+	a, err := e.newAgent(ctx, OpenRequest{Role: CuratorRole, Organization: organization, Repository: repository})
 	if err != nil {
 		delete(e.curators, repository)
 		return err

@@ -151,7 +151,7 @@ func (e *Engine) pauseQuiet(ctx context.Context, harness config.Harness, err *ac
 }
 
 // pauseSubject names the session of spec in the message of a pause of a session with no chat of its own.
-func pauseSubject(spec Spec) string {
+func pauseSubject(spec OpenRequest) string {
 	subject := roleTitle(spec.Role)
 	if spec.Issue.Valid {
 		subject += " of " + eventRef(spec.WorkstreamRepository, spec.Repository, spec.Issue.Int64)

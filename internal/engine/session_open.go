@@ -15,30 +15,11 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
-type openSpecJSON struct {
-	Role                 string `json:"role"`
-	Organization         string `json:"organization"`
-	Repository           string `json:"repository"`
-	WorkstreamRepository string `json:"workstreamRepository"`
-	Workstream           int64  `json:"workstream"`
-	Issue                *int64 `json:"issue"`
-	Parent               *int64 `json:"parent"`
-	Task                 int64  `json:"task"`
-	Dir                  string `json:"dir"`
-}
-
 type openBindingJSON struct {
 	Harness config.Harness `json:"harness"`
 	Model   string         `json:"model"`
 	Effort  string         `json:"effort"`
 	Context int            `json:"context"`
-}
-
-func openSpecOf(spec Spec) openSpecJSON {
-	return openSpecJSON{
-		Role: spec.Role, Organization: spec.Organization, Repository: spec.Repository, WorkstreamRepository: spec.WorkstreamRepository,
-		Workstream: spec.Workstream, Issue: nullable(spec.Issue), Parent: nullable(spec.Parent), Task: spec.Task, Dir: spec.Dir,
-	}
 }
 
 func openBindingOf(binding config.RoleBinding) openBindingJSON {
@@ -49,7 +30,7 @@ func openBindingOf(binding config.RoleBinding) openBindingJSON {
 const bunRetryDelay = 200 * time.Millisecond
 
 // newAgent adds the session of spec. The agent holds no slot yet.
-func (e *Engine) newAgent(ctx context.Context, spec Spec) (*Agent, error) {
+func (e *Engine) newAgent(ctx context.Context, spec OpenRequest) (*Agent, error) {
 	if spec.WorkstreamRepository == "" {
 		spec.WorkstreamRepository = spec.Repository
 	}
@@ -66,7 +47,7 @@ func (e *Engine) newAgent(ctx context.Context, spec Spec) (*Agent, error) {
 	}
 	counted := !worker && !spec.Tracked
 	err = e.bunCall(ctx, http.MethodPost, "/internal/sessions/add", map[string]any{
-		"spec": openSpecOf(spec), "binding": openBindingOf(binding), "worker": worker, "tracked": spec.Tracked,
+		"spec": spec, "binding": openBindingOf(binding), "worker": worker, "tracked": spec.Tracked,
 	}, &added)
 	if counted && !added.Refused {
 		e.tellCount()
@@ -93,7 +74,7 @@ func (a *Agent) waitForSlot(ctx context.Context) error {
 	var err error
 	for {
 		err = e.slotsCall(ctx, "/internal/sessions/"+strconv.FormatInt(a.id, 10)+"/wait-slot", map[string]any{
-			"spec": openSpecOf(a.spec), "binding": openBindingOf(a.binding), "worker": workerRoles[a.spec.Role], "queuedAt": a.queuedAt, "since": since,
+			"spec": a.spec, "binding": openBindingOf(a.binding), "worker": workerRoles[a.spec.Role], "queuedAt": a.queuedAt, "since": since,
 		}, &waited)
 		var lost *url.Error
 		if !errors.As(err, &lost) {
@@ -139,7 +120,7 @@ func (a *Agent) open(ctx context.Context) error {
 	}
 	binding := a.binding
 	err := e.bunCall(ctx, http.MethodPost, "/internal/sessions/"+strconv.FormatInt(a.id, 10)+"/open", map[string]any{
-		"spec": openSpecOf(a.spec), "binding": openBindingOf(binding),
+		"spec": a.spec, "binding": openBindingOf(binding),
 		"shortCache": shortCacheRole(a.spec.Role), "chrome": chromeRole(a.spec.Role, binding.Harness),
 		"startReason": "starts " + runner.Program(binding.Harness), "agentsAddr": e.agents.Addr, "dataDir": e.config.DataDir,
 		"toolsTimeout": toolsTimeout.Milliseconds(), "startTimeout": runner.StartTimeout.Milliseconds(), "maxRestarts": e.config.MaxWorkerRestarts,

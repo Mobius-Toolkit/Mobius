@@ -47,7 +47,7 @@ func runCommand(when, command string) string {
 }
 
 // endSessions runs and ends count sessions of spec, each with the prompt.
-func endSessions(t *testing.T, server *testserver.Server, count int, spec func() engine.Spec, prompt string) []int64 {
+func endSessions(t *testing.T, server *testserver.Server, count int, spec func() engine.OpenRequest, prompt string) []int64 {
 	t.Helper()
 	var ids []int64
 	for range count {
@@ -80,11 +80,11 @@ func TestCuratorEverySessionsOfTheOrganizationStartTheCuratorOfTheSkillRepositor
 	t.Parallel()
 	server, _ := skillsServer(t, readSessionFiles+runCommand("Run the command", "grep -n FAIL build.log")+curatorScript)
 
-	ids := endSessions(t, server, 9, func() engine.Spec { return leadSpec(t) }, "Run the command")
+	ids := endSessions(t, server, 9, func() engine.OpenRequest { return leadSpec(t) }, "Run the command")
 	if sessions := curatorSessions(t, server); len(sessions) != 0 {
 		t.Fatalf("Curators after 9 sessions = %+v", sessions)
 	}
-	ids = append(ids, endSessions(t, server, 1, func() engine.Spec { return leadSpec(t) }, "Run the command")...)
+	ids = append(ids, endSessions(t, server, 1, func() engine.OpenRequest { return leadSpec(t) }, "Run the command")...)
 
 	curators := skillsCurators(t, server, skills, 1)
 	text := reply(t, server, curators[0].ID)
@@ -103,7 +103,7 @@ func TestASessionFileHasNoToolOutputAndNoPromptTextAndCutsALongInput(t *testing.
 	t.Parallel()
 	command := strings.Repeat("a", 5000)
 	server, _ := skillsServer(t, readSessionFiles+runCommand("Run the long command", command)+curatorScript)
-	spec := func() engine.Spec {
+	spec := func() engine.OpenRequest {
 		spec := roleSpec(t, engine.ImplementerRole)
 		spec.Issue = sql.NullInt64{Int64: 41, Valid: true}
 		return spec
@@ -140,7 +140,7 @@ func TestTheNextRunOfTheCuratorOfTheSkillRepositoryGetsNoFileOfAnEarlierSession(
 	t.Parallel()
 	script := readSessionFiles + runCommand("Run the second command", "second-command") + runCommand("Run the first command", "first-command") + curatorScript
 	server, _ := skillsServer(t, script)
-	lead := func() engine.Spec { return leadSpec(t) }
+	lead := func() engine.OpenRequest { return leadSpec(t) }
 	endSessions(t, server, 10, lead, "Run the first command")
 	skillsCurators(t, server, skills, 1)
 
@@ -156,7 +156,7 @@ func TestTheCuratorOfAnotherRepositoryGetsNoSessionFiles(t *testing.T) {
 	t.Parallel()
 	server, dataDir := skillsServer(t, readSessionFiles+runCommand("Run the command", "grep -n FAIL build.log")+curatorScript)
 
-	endSessions(t, server, 10, func() engine.Spec { return leadSpec(t) }, "Run the command")
+	endSessions(t, server, 10, func() engine.OpenRequest { return leadSpec(t) }, "Run the command")
 
 	skillsCurators(t, server, skills, 1)
 	shopCurator := skillsCurators(t, server, shop, 1)[0]
@@ -179,7 +179,7 @@ func TestACuratorOfTheSkillRepositoryProposesASkillToTheLeadOfTheWorkstreamSkill
 	script := callProposeSkill("# Session files", "failed-tests", "3 sessions grep FAIL in build.log.", [2]string{"SKILL.md", "Run grep -n FAIL on the log.\n"}) + curatorScript
 	server, _ := connect(t, fake, script)
 
-	endSessions(t, server, 10, func() engine.Spec { return leadSpec(t) }, "Run the command")
+	endSessions(t, server, 10, func() engine.OpenRequest { return leadSpec(t) }, "Run the command")
 
 	events := testkit.WaitForValue(t, func() ([]leadEvent, bool) {
 		events := skillProposals(leadEvents(t, server))

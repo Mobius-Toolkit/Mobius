@@ -31,43 +31,53 @@ const listenerBuffer = 256
 // cancelResend is the time between two tries to give the same new details to a turn that runs.
 const cancelResend = time.Second
 
-// Spec is the session of an agent.
-type Spec struct {
+// OpenRequest is the session of an agent. Its JSON form is the spec of the Bun session routes.
+type OpenRequest struct {
 	// Role is a Role of the sessions table, for example LeadRole. The session runs on the Role binding of its Role.
-	Role string
+	Role string `json:"role"`
 	// Organization is the owner of Repository. The Coordinator chat has an organization and an empty Repository.
-	Organization string
-	Repository   string
+	Organization string `json:"organization"`
+	Repository   string `json:"repository"`
 	// WorkstreamRepository is the repository of the Workstream issue. An empty value means Repository.
-	WorkstreamRepository string
+	WorkstreamRepository string `json:"workstreamRepository"`
 	// Workstream is the number of the Workstream issue. The Triager has 0.
-	Workstream int64
+	Workstream int64 `json:"workstream"`
 	// Issue is the one issue that the session works on.
-	Issue sql.NullInt64
+	Issue sql.NullInt64 `json:"-"`
 	// Parent is the session of the agent that started this session.
-	Parent sql.NullInt64
+	Parent sql.NullInt64 `json:"-"`
 	// Task is the id of the queued task of the session, or 0. The session waits for its slot at the place of the task in the queue.
-	Task int64
+	Task int64 `json:"task"`
 	// PullRequest is the pull request that the Implementer of a fix round or a conflict round, or the Reviewer, works
 	// on, or 0.
-	PullRequest int64
+	PullRequest int64 `json:"-"`
 	// Continues tells that the Implementer round can continue the kept session of its task.
-	Continues bool
+	Continues bool `json:"-"`
 	// CIFix tells that the next turn of the Lead chat is for the event of a CI fix issue, so the Lead session waits for
 	// its slot at the CI rank.
-	CIFix bool
+	CIFix bool `json:"-"`
 	// Tracked tells that the drain counts the session from a tryTrack of the caller.
-	Tracked bool
+	Tracked bool `json:"-"`
 	// Dir is the working directory of the agent. With an empty Dir, Start makes scratch/<session id> below the data
 	// directory, the agent works there, and the end of the session removes that directory.
-	Dir string
+	Dir string `json:"dir"`
+}
+
+// MarshalJSON writes Issue and Parent as a number or null.
+func (r OpenRequest) MarshalJSON() ([]byte, error) {
+	type plain OpenRequest
+	return json.Marshal(struct {
+		plain
+		Issue  *int64 `json:"issue"`
+		Parent *int64 `json:"parent"`
+	}{plain(r), nullable(r.Issue), nullable(r.Parent)})
 }
 
 // Agent is a live agent session. It records its Transcript.
 type Agent struct {
 	engine *Engine
 	id     int64
-	spec   Spec
+	spec   OpenRequest
 	// binding is the Role binding that newAgent read. The session keeps it after a change of the Role settings.
 	binding config.RoleBinding
 	// level is the level of binding: LevelTask, LevelWorkstream or LevelRole.
@@ -240,7 +250,7 @@ func endParams(id int64, reason string) store.EndSessionParams {
 // When the task of the session leaves the queue, the session ends with the reason "declined" and Start gives
 // ErrLeftQueue. When ctx ends before the agent starts, the session ends with the reason "stopped". When the start
 // fails, the session ends with the reason "failed" and the error in its Transcript.
-func (e *Engine) Start(ctx context.Context, spec Spec) (*Agent, error) {
+func (e *Engine) Start(ctx context.Context, spec OpenRequest) (*Agent, error) {
 	a, err := e.addAgent(ctx, spec)
 	if err != nil {
 		return nil, err
@@ -265,7 +275,7 @@ func (e *Engine) Start(ctx context.Context, spec Spec) (*Agent, error) {
 
 // addAgent adds the session of spec and waits for a slot of its Role, with the ends of Start. A Worker then
 // prepares its directory and opens the agent itself.
-func (e *Engine) addAgent(ctx context.Context, spec Spec) (*Agent, error) {
+func (e *Engine) addAgent(ctx context.Context, spec OpenRequest) (*Agent, error) {
 	a, err := e.newAgent(ctx, spec)
 	if err != nil {
 		return nil, err

@@ -241,7 +241,7 @@ func (e *Engine) reviewer(ctx context.Context, j *reviewJob) error {
 		}
 		return e.postComment(ctx, repository, number, fmt.Sprintf("Review not started. Limit reached (%d of %d). Mobius added mobius:needs-human. Add a comment on this pull request to continue.", limit, limit))
 	}
-	a, err := e.addAgent(ctx, Spec{
+	a, err := e.addAgent(ctx, OpenRequest{
 		Role:                 ReviewerRole,
 		Organization:         owner(task.Repository),
 		Repository:           task.Repository,

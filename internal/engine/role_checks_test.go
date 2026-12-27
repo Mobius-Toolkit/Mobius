@@ -37,9 +37,9 @@ func accessServer(t *testing.T, header, failing string) (*testserver.Server, *te
 	return server, fake, dataDir
 }
 
-func accessSpec(t *testing.T) engine.Spec {
+func accessSpec(t *testing.T) engine.OpenRequest {
 	t.Helper()
-	return engine.Spec{Role: engine.ImplementerRole, Organization: "owner", Repository: shop, Workstream: 12, Dir: t.TempDir()}
+	return engine.OpenRequest{Role: engine.ImplementerRole, Organization: "owner", Repository: shop, Workstream: 12, Dir: t.TempDir()}
 }
 
 func accessItems(t *testing.T, server *testserver.Server) []inboxItem {

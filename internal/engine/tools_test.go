@@ -129,7 +129,7 @@ func TestTheDescriptionsOfReplyThreadNameTheItemID(t *testing.T) {
 	implementer.Role = engine.ImplementerRole
 
 	for _, c := range []struct {
-		spec  engine.Spec
+		spec  engine.OpenRequest
 		parts []string
 	}{
 		{leadSpec(t), []string{"ID", "item", "Thread", "Comment", "4732983507", "not the order"}},
@@ -171,8 +171,8 @@ func TestEachRoleGetsOnlyItsOwnTools(t *testing.T) {
 	server, _ := connectWith(t, fake, "[[prompts]]\nlist_tools = true\n", func(cfg *config.Config) {
 		cfg.Roles.Diagnoser = cfg.Roles.Curator
 	})
-	coordinator := engine.Spec{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
-	triager := engine.Spec{Role: engine.TriagerRole, Organization: "owner", Repository: shop, Dir: t.TempDir()}
+	coordinator := engine.OpenRequest{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
+	triager := engine.OpenRequest{Role: engine.TriagerRole, Organization: "owner", Repository: shop, Dir: t.TempDir()}
 	reviewer := leadSpec(t)
 	reviewer.Role = engine.ReviewerRole
 	implementer := leadSpec(t)
@@ -189,7 +189,7 @@ func TestEachRoleGetsOnlyItsOwnTools(t *testing.T) {
 	operator.Role = engine.OperatorRole
 
 	for _, c := range []struct {
-		spec engine.Spec
+		spec engine.OpenRequest
 		want []string
 	}{
 		{coordinator, []string{"ask", "background_state", "create_workstream", "message_lead", "move_issue", "propose_skill", "start_researcher", "tell_curator", "tell_owner", "withdraw"}},
@@ -215,13 +215,13 @@ func TestOptionalParametersAreNotRequiredInTheSchema(t *testing.T) {
 	server, _ := connectWith(t, fake, "[[prompts]]\nlist_tools = true\n", func(cfg *config.Config) {
 		cfg.Roles.Diagnoser = cfg.Roles.Curator
 	})
-	role := func(name string) engine.Spec {
+	role := func(name string) engine.OpenRequest {
 		spec := leadSpec(t)
 		spec.Role = name
 		return spec
 	}
 	cases := []struct {
-		spec  engine.Spec
+		spec  engine.OpenRequest
 		tools map[string][]string
 	}{
 		{
@@ -237,14 +237,14 @@ func TestOptionalParametersAreNotRequiredInTheSchema(t *testing.T) {
 			},
 		},
 		{
-			engine.Spec{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()},
+			engine.OpenRequest{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()},
 			map[string][]string{
 				"ask":               {"questions"},
 				"create_workstream": {"labels"},
 				"propose_skill":     {"repository"},
 			},
 		},
-		{engine.Spec{Role: engine.TriagerRole, Organization: "owner", Repository: shop, Dir: t.TempDir()}, map[string][]string{"propose_skill": {"repository"}}},
+		{engine.OpenRequest{Role: engine.TriagerRole, Organization: "owner", Repository: shop, Dir: t.TempDir()}, map[string][]string{"propose_skill": {"repository"}}},
 		{role(engine.ReviewerRole), map[string][]string{"propose_skill": {"repository"}}},
 		{role(engine.ImplementerRole), map[string][]string{"propose_skill": {"repository"}}},
 		{role(engine.ResearcherRole), map[string][]string{"propose_skill": {"repository"}}},
@@ -989,7 +989,7 @@ func TestMoveIssueMovesAnIssueWithNoWorkstreamAndRequestsAStart(t *testing.T) {
 	fake := testkit.NewFakeGitHub(t)
 	server, _ := connect(t, fake, call("move_issue", "{ repository = \"owner/shop\", n = 50, workstream = 12 }")+call("move_issue", "{ repository = \"owner/shop\", n = 50, workstream = 12 }"))
 	fake.AddIssue(shop, 50, "Add invoices")
-	spec := engine.Spec{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
+	spec := engine.OpenRequest{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
 
 	session := run(t, server, spec, "1. ", "2. ")
 
@@ -1024,7 +1024,7 @@ func TestMoveIssueOfAnIssueWithAnOpenBlockerOnGitHubStartsNoTaskBeforeThePollCop
 	fake.AddIssue(shop, 49, "Add the invoice table")
 	fake.AddIssue(shop, 50, "Add invoices")
 	fake.AddBlockedBy(shop, 50, 49)
-	spec := engine.Spec{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
+	spec := engine.OpenRequest{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
 
 	session := run(t, server, spec, "Move it.")
 
@@ -1052,7 +1052,7 @@ func TestMoveIssueNamesTheTitleOfTheCopiedWorkstreamInItsResult(t *testing.T) {
 	server, _ := connect(t, fake, call("move_issue", "{ repository = \"owner/shop\", n = 50, workstream = 20 }"))
 	fake.AddIssue(shop, 50, "Add invoices")
 	waitForBilling(t, server)
-	spec := engine.Spec{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
+	spec := engine.OpenRequest{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
 
 	session := run(t, server, spec, "Move it.")
 

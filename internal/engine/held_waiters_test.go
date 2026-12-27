@@ -87,7 +87,7 @@ func TestEarlierSessionsThatCanStartKeepTheirOrderBeforeALaterSession(t *testing
 	fake := testkit.NewFakeGitHub(t)
 	server, _ := connectWith(t, fake, answersDone, firstSlots(1))
 	holder := start(t, server, implementerSpec(t, server, fake, 41))
-	specs := []engine.Spec{implementerSpec(t, server, fake, 43), implementerSpec(t, server, fake, 45), implementerSpec(t, server, fake, 47)}
+	specs := []engine.OpenRequest{implementerSpec(t, server, fake, 43), implementerSpec(t, server, fake, 45), implementerSpec(t, server, fake, 47)}
 	var results []<-chan started
 	for i := len(specs) - 1; i >= 0; i-- {
 		results = append([]<-chan started{startLater(t.Context(), server, specs[i])}, results...)

@@ -45,7 +45,7 @@ func TestASlotWaitThatTheBunRestartEndedCallsTheRouteAgainWithTheSameSince(t *te
 	t.Cleanup(func() { _ = server.Close() })
 	e := researchEngine(t)
 	e.SetBunSocket(socket)
-	a := &Agent{engine: e, id: 1, spec: Spec{Role: ImplementerRole}, queuedAt: "2026-10-05T00:00:00.000Z"}
+	a := &Agent{engine: e, id: 1, spec: OpenRequest{Role: ImplementerRole}, queuedAt: "2026-10-05T00:00:00.000Z"}
 
 	if err := a.waitForSlot(t.Context()); err != nil {
 		t.Fatal(err)

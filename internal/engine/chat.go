@@ -236,7 +236,7 @@ func (c *chat) ciFix() bool {
 
 // leadCIFix tells if the Lead chat of the Lead session with spec has a next turn for a CI fix event. It gives false
 // for a session with no chat.
-func (e *Engine) leadCIFix(spec Spec) (ci, ok bool) {
+func (e *Engine) leadCIFix(spec OpenRequest) (ci, ok bool) {
 	e.chatsMu.Lock()
 	defer e.chatsMu.Unlock()
 	c, ok := e.chats[leadChat(spec.Repository, spec.Workstream)]
@@ -1232,13 +1232,13 @@ func (e *Engine) moveChat(c *chat) bool {
 }
 
 // chatSpec gives the session of the chat of key. It makes the directory of a Coordinator or of a Lead.
-func (e *Engine) chatSpec(key ChatKey) (Spec, error) {
+func (e *Engine) chatSpec(key ChatKey) (OpenRequest, error) {
 	if key.Workstream == 0 {
 		dir := coordinatorDir(e.config.DataDir, key.Organization)
-		return Spec{Role: CoordinatorRole, Organization: key.Organization, Dir: dir}, os.MkdirAll(dir, 0o750)
+		return OpenRequest{Role: CoordinatorRole, Organization: key.Organization, Dir: dir}, os.MkdirAll(dir, 0o750)
 	}
 	dir := leadDir(e.config.DataDir, key.Repository, key.Workstream)
-	spec := Spec{Role: LeadRole, Organization: key.Organization, Repository: key.Repository, Workstream: key.Workstream, Dir: dir}
+	spec := OpenRequest{Role: LeadRole, Organization: key.Organization, Repository: key.Repository, Workstream: key.Workstream, Dir: dir}
 	return spec, os.MkdirAll(dir, 0o750)
 }
 

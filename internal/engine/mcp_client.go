@@ -207,7 +207,7 @@ func (e *Engine) DeliverMessage(ctx context.Context, id int64) error {
 	return e.deliverMessage(ctx, id)
 }
 
-func (e *Engine) sessionGHToken(ctx context.Context, spec Spec) (string, error) {
+func (e *Engine) sessionGHToken(ctx context.Context, spec OpenRequest) (string, error) {
 	if spec.Role == CoordinatorRole {
 		repository, err := e.workstreamRepository(ctx, spec.Organization)
 		if err != nil {

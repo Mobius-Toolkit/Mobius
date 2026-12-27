@@ -58,7 +58,7 @@ func (e *Engine) startOperator(ctx context.Context, c caller, repository github.
 		}
 		directory = "# Directory of the recurring task\n\n" + text + "\n\n"
 	}
-	a, err := e.newAgent(ctx, Spec{
+	a, err := e.newAgent(ctx, OpenRequest{
 		Role:         OperatorRole,
 		Organization: c.organization,
 		Repository:   c.repository,
