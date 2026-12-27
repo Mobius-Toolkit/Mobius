@@ -34,7 +34,12 @@ type caller struct {
 	workstream int64
 	// issue is the issue of the session, or 0.
 	issue int64
-	agent *Agent
+	// maintenance is the maintenance Workstream of the organization of a Curator. Its number is 0 when the organization
+	// has none, and when Mobius needs the issue repository in the config.
+	maintenance issueAt
+	// skills tells if the Workstream of a Lead has the label mobius:skills.
+	skills bool
+	agent  *Agent
 }
 
 // refusal is a refused request, for example a tool call. Its text goes back to the agent or the Owner as a sentence.
@@ -57,6 +62,50 @@ func Refused(err error) bool {
 // tools gives the Mobius tools of the Role of c. Each Role gets its own tools and propose_skill.
 func (e *Engine) tools(c caller) []toolDef {
 	return append(e.roleTools(c), e.proposeSkillTool(c))
+}
+
+// toolInputs are the values that the tools of a session read from the database one time, at the first read.
+type toolInputs struct {
+	// maintenance is the maintenance Workstream of the organization of a Curator. Its number is 0 when the organization
+	// has none, and when Mobius needs the issue repository in the config.
+	maintenance issueAt
+	// skills tells if the Workstream of a Lead has the label mobius:skills.
+	skills bool
+}
+
+// toolInputsOf reads the tool inputs of the session a at the first call, and gives the same values at each later call.
+func (e *Engine) toolInputsOf(ctx context.Context, a *Agent) (toolInputs, error) {
+	a.inputsMu.Lock()
+	defer a.inputsMu.Unlock()
+	if a.inputs != nil {
+		return *a.inputs, nil
+	}
+	var inputs toolInputs
+	var err error
+	switch a.spec.Role {
+	case CuratorRole:
+		if inputs.maintenance, err = e.organizationMaintenance(ctx, a.spec.Organization); err != nil && !Refused(err) {
+			return toolInputs{}, err
+		}
+	case LeadRole:
+		copied, err := e.queries.GetCopiedWorkstream(ctx, store.GetCopiedWorkstreamParams{Repository: a.spec.Repository, Number: a.spec.Workstream})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return toolInputs{}, err
+		}
+		inputs.skills = copied.Skills
+	}
+	a.inputs = &inputs
+	return inputs, nil
+}
+
+// sessionTools gives the tools of c with the tool inputs of its session.
+func (e *Engine) sessionTools(ctx context.Context, c caller) ([]toolDef, error) {
+	inputs, err := e.toolInputsOf(ctx, c.agent)
+	if err != nil {
+		return nil, err
+	}
+	c.maintenance, c.skills = inputs.maintenance, inputs.skills
+	return e.tools(c), nil
 }
 
 func (e *Engine) roleTools(c caller) []toolDef {
@@ -328,7 +377,7 @@ func (e *Engine) roleTools(c caller) []toolDef {
 				e.reportFinished),
 		}
 		tools = append(tools, e.rejectSkillProposalTool(c))
-		if c.agent.skills {
+		if c.skills {
 			tools = append(tools, e.readSkillUsageTool(c))
 		}
 		return tools
@@ -470,7 +519,7 @@ func (e *Engine) roleTools(c caller) []toolDef {
 				},
 				e.reportGap),
 		}
-		if c.agent.maintenance.number == 0 {
+		if c.maintenance.number == 0 {
 			return tools
 		}
 		return append(tools,
@@ -1404,7 +1453,7 @@ func (e *Engine) issueAtOf(c caller, reference string) (issueAt, error) {
 // createMaintenanceIssue creates an issue with mobius:triage below the maintenance Workstream of the Curator c. It
 // refuses an issue after the maximum of maintenanceIssues issues in the session.
 func (e *Engine) createMaintenanceIssue(ctx context.Context, c caller, repository github.Repository, input maintenanceIssueInput) (string, error) {
-	issue := issueInput{Title: input.Title, Body: input.Body, Parent: c.agent.maintenance.number, BlockedBy: input.BlockedBy}
+	issue := issueInput{Title: input.Title, Body: input.Body, Parent: c.maintenance.number, BlockedBy: input.BlockedBy}
 	if err := checkIssue(issue); err != nil {
 		return "", err
 	}
@@ -1428,7 +1477,7 @@ func (e *Engine) createMaintenanceIssue(ctx context.Context, c caller, repositor
 	if err != nil {
 		return "", err
 	}
-	workstream := issueRef{c.agent.maintenance.repository.FullName, c.agent.maintenance.number}
+	workstream := issueRef{c.maintenance.repository.FullName, c.maintenance.number}
 	issueID, createID, err := e.addIssueToCreate(ctx, repository, workstream, input.Title, input.Body, mark, nil, resolved, nil, nil, true, false, nil)
 	if err != nil {
 		return "", err
@@ -1448,7 +1497,7 @@ func (e *Engine) createMaintenanceIssue(ctx context.Context, c caller, repositor
 	if !row.Number.Valid {
 		return fmt.Sprintf("Mobius creates the issue %q on GitHub later.", input.Title), nil
 	}
-	return fmt.Sprintf("Created %s.", eventRef(c.agent.maintenance.repository.FullName, repository.FullName, row.Number.Int64)), nil
+	return fmt.Sprintf("Created %s.", eventRef(c.maintenance.repository.FullName, repository.FullName, row.Number.Int64)), nil
 }
 
 func checkIssue(input issueInput) error {

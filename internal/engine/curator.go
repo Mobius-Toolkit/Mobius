@@ -314,10 +314,14 @@ func (e *Engine) curateTurn(ctx context.Context, a *Agent, requests []store.List
 	if err != nil {
 		return err
 	}
+	inputs, err := e.toolInputsOf(ctx, a)
+	if err != nil {
+		return err
+	}
 	if err := a.open(ctx); err != nil {
 		return err
 	}
-	if err := a.Prompt(ctx, curatorPrompt+"\n"+maintenanceSection(a.spec.Repository, a.maintenance)+requestsSection(requests)+roles+skills+rejections+sections+sizes+versions+problems+leads, nil); err != nil {
+	if err := a.Prompt(ctx, curatorPrompt+"\n"+maintenanceSection(a.spec.Repository, inputs.maintenance)+requestsSection(requests)+roles+skills+rejections+sections+sizes+versions+problems+leads, nil); err != nil {
 		return err
 	}
 	return a.waitBackground(ctx, backgroundPrompt)
@@ -530,13 +534,7 @@ func (e *Engine) curatorRolesSection(a *Agent) (string, error) {
 		if role == "lead" {
 			callerRole = LeadRole
 		}
-		c := caller{
-			role: callerRole,
-			agent: &Agent{roleState: roleState{
-				skills:      true,
-				maintenance: issueAt{number: 1},
-			}},
-		}
+		c := caller{role: callerRole, skills: true, maintenance: issueAt{number: 1}}
 		tools := e.tools(c)
 		if slices.Contains(backgroundRoles, c.role) {
 			tools = append(tools, toolDef{

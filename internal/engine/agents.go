@@ -121,11 +121,9 @@ type Agent struct {
 
 // roleState is the state that the Go roles keep in a session. The session code of the Bun server never reads it.
 type roleState struct {
-	// maintenance is the maintenance Workstream of the organization of a Curator at the start of the session. Its
-	// number is 0 when the organization has none, and when Mobius needs the issue repository in the config.
-	maintenance issueAt
-	// skills tells if the Workstream of a Lead has the label mobius:skills at the start of the session.
-	skills bool
+	// inputs are the tool inputs of the session. inputsMu holds them.
+	inputs   *toolInputs
+	inputsMu sync.Mutex
 	// issues is the number of task issues that the Curator created. issuesMu holds the calls that create one.
 	issues   int
 	issuesMu sync.Mutex
