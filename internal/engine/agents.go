@@ -100,6 +100,10 @@ type Agent struct {
 
 	roleState
 
+	// dir is the working directory of the agent. The open request carries it.
+	dir string
+	// organization, repository and role are the values of the session that the skill code reads.
+	organization, repository, role string
 	// scratch is the directory of the session below scratch/, or "".
 	scratch string
 	// keep runs in SessionEnded of the end that has it. mu holds it.
@@ -259,7 +263,7 @@ func (e *Engine) Start(ctx context.Context, spec OpenRequest) (*Agent, error) {
 	ended := context.WithoutCancel(ctx)
 	if spec.Dir == "" {
 		a.scratch = filepath.Join(e.config.DataDir, "scratch", strconv.FormatInt(a.id, 10))
-		a.spec.Dir = a.scratch
+		a.dir = a.scratch
 		if err := os.MkdirAll(a.scratch, 0o750); err != nil {
 			return nil, a.Fail(ended, err)
 		}
@@ -350,7 +354,7 @@ func (a *Agent) Prompt(ctx context.Context, text string, images []Image) error {
 		Images:            images,
 		Saving:            a.isSaving(),
 		FollowsRole:       a.level == LevelRole,
-		Dir:               a.spec.Dir,
+		Dir:               a.dir,
 		Subject:           a.usageSubject(),
 		HangTimeout:       hangTimeout,
 		BackgroundTimeout: backgroundTimeout,

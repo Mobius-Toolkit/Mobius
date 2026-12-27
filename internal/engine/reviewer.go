@@ -267,7 +267,7 @@ func (e *Engine) reviewer(ctx context.Context, j *reviewJob) error {
 	if err != nil {
 		return a.Fail(ended, err)
 	}
-	a.spec.Dir = runner.ReviewDir(e.config.DataDir, task.Repository, a.id)
+	a.dir = runner.ReviewDir(e.config.DataDir, task.Repository, a.id)
 	a.head = j.head
 	err = e.reviewRound(ctx, a, j, task)
 	reason := ""
@@ -287,8 +287,8 @@ func (e *Engine) reviewer(ctx context.Context, j *reviewJob) error {
 		}
 	}
 	e.gitMu.Lock()
-	if _, statErr := os.Stat(a.spec.Dir); !errors.Is(statErr, fs.ErrNotExist) {
-		err = errors.Join(err, runner.RemoveWorktree(ended, e.config.DataDir, task.Repository, a.spec.Dir))
+	if _, statErr := os.Stat(a.dir); !errors.Is(statErr, fs.ErrNotExist) {
+		err = errors.Join(err, runner.RemoveWorktree(ended, e.config.DataDir, task.Repository, a.dir))
 	}
 	e.gitMu.Unlock()
 	switch {
@@ -346,7 +346,7 @@ func (e *Engine) reviewRound(ctx context.Context, a *Agent, j *reviewJob, task s
 	e.gitMu.Lock()
 	err = e.fetch(ctx, repository, token)
 	if err == nil {
-		err = runner.AddDetachedWorktree(ctx, dataDir, name, a.spec.Dir, j.head)
+		err = runner.AddDetachedWorktree(ctx, dataDir, name, a.dir, j.head)
 	}
 	if err == nil {
 		base, err = runner.MergeBase(ctx, dataDir, name, "origin/"+repository.DefaultBranch, j.head)
@@ -413,7 +413,7 @@ func (e *Engine) reviewRound(ctx context.Context, a *Agent, j *reviewJob, task s
 	}
 	a.closeHarness()
 	e.gitMu.Lock()
-	err = runner.RemoveWorktree(ctx, dataDir, name, a.spec.Dir)
+	err = runner.RemoveWorktree(ctx, dataDir, name, a.dir)
 	e.gitMu.Unlock()
 	if err != nil {
 		return err

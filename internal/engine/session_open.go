@@ -58,9 +58,16 @@ func (e *Engine) newAgent(ctx context.Context, spec OpenRequest) (*Agent, error)
 	if added.Refused {
 		return nil, refuse("Mobius restarts for an upgrade.")
 	}
-	a := &Agent{engine: e, id: added.Session, spec: spec, binding: binding, level: level, tracked: !worker, queuedAt: added.QueuedAt, wake: make(chan struct{}, 1)}
+	a := &Agent{engine: e, id: added.Session, spec: spec, dir: spec.Dir, organization: spec.Organization, repository: spec.Repository, role: spec.Role, binding: binding, level: level, tracked: !worker, queuedAt: added.QueuedAt, wake: make(chan struct{}, 1)}
 	e.addLiveAgent(a)
 	return a, nil
+}
+
+// openSpec is the request of the session with its working directory.
+func (a *Agent) openSpec() OpenRequest {
+	spec := a.spec
+	spec.Dir = a.dir
+	return spec
 }
 
 // waitForSlot waits for a slot of the Role of a, and starts the session. A failed wait ends the session, like Start.
@@ -120,7 +127,7 @@ func (a *Agent) open(ctx context.Context) error {
 	}
 	binding := a.binding
 	err := e.bunCall(ctx, http.MethodPost, "/internal/sessions/"+strconv.FormatInt(a.id, 10)+"/open", map[string]any{
-		"spec": a.spec, "binding": openBindingOf(binding),
+		"spec": a.openSpec(), "binding": openBindingOf(binding),
 		"shortCache": shortCacheRole(a.spec.Role), "chrome": chromeRole(a.spec.Role, binding.Harness),
 		"startReason": "starts " + runner.Program(binding.Harness), "agentsAddr": e.agents.Addr, "dataDir": e.config.DataDir,
 		"toolsTimeout": toolsTimeout.Milliseconds(), "startTimeout": runner.StartTimeout.Milliseconds(), "maxRestarts": e.config.MaxWorkerRestarts,

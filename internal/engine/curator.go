@@ -205,11 +205,11 @@ func (e *Engine) curate(ctx context.Context, a *Agent, requests []store.ListCura
 		}
 		return errors.Join(err, e.answerRequests(ctx, a, requests, newest, "The Curator failed: "+err.Error()))
 	}
-	a.spec.Dir = runner.CuratorDir(e.config.DataDir, repository, a.id)
+	a.dir = runner.CuratorDir(e.config.DataDir, repository, a.id)
 	err = e.curateTurn(ctx, a, requests)
 	a.closeHarness()
 	ended := context.WithoutCancel(ctx)
-	err = errors.Join(err, e.removeCopy(ended, repository, a.spec.Dir), os.RemoveAll(curatorScratch(e.config.DataDir, a.id)))
+	err = errors.Join(err, e.removeCopy(ended, repository, a.dir), os.RemoveAll(curatorScratch(e.config.DataDir, a.id)))
 	var endErr error
 	var failure string
 	switch {
@@ -275,7 +275,7 @@ func (e *Engine) curateTurn(ctx context.Context, a *Agent, requests []store.List
 	if err != nil {
 		return err
 	}
-	if err := e.addCopy(ctx, repository, a.spec.Dir); err != nil {
+	if err := e.addCopy(ctx, repository, a.dir); err != nil {
 		return err
 	}
 	sections, _, err := e.repositorySections(ctx, repository, CuratorRole)

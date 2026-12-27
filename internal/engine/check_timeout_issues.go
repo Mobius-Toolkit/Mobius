@@ -47,7 +47,7 @@ func (e *Engine) recordCheckTimeout(ctx context.Context, a *Agent, j *job, outpu
 		TaskIssue:  j.task.Issue,
 		Session:    a.id,
 		Timeout:    e.config.CheckTimeout.String(),
-		Output:     tail(e.hidePaths(output, a.spec.Dir), logTail),
+		Output:     tail(e.hidePaths(output, a.dir), logTail),
 		CreatedAt:  now(),
 	})
 }
