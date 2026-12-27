@@ -360,26 +360,13 @@ type OpenInputs struct {
 	Servers []sessionServer `json:"servers"`
 }
 
-// OpenInputs gives the gh mark and the MCP servers of the session, and reads the fields of its Role: the maintenance
-// Workstream of a Curator and the label mobius:skills of a Lead.
+// OpenInputs gives the gh mark and the MCP servers of the session.
 func (e *Engine) OpenInputs(ctx context.Context, session string) (OpenInputs, error) {
 	a, err := e.livePauseAgent(session)
 	if err != nil {
 		return OpenInputs{}, err
 	}
 	spec := a.spec
-	if spec.Role == CuratorRole {
-		if a.maintenance, err = e.organizationMaintenance(ctx, spec.Organization); err != nil && !Refused(err) {
-			return OpenInputs{}, err
-		}
-	}
-	if spec.Role == LeadRole {
-		copied, err := e.queries.GetCopiedWorkstream(ctx, store.GetCopiedWorkstreamParams{Repository: spec.Repository, Number: spec.Workstream})
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return OpenInputs{}, err
-		}
-		a.skills = copied.Skills
-	}
 	var inputs OpenInputs
 	if spec.Role == LeadRole {
 		lead := caller{role: LeadRole, repository: spec.Repository, workstream: spec.Workstream}

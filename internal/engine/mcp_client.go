@@ -91,7 +91,7 @@ func (e *Engine) PublishTranscriptRow(row store.Transcript, folded bool) error {
 }
 
 // GoToolsList gives the Go role tools of the live session for the Bun MCP host.
-func (e *Engine) GoToolsList(_ context.Context, session, role string) ([]GoTool, error) {
+func (e *Engine) GoToolsList(ctx context.Context, session, role string) ([]GoTool, error) {
 	id, err := strconv.ParseInt(session, 10, 64)
 	if err != nil {
 		return nil, refuse("Invalid session %q.", session)
@@ -101,7 +101,10 @@ func (e *Engine) GoToolsList(_ context.Context, session, role string) ([]GoTool,
 		return nil, refuse("The session %s is not open.", session)
 	}
 	c := a.callerFor(role)
-	tools := e.tools(c)
+	tools, err := e.sessionTools(ctx, c)
+	if err != nil {
+		return nil, err
+	}
 	list := make([]GoTool, 0, len(tools))
 	for _, t := range tools {
 		props := t.Properties
@@ -136,7 +139,11 @@ func (e *Engine) GoToolCall(ctx context.Context, session, role, name string, arg
 		return GoToolResult{}, refuse("The session %s is not open.", session)
 	}
 	c := a.callerFor(role)
-	for _, t := range e.tools(c) {
+	tools, err := e.sessionTools(ctx, c)
+	if err != nil {
+		return GoToolResult{}, err
+	}
+	for _, t := range tools {
 		if t.Name != name {
 			continue
 		}
