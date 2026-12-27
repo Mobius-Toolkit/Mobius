@@ -410,7 +410,10 @@ func TestACheckThatAStopEndsHasACheckRowWithTheResultStopped(t *testing.T) {
 	fake.AddLabel(shop, 41, "mobius:ready", "owner")
 	testkit.WaitFor(t, func() bool {
 		sessions := roleSessions(t, server, engine.ImplementerRole)
-		return len(sessions) == 1 && sessions[0].QueueReason.String == "runs .mobius/check"
+		return len(sessions) == 1 && sessions[0].QueueReason.String == "runs .mobius/check" &&
+			slices.ContainsFunc(transcript(t, server, sessions[0].ID), func(line engine.Line) bool {
+				return line.Kind == "check" && line.Text == ".mobius/check started."
+			})
 	})
 
 	fake.AddLabel(shop, 41, "mobius:question", testkit.AppSlug+"[bot]")
