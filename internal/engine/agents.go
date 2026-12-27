@@ -121,6 +121,9 @@ type Agent struct {
 
 // roleState is the state that the Go roles keep in a session. The session code of the Bun server never reads it.
 type roleState struct {
+	// inputs are the tool inputs of the session. inputsMu holds them.
+	inputs   *toolInputs
+	inputsMu sync.Mutex
 	// issues is the number of task issues that the Curator created. issuesMu holds the calls that create one.
 	issues   int
 	issuesMu sync.Mutex

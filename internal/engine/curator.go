@@ -314,14 +314,14 @@ func (e *Engine) curateTurn(ctx context.Context, a *Agent, requests []store.List
 	if err != nil {
 		return err
 	}
-	maintenance, err := e.organizationMaintenance(ctx, a.spec.Organization)
-	if err != nil && !Refused(err) {
+	inputs, err := e.toolInputsOf(ctx, a)
+	if err != nil {
 		return err
 	}
 	if err := a.open(ctx); err != nil {
 		return err
 	}
-	if err := a.Prompt(ctx, curatorPrompt+"\n"+maintenanceSection(a.spec.Repository, maintenance)+requestsSection(requests)+roles+skills+rejections+sections+sizes+versions+problems+leads, nil); err != nil {
+	if err := a.Prompt(ctx, curatorPrompt+"\n"+maintenanceSection(a.spec.Repository, inputs.maintenance)+requestsSection(requests)+roles+skills+rejections+sections+sizes+versions+problems+leads, nil); err != nil {
 		return err
 	}
 	return a.waitBackground(ctx, backgroundPrompt)

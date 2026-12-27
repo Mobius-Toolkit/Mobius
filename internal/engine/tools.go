@@ -64,22 +64,47 @@ func (e *Engine) tools(c caller) []toolDef {
 	return append(e.roleTools(c), e.proposeSkillTool(c))
 }
 
-// sessionTools reads the maintenance Workstream of a Curator and the label mobius:skills of a Lead, and gives the
-// tools of c with them.
-func (e *Engine) sessionTools(ctx context.Context, c caller) ([]toolDef, error) {
-	switch c.role {
+// toolInputs are the values that the tools of a session read from the database one time, at the first read.
+type toolInputs struct {
+	// maintenance is the maintenance Workstream of the organization of a Curator. Its number is 0 when the organization
+	// has none, and when Mobius needs the issue repository in the config.
+	maintenance issueAt
+	// skills tells if the Workstream of a Lead has the label mobius:skills.
+	skills bool
+}
+
+// toolInputsOf reads the tool inputs of the session a at the first call, and gives the same values at each later call.
+func (e *Engine) toolInputsOf(ctx context.Context, a *Agent) (toolInputs, error) {
+	a.inputsMu.Lock()
+	defer a.inputsMu.Unlock()
+	if a.inputs != nil {
+		return *a.inputs, nil
+	}
+	var inputs toolInputs
+	var err error
+	switch a.spec.Role {
 	case CuratorRole:
-		var err error
-		if c.maintenance, err = e.organizationMaintenance(ctx, c.organization); err != nil && !Refused(err) {
-			return nil, err
+		if inputs.maintenance, err = e.organizationMaintenance(ctx, a.spec.Organization); err != nil && !Refused(err) {
+			return toolInputs{}, err
 		}
 	case LeadRole:
-		copied, err := e.queries.GetCopiedWorkstream(ctx, store.GetCopiedWorkstreamParams{Repository: c.repository, Number: c.workstream})
+		copied, err := e.queries.GetCopiedWorkstream(ctx, store.GetCopiedWorkstreamParams{Repository: a.spec.Repository, Number: a.spec.Workstream})
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
+			return toolInputs{}, err
 		}
-		c.skills = copied.Skills
+		inputs.skills = copied.Skills
 	}
+	a.inputs = &inputs
+	return inputs, nil
+}
+
+// sessionTools gives the tools of c with the tool inputs of its session.
+func (e *Engine) sessionTools(ctx context.Context, c caller) ([]toolDef, error) {
+	inputs, err := e.toolInputsOf(ctx, c.agent)
+	if err != nil {
+		return nil, err
+	}
+	c.maintenance, c.skills = inputs.maintenance, inputs.skills
 	return e.tools(c), nil
 }
 
