@@ -238,7 +238,7 @@ func (e *Engine) startTriager(repository github.Repository, number int64) {
 // runTriager runs one turn of the Triager session of the issue number. When the issue is open, keeps mobius:triage and
 // has no Workstream, the last text of the Triager goes to the issue as a comment. The end of ctx stops the session.
 func (e *Engine) runTriager(ctx context.Context, repository github.Repository, number int64) error {
-	a, err := e.Start(ctx, Spec{
+	a, err := e.Start(ctx, OpenRequest{
 		Role:         TriagerRole,
 		Organization: repository.Owner(),
 		Repository:   repository.FullName,

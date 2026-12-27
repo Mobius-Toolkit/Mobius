@@ -70,7 +70,7 @@ func nextToStart(t *testing.T, results []<-chan started) (int, *engine.Agent) {
 // slotOrder holds the only slot of role with the session of the issue 41 and queues the sessions of issues, in this
 // order. When the session of the issue 41 ends, each queued session takes the slot in its turn. slotOrder gives the
 // order of the issues. spec adds the queued task of an issue, when the role has one, and gives the spec of its session.
-func slotOrder(t *testing.T, server *testserver.Server, role string, issues []int64, spec func(issue int64) engine.Spec) []int64 {
+func slotOrder(t *testing.T, server *testserver.Server, role string, issues []int64, spec func(issue int64) engine.OpenRequest) []int64 {
 	t.Helper()
 	holder := start(t, server, spec(41))
 	results := make([]<-chan started, 0, len(issues))
@@ -96,7 +96,7 @@ func implementerSlotOrder(t *testing.T, fake *testkit.FakeGitHub, records []stri
 	for _, record := range records {
 		addRecord(t, server, record)
 	}
-	return slotOrder(t, server, engine.ImplementerRole, issues, func(issue int64) engine.Spec {
+	return slotOrder(t, server, engine.ImplementerRole, issues, func(issue int64) engine.OpenRequest {
 		return implementerSpec(t, server, fake, issue)
 	})
 }
@@ -184,7 +184,7 @@ func TestAReviewerOfACIFixTaskTakesTheReviewerSlotBeforeAnEarlierReviewer(t *tes
 	server, _ := connectWith(t, fake, "", func(cfg *config.Config) { cfg.Roles.Reviewer.Max = 1 })
 	addRecord(t, server, openCIFailureSQL(45))
 
-	order := slotOrder(t, server, engine.ReviewerRole, []int64{43, 45}, func(issue int64) engine.Spec {
+	order := slotOrder(t, server, engine.ReviewerRole, []int64{43, 45}, func(issue int64) engine.OpenRequest {
 		spec := implementerSpec(t, server, fake, issue)
 		spec.Role = engine.ReviewerRole
 		return spec
@@ -201,7 +201,7 @@ func TestAJudgeOfACIFixTaskTakesTheJudgeSlotBeforeAnEarlierJudge(t *testing.T) {
 	server, _ := connectWith(t, fake, "", func(cfg *config.Config) { cfg.Roles.Judge.Max = 1 })
 	addRecord(t, server, openCIFailureSQL(45))
 
-	order := slotOrder(t, server, engine.JudgeRole, []int64{43, 45}, func(issue int64) engine.Spec {
+	order := slotOrder(t, server, engine.JudgeRole, []int64{43, 45}, func(issue int64) engine.OpenRequest {
 		spec := roleSpec(t, engine.JudgeRole)
 		spec.Issue = sql.NullInt64{Int64: issue, Valid: true}
 		return spec

@@ -34,7 +34,7 @@ func issueBindingRole(role string) string {
 // sessionBinding gives the binding of the session of spec, and its level. The first setting of the task, the Workstream
 // or the Role wins. A setting gives the Harness, the model and the effort over the Role binding in roles. The caller
 // can hold the lock of rolesMu, so sessionBinding does not read e.roles.
-func (e *Engine) sessionBinding(ctx context.Context, roles *config.Roles, spec Spec) (config.RoleBinding, string, error) {
+func (e *Engine) sessionBinding(ctx context.Context, roles *config.Roles, spec OpenRequest) (config.RoleBinding, string, error) {
 	binding, ok := roleBinding(roles, spec.Role)
 	if !ok {
 		return config.RoleBinding{}, "", fmt.Errorf("the Role %s has no Role binding", spec.Role)
@@ -78,7 +78,7 @@ func withSetting(binding config.RoleBinding, harness config.Harness, model, effo
 
 // issueSpec gives the spec of the session of role that decides the binding for the issue of repository. The issue is a
 // Workstream issue or a task issue in the local copy.
-func (e *Engine) issueSpec(ctx context.Context, role, repository string, issue int64) (Spec, error) {
+func (e *Engine) issueSpec(ctx context.Context, role, repository string, issue int64) (OpenRequest, error) {
 	var sessionRole string
 	switch role {
 	case "implementer":
@@ -88,26 +88,26 @@ func (e *Engine) issueSpec(ctx context.Context, role, repository string, issue i
 	case "operator":
 		sessionRole = OperatorRole
 	default:
-		return Spec{}, refuse("The Role %s has no setting for an issue.", role)
+		return OpenRequest{}, refuse("The Role %s has no setting for an issue.", role)
 	}
 	workstream, err := e.queries.HasCopiedWorkstreamAnyCase(ctx, store.HasCopiedWorkstreamAnyCaseParams{Repository: repository, Number: issue})
 	if err != nil {
-		return Spec{}, err
+		return OpenRequest{}, err
 	}
 	if workstream {
-		return Spec{Role: sessionRole, Repository: repository, WorkstreamRepository: repository, Workstream: issue}, nil
+		return OpenRequest{Role: sessionRole, Repository: repository, WorkstreamRepository: repository, Workstream: issue}, nil
 	}
 	if sessionRole != ImplementerRole {
-		return Spec{}, refuse("%s#%d is not a Workstream issue.", repository, issue)
+		return OpenRequest{}, refuse("%s#%d is not a Workstream issue.", repository, issue)
 	}
 	tree, err := e.queries.GetCopiedIssueTree(ctx, store.GetCopiedIssueTreeParams{Number: issue, Repository: repository})
 	if errors.Is(err, sql.ErrNoRows) {
-		return Spec{}, refuse("%s#%d is in no Workstream.", repository, issue)
+		return OpenRequest{}, refuse("%s#%d is in no Workstream.", repository, issue)
 	}
 	if err != nil {
-		return Spec{}, err
+		return OpenRequest{}, err
 	}
-	return Spec{
+	return OpenRequest{
 		Role:                 sessionRole,
 		Repository:           repository,
 		WorkstreamRepository: tree.Repository,
@@ -156,7 +156,7 @@ func (e *Engine) SetIssueBinding(ctx context.Context, role, repository string, i
 
 // checkIssueBinding refuses a setting for the session of spec that the Roles page would refuse, and a setting whose
 // access check fails. The caller holds roleWriteMu.
-func (e *Engine) checkIssueBinding(ctx context.Context, spec Spec, harness config.Harness, model, effort string) error {
+func (e *Engine) checkIssueBinding(ctx context.Context, spec OpenRequest, harness config.Harness, model, effort string) error {
 	roles := e.mergedRoles()
 	current, _, err := e.sessionBinding(ctx, &roles, spec)
 	if err != nil {

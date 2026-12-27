@@ -41,7 +41,7 @@ func (e *Engine) startResearcher(ctx context.Context, c caller, repository githu
 	if c.agent.spec.Role == TriagerRole && slices.Contains(c.agent.questions, input.Question) {
 		return "", refuse("You already started a Researcher with this question in this session. Do not call start_researcher again for it.")
 	}
-	a, err := e.newAgent(ctx, Spec{
+	a, err := e.newAgent(ctx, OpenRequest{
 		Role:                 ResearcherRole,
 		Organization:         c.organization,
 		Repository:           repository.FullName,

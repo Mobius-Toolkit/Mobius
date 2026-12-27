@@ -75,12 +75,12 @@ func connectScript(t *testing.T, fake *testkit.FakeGitHub, script string, adjust
 	return server, dataDir
 }
 
-func leadSpec(t *testing.T) engine.Spec {
+func leadSpec(t *testing.T) engine.OpenRequest {
 	t.Helper()
-	return engine.Spec{Role: engine.LeadRole, Organization: "owner", Repository: shop, Workstream: 12, Dir: t.TempDir()}
+	return engine.OpenRequest{Role: engine.LeadRole, Organization: "owner", Repository: shop, Workstream: 12, Dir: t.TempDir()}
 }
 
-func start(t *testing.T, server *testserver.Server, spec engine.Spec) *engine.Agent {
+func start(t *testing.T, server *testserver.Server, spec engine.OpenRequest) *engine.Agent {
 	t.Helper()
 	agent, err := server.Engine.Start(t.Context(), spec)
 	if err != nil {
@@ -90,7 +90,7 @@ func start(t *testing.T, server *testserver.Server, spec engine.Spec) *engine.Ag
 }
 
 // run starts the session of spec, sends each prompt, and ends the session. It gives the id of the session.
-func run(t *testing.T, server *testserver.Server, spec engine.Spec, prompts ...string) int64 {
+func run(t *testing.T, server *testserver.Server, spec engine.OpenRequest, prompts ...string) int64 {
 	t.Helper()
 	agent := start(t, server, spec)
 	for _, prompt := range prompts {

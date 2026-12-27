@@ -113,7 +113,7 @@ func TestDetailsThatArriveDuringASteeringRequestStayAndGoIntoTheTurnWithTheirOwn
 		"[[prompts]]\nwhen = \"Question\"\nreply = [\"Working.\"]\nhang = true\n\n"+
 		"[[prompts]]\nwhen = \"Alpha.\"\nhang = true\n\n"+
 		"[[prompts]]\nwhen = \"Beta.\"\nreply = [\"Both.\"]\n", func(*config.Config) {})
-	agent := start(t, server, engine.Spec{Role: engine.ResearcherRole, Organization: "owner", Repository: shop, Workstream: 12, Dir: t.TempDir()})
+	agent := start(t, server, engine.OpenRequest{Role: engine.ResearcherRole, Organization: "owner", Repository: shop, Workstream: 12, Dir: t.TempDir()})
 	prompted := make(chan error, 1)
 	go func() { prompted <- agent.Prompt(t.Context(), "Question", nil) }()
 	testkit.WaitFor(t, func() bool { return reply(t, server, agent.ID()) == "Working." })

@@ -371,7 +371,7 @@ func (e *Engine) judgeSession(ctx context.Context, j judgeJob) error {
 		e.untrack()
 		return err
 	}
-	a, err := e.addAgent(ctx, Spec{
+	a, err := e.addAgent(ctx, OpenRequest{
 		Role:                 JudgeRole,
 		Organization:         owner(j.task.Repository),
 		Repository:           j.task.Repository,

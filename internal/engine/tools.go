@@ -1237,7 +1237,7 @@ func (e *Engine) createLeadIssue(ctx context.Context, c caller, repository githu
 		setting = nil
 	}
 	if setting != nil {
-		spec := Spec{Role: ImplementerRole, Repository: repository.FullName, WorkstreamRepository: workstream.FullName, Workstream: c.workstream}
+		spec := OpenRequest{Role: ImplementerRole, Repository: repository.FullName, WorkstreamRepository: workstream.FullName, Workstream: c.workstream}
 		if err := e.checkNewTaskBinding(ctx, spec, *setting); err != nil {
 			return "", err
 		}
@@ -1374,7 +1374,7 @@ func (a *Agent) clearLeadIssue(key leadIssueKey, issue *leadIssue) {
 
 // checkNewTaskBinding checks the Implementer setting of a task that does not exist yet. spec is the spec of an Implementer
 // session of the task, with no issue.
-func (e *Engine) checkNewTaskBinding(ctx context.Context, spec Spec, setting implementerSettingInput) error {
+func (e *Engine) checkNewTaskBinding(ctx context.Context, spec OpenRequest, setting implementerSettingInput) error {
 	e.roleWriteMu.Lock()
 	defer e.roleWriteMu.Unlock()
 	return e.checkIssueBinding(ctx, spec, config.Harness(setting.Harness), setting.Model, setting.Effort)

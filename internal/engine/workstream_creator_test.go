@@ -14,7 +14,7 @@ const closedEventKind = "workstream_closed"
 
 // startCreated starts a server whose creator, the Lead of #12 or the Coordinator, creates the approved Workstream
 // #13 "Billing" with the closed task #50.
-func startCreated(t *testing.T, fake *testkit.FakeGitHub, spec engine.Spec) *testserver.Server {
+func startCreated(t *testing.T, fake *testkit.FakeGitHub, spec engine.OpenRequest) *testserver.Server {
 	t.Helper()
 	server, _ := connect(t, fake, approvalSeen+callCreateWorkstream("Create it.", "Billing", "Bill the plans.")+seenScript)
 	run(t, server, spec, "Create it.")

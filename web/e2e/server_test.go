@@ -1069,7 +1069,7 @@ func TestServer(t *testing.T) {
 	}
 	go func() { _ = implementer.Prompt(ctx, "Store the plan prices in cents.", nil) }()
 	setNeedsHuman(t, server, github, spec.Task)
-	lead := engine.Spec{Role: engine.LeadRole, Organization: "owner", Repository: "owner/shop", Workstream: 12, Dir: t.TempDir()}
+	lead := engine.OpenRequest{Role: engine.LeadRole, Organization: "owner", Repository: "owner/shop", Workstream: 12, Dir: t.TempDir()}
 	if _, err := server.Engine.Start(ctx, lead); err != nil {
 		t.Fatal(err)
 	}
@@ -1895,7 +1895,7 @@ func setNeedsHuman(t *testing.T, server *testserver.Server, github *testkit.Fake
 
 // implementerSpec adds a queued task of the issue number of the Workstream owner/shop#12, and gives the spec of its
 // Implementer.
-func implementerSpec(t *testing.T, server *testserver.Server, number int64) engine.Spec {
+func implementerSpec(t *testing.T, server *testserver.Server, number int64) engine.OpenRequest {
 	t.Helper()
 	queuedAt := time.Now().UTC().Format(time.RFC3339Nano)
 	result, err := server.DB.Exec(`INSERT INTO tasks (repository, workstream_repository, issue, workstream, state, dispatched_at, queued_at, state_at)
@@ -1907,7 +1907,7 @@ func implementerSpec(t *testing.T, server *testserver.Server, number int64) engi
 	if err != nil {
 		t.Fatal(err)
 	}
-	return engine.Spec{
+	return engine.OpenRequest{
 		Role:         engine.ImplementerRole,
 		Organization: "owner",
 		Repository:   "owner/shop",

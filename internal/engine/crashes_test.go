@@ -33,7 +33,7 @@ func liveTask(t *testing.T, server *testserver.Server, number int64) store.Task 
 }
 
 // dieOnce runs a Worker session of spec whose Harness dies in its first turn, and gives the error of the turn.
-func dieOnce(t *testing.T, server *testserver.Server, spec engine.Spec) error {
+func dieOnce(t *testing.T, server *testserver.Server, spec engine.OpenRequest) error {
 	t.Helper()
 	agent := start(t, server, spec)
 	err := agent.Prompt(t.Context(), "Store plans in cents.", nil)

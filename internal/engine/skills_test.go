@@ -136,7 +136,7 @@ func TestALaterSessionInTheSameWorktreeGetsAFreshCopyOfTheSkills(t *testing.T) {
 	fake.CommitFile(skills, "probe/SKILL.md", "Probe the price in dollars.", "Change probe")
 	fake.CommitFile(skills, "review/SKILL.md", "Review the price.", "Add review")
 	worktree := filepath.Join(dataDir, "worktrees", "owner", "shop", "task-41")
-	spec := engine.Spec{Role: engine.ImplementerRole, Organization: "owner", Repository: shop, Workstream: 12, Dir: worktree}
+	spec := engine.OpenRequest{Role: engine.ImplementerRole, Organization: "owner", Repository: shop, Workstream: 12, Dir: worktree}
 
 	text := reply(t, server, run(t, server, spec, "Inspect the skills"))
 
@@ -165,7 +165,7 @@ func TestALaterSessionKeepsASkillThatTheBranchTracksNow(t *testing.T) {
 	}
 	testkit.Git(t, worktree, "add", "-f", ".agents/skills/probe/SKILL.md")
 	testkit.Git(t, worktree, "commit", "-q", "-m", "Add the skill of the branch")
-	spec := engine.Spec{Role: engine.ImplementerRole, Organization: "owner", Repository: shop, Workstream: 12, Dir: worktree}
+	spec := engine.OpenRequest{Role: engine.ImplementerRole, Organization: "owner", Repository: shop, Workstream: 12, Dir: worktree}
 
 	text := reply(t, server, run(t, server, spec, "Inspect the skills"))
 
@@ -196,7 +196,7 @@ func TestALaterSessionWithNoSkillsDoesNotHideTheSkillFolderOfTheBranch(t *testin
 	fake.RemoveRepository(skills)
 	waitForPolls(t, fake)
 	worktree := filepath.Join(dataDir, "worktrees", "owner", "shop", "task-41")
-	spec := engine.Spec{Role: engine.ImplementerRole, Organization: "owner", Repository: shop, Workstream: 12, Dir: worktree}
+	spec := engine.OpenRequest{Role: engine.ImplementerRole, Organization: "owner", Repository: shop, Workstream: 12, Dir: worktree}
 
 	reply(t, server, run(t, server, spec, "Write the skill"))
 
@@ -286,7 +286,7 @@ func TestASessionWithNoRepositoryGetsOnlyTheGeneralSkills(t *testing.T) {
 	fake := testkit.NewFakeGitHub(t)
 	commitRepositorySkills(fake)
 	server, _ := connect(t, fake, "[[prompts]]\nshell = \"ls .claude/skills\"\n")
-	spec := engine.Spec{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
+	spec := engine.OpenRequest{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
 
 	text := reply(t, server, run(t, server, spec, "Read the work"))
 
@@ -413,8 +413,8 @@ func listFake(t *testing.T) *testkit.FakeGitHub {
 func TestASkillWithARoleListGoesOnlyToTheNamedRoles(t *testing.T) {
 	t.Parallel()
 	server, _ := connect(t, listFake(t), "[[prompts]]\nshell = \"ls .claude/skills; echo done\"\n")
-	coordinator := engine.Spec{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
-	reviewer := engine.Spec{Role: engine.ReviewerRole, Organization: "owner", Dir: t.TempDir()}
+	coordinator := engine.OpenRequest{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
+	reviewer := engine.OpenRequest{Role: engine.ReviewerRole, Organization: "owner", Dir: t.TempDir()}
 
 	forCoordinator := reply(t, server, run(t, server, coordinator, "Read the work"))
 	forReviewer := reply(t, server, run(t, server, reviewer, "Read the work"))
@@ -485,7 +485,7 @@ func TestASkillWithTwoRolesGoesToAnImplementer(t *testing.T) {
 func TestASkillWithTwoRolesGoesToAReviewerAndNotToTheLead(t *testing.T) {
 	t.Parallel()
 	server, _ := connect(t, pairFake(t), "[[prompts]]\nshell = \"ls .claude/skills && echo done\"\n")
-	reviewer := engine.Spec{Role: engine.ReviewerRole, Organization: "owner", Dir: t.TempDir()}
+	reviewer := engine.OpenRequest{Role: engine.ReviewerRole, Organization: "owner", Dir: t.TempDir()}
 
 	review := reply(t, server, run(t, server, reviewer, "Read the work"))
 	_, lead := leadReply(t, server)
@@ -533,7 +533,7 @@ func TestACoordinatorGetsAGeneralSkillForItsRoleAndNotOneForTheLead(t *testing.T
 	fake.CommitFile(skills, "for-coordinator/SKILL.md", skillWithRoles("coordinator"), "Add for-coordinator")
 	fake.CommitFile(skills, "for-lead/SKILL.md", skillWithRoles("lead"), "Add for-lead")
 	server, _ := connect(t, fake, "[[prompts]]\nshell = \"ls .claude/skills\"\n")
-	spec := engine.Spec{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
+	spec := engine.OpenRequest{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
 
 	text := reply(t, server, run(t, server, spec, "Read the work"))
 

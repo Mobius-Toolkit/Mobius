@@ -42,7 +42,7 @@ func callRejectSkillProposal(when, name, reason string) string {
 }
 
 // skillsLeadSpec gives the spec of the Lead of the Workstream "Skills" #20 in owner/shop.
-func skillsLeadSpec(t *testing.T) engine.Spec {
+func skillsLeadSpec(t *testing.T) engine.OpenRequest {
 	t.Helper()
 	spec := leadSpec(t)
 	spec.Workstream = 20
@@ -88,7 +88,7 @@ func TestTheCuratorOfAnotherOrganizationGetsNoRejectedSkillProposal(t *testing.T
 		t.Errorf("reply = %q", got)
 	}
 	for range 10 {
-		other := engine.Spec{Role: engine.LeadRole, Organization: "other", Repository: "other/shop", Workstream: 12, Dir: t.TempDir()}
+		other := engine.OpenRequest{Role: engine.LeadRole, Organization: "other", Repository: "other/shop", Workstream: 12, Dir: t.TempDir()}
 		run(t, server, other, "Plan the loyalty API")
 	}
 

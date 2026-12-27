@@ -91,7 +91,11 @@ func fakeSlots(t *testing.T, queries *store.Queries) string {
 
 func addFake(t *testing.T, queries *store.Queries, w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Spec    openSpecJSON    `json:"spec"`
+		Spec struct {
+			OpenRequest
+			Issue  *int64 `json:"issue"`
+			Parent *int64 `json:"parent"`
+		} `json:"spec"`
 		Binding openBindingJSON `json:"binding"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -158,7 +162,7 @@ func TestAReportBeforeTheStopRefusesTheStop(t *testing.T) {
 	e := researchEngine(t)
 	binding, _ := e.roleBinding(ResearcherRole)
 	e.setAccess(keyOf(binding), nil)
-	a, err := e.newAgent(t.Context(), Spec{Role: ResearcherRole, Organization: "owner", Repository: "owner/shop", Workstream: 12})
+	a, err := e.newAgent(t.Context(), OpenRequest{Role: ResearcherRole, Organization: "owner", Repository: "owner/shop", Workstream: 12})
 	if err != nil {
 		t.Fatal(err)
 	}

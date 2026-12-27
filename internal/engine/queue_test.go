@@ -15,7 +15,7 @@ import (
 )
 
 // roleSpec gives the spec of a session of role in the Workstream #12.
-func roleSpec(t *testing.T, role string) engine.Spec {
+func roleSpec(t *testing.T, role string) engine.OpenRequest {
 	t.Helper()
 	spec := leadSpec(t)
 	spec.Role = role
@@ -24,7 +24,7 @@ func roleSpec(t *testing.T, role string) engine.Spec {
 
 // implementerSpec adds a queued task of the issue number in the Workstream #12, and gives the spec of its Implementer.
 // The issue is open on the fake GitHub, so the poll keeps the task.
-func implementerSpec(t *testing.T, server *testserver.Server, fake *testkit.FakeGitHub, number int64) engine.Spec {
+func implementerSpec(t *testing.T, server *testserver.Server, fake *testkit.FakeGitHub, number int64) engine.OpenRequest {
 	t.Helper()
 	if !fake.HasIssue(shop, number) {
 		fake.AddIssue(shop, number, "Task")
@@ -51,7 +51,7 @@ type started struct {
 }
 
 // startLater starts the session of spec in the background, and gives the result of Start when it comes.
-func startLater(ctx context.Context, server *testserver.Server, spec engine.Spec) <-chan started {
+func startLater(ctx context.Context, server *testserver.Server, spec engine.OpenRequest) <-chan started {
 	result := make(chan started, 1)
 	go func() {
 		agent, err := server.Engine.Start(ctx, spec)

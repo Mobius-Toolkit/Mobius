@@ -49,7 +49,7 @@ func clearBinding(t *testing.T, server *testserver.Server, role string, issue in
 }
 
 // taskSpec gives the spec of an Implementer session of the issue number of repository in the Workstream #12.
-func taskSpec(t *testing.T, repository string, number int64) engine.Spec {
+func taskSpec(t *testing.T, repository string, number int64) engine.OpenRequest {
 	t.Helper()
 	spec := roleSpec(t, engine.ImplementerRole)
 	spec.Repository, spec.WorkstreamRepository = repository, shop

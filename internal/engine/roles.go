@@ -434,7 +434,7 @@ func (e *Engine) implementerList() []ImplementerBinding {
 
 // implementerMax gives the sum of the max of the Implementer bindings that have no hold.
 func (e *Engine) implementerMax(ctx context.Context) (int, error) {
-	slots, err := e.implementerSlots(ctx, Spec{})
+	slots, err := e.implementerSlots(ctx, OpenRequest{})
 	if err != nil {
 		return 0, err
 	}

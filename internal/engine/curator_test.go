@@ -931,7 +931,7 @@ call = { tool = "tell_curator", arguments = { repository = "owner/other", text =
 when = "4. "
 call = { tool = "tell_curator", arguments = { repository = "other/shop", text = "Add the lesson." } }
 `)
-	chat := engine.Spec{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
+	chat := engine.OpenRequest{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
 
 	var got []string
 	for _, prompt := range []string{"2. ", "3. ", "4. "} {
@@ -970,7 +970,7 @@ reply = ["The memory file is up to date."]
 		"[[prompts]]\nwhen = \"3. \"\ncall = { tool = \"tell_curator\", arguments = { repository = \"owner/shop\", text = \"Third request.\" } }\n"
 	server, _ := connectWith(t, testkit.NewFakeGitHub(t), script, func(cfg *config.Config) { cfg.Roles.Curator.Max = 1 })
 	holder := start(t, server, roleSpec(t, engine.CuratorRole))
-	chat := engine.Spec{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
+	chat := engine.OpenRequest{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
 
 	for i, prompt := range []string{"1. ", "2. ", "3. "} {
 		run(t, server, chat, prompt)
@@ -1039,7 +1039,7 @@ func TestACuratorThatFailsToGetASlotSendsTheFailureToTheCoordinatorChat(t *testi
 		seed(t, cfg.DataDir, `CREATE TRIGGER no_start BEFORE UPDATE OF started_at ON sessions WHEN NEW.role = 'curator'
 			BEGIN SELECT RAISE(ABORT, 'no start'); END`)
 	})
-	chat := engine.Spec{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
+	chat := engine.OpenRequest{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
 
 	run(t, server, chat, "Remember the format rule.")
 	approveNext(t, server, 1)

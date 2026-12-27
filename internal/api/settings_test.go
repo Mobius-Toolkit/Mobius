@@ -339,7 +339,7 @@ func TestAWorkstreamEndpointRefusesAnInvalidSettingWith422AndAnIssueThatIsNoWork
 func TestTheAgentsEndpointGivesTheEffortOfEachSession(t *testing.T) {
 	server := startWithSettings(t)
 	for _, role := range []string{engine.LeadRole, engine.ResearcherRole} {
-		_, err := server.Engine.Start(t.Context(), engine.Spec{Role: role, Organization: "owner", Repository: shop, Workstream: 12, Dir: t.TempDir()})
+		_, err := server.Engine.Start(t.Context(), engine.OpenRequest{Role: role, Organization: "owner", Repository: shop, Workstream: 12, Dir: t.TempDir()})
 		if err != nil {
 			t.Fatal(err)
 		}

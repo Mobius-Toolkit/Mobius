@@ -175,7 +175,7 @@ func (e *Engine) diagnoseRows(ctx context.Context, repository string) {
 
 // diagnose runs the session of a Diagnoser for row in a worktree that is detached at the head of the row.
 func (e *Engine) diagnose(ctx context.Context, row store.CiDiagnosis) error {
-	a, err := e.addAgent(ctx, Spec{Role: DiagnoserRole, Organization: owner(row.Repository), Repository: row.Repository, PullRequest: row.PullRequest})
+	a, err := e.addAgent(ctx, OpenRequest{Role: DiagnoserRole, Organization: owner(row.Repository), Repository: row.Repository, PullRequest: row.PullRequest})
 	if err != nil {
 		return err
 	}

@@ -65,9 +65,9 @@ func callMessageLead(when string, workstream int, text string) string {
 	return fmt.Sprintf("[[prompts]]\nwhen = %q\ncall = { tool = \"message_lead\", arguments = { workstream = %d, text = %q } }\n\n", when, workstream, text)
 }
 
-func coordinatorSpec(t *testing.T) engine.Spec {
+func coordinatorSpec(t *testing.T) engine.OpenRequest {
 	t.Helper()
-	return engine.Spec{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
+	return engine.OpenRequest{Role: engine.CoordinatorRole, Organization: "owner", Dir: t.TempDir()}
 }
 
 func actionRows(t *testing.T, server *testserver.Server) []actionRow {

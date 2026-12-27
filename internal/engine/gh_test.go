@@ -84,7 +84,7 @@ func TestTheGHTokenRouteGivesTheLeadAnInstallationTokenWithAllPermissionsAndServ
 		t.Errorf("permissions = %v", got)
 	}
 	ended := ghTokenURL(mcpURL(t, dataDir))
-	triager := start(t, server, engine.Spec{Role: engine.TriagerRole, Organization: "owner", Repository: shop, Dir: t.TempDir()})
+	triager := start(t, server, engine.OpenRequest{Role: engine.TriagerRole, Organization: "owner", Repository: shop, Dir: t.TempDir()})
 	defer func() { _ = triager.End(t.Context(), "done") }()
 	if status := get(t, ghTokenURL(mcpURL(t, dataDir))); status != http.StatusOK {
 		t.Errorf("live session: status %d", status)
@@ -98,7 +98,7 @@ func TestTheGHTokenRouteGivesTheLeadAnInstallationTokenWithAllPermissionsAndServ
 
 func TestAnAgentThatIsNotTheLeadGetsAReadOnlyInstallationToken(t *testing.T) {
 	t.Parallel()
-	for name, spec := range map[string]engine.Spec{
+	for name, spec := range map[string]engine.OpenRequest{
 		"Triager":     {Role: engine.TriagerRole, Organization: "owner", Repository: shop},
 		"Coordinator": {Role: engine.CoordinatorRole, Organization: "owner"},
 	} {

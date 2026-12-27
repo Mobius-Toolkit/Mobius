@@ -1082,7 +1082,7 @@ func (e *Engine) implementer(ctx context.Context, j *job) error {
 	task := j.task
 	j.reused = false
 	j.first, j.firstAttachments = j.prompt, j.attachments
-	spec := Spec{
+	spec := OpenRequest{
 		Role:                 ImplementerRole,
 		Organization:         owner(task.Repository),
 		Repository:           task.Repository,

@@ -81,7 +81,7 @@ func TestAnAgentCannotWithdrawTheRequestOfAnotherAgent(t *testing.T) {
 	fake := testkit.NewFakeGitHub(t)
 	fake.AddIssue(shop, 20, "Billing")
 	fake.AddLabel(shop, 20, "mobius:workstream", "owner")
-	otherLead := engine.Spec{Role: engine.LeadRole, Organization: "owner", Repository: shop, Workstream: 20, Dir: t.TempDir()}
+	otherLead := engine.OpenRequest{Role: engine.LeadRole, Organization: "owner", Repository: shop, Workstream: 20, Dir: t.TempDir()}
 	script := approvalSeen + callWithdraw("Withdraw the second.", 2) + callWithdraw("Withdraw the first.", 1) +
 		callMessageLead("Tell it.", 12, "Create the task issues.") + seenScript
 	server, _ := connect(t, fake, script)
