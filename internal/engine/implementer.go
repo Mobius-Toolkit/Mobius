@@ -197,6 +197,9 @@ func (e *Engine) startImplementer(ctx context.Context, repository github.Reposit
 		return "", err
 	}
 	if queued == 0 {
+		if task.State == "stopped" {
+			return "", refuse("The task of #%d is stopped. Wait for a Start of the Owner. Call mark_ready only when the Owner asks for it.", number)
+		}
 		return "", refuse("The task of #%d is %s, not dispatched.", number, task.State)
 	}
 	if err := e.closeQuestionItems(ctx, repository.FullName, number); err != nil {
