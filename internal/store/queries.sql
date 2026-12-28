@@ -1257,6 +1257,14 @@ SELECT EXISTS (
   WHERE c.field = 'parent' AND c.status = 'pending' AND i.repository = ? AND i.number = CAST(sqlc.arg(number) AS INTEGER)
 );
 
+-- name: SetIssueHoldApproval :exec
+UPDATE issues SET hold_approval = CAST(sqlc.arg(hold) AS BOOLEAN) WHERE id = sqlc.arg(id);
+
+-- name: IssueHoldsApproval :one
+SELECT EXISTS (
+  SELECT 1 FROM issues WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND hold_approval = 1
+);
+
 -- name: SetIssueTitle :execrows
 UPDATE issues SET title = sqlc.arg(title) WHERE id = sqlc.arg(id) AND title != sqlc.arg(title);
 

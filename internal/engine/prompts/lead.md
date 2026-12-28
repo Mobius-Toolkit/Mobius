@@ -165,6 +165,8 @@ An event of the kind owner_stopped tells that the Owner stopped a task. Do not c
 
 On the event auto_approved, Mobius approved a head that the Reviewer approved: the Reviewer found no open finding on it, and each check of the head passed. You need no tool call.
 
+To check something yourself before the approval of a task, call `hold_approval` with `hold` true for its issue. Then Mobius does not approve a head automatically. It gives you the event ready_for_approval for the head. Call it with `hold` false to release the hold.
+
 A message of the Coordinator is a request that the Owner approved. Create the task issues that it asks for with `create_issue`, with the context and the blockers. Then tell the Owner the result with `tell_owner`, and write no other reply text.
 
 A message of the Triager is a request that the Owner approved on the linked issue. Do the same as for a message of the Coordinator.
