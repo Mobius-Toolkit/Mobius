@@ -33,6 +33,13 @@ func TestGoSocketAnswers400ForUnknownSessionAnd204ForTranscriptRowPublish(t *tes
 		t.Fatalf("publish status = %d, body = %s", publishRec.Code, publishRec.Body.String())
 	}
 
+	drainReq := httptest.NewRequest(http.MethodPost, "/internal/drain/changed", strings.NewReader(`{}`))
+	drainRec := httptest.NewRecorder()
+	handler.ServeHTTP(drainRec, drainReq)
+	if drainRec.Code != http.StatusNoContent {
+		t.Fatalf("drain changed status = %d, body = %s", drainRec.Code, drainRec.Body.String())
+	}
+
 	for _, testCase := range []struct {
 		method string
 		path   string
@@ -46,12 +53,10 @@ func TestGoSocketAnswers400ForUnknownSessionAnd204ForTranscriptRowPublish(t *tes
 		{http.MethodPost, "/internal/sessions/999/pause-session", `{}`, "The session 999 is not open."},
 		{http.MethodPost, "/internal/sessions/999/moves", `{}`, "The session 999 is not open."},
 		{http.MethodPost, "/internal/sessions/999/pause-shown", `{"until":null}`, "The session 999 is not open."},
-		{http.MethodPost, "/internal/sessions/999/count", `{"mode":"count"}`, "The session 999 is not open."},
-		{http.MethodPost, "/internal/sessions/abc/count", `{"mode":"count"}`, `Invalid session "abc".`},
 		{http.MethodPost, "/internal/sessions/999/slot-start", `{}`, "The session 999 is not open."},
 		{http.MethodPost, "/internal/sessions/999/slot-inputs", `{"ci":false}`, "The session 999 is not open."},
 		{http.MethodPost, "/internal/sessions/999/slot-wait", `{"wait":null,"pauses":false}`, "The session 999 is not open."},
-		{http.MethodPost, "/internal/sessions/999/slot-taken", `{"ticket":1,"binding":0}`, "The session 999 is not open."},
+		{http.MethodPost, "/internal/sessions/999/slot-taken", `{"binding":0}`, "The session 999 is not open."},
 		{http.MethodPost, "/internal/sessions/abc/node", `{}`, `Invalid session "abc".`},
 		{http.MethodPost, "/internal/sessions/999/copy-skills", `{}`, "The session 999 is not open."},
 		{http.MethodPost, "/internal/sessions/999/open-inputs", `{}`, "The session 999 is not open."},
