@@ -97,16 +97,8 @@ type goAuthRequest struct {
 	Detail string `json:"detail"`
 }
 
-type goCountRequest struct {
-	Mode string `json:"mode"`
-}
-
 type goSlotStartAnswer struct {
 	CI bool `json:"ci"`
-}
-
-type goSlotEpochRequest struct {
-	Epoch string `json:"epoch"`
 }
 
 type goSlotInputsRequest struct {
@@ -119,7 +111,6 @@ type goSlotWaitRequest struct {
 }
 
 type goSlotTakenRequest struct {
-	Ticket  int64 `json:"ticket"`
 	Binding int64 `json:"binding"`
 }
 
@@ -265,17 +256,9 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("POST /internal/sessions/{id}/count", func(w http.ResponseWriter, r *http.Request) {
-		var body goCountRequest
-		if !readGoSocketBody(w, r, &body) {
-			return
-		}
-		counted, err := e.CountSession(r.PathValue("id"), body.Mode)
-		if err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
-		writeGoSocketJSON(w, map[string]bool{"counted": counted})
+	mux.HandleFunc("POST /internal/drain/changed", func(w http.ResponseWriter, _ *http.Request) {
+		e.TellDrainCount()
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /internal/sessions/{id}/slot-start", func(w http.ResponseWriter, r *http.Request) {
 		ci, err := e.SlotStart(r.Context(), r.PathValue("id"))
@@ -284,17 +267,6 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		writeGoSocketJSON(w, goSlotStartAnswer{CI: ci})
-	})
-	mux.HandleFunc("POST /internal/slots/epoch", func(w http.ResponseWriter, r *http.Request) {
-		var body goSlotEpochRequest
-		if !readGoSocketBody(w, r, &body) {
-			return
-		}
-		if err := e.SlotEpoch(r.Context(), body.Epoch); err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /internal/sessions/{id}/slot-inputs", func(w http.ResponseWriter, r *http.Request) {
 		var body goSlotInputsRequest
@@ -324,7 +296,7 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		if !readGoSocketBody(w, r, &body) {
 			return
 		}
-		inQueue, binding, err := e.SlotTaken(r.Context(), r.PathValue("id"), body.Ticket, body.Binding)
+		inQueue, binding, err := e.SlotTaken(r.Context(), r.PathValue("id"), body.Binding)
 		if err != nil {
 			writeGoSocketError(w, err)
 			return

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -41,9 +42,8 @@ func (e *Engine) newAgent(ctx context.Context, spec OpenRequest) (*Agent, error)
 	}
 	worker := workerRoles[spec.Role]
 	var added struct {
-		Refused  bool   `json:"refused"`
-		Session  int64  `json:"session"`
-		QueuedAt string `json:"queuedAt"`
+		Refused bool  `json:"refused"`
+		Session int64 `json:"session"`
 	}
 	counted := !worker && !spec.Tracked
 	err = e.bunCall(ctx, http.MethodPost, "/internal/sessions/add", map[string]any{
@@ -58,7 +58,7 @@ func (e *Engine) newAgent(ctx context.Context, spec OpenRequest) (*Agent, error)
 	if added.Refused {
 		return nil, refuse("Mobius restarts for an upgrade.")
 	}
-	a := &Agent{engine: e, id: added.Session, spec: spec, dir: spec.Dir, organization: spec.Organization, repository: spec.Repository, role: spec.Role, binding: binding, level: level, tracked: !worker, queuedAt: added.QueuedAt, wake: make(chan struct{}, 1)}
+	a := &Agent{engine: e, id: added.Session, spec: spec, dir: spec.Dir, organization: spec.Organization, repository: spec.Repository, role: spec.Role, binding: binding, level: level, wake: make(chan struct{}, 1)}
 	e.addLiveAgent(a)
 	return a, nil
 }
@@ -81,7 +81,7 @@ func (a *Agent) waitForSlot(ctx context.Context) error {
 	var err error
 	for {
 		err = e.slotsCall(ctx, "/internal/sessions/"+strconv.FormatInt(a.id, 10)+"/wait-slot", map[string]any{
-			"spec": a.spec, "binding": openBindingOf(a.binding), "worker": workerRoles[a.spec.Role], "queuedAt": a.queuedAt, "since": since,
+			"spec": a.spec, "binding": openBindingOf(a.binding), "worker": workerRoles[a.spec.Role], "since": since,
 		}, &waited)
 		var lost *url.Error
 		if !errors.As(err, &lost) {
@@ -101,7 +101,7 @@ func (a *Agent) waitForSlot(ctx context.Context) error {
 	if err == nil {
 		return nil
 	}
-	a.endStep(ctx, "queue", a.queuedAt, sql.NullInt64{}, err)
+	a.endStep(ctx, "queue", a.queueStart(ctx), sql.NullInt64{}, err)
 	switch {
 	case errors.Is(err, ErrLeftQueue):
 		return errors.Join(err, a.End(ended, "declined"))
@@ -109,6 +109,16 @@ func (a *Agent) waitForSlot(ctx context.Context) error {
 		return errors.Join(err, a.End(ended, "stopped"))
 	}
 	return a.Fail(ended, err)
+}
+
+// queueStart gives the time when the session was added. The row keeps it until the slot wait starts the row.
+func (a *Agent) queueStart(ctx context.Context) string {
+	row, err := a.engine.queries.GetSession(context.WithoutCancel(ctx), a.id)
+	if err != nil {
+		log.Printf("read the start of the queue wait of the session %d: %v", a.id, err)
+		return now()
+	}
+	return row.StartedAt
 }
 
 // open copies the skills into the directory of the session, starts the Harness there and configures the session.
@@ -175,11 +185,6 @@ func (e *Engine) SlotStart(ctx context.Context, session string) (bool, error) {
 	return ci, nil
 }
 
-// SlotEpoch sends the held slots to the Bun server program when its epoch is new.
-func (e *Engine) SlotEpoch(ctx context.Context, epoch string) error {
-	return e.restoreSlots(ctx, epoch)
-}
-
 // SlotInputs is what one try of a session to take a slot reads from the state of the Go roles.
 type SlotInputs struct {
 	CI          bool             `json:"ci"`
@@ -234,13 +239,6 @@ func (e *Engine) SlotInputs(ctx context.Context, session string, ci bool) (SlotI
 		}
 	}
 	noAccess := e.accessHold(a.binding)
-	if !worker {
-		if !noAccess.none() {
-			a.setUncounted(true)
-		} else if !a.setUncounted(false) {
-			noAccess = queueWait{waitDrain, drainReason}
-		}
-	}
 	var draining, stopped queueWait
 	if worker && e.draining() {
 		draining = queueWait{waitDrain, drainReason}
@@ -290,16 +288,12 @@ func (e *Engine) SlotWait(ctx context.Context, session string, wait *SlotWait, p
 
 // SlotTaken gives the session of a the slot that the Bun server program took, and moves its task from queued to working.
 // It gives false when the task left the queue. It gives the binding of the session.
-func (e *Engine) SlotTaken(ctx context.Context, session string, ticket, binding int64) (inQueue bool, taken config.RoleBinding, err error) {
+func (e *Engine) SlotTaken(ctx context.Context, session string, binding int64) (inQueue bool, taken config.RoleBinding, err error) {
 	a, err := e.livePauseAgent(session)
 	if err != nil {
 		return false, config.RoleBinding{}, err
 	}
 	role := a.spec.Role
-	a.mu.Lock()
-	a.slot, a.slotTicket, a.slotBinding = role, ticket, binding
-	a.mu.Unlock()
-	a.tracked = a.tracked || workerRoles[role]
 	if role == ImplementerRole && a.level == LevelRole {
 		slots, err := e.implementerSlots(ctx, a.spec)
 		if err != nil {

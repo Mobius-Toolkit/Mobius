@@ -10,6 +10,7 @@ import {
   type SteeredTurn,
 } from "./api/Sessions.ts";
 import { GoSession } from "./GoSession.ts";
+import { type CountMode, SessionHolds } from "./SessionHolds.ts";
 import type { GoSocketError } from "./GoSocket.ts";
 import { Pauses } from "./Pauses.ts";
 import { SessionLimits } from "./SessionLimits.ts";
@@ -135,6 +136,7 @@ export class Session extends Context.Service<
       const transcript = yield* TranscriptWriter;
       const pauses = yield* Pauses;
       const go = yield* GoSession;
+      const holds = yield* SessionHolds;
 
       const stateOf = Effect.fn("Session.stateOf")(function* (id: string) {
         const info = yield* runner.sessionInfo(id);
@@ -179,6 +181,14 @@ export class Session extends Context.Service<
         let shown = false;
         let version = -1;
         let epoch = "";
+        const counted = (mode: CountMode) =>
+          holds
+            .count(row, mode)
+            .pipe(
+              Effect.catchTag("GoSocketError", (error) =>
+                Effect.fail(new SessionFailed({ error: error.message })),
+              ),
+            );
         const wait = Effect.gen(function* () {
           while (true) {
             const roles = yield* viaGo(go.pauseRoles);
@@ -198,7 +208,7 @@ export class Session extends Context.Service<
             );
             if (Option.isNone(result)) {
               if (stopRequested()) {
-                yield* viaGo(go.count(row, "count"));
+                yield* counted("count");
                 if (shown) {
                   yield* viaGo(go.pauseShown(row, null));
                 }
@@ -213,7 +223,7 @@ export class Session extends Context.Service<
               return yield* new Moved();
             }
             if (answer.pause === null) {
-              if (!(yield* viaGo(go.count(row, "count")))) {
+              if (!(yield* counted("count"))) {
                 continue;
               }
               if (shown) {
@@ -222,13 +232,13 @@ export class Session extends Context.Service<
               return;
             }
             if (yield* viaGo(go.movesOnPause(row))) {
-              if (!(yield* viaGo(go.count(row, "count")))) {
+              if (!(yield* counted("count"))) {
                 continue;
               }
               return yield* new Moved();
             }
             // A restart that sees the pause reason must find the session uncounted, so the count comes first.
-            yield* viaGo(go.count(row, "draining"));
+            yield* counted("draining");
             if (!shown) {
               yield* viaGo(go.pauseShown(row, answer.pause.until));
               shown = true;

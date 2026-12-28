@@ -18,7 +18,6 @@ export const SlotsHandlers = HttpApiBuilder.group(
       .handle("releaseSlot", ({ payload }) => slots.release(payload.ticket).pipe(Effect.as({})))
       .handle("wakeQueue", () => slots.wake.pipe(Effect.as({})))
       .handle("waitQueue", ({ payload }) => slots.wait(payload.version))
-      .handle("restoreSlots", ({ payload }) => slots.restore(payload).pipe(Effect.as({})))
       .handle("replaceWork", ({ payload }) => slots.replaceWork(payload.work).pipe(Effect.as({})))
       .handle("addWork", ({ payload }) => slots.addWork(payload).pipe(Effect.as({})))
       .handle("currentWork", () => slots.currentWork.pipe(Effect.map((work) => ({ work }))))

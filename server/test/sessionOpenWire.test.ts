@@ -49,7 +49,6 @@ const waitBody = (
   spec: spec(specOverrides),
   binding: binding(),
   worker: false,
-  queuedAt: "2026-10-05T00:00:00.000Z",
   since: "1",
   ...row,
 });
@@ -94,6 +93,19 @@ const query = <A, I>(schema: Schema.Codec<A, I>, text: string) =>
   });
 
 const Count = Schema.Struct({ n: Schema.Int });
+
+const noAccessInputs = (noAccess: { kind: string; reason: string } | null) => ({
+  ci: false,
+  followsRole: false,
+  drain: { kind: "drain", reason: "Mobius restarts for an upgrade." },
+  draining: null,
+  startOff: null,
+  paused: null,
+  noAccess,
+  queue: [],
+  maxes: { lead: 5 },
+  slots: null,
+});
 
 const calls = (route: string) =>
   Effect.gen(function* () {
@@ -159,6 +171,10 @@ layer(agentServer(), { excludeTestServices: true })("the open routes of the Bun 
   it.effect("waitSlot gives the slot, starts the row and adds the queue step", () =>
     Effect.gen(function* () {
       const added = yield* add(addBody({ spec: spec({ role: "reviewer" }) }));
+      const queued = yield* query(
+        Schema.Struct({ startedAt: Schema.String }),
+        `SELECT started_at AS startedAt FROM sessions WHERE id = ${added.session}`,
+      );
       const waited = yield* waitSlot(
         added.session,
         waitBody({ worker: false }, { role: "reviewer" }),
@@ -177,7 +193,7 @@ layer(agentServer(), { excludeTestServices: true })("the open routes of the Bun 
         `SELECT kind, started_at AS startedAt, harness FROM step_times WHERE session = ${added.session}`,
       );
       assert.deepStrictEqual(steps, [
-        { kind: "queue", startedAt: "2026-10-05T00:00:00.000Z", harness: "claude-code" },
+        { kind: "queue", startedAt: queued[0]?.startedAt, harness: "claude-code" },
       ]);
     }),
   );
@@ -241,6 +257,56 @@ layer(agentServer(), { excludeTestServices: true })("the open routes of the Bun 
       const waited = yield* Fiber.join(fiber);
       assert.isFalse(waited.left);
     }),
+  );
+
+  it.effect("waitSlot stops the count of a session that has no access and counts it again", () =>
+    Effect.gen(function* () {
+      const server = yield* TestServer;
+      server.fakeGo.setSessionAnswer(
+        "slot-inputs",
+        noAccessInputs({ kind: "no_access", reason: "The Harness has no access." }),
+      );
+      yield* query(Schema.Struct({}), "DELETE FROM drain_sessions");
+      const added = yield* add(addBody({ spec: spec({ role: "lead" }), worker: false }));
+      const uncounted = query(
+        Count,
+        "SELECT COUNT(*) AS n FROM drain_sessions WHERE role = 'lead' AND uncounted = 1",
+      );
+      const fiber = yield* waitSlot(
+        added.session,
+        waitBody({ worker: false }, { role: "lead" }),
+      ).pipe(Effect.forkChild);
+      yield* waitFor(uncounted.pipe(Effect.map((rows) => rows[0]?.n === 1)));
+      server.fakeGo.setSessionAnswer("slot-inputs", noAccessInputs(null));
+      yield* post("/internal/slots/wake", {});
+      yield* Fiber.join(fiber);
+      assert.deepStrictEqual(yield* uncounted, [{ n: 0 }]);
+    }),
+  );
+
+  it.effect(
+    "the count route changes the count of a session and lists it while it is uncounted",
+    () =>
+      Effect.gen(function* () {
+        const added = yield* add(addBody({ spec: spec({ role: "lead" }), worker: false }));
+        const mode = (value: string) =>
+          post(`/internal/sessions/${added.session}/count`, { mode: value }).pipe(
+            Effect.flatMap(
+              HttpClientResponse.schemaBodyJson(Schema.Struct({ counted: Schema.Boolean })),
+            ),
+          );
+        const listed = post("/internal/sessions/uncounted", {}).pipe(
+          Effect.flatMap(
+            HttpClientResponse.schemaBodyJson(
+              Schema.Struct({ sessions: Schema.Array(Schema.Int) }),
+            ),
+          ),
+        );
+        assert.deepStrictEqual(yield* mode("uncount"), { counted: true });
+        assert.include((yield* listed).sessions, added.session);
+        assert.deepStrictEqual(yield* mode("count"), { counted: true });
+        assert.notInclude((yield* listed).sessions, added.session);
+      }),
   );
 
   it.effect("open starts the agent, configures it and keeps the id of the agent in the row", () =>

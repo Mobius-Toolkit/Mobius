@@ -1931,16 +1931,6 @@ func (q *Queries) CountActiveTasks(ctx context.Context) (int64, error) {
 	return count, err
 }
 
-const countDrainSession = `-- name: CountDrainSession :exec
-UPDATE drain_sessions SET uncounted = 0
-WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 1 ORDER BY d.id LIMIT 1)
-`
-
-func (q *Queries) CountDrainSession(ctx context.Context) error {
-	_, err := q.db.ExecContext(ctx, countDrainSession)
-	return err
-}
-
 const countDrainSessions = `-- name: CountDrainSessions :one
 SELECT count(*) FROM drain_sessions WHERE uncounted = 0
 `
@@ -13875,16 +13865,6 @@ WHERE recurring_task_runs.recurring_task = ?1
 
 func (q *Queries) TrimRecurringTaskRuns(ctx context.Context, task int64) error {
 	_, err := q.db.ExecContext(ctx, trimRecurringTaskRuns, task)
-	return err
-}
-
-const uncountDrainSession = `-- name: UncountDrainSession :exec
-UPDATE drain_sessions SET uncounted = 1
-WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 0 ORDER BY d.id LIMIT 1)
-`
-
-func (q *Queries) UncountDrainSession(ctx context.Context) error {
-	_, err := q.db.ExecContext(ctx, uncountDrainSession)
 	return err
 }
 

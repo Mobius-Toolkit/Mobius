@@ -7,9 +7,11 @@ import type { EndSession } from "../src/api/SessionEnd.ts";
 import { Drain } from "../src/Drain.ts";
 import { GoSocket, GoSocketError } from "../src/GoSocket.ts";
 import { SessionEnd } from "../src/SessionEnd.ts";
+import { SessionHolds } from "../src/SessionHolds.ts";
 import { Slots } from "../src/Slots.ts";
 import { TranscriptWriter } from "../src/TranscriptWriter.ts";
 import { TurnUsage } from "../src/TurnUsage.ts";
+import { fakeGoSession } from "./fakeGoSession.ts";
 import { testDatabase } from "./testDatabase.ts";
 
 const session = 4;
@@ -51,7 +53,6 @@ const fakeSlots = Layer.effect(
       release: (ticket) => Ref.update(calls.released, (all) => [...all, ticket]),
       wake: unused,
       wait: () => unused,
-      restore: () => unused,
       replaceWork: () => unused,
       addWork: () => unused,
       currentWork: unused,
@@ -108,6 +109,8 @@ const fakeGoSocket = Layer.effect(
 );
 
 const services = SessionEnd.layer.pipe(
+  Layer.provideMerge(SessionHolds.layer),
+  Layer.provideMerge(fakeGoSession),
   Layer.provideMerge(Drain.layer),
   Layer.provideMerge(TranscriptWriter.layer),
   Layer.provideMerge(fakeSlots),
@@ -137,9 +140,6 @@ const request = (overrides: Partial<typeof EndSession.Type> = {}): typeof EndSes
     effort: "high",
   },
   scratch: "",
-  slotTicket: 0,
-  tracked: false,
-  uncounted: false,
   untrackId: "end-1",
   ...overrides,
 });
@@ -177,12 +177,15 @@ describe("the end and the release of the agent sessions", () => {
         yield* open("waiting");
         const drain = yield* Drain;
         yield* drain.track("implementer");
+        const holds = yield* SessionHolds;
+        yield* holds.add(session, "2026-10-05T00:00:00Z", true);
+        yield* holds.take(session, 9, false);
         const calls = yield* Calls;
         yield* Ref.set(calls.released, []);
         yield* Ref.set(calls.ended, []);
         const ending = yield* SessionEnd;
 
-        yield* ending.end(session, request({ slotTicket: 9, tracked: true }));
+        yield* ending.end(session, request());
 
         const ended = yield* row();
         assert.strictEqual(ended?.endReason, "done");
@@ -211,14 +214,15 @@ describe("the end and the release of the agent sessions", () => {
     layered.effect("the end releases the uncounted row and keeps a counted row", () =>
       Effect.gen(function* () {
         yield* open(null);
-        const sql = yield* SqlClient.SqlClient;
         const drain = yield* Drain;
         yield* drain.track("chat");
         yield* drain.track("judge");
-        yield* sql`UPDATE drain_sessions SET uncounted = 1 WHERE role = 'judge'`;
+        const holds = yield* SessionHolds;
+        yield* holds.add(session, "2026-10-05T00:00:00Z", true);
+        yield* holds.count(session, "uncount");
         const ending = yield* SessionEnd;
 
-        yield* ending.end(session, request({ uncounted: true }));
+        yield* ending.end(session, request());
 
         assert.deepStrictEqual(yield* counts(), [{ uncounted: 0 }]);
       }),
@@ -230,10 +234,12 @@ describe("the end and the release of the agent sessions", () => {
         const drain = yield* Drain;
         yield* drain.track("chat");
         yield* drain.track("judge");
+        const holds = yield* SessionHolds;
+        yield* holds.add(session, "2026-10-05T00:00:00Z", true);
         const ending = yield* SessionEnd;
 
-        yield* ending.end(session, request({ tracked: true }));
-        yield* ending.end(session, request({ tracked: true }));
+        yield* ending.end(session, request());
+        yield* ending.end(session, request());
 
         assert.strictEqual((yield* counts()).length, 1);
       }),
@@ -265,10 +271,13 @@ describe("the end and the release of the agent sessions", () => {
         yield* fs.writeFileString(file, "x");
         const calls = yield* Calls;
         yield* Ref.set(calls.released, []);
+        const holds = yield* SessionHolds;
+        yield* holds.add(session, "2026-10-05T00:00:00Z", false);
+        yield* holds.take(session, 3, false);
         const ending = yield* SessionEnd;
 
         const failure = yield* Effect.flip(
-          ending.end(session, request({ scratch: `${file}/inside`, slotTicket: 3 })),
+          ending.end(session, request({ scratch: `${file}/inside` })),
         );
 
         assert.strictEqual(failure._tag, "SessionEndFailed");
@@ -283,11 +292,14 @@ describe("the end and the release of the agent sessions", () => {
         const calls = yield* Calls;
         yield* Ref.set(calls.released, []);
         yield* Ref.set(calls.hookFails, true);
+        const holds = yield* SessionHolds;
+        yield* holds.add(session, "2026-10-05T00:00:00Z", false);
+        yield* holds.take(session, 5, false);
         const ending = yield* SessionEnd;
 
-        const failure = yield* Effect.flip(
-          ending.end(session, request({ keep: true, slotTicket: 5 })),
-        ).pipe(Effect.ensuring(Ref.set(calls.hookFails, false)));
+        const failure = yield* Effect.flip(ending.end(session, request({ keep: true }))).pipe(
+          Effect.ensuring(Ref.set(calls.hookFails, false)),
+        );
 
         assert.strictEqual(failure._tag, "SessionEndFailed");
         assert.deepStrictEqual(yield* Ref.get(calls.released), [5]);

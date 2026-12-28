@@ -9,7 +9,6 @@ import { GoSocketError } from "./GoSocket.ts";
 const SessionAnswer = Schema.Struct({ session: Schema.NullOr(PauseSession) });
 const MovesAnswer = Schema.Struct({ moves: Schema.Boolean });
 const RolesAnswer = Schema.Struct({ roles: Schema.Array(RoleHarnesses) });
-const CountedAnswer = Schema.Struct({ counted: Schema.Boolean });
 const TakenAnswer = Schema.Struct({
   inQueue: Schema.Boolean,
   harness: Schema.String,
@@ -19,10 +18,6 @@ const TakenAnswer = Schema.Struct({
 const ErrorBody = Schema.Struct({ error: Schema.String });
 
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
-
-// How the drain counts a session: "count" counts it again, "uncount" stops the count, and "draining" stops the count
-// while the drain is on.
-export type CountMode = "count" | "uncount" | "draining";
 
 // The reads and writes of the Go roles that the prompt loop needs while a session waits for a pause. The Go server
 // keeps the state that they read until the roles move.
@@ -42,13 +37,13 @@ export class GoSession extends Context.Service<
       session: number,
       until: string | null,
     ) => Effect.Effect<void, GoSocketError>;
-    // count gives false when the session must count again after seal.
     // auth gives the account notification of the session to the Go host, and holds until the host handled it.
     readonly auth: (
       session: number,
       status: { readonly kind: string; readonly label: string; readonly detail: string },
     ) => Effect.Effect<void, GoSocketError>;
-    readonly count: (session: number, mode: CountMode) => Effect.Effect<boolean, GoSocketError>;
+    // drainChanged tells the Go host that the count of the drain changed.
+    readonly drainChanged: Effect.Effect<void, GoSocketError>;
     // slotStart holds until the network has no pause, and tells if the session waits at the CI rank.
     readonly slotStart: (session: number) => Effect.Effect<typeof SlotStarted.Type, GoSocketError>;
     // slotInputs gives the state of the Go roles that one try to take a slot reads. It also gives the session the current
@@ -57,9 +52,6 @@ export class GoSession extends Context.Service<
       session: number,
       ci: boolean,
     ) => Effect.Effect<typeof SlotInputs.Type, GoSocketError>;
-    // slotEpoch tells the Go host the epoch of the slots. After a restart of the Bun server program, the host sends the held
-    // slots again.
-    readonly slotEpoch: (epoch: string) => Effect.Effect<void, GoSocketError>;
     // slotWait shows the reason of the wait of the session in its queue reason, or clears it with null. pauses tells that
     // the list of pauses changes with the reason.
     readonly slotWait: (
@@ -70,7 +62,6 @@ export class GoSession extends Context.Service<
     // slotTaken tells the Go roles that the session holds the slot. inQueue is false when the task left the queue.
     readonly slotTaken: (
       session: number,
-      ticket: number,
       binding: number,
     ) => Effect.Effect<typeof TakenAnswer.Type, GoSocketError>;
     // publishNode tells the clients that the row of the session changed.
@@ -113,7 +104,6 @@ export class GoSession extends Context.Service<
     const readSession = read(SessionAnswer);
     const readMoves = read(MovesAnswer);
     const readRoles = read(RolesAnswer);
-    const readCounted = read(CountedAnswer);
     const readStarted = read(SlotStarted);
     const readInputs = read(SlotInputs);
     const readTaken = read(TakenAnswer);
@@ -133,17 +123,13 @@ export class GoSession extends Context.Service<
         post(`/internal/sessions/${session}/pause-shown`, { until }).pipe(Effect.asVoid),
       auth: (session, status) =>
         post(`/internal/sessions/${session}/auth`, status).pipe(Effect.asVoid),
-      count: (session, mode) =>
-        readCounted(`/internal/sessions/${session}/count`, { mode }).pipe(
-          Effect.map((answer) => answer.counted),
-        ),
+      drainChanged: post("/internal/drain/changed", {}).pipe(Effect.asVoid),
       slotStart: (session) => readStarted(`/internal/sessions/${session}/slot-start`, {}),
       slotInputs: (session, ci) => readInputs(`/internal/sessions/${session}/slot-inputs`, { ci }),
-      slotEpoch: (epoch) => post("/internal/slots/epoch", { epoch }).pipe(Effect.asVoid),
       slotWait: (session, wait, pauses) =>
         post(`/internal/sessions/${session}/slot-wait`, { wait, pauses }).pipe(Effect.asVoid),
-      slotTaken: (session, ticket, binding) =>
-        readTaken(`/internal/sessions/${session}/slot-taken`, { ticket, binding }),
+      slotTaken: (session, binding) =>
+        readTaken(`/internal/sessions/${session}/slot-taken`, { binding }),
       publishNode: (session) => post(`/internal/sessions/${session}/node`, {}).pipe(Effect.asVoid),
       copySkills: (session) =>
         post(`/internal/sessions/${session}/copy-skills`, {}).pipe(Effect.asVoid),

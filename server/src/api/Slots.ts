@@ -71,13 +71,6 @@ export const SlotVersion = Schema.Struct({ version: Schema.Int });
 // epoch is the same for the life of one Bun process. A client that sees a new epoch sends its state again.
 export const SlotEpoch = Schema.Struct({ version: Schema.Int, epoch: Schema.String });
 
-// Each held slot of a session that runs: ticket and binding are the values that Bun gave to the session.
-export const RestoreSlots = Schema.Struct({
-  slots: Schema.Array(
-    Schema.Struct({ ticket: Schema.Int, role: Schema.String, binding: Schema.Int }),
-  ),
-});
-
 export const SlotWork = Schema.Struct({
   task: Schema.Int,
   repository: Schema.String,
@@ -126,10 +119,6 @@ export class SlotsApiGroup extends HttpApiGroup.make("slots").add(
   HttpApiEndpoint.post("waitQueue", "/internal/slots/wait", {
     payload: SlotVersion,
     success: SlotEpoch,
-  }),
-  HttpApiEndpoint.post("restoreSlots", "/internal/slots/restore", {
-    payload: RestoreSlots,
-    success: done,
   }),
   HttpApiEndpoint.post("replaceWork", "/internal/slots/work/replace", {
     payload: ReplaceWork,

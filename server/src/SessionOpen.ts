@@ -17,6 +17,7 @@ import { GoSession } from "./GoSession.ts";
 import type { GoSocketError } from "./GoSocket.ts";
 import { GoSocket } from "./GoSocket.ts";
 import { McpHost } from "./McpHost.ts";
+import { type CountMode, SessionHolds } from "./SessionHolds.ts";
 import { Slots } from "./Slots.ts";
 import { Steps } from "./Steps.ts";
 import { TranscriptWriter } from "./TranscriptWriter.ts";
@@ -47,6 +48,13 @@ export class SessionOpen extends Context.Service<
       row: number,
       request: typeof WaitSlot.Type,
     ) => Effect.Effect<typeof SlotWaited.Type, SessionFailed | DatabaseError>;
+    // count changes the count of the session in the drain. It gives false when the session must count again after seal.
+    readonly count: (
+      row: number,
+      mode: CountMode,
+    ) => Effect.Effect<boolean, SessionFailed | DatabaseError>;
+    // uncounted gives the sessions that wait for the end of a pause, so the Go host can close their Harness.
+    readonly uncounted: Effect.Effect<ReadonlyArray<number>>;
     // open copies the skills, starts the Harness of the session with its MCP key, and configures it. A Claude Code session
     // with no tools/list in the tools timeout has no Mobius tools (Mobius-rust#254), so open starts its Harness again, at
     // most maxRestarts times. A failed open closes the Harness and the key.
@@ -62,6 +70,7 @@ export class SessionOpen extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const slots = yield* Slots;
       const drain = yield* Drain;
+      const holds = yield* SessionHolds;
       const steps = yield* Steps;
       const mcpHost = yield* McpHost;
       const runner = yield* AcpRunner;
@@ -118,7 +127,7 @@ export class SessionOpen extends Context.Service<
         const { spec, binding } = request;
         const counted = !request.worker && !request.tracked;
         if (counted && !(yield* drain.track(spec.role))) {
-          return { refused: true, session: 0, queuedAt: "" };
+          return { refused: true, session: 0 };
         }
         const queuedAt = yield* now;
         const inserted = yield* database(
@@ -141,9 +150,19 @@ export class SessionOpen extends Context.Service<
           ),
         );
         const session = inserted[0]?.id ?? 0;
+        yield* holds.add(session, queuedAt, !request.worker);
         yield* viaGo(go.publishNode(session));
-        return { refused: false, session, queuedAt };
+        return { refused: false, session };
       });
+
+      const count = (row: number, mode: CountMode) =>
+        holds
+          .count(row, mode)
+          .pipe(
+            Effect.catchTag("GoSocketError", (error) =>
+              Effect.fail(new SessionFailed({ error: error.message })),
+            ),
+          );
 
       const waitSlot = Effect.fn("SessionOpen.waitSlot")(function* (
         row: number,
@@ -151,11 +170,19 @@ export class SessionOpen extends Context.Service<
       ) {
         const { spec, worker } = request;
         const { task, role } = spec;
+        const queuedAt = yield* holds.queuedAt(row).pipe(
+          Effect.flatMap(
+            Option.match({
+              onNone: () =>
+                Effect.fail(new SessionFailed({ error: `The session ${row} is not open.` })),
+              onSome: Effect.succeed,
+            }),
+          ),
+        );
         const started = yield* viaGo(go.slotStart(row));
         let ci = started.ci;
         const { since } = request;
-        const entered = yield* slots.enter({ task, session: row, role, since, ci, held: false });
-        yield* viaGo(go.slotEpoch(entered.epoch));
+        yield* slots.enter({ task, session: row, role, since, ci, held: false });
         let shown: typeof SlotWait.Type | null = null;
         let seen = -1;
         const taken = yield* Effect.gen(function* () {
@@ -163,6 +190,14 @@ export class SessionOpen extends Context.Service<
             seen = (yield* slots.wait(seen)).version;
             const inputs = yield* viaGo(go.slotInputs(row, ci));
             ci = inputs.ci;
+            let noAccess = inputs.noAccess;
+            if (!worker) {
+              if (noAccess !== null) {
+                yield* count(row, "uncount");
+              } else if (!(yield* count(row, "count"))) {
+                noAccess = inputs.drain;
+              }
+            }
             const answer = yield* slots.take({
               task,
               session: row,
@@ -173,7 +208,7 @@ export class SessionOpen extends Context.Service<
               draining: inputs.draining,
               startOff: inputs.startOff,
               paused: inputs.paused,
-              noAccess: inputs.noAccess,
+              noAccess,
               queue: inputs.queue,
               maxes: inputs.maxes,
               slots: inputs.slots,
@@ -202,9 +237,10 @@ export class SessionOpen extends Context.Service<
         if (Option.isNone(taken)) {
           return { left: true };
         }
-        const held = yield* viaGo(go.slotTaken(row, taken.value.ticket, taken.value.binding)).pipe(
+        const held = yield* viaGo(go.slotTaken(row, taken.value.binding)).pipe(
           Effect.tapError(() => slots.release(taken.value.ticket)),
         );
+        yield* holds.take(row, taken.value.ticket, worker);
         if (!held.inQueue) {
           return { left: true };
         }
@@ -228,7 +264,7 @@ export class SessionOpen extends Context.Service<
             harness: held.harness,
             model: held.model,
             effort: held.effort,
-            startedAt: request.queuedAt,
+            startedAt: queuedAt,
             endedAt: startedAt,
             attempt: null,
             result: "",
@@ -336,7 +372,7 @@ export class SessionOpen extends Context.Service<
         }).pipe(Effect.onExit((exit) => (Exit.isFailure(exit) ? closeHarness : Effect.void)));
       });
 
-      return SessionOpen.of({ add, waitSlot, open });
+      return SessionOpen.of({ add, waitSlot, count, uncounted: holds.uncounted, open });
     }),
   );
 }

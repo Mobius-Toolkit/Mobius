@@ -258,31 +258,6 @@ func (e *Engine) ShowSessionPause(ctx context.Context, session string, until *st
 	return nil
 }
 
-// Session count modes of CountSession.
-const (
-	CountAgain = "count"
-	CountNever = "uncount"
-	CountDrain = "draining"
-)
-
-// CountSession changes the count of the session in the drain. It gives false when the session must count again after
-// seal.
-func (e *Engine) CountSession(session, mode string) (bool, error) {
-	a, err := e.livePauseAgent(session)
-	if err != nil {
-		return false, err
-	}
-	switch mode {
-	case CountAgain:
-		return a.setUncounted(false), nil
-	case CountNever:
-		return a.setUncounted(true), nil
-	case CountDrain:
-		return a.setUncounted(e.draining()), nil
-	}
-	return false, refuse("Invalid count mode %q.", mode)
-}
-
 // AuthSession handles an account notification of the session. The Bun server program calls it in the order of the
 // events of the session, so a pause of the notification comes before the pause of the turn that follows it.
 func (e *Engine) AuthSession(session, kind, label, detail string) error {
