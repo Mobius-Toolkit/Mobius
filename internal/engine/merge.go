@@ -272,6 +272,7 @@ func (e *Engine) mergeApproved(ctx context.Context, repository github.Repository
 		if _, err := e.setCopiedIssueState(ctx, task.Repository, task.Issue, "closed"); err != nil {
 			return false, err
 		}
+		e.wakePoll()
 		if err := e.clearMergeQueue(ctx, &task); err != nil {
 			return false, err
 		}
@@ -299,6 +300,7 @@ func (e *Engine) mergeApproved(ctx context.Context, repository github.Repository
 		if _, err := e.setCopiedIssueState(ctx, task.Repository, task.Issue, "closed"); err != nil {
 			return false, err
 		}
+		e.wakePoll()
 		if err := e.clearMergeQueue(ctx, &task); err != nil {
 			return false, err
 		}

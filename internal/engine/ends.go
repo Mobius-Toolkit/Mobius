@@ -393,6 +393,7 @@ func (e *Engine) endPullRequestWith(ctx context.Context, repository github.Repos
 		if _, err := e.setCopiedIssueState(ctx, task.Repository, task.Issue, "closed"); err != nil {
 			return err
 		}
+		e.wakePoll()
 	}
 	what := "closed with no merge"
 	if pullRequest.GetMerged() {
@@ -772,6 +773,7 @@ func (e *Engine) closeTask(ctx context.Context, c caller, repository github.Repo
 	if _, err := e.setCopiedIssueState(ctx, repository.FullName, input.N, "closed"); err != nil {
 		return "", err
 	}
+	e.wakePoll()
 	if _, err := e.updateCopy(ctx, repository, closed, e.labelChangeCount(repository.FullName)); err != nil {
 		return "", err
 	}

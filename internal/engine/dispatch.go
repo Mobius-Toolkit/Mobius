@@ -204,6 +204,14 @@ func (e *Engine) dispatchAll(ctx context.Context) {
 	}
 }
 
+// wakePoll makes the poll run now.
+func (e *Engine) wakePoll() {
+	select {
+	case e.pollWake <- struct{}{}:
+	default:
+	}
+}
+
 // wakeDispatch makes the dispatch loop run now.
 func (e *Engine) wakeDispatch() {
 	select {
