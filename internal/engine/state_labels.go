@@ -172,7 +172,7 @@ func (e *Engine) stopForLabel(ctx context.Context, repository github.Repository,
 	if err != nil {
 		return false, err
 	}
-	record, err := e.stopLiveTask(ctx, repository, task, "Stopped by a label removal.", "@"+actor+" stopped")
+	record, err := e.stopLiveTask(ctx, repository, task, "Stopped by a label removal.", "@"+actor+" stopped", nil)
 	if err != nil {
 		return true, err
 	}

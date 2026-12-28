@@ -608,14 +608,28 @@ func (e *Engine) issueWorkstream(ctx context.Context, repository github.Reposito
 
 // stopLiveTask is the handler of the stop of the live task that is not stopped: it clears the Start of its issue and
 // stops the task with summary. what is the start of the Record for the chat of the Lead. The caller holds stopMu.
-func (e *Engine) stopLiveTask(ctx context.Context, repository github.Repository, task store.Task, summary, what string) (Record, error) {
+func (e *Engine) stopLiveTask(ctx context.Context, repository github.Repository, task store.Task, summary, what string, event *stopEvent) (Record, error) {
 	if err := e.clearStart(ctx, task.Repository, task.Issue); err != nil {
 		return Record{}, err
 	}
-	if err := e.stopTask(ctx, repository, task, summary); err != nil {
+	if err := e.stopTask(ctx, repository, task, summary, event); err != nil {
 		return Record{}, err
 	}
 	return e.issueRecord(ctx, repository, task.Issue, what), nil
+}
+
+// ownerStoppedEvent gives the quiet Lead event that tells the Lead that the Owner stopped task. title is the title of the
+// task issue.
+func ownerStoppedEvent(task store.Task, title string) *stopEvent {
+	issueName, issueLink := taskEventName(task, title)
+	text := fmt.Sprintf("%s The Owner stopped %s.", time.Now().UTC().Format(timeFormat), issueName)
+	links := []ChatLink{issueLink}
+	if task.PullRequest.Valid {
+		prName, prLink := pullEventName(task, task.PullRequest.Int64, title)
+		text = fmt.Sprintf("%s The Owner stopped %s: %s.", time.Now().UTC().Format(timeFormat), issueName, prName)
+		links = append(links, prLink)
+	}
+	return &stopEvent{kind: "owner_stopped", text: text, links: links}
 }
 
 // StopIssue stops the work on the issue number of repositoryName. A live task that is not stopped stops with its
@@ -627,7 +641,8 @@ func (e *Engine) StopIssue(ctx context.Context, repositoryName string, number in
 	if err != nil {
 		return Record{}, err
 	}
-	if _, err := e.existingIssue(ctx, repository, number); err != nil {
+	issue, err := e.existingIssue(ctx, repository, number)
+	if err != nil {
 		return Record{}, err
 	}
 	task, err := e.queries.GetLiveTask(ctx, store.GetLiveTaskParams{Repository: repository.FullName, Issue: number})
@@ -635,7 +650,7 @@ func (e *Engine) StopIssue(ctx context.Context, repositoryName string, number in
 		return Record{}, err
 	}
 	if err == nil && task.State != "stopped" {
-		return e.stopLiveTask(ctx, repository, task, "Stopped by the Owner.", "You stopped")
+		return e.stopLiveTask(ctx, repository, task, "Stopped by the Owner.", "You stopped", ownerStoppedEvent(task, issue.GetTitle()))
 	}
 	start, err := e.queries.GetIssueStart(ctx, store.GetIssueStartParams{Repository: repository.FullName, Number: number})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
