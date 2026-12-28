@@ -89,8 +89,6 @@ type Agent struct {
 
 	// dir is the working directory of the agent. The open request carries it.
 	dir string
-	// organization, repository and role are the values of the session that the skill code reads.
-	organization, repository, role string
 	// scratch is the directory of the session below scratch/, or "".
 	scratch string
 	// keep runs in SessionEnded of the end that has it. mu holds it.
