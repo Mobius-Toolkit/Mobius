@@ -114,7 +114,7 @@ func addFake(t *testing.T, queries *store.Queries, w http.ResponseWriter, r *htt
 		t.Error(err)
 		return
 	}
-	_ = json.NewEncoder(w).Encode(map[string]any{"refused": false, "session": session.ID, "queuedAt": queuedAt})
+	_ = json.NewEncoder(w).Encode(map[string]any{"refused": false, "session": session.ID})
 }
 
 func nullableValue(v *int64) int64 {

@@ -5,7 +5,7 @@ import (
 	"crypto/rand"
 	"log"
 	"net/http"
-	"slices"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -50,8 +50,6 @@ type DrainState struct {
 // pause. The rows are interchangeable, because a caller of untrack gives no id.
 type drain struct {
 	mu sync.Mutex
-	// uncounted are the sessions that wait for the end of a pause, so closePaused can close their Harness.
-	uncounted []*Agent
 	// changed wakes Drain at each change.
 	changed signal
 }
@@ -147,17 +145,9 @@ func (e *Engine) untrackAgain(request map[string]any) {
 	}
 }
 
-// changeCount runs change on the rows of the drain, and tells the new count. It gives the error of change.
-func (e *Engine) changeCount(change func(context.Context) error) error {
-	d := &e.drain
-	d.mu.Lock()
-	err := change(context.Background())
-	d.mu.Unlock()
-	if err != nil {
-		log.Printf("change the sessions of the drain: %v", err)
-	}
+// TellDrainCount tells the clients the count of the drain after the Bun server program changed it.
+func (e *Engine) TellDrainCount() {
 	e.tellCount()
-	return err
 }
 
 // tellCount tells the count of the drain to the clients while the drain is on, and wakes Drain.
@@ -171,52 +161,6 @@ func (e *Engine) tellCount() {
 		e.publish(Change{Drain: &state})
 	}
 	d.changed.notify()
-}
-
-// setUncounted stops the count of a session of a in the drain, and starts it again with uncounted false. A session that
-// the drain does not count has uncounted true. It gives false when the session must count again after seal.
-func (a *Agent) setUncounted(uncounted bool) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	switch {
-	case uncounted && a.tracked:
-		if a.engine.changeCount(a.engine.queries.UncountDrainSession) != nil {
-			return true
-		}
-		a.tracked, a.uncounted = false, true
-		a.engine.holdUncounted(a, true)
-	case !uncounted && a.uncounted:
-		if !a.engine.countAgain() {
-			return false
-		}
-		a.tracked, a.uncounted = true, false
-		a.engine.holdUncounted(a, false)
-	}
-	return true
-}
-
-// countAgain counts a session that waited for the end of a pause. It gives false after seal and when the write fails.
-func (e *Engine) countAgain() bool {
-	counted := true
-	err := e.changeCount(func(ctx context.Context) error {
-		if e.sealed() {
-			counted = false
-			return nil
-		}
-		return e.queries.CountDrainSession(ctx)
-	})
-	return counted && err == nil
-}
-
-func (e *Engine) holdUncounted(a *Agent, held bool) {
-	d := &e.drain
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if held {
-		d.uncounted = append(d.uncounted, a)
-	} else {
-		d.uncounted = slices.DeleteFunc(d.uncounted, func(other *Agent) bool { return other == a })
-	}
 }
 
 // Draining gives the state of the drain.
@@ -312,11 +256,7 @@ func (e *Engine) seal() DrainEnd {
 // ends the turn of such a chat session with no answer, so closePaused clears the delivery time of its message of the
 // Owner. Then the first session of the new program gets the message.
 func (e *Engine) closePaused() {
-	d := &e.drain
-	d.mu.Lock()
-	waiting := slices.Clone(d.uncounted)
-	d.mu.Unlock()
-	for _, a := range waiting {
+	for _, a := range e.uncountedAgents() {
 		if id := e.unansweredMessage(a); id != 0 {
 			if err := e.undeliverMessage(context.Background(), id); err != nil {
 				log.Printf("clear the delivery time of message %d before the restart: %v", id, err)
@@ -324,6 +264,44 @@ func (e *Engine) closePaused() {
 		}
 		a.closeHarness()
 	}
+}
+
+// Count modes of the route /internal/sessions/{id}/count of the Bun server program.
+const (
+	countAgain = "count"
+	countNever = "uncount"
+)
+
+// countSession changes the count of the session in the drain with mode. It gives false when the session must count
+// again after seal, and when the change fails.
+func (a *Agent) countSession(mode string) bool {
+	var answer struct {
+		Counted bool `json:"counted"`
+	}
+	err := a.engine.bunCall(context.Background(), http.MethodPost, "/internal/sessions/"+strconv.FormatInt(a.id, 10)+"/count", map[string]string{"mode": mode}, &answer)
+	if err != nil {
+		log.Printf("change the count of the session %d in the drain: %v", a.id, err)
+		return mode == countNever
+	}
+	return answer.Counted
+}
+
+// uncountedAgents gives the live sessions that wait for the end of a pause. The Bun server program knows which they are.
+func (e *Engine) uncountedAgents() []*Agent {
+	var answer struct {
+		Sessions []int64 `json:"sessions"`
+	}
+	if err := e.bunCall(context.Background(), http.MethodPost, "/internal/sessions/uncounted", struct{}{}, &answer); err != nil {
+		log.Printf("read the sessions that wait for the end of a pause: %v", err)
+		return nil
+	}
+	var agents []*Agent
+	for _, id := range answer.Sessions {
+		if a := e.liveAgent(id); a != nil {
+			agents = append(agents, a)
+		}
+	}
+	return agents
 }
 
 // unansweredMessage gives the id of the message of the Owner or of an approval that the turn of the chat session a

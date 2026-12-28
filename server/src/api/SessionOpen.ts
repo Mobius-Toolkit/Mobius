@@ -38,14 +38,12 @@ export const AddSession = Schema.Struct({
 export const AddedSession = Schema.Struct({
   refused: Schema.Boolean,
   session: Schema.Int,
-  queuedAt: Schema.String,
 });
 
 export const WaitSlot = Schema.Struct({
   spec: OpenSpec,
   binding: OpenBinding,
   worker: Schema.Boolean,
-  queuedAt: Schema.String,
   since: Schema.String,
 });
 
@@ -76,6 +74,15 @@ export const OpenedSession = Schema.Struct({
   steering: Schema.Boolean,
   updates: Schema.Int,
 });
+
+export const CountSession = Schema.Struct({
+  mode: Schema.Literals(["count", "uncount", "draining"]),
+});
+
+// counted is false when the session must count again after seal.
+export const Counted = Schema.Struct({ counted: Schema.Boolean });
+
+export const UncountedSessions = Schema.Struct({ sessions: Schema.Array(Schema.Int) });
 
 export const SlotStarted = Schema.Struct({ ci: Schema.Boolean });
 
@@ -114,6 +121,15 @@ export class SessionOpenApiGroup extends HttpApiGroup.make("sessionOpen").add(
     payload: WaitSlot,
     success: SlotWaited,
     error: [SessionFailed, DatabaseError],
+  }),
+  HttpApiEndpoint.post("countSession", "/internal/sessions/:id/count", {
+    params: id,
+    payload: CountSession,
+    success: Counted,
+    error: [SessionFailed, DatabaseError],
+  }),
+  HttpApiEndpoint.post("uncountedSessions", "/internal/sessions/uncounted", {
+    success: UncountedSessions,
   }),
   HttpApiEndpoint.post("openSession", "/internal/sessions/:id/open", {
     params: id,

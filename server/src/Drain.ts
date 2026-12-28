@@ -2,12 +2,20 @@ import { Context, Effect, Layer, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
 
+const heldPrefix = "session:";
+
 export class Drain extends Context.Service<
   Drain,
   {
-    readonly track: (role: string) => Effect.Effect<boolean, DatabaseError>;
-    readonly tryTrack: (role: string) => Effect.Effect<boolean, DatabaseError>;
+    // A row of a session that Bun holds has an id with the prefix "session:". The start of the process removes these rows,
+    // because the holds that would release them are gone.
+    readonly track: (role: string, bunHeld?: boolean) => Effect.Effect<boolean, DatabaseError>;
+    readonly tryTrack: (role: string, bunHeld?: boolean) => Effect.Effect<boolean, DatabaseError>;
     readonly untrack: (id: string, uncounted: boolean) => Effect.Effect<void, DatabaseError>;
+    // uncount stops the count of one counted session, and countAgain starts it. countAgain gives false after seal.
+    readonly uncount: Effect.Effect<void, DatabaseError>;
+    readonly countAgain: Effect.Effect<boolean, DatabaseError>;
+    readonly draining: Effect.Effect<boolean, DatabaseError>;
   }
 >()("mobius/server/Drain") {
   static readonly layer = Layer.effect(
@@ -61,18 +69,52 @@ export class Drain extends Context.Service<
           WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 1 ORDER BY d.id LIMIT 1)`,
       });
 
+      const markUncounted = SqlSchema.void({
+        Request: Schema.Void,
+        execute: () => sql`
+          UPDATE drain_sessions SET uncounted = 1
+          WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 0 ORDER BY d.id LIMIT 1)`,
+      });
+
+      // The flag check and the update are one statement, so a Go seal cannot come between them.
+      const markCountedUnlessSealed = SqlSchema.findAll({
+        Request: Schema.Void,
+        Result: Row,
+        execute: () => sql`
+          UPDATE drain_sessions SET uncounted = 0
+          WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 1 ORDER BY d.id LIMIT 1)
+            AND NOT EXISTS (SELECT 1 FROM drain_state WHERE sealed = 1)
+          RETURNING id`,
+      });
+
+      const readDraining = SqlSchema.findAll({
+        Request: Schema.Void,
+        Result: Schema.Struct({ draining: Schema.Int }),
+        execute: () => sql`SELECT draining FROM drain_state`,
+      });
+
+      const readSealedRows = SqlSchema.findAll({
+        Request: Schema.Void,
+        Result: Schema.Struct({ sealed: Schema.Int }),
+        execute: () => sql`SELECT sealed FROM drain_state`,
+      });
+
       const add = Effect.fn("Drain.add")(
-        function* (insert: typeof insertUnlessSealed, role: string) {
-          const id = yield* Effect.sync(() => crypto.randomUUID());
+        function* (insert: typeof insertUnlessSealed, role: string, bunHeld: boolean) {
+          const id = yield* Effect.sync(() => `${bunHeld ? heldPrefix : ""}${crypto.randomUUID()}`);
           const rows = yield* insert({ id, role });
           return rows.length > 0;
         },
         Effect.mapError((cause) => new DatabaseError({ cause })),
       );
 
-      const track = (role: string) => add(insertUnlessSealed, role);
+      const track = (role: string, bunHeld = false) => add(insertUnlessSealed, role, bunHeld);
 
-      const tryTrack = (role: string) => add(insertUnlessDraining, role);
+      const tryTrack = (role: string, bunHeld = false) => add(insertUnlessDraining, role, bunHeld);
+
+      yield* sql`DELETE FROM drain_sessions WHERE id LIKE ${`${heldPrefix}%`}`.pipe(
+        Effect.mapError((cause) => new DatabaseError({ cause })),
+      );
 
       const untrack = Effect.fn("Drain.untrack")(
         (id: string, uncounted: boolean) =>
@@ -87,7 +129,28 @@ export class Drain extends Context.Service<
         Effect.mapError((cause) => new DatabaseError({ cause })),
       );
 
-      return Drain.of({ track, tryTrack, untrack });
+      const uncount = markUncounted().pipe(
+        Effect.mapError((cause) => new DatabaseError({ cause })),
+      );
+
+      // A countAgain with no uncounted row counts nothing, and it gives true, as the call of a session that is counted.
+      const countAgain = markCountedUnlessSealed().pipe(
+        Effect.flatMap((rows) =>
+          rows.length > 0
+            ? Effect.succeed(true)
+            : readSealedRows().pipe(
+                Effect.map((sealed) => !sealed.some((row) => row.sealed !== 0)),
+              ),
+        ),
+        Effect.mapError((cause) => new DatabaseError({ cause })),
+      );
+
+      const draining = readDraining().pipe(
+        Effect.map((rows) => rows.some((row) => row.draining !== 0)),
+        Effect.mapError((cause) => new DatabaseError({ cause })),
+      );
+
+      return Drain.of({ track, tryTrack, untrack, uncount, countAgain, draining });
     }),
   );
 }

@@ -2456,14 +2456,6 @@ SELECT EXISTS (
       AND julianday(time) >= julianday(CAST(sqlc.arg(since) AS TEXT))
 );
 
--- name: UncountDrainSession :exec
-UPDATE drain_sessions SET uncounted = 1
-WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 0 ORDER BY d.id LIMIT 1);
-
--- name: CountDrainSession :exec
-UPDATE drain_sessions SET uncounted = 0
-WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 1 ORDER BY d.id LIMIT 1);
-
 -- name: DeleteUncountedDrainSession :exec
 DELETE FROM drain_sessions
 WHERE id = (SELECT d.id FROM drain_sessions d WHERE d.uncounted = 1 ORDER BY d.id LIMIT 1);

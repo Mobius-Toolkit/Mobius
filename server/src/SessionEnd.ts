@@ -1,9 +1,20 @@
-import { Context, DateTime, Duration, Effect, Schedule, FileSystem, Layer, Schema } from "effect";
+import {
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Schedule,
+  FileSystem,
+  Layer,
+  Option,
+  Schema,
+} from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
 import { type EndSession, type FailSession, SessionEndFailed } from "./api/SessionEnd.ts";
 import { Drain } from "./Drain.ts";
 import { GoSocket } from "./GoSocket.ts";
+import { type Hold, SessionHolds } from "./SessionHolds.ts";
 import { Slots } from "./Slots.ts";
 import { compact } from "./transcript/Line.ts";
 import { TranscriptWriter } from "./TranscriptWriter.ts";
@@ -34,6 +45,7 @@ export class SessionEnd extends Context.Service<
       const transcript = yield* TranscriptWriter;
       const slots = yield* Slots;
       const drain = yield* Drain;
+      const holds = yield* SessionHolds;
       const goSocket = yield* GoSocket;
 
       const readWait = SqlSchema.findAll({
@@ -56,12 +68,12 @@ export class SessionEnd extends Context.Service<
       });
 
       const release = Effect.fn("SessionEnd.release")(
-        function* (request: typeof EndSession.Type) {
-          if (request.slotTicket > 0) {
-            yield* slots.release(request.slotTicket);
+        function* (hold: Hold, untrackId: string) {
+          if (hold.ticket > 0) {
+            yield* slots.release(hold.ticket);
           }
-          if (request.tracked || request.uncounted) {
-            yield* drain.untrack(request.untrackId, request.uncounted);
+          if (hold.tracked || hold.uncounted) {
+            yield* drain.untrack(untrackId, hold.uncounted);
           }
         },
         // The untrack id makes a repeat end no second count.
@@ -77,6 +89,7 @@ export class SessionEnd extends Context.Service<
         session: number,
         request: typeof EndSession.Type,
       ) {
+        const hold = yield* holds.remove(session);
         yield* Effect.gen(function* () {
           yield* usage
             .end({ session, subject: request.subject, keep: request.keep })
@@ -112,7 +125,14 @@ export class SessionEnd extends Context.Service<
                     ),
               ),
             );
-        }).pipe(Effect.ensuring(release(request)));
+        }).pipe(
+          Effect.ensuring(
+            Option.match(hold, {
+              onNone: () => Effect.void,
+              onSome: (held) => release(held, request.untrackId),
+            }),
+          ),
+        );
       });
 
       const fail = Effect.fn("SessionEnd.fail")(function* (

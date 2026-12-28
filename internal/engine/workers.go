@@ -253,37 +253,6 @@ func slotChoicesOf(slots *implementerSlots) *slotChoicesJSON {
 	return answer
 }
 
-// restoreSlots sends the held slots to the Bun server program when its epoch is new, because a restart of the program
-// empties its slots. The first epoch that the engine sees needs no restore.
-func (e *Engine) restoreSlots(ctx context.Context, epoch string) error {
-	e.slotEpochMu.Lock()
-	defer e.slotEpochMu.Unlock()
-	if e.slotEpoch == "" || e.slotEpoch == epoch {
-		e.slotEpoch = epoch
-		return nil
-	}
-	type held struct {
-		Ticket  int64  `json:"ticket"`
-		Role    string `json:"role"`
-		Binding int64  `json:"binding"`
-	}
-	list := []held{}
-	e.liveAgentsMu.Lock()
-	for _, a := range e.liveAgents {
-		a.mu.Lock()
-		if a.slot != "" {
-			list = append(list, held{a.slotTicket, a.slot, a.slotBinding})
-		}
-		a.mu.Unlock()
-	}
-	e.liveAgentsMu.Unlock()
-	if err := e.slotsCall(ctx, "/internal/slots/restore", map[string]any{"slots": list}, nil); err != nil {
-		return err
-	}
-	e.slotEpoch = epoch
-	return nil
-}
-
 // followBinding gives the session of a that waits for a slot the current binding of its task, Workstream or Role,
 // because the Owner can change a setting while the session waits. A session that runs keeps its binding. For the
 // Implementer, the binding of the Role is the first binding. A session of the level LevelRole gets the binding of its

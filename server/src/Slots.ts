@@ -2,7 +2,6 @@ import { Context, Deferred, Effect, Layer } from "effect";
 import type {
   EnterSlotQueue,
   RemoveSlotBinding,
-  RestoreSlots,
   SlotChoice,
   SlotChoices,
   SlotEpoch,
@@ -183,7 +182,6 @@ export class Slots extends Context.Service<
     release(ticket: number): Effect.Effect<void>;
     wake: Effect.Effect<void>;
     wait(since: number): Effect.Effect<typeof SlotEpoch.Type>;
-    restore(input: typeof RestoreSlots.Type): Effect.Effect<void>;
     replaceWork(work: ReadonlyArray<typeof SlotWork.Type>): Effect.Effect<void>;
     addWork(work: typeof SlotWork.Type): Effect.Effect<void>;
     currentWork: Effect.Effect<ReadonlyArray<typeof SlotWork.Type>>;
@@ -409,21 +407,6 @@ export class Slots extends Context.Service<
       return { version, epoch };
     });
 
-    const restore = Effect.fn("Slots.restore")(function* (input: typeof RestoreSlots.Type) {
-      for (const slot of input.slots) {
-        running.set(slot.role, (running.get(slot.role) ?? 0) + 1);
-        let counter: Counter | undefined;
-        if (slot.role === implementerRole) {
-          counter = bindings.get(slot.binding) ?? { count: 0 };
-          bindings.set(slot.binding, counter);
-          counter.count += 1;
-        }
-        tickets.set(slot.ticket, { role: slot.role, counter });
-        nextTicket = Math.max(nextTicket, slot.ticket + 1);
-      }
-      yield* notify;
-    });
-
     const replaceWork = Effect.fn("Slots.replaceWork")(function* (
       next: ReadonlyArray<typeof SlotWork.Type>,
     ) {
@@ -472,7 +455,6 @@ export class Slots extends Context.Service<
       release,
       wake: notify,
       wait,
-      restore,
       replaceWork,
       addWork,
       currentWork: Effect.sync(() => [...work.values()]),

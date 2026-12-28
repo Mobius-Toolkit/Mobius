@@ -126,7 +126,7 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
         }
       }
       switch (route) {
-        case "POST /internal/slots/epoch":
+        case "POST /internal/drain/changed":
           return HttpServerResponse.empty({ status: 204 });
         case "POST /internal/publish":
           calls.publishes.push(

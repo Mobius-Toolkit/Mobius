@@ -22,12 +22,15 @@ import { Pauses } from "./Pauses.ts";
 import { HttpServerLayer } from "./Http.ts";
 import { Slots } from "./Slots.ts";
 import { Drain } from "./Drain.ts";
+import { SessionHolds } from "./SessionHolds.ts";
 import { Steps } from "./Steps.ts";
 import { TurnUsage } from "./TurnUsage.ts";
 import { Transcript } from "./Transcript.ts";
 import { TranscriptWriter } from "./TranscriptWriter.ts";
 import { Usage } from "./Usage.ts";
 import { Voice } from "./Voice.ts";
+
+const Holds = SessionHolds.layer.pipe(Layer.provide([Drain.layer, GoSession.layer]));
 
 const Application = Layer.mergeAll(
   HttpServerLayer.pipe(
@@ -45,6 +48,7 @@ const Application = Layer.mergeAll(
           AcpRunner.layer,
           Pauses.layer.pipe(Layer.provide(Slots.layer)),
           GoSession.layer,
+          Holds,
         ]),
       ),
       SessionOpen.layer.pipe(
@@ -55,6 +59,7 @@ const Application = Layer.mergeAll(
           Drain.layer,
           Steps.layer,
           GoSession.layer,
+          Holds,
         ]),
       ),
       McpHost.layer,
@@ -62,7 +67,7 @@ const Application = Layer.mergeAll(
       TurnUsage.layer,
       Steps.layer,
       Drain.layer,
-      SessionEnd.layer.pipe(Layer.provide([Slots.layer, TurnUsage.layer, Drain.layer])),
+      SessionEnd.layer.pipe(Layer.provide([Slots.layer, TurnUsage.layer, Drain.layer, Holds])),
       Pauses.layer.pipe(Layer.provide(Slots.layer)),
     ]),
     Layer.provide(

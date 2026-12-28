@@ -4,16 +4,13 @@ import { DatabaseError } from "./DatabaseError.ts";
 import { UsageSubject } from "./TurnUsage.ts";
 
 // keep tells that a later round continues the session, so its usage state stays. scratch is the directory that the end
-// removes, or "". slotTicket is the id of the slot of the session, or 0. tracked and uncounted tell which count of the
-// drain the end releases.
+// removes, or "". untrackId is the id of the release of the count of the drain: a repeated release with the same id ends
+// no second count.
 export const EndSession = Schema.Struct({
   reason: Schema.String,
   keep: Schema.Boolean,
   subject: UsageSubject,
   scratch: Schema.String,
-  slotTicket: Schema.Int,
-  tracked: Schema.Boolean,
-  uncounted: Schema.Boolean,
   untrackId: Schema.String,
 });
 

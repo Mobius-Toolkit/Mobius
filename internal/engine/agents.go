@@ -84,19 +84,6 @@ type Agent struct {
 	level   string
 	key     string
 	session *bunSession
-	// queuedAt is the time when the session was added.
-	queuedAt string
-	// slot is the Role of the slot that the session holds, or "".
-	slot string
-	// slotBinding is the id of the Implementer binding of the slot, or 0 for the first binding.
-	slotBinding int64
-	// slotTicket is the id of the slot in the Bun server program.
-	slotTicket int64
-	// tracked tells that the drain counts the session.
-	tracked bool
-	// uncounted tells that the session waits for the end of a pause and the drain does not count it. It and tracked
-	// are never both true.
-	uncounted bool
 
 	roleState
 
@@ -596,15 +583,12 @@ func (a *Agent) End(ctx context.Context, reason string) error {
 
 // endRequest is the request of the routes /end and /fail of the Bun server program for the session of a.
 type endRequest struct {
-	Reason     string         `json:"reason"`
-	Keep       bool           `json:"keep"`
-	Subject    map[string]any `json:"subject"`
-	Scratch    string         `json:"scratch"`
-	SlotTicket int64          `json:"slotTicket"`
-	Tracked    bool           `json:"tracked"`
-	Uncounted  bool           `json:"uncounted"`
-	UntrackID  string         `json:"untrackId"`
-	Error      string         `json:"error,omitempty"`
+	Reason    string         `json:"reason"`
+	Keep      bool           `json:"keep"`
+	Subject   map[string]any `json:"subject"`
+	Scratch   string         `json:"scratch"`
+	UntrackID string         `json:"untrackId"`
+	Error     string         `json:"error,omitempty"`
 }
 
 // end ends the agent and the session with reason. keep runs after the row ends, and before the count of the session in
@@ -624,29 +608,11 @@ func (a *Agent) finish(ctx context.Context, action string, request endRequest, k
 	a.keep = keep
 	request.Subject = a.usageSubject()
 	request.Scratch = a.scratch
-	request.SlotTicket = a.slotTicket
-	request.Tracked = a.tracked
-	request.Uncounted = a.uncounted
 	request.UntrackID = rand.Text()
 	a.mu.Unlock()
 	err := a.engine.bunCall(context.WithoutCancel(ctx), http.MethodPost, "/internal/sessions/"+strconv.FormatInt(a.id, 10)+"/"+action, request, nil)
-	if err != nil && strings.HasPrefix(err.Error(), "call the Bun server program") {
-		a.releaseAfterLostCall(request)
-	}
 	a.forget()
 	return err
-}
-
-// releaseAfterLostCall frees the slot and the count in the drain when the call did not reach the Bun server program.
-// The untrack id is the one of the request, so a repeat after a call that Bun already served ends no second count.
-func (a *Agent) releaseAfterLostCall(request endRequest) {
-	e := a.engine
-	if request.SlotTicket > 0 {
-		e.slotsCallQuiet("/internal/slots/release", map[string]any{"ticket": request.SlotTicket})
-	}
-	if request.Tracked || request.Uncounted {
-		e.untrackWith(map[string]any{"id": request.UntrackID, "uncounted": request.Uncounted})
-	}
 }
 
 // forget removes the session from the memory of Go. The Bun server program released the slot and the count in the
@@ -654,17 +620,7 @@ func (a *Agent) releaseAfterLostCall(request endRequest) {
 func (a *Agent) forget() {
 	e := a.engine
 	e.removeLiveAgent(a.id)
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.slot, a.slotTicket = "", 0
-	counted := a.tracked || a.uncounted
-	if a.uncounted {
-		e.holdUncounted(a, false)
-	}
-	a.tracked, a.uncounted = false, false
-	if counted {
-		e.tellCount()
-	}
+	e.tellCount()
 }
 
 // SessionEnded is the hook of the Bun server program after the row of the session ended: it tells the clients, stores

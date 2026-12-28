@@ -1788,7 +1788,11 @@ func (a *Agent) waitForCheckSlot(ctx context.Context) error {
 	for {
 		changed := e.pausesChanged.wait()
 		draining := e.draining()
-		if !a.setUncounted(draining) || draining {
+		mode := countAgain
+		if draining {
+			mode = countNever
+		}
+		if !a.countSession(mode) || draining {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
