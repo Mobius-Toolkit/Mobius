@@ -174,6 +174,16 @@ call = { tool = "ask", arguments = { repository = "owner/shop", n = 41, text = "
 [[prompts]]
 reply = ["Seen"]
 `)
+	t.Cleanup(func() {
+		if !t.Failed() {
+			return
+		}
+		logRows(t, server, "task", "SELECT id, state, dispatched_at FROM tasks WHERE repository = ? AND issue = 41 ORDER BY id", shop)
+		logRows(t, server, "inbox item", "SELECT id, kind, time, dismissed_at FROM inbox_items WHERE repository = ? AND issue = 41 ORDER BY id", shop)
+		logRows(t, server, "outgoing change", "SELECT id, field, status, created_at FROM outgoing_changes WHERE repository = ? AND number = 41 ORDER BY id", shop)
+		logRows(t, server, "cursor", "SELECT endpoint, since, etag FROM sync_cursors WHERE repository = ?", shop)
+		t.Logf("labels = %v, comments = %v", fake.Labels(shop, 41), fake.Comments(shop, 41))
+	})
 	dispatchTask(fake, 41, "Add plan model")
 	testkit.WaitFor(t, func() bool {
 		return slices.ContainsFunc(apiData[[]needsHuman](t, server, "/api/needs-human"), func(row needsHuman) bool { return row.Number == 41 && row.Question })
