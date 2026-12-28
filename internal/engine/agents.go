@@ -97,17 +97,6 @@ type Agent struct {
 	keep func()
 
 	mu sync.Mutex
-	// background tells that the session started a background task and the agent did not tell with background_state
-	// that it ended. subagentCalls are the ids of the tool calls of subagents.
-	background    bool
-	subagentCalls map[string]struct{}
-	// saving tells that the prompt is the save prompt of a chat that closes. Such a prompt waits for no pause.
-	saving bool
-	// details are the new details from the Owner that the next prompt of the Implementer or the Researcher carries.
-	details []string
-	// wake tells the running Prompt, or the sleep of waitBackground, that new details wait. Only the goroutine of that
-	// Prompt sends the cancel, so the cancel never reaches a later turn.
-	wake chan struct{}
 	// copiedSkills are the names of the skills that exportSkills copied into the session. skillCalls are the
 	// toolCallId values that have a skill_uses row.
 	copiedSkills []string
@@ -115,9 +104,6 @@ type Agent struct {
 	// account is the label and the detail of the last account notification that is not the Claude subscription, or ""
 	// after a notification of the Claude subscription.
 	account string
-	// cannotDo is the reason of the cannot_do of the Implementer in the last turn, or "". The Bun server program holds
-	// the state of the turn, and Prompt copies the reason from its answer.
-	cannotDo string
 }
 
 // roleState is the state that the Go roles keep in a session. The session code of the Bun server never reads it.
@@ -339,7 +325,6 @@ func (a *Agent) Prompt(ctx context.Context, text string, images []Image) error {
 	result, err := a.session.Prompt(ctx, sessionTurn{
 		Text:              text,
 		Images:            images,
-		Saving:            a.isSaving(),
 		FollowsRole:       a.level == LevelRole,
 		Dir:               a.dir,
 		Subject:           a.usageSubject(),
@@ -354,9 +339,6 @@ func (a *Agent) Prompt(ctx context.Context, text string, images []Image) error {
 	if err != nil {
 		return err
 	}
-	a.mu.Lock()
-	a.cannotDo = result.CannotDo
-	a.mu.Unlock()
 	switch result.Outcome {
 	case outcomeMoved:
 		return errMoved
@@ -391,15 +373,13 @@ func (a *Agent) endedWithSubscriptionError() bool {
 
 // setSaving tells that the next prompts are the save prompt of a chat that closes, or that they are not.
 func (a *Agent) setSaving(saving bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.saving = saving
+	if _, err := a.savingCall(context.Background(), "set", saving); err != nil {
+		log.Printf("set the saving mark of the session %d: %v", a.id, err)
+	}
 }
 
-func (a *Agent) isSaving() bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.saving
+func (a *Agent) isSaving(ctx context.Context) (bool, error) {
+	return a.savingCall(ctx, "read", false)
 }
 
 // takeStop clears the mark of a stop.
@@ -414,25 +394,79 @@ func (a *Agent) cancel(ctx context.Context) error {
 	return a.session.Cancel(ctx, false)
 }
 
+// turnCall calls a route of the Bun server program for the turn fields of the session row of a. The state of the row
+// exists from the add of the session, before the Harness starts.
+func (a *Agent) turnCall(ctx context.Context, route string, request, answer any) error {
+	return a.engine.bunCall(ctx, http.MethodPost, "/internal/sessions/"+strconv.FormatInt(a.id, 10)+"/"+route, request, answer)
+}
+
+// detailsCall changes or reads the new details of the Owner that wait for the next prompt, and gives the details after
+// the change. The actions are read, push (text), take, set (details), restore (text) and steered (details). A take gives
+// the details that it took.
+func (a *Agent) detailsCall(ctx context.Context, action, text string, details []string) ([]string, error) {
+	var answer struct {
+		Details []string `json:"details"`
+	}
+	if details == nil {
+		details = []string{}
+	}
+	err := a.turnCall(ctx, "details", map[string]any{"action": action, "text": text, "details": details}, &answer)
+	return answer.Details, err
+}
+
+// waitWake holds until a push of new details, or until timeout passes.
+func (a *Agent) waitWake(ctx context.Context, timeout time.Duration) error {
+	return a.turnCall(ctx, "wait-wake", map[string]any{"timeout": timeout.Milliseconds()}, nil)
+}
+
+// savingCall sets the mark that the next prompts are the save prompt of a chat that closes (action set), or reads it. Such
+// a prompt waits for no pause.
+func (a *Agent) savingCall(ctx context.Context, action string, saving bool) (bool, error) {
+	var answer struct {
+		Saving bool `json:"saving"`
+	}
+	err := a.turnCall(ctx, "saving", map[string]any{"action": action, "saving": saving}, &answer)
+	return answer.Saving, err
+}
+
+// backgroundCall gives the background state of the session. waiting tells that a background task runs and no new details
+// wait. With the action clear, it ends the background state first.
+func (a *Agent) backgroundCall(ctx context.Context, action string) (background, waiting bool, err error) {
+	var answer struct {
+		Background bool `json:"background"`
+		Waiting    bool `json:"waiting"`
+	}
+	err = a.turnCall(ctx, "background", map[string]any{"action": action}, &answer)
+	return answer.Background, answer.Waiting, err
+}
+
 // resendDetails gives the new details that wait to the agent until ctx ends, at each wake and each cancelResend. It acts
 // only while a turn sends a prompt. When the Harness has steering, it first puts the details into the running turn, and
 // the turn continues. When a steering request fails, or gives no injection, resendDetails sends no more steering
 // request, and it sends the cancel. A cancel that the agent gets before it reads the prompt request does not end the
-// turn.
+// turn. Only the goroutine of the Prompt sends the cancel, so the cancel never reaches a later turn.
 func (a *Agent) resendDetails(ctx context.Context) {
-	ticker := time.NewTicker(cancelResend)
-	defer ticker.Stop()
 	steer := a.session.Steering()
 	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-a.wake:
-		case <-ticker.C:
+		if err := a.waitWake(ctx, cancelResend); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			log.Printf("wait for the new details of the session %d: %v", a.id, err)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(cancelResend):
+			}
 		}
-		a.mu.Lock()
-		waiting := slices.Clone(a.details)
-		a.mu.Unlock()
+		waiting, err := a.detailsCall(ctx, "read", "", nil)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			log.Printf("read the new details of the session %d: %v", a.id, err)
+			continue
+		}
 		if len(waiting) == 0 {
 			continue
 		}
@@ -448,8 +482,8 @@ func (a *Agent) resendDetails(ctx context.Context) {
 }
 
 // steerDetails puts the details into the running turn. It gives running false while no turn sends a prompt, and
-// injected true when the agent took the details. Then it removes them from a.details and adds a prompt row with their
-// text. Details that arrived during the request stay.
+// injected true when the agent took the details. Then it removes them from the new details of the session and adds a
+// prompt row with their text. Details that arrived during the request stay.
 func (a *Agent) steerDetails(ctx context.Context, details []string) (running, injected bool) {
 	subject := "task"
 	switch a.spec.Role {
@@ -474,10 +508,8 @@ func (a *Agent) steerDetails(ctx context.Context, details []string) (running, in
 		log.Printf("add the details row of the session %d: %v", a.id, err)
 		return true, true
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if len(a.details) >= len(details) && slices.Equal(a.details[:len(details)], details) {
-		a.details = a.details[len(details):]
+	if _, err := a.detailsCall(context.WithoutCancel(ctx), "steered", "", details); err != nil {
+		log.Printf("remove the steered details of the session %d: %v", a.id, err)
 	}
 	if err := a.engine.addRow(context.WithoutCancel(ctx), a.id, "prompt", row); err != nil {
 		log.Printf("add the details row of the session %d: %v", a.id, err)
@@ -488,67 +520,72 @@ func (a *Agent) steerDetails(ctx context.Context, details []string) (running, in
 // takeJobState moves the held replies and the new details of j into the session.
 func (a *Agent) takeJobState(j *job) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.replies, a.details = j.replies, j.details
+	a.replies = j.replies
+	a.mu.Unlock()
+	if _, err := a.detailsCall(context.Background(), "set", "", j.details); err != nil {
+		log.Printf("set the new details of the session %d: %v", a.id, err)
+	}
 	j.replies, j.details = nil, nil
 }
 
 // handOver gives the held replies and the new details of the session back to a job.
 func (a *Agent) handOver() ([]heldReply, []string) {
+	details, err := a.detailsCall(context.Background(), "read", "", nil)
+	if err != nil {
+		log.Printf("read the new details of the session %d: %v", a.id, err)
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.replies, a.details
+	return a.replies, details
 }
 
-// takeAllDetails gives the new details that wait, joined, and clears them. The caller holds a.mu.
+// takeAllDetails gives the new details that wait, joined, and clears them.
 func (a *Agent) takeAllDetails() string {
-	details := strings.Join(a.details, "\n\n")
-	a.details = nil
-	return details
+	details, err := a.detailsCall(context.Background(), "take", "", nil)
+	if err != nil {
+		log.Printf("take the new details of the session %d: %v", a.id, err)
+	}
+	return strings.Join(details, "\n\n")
 }
 
 // pushDetails adds text to the new details, and wakes a turn or a background wait that runs. A wake while no turn sends a
-// prompt changes nothing. The caller holds a.mu.
-func (a *Agent) pushDetails(text string) {
-	a.details = append(a.details, text)
-	select {
-	case a.wake <- struct{}{}:
-	default:
+// prompt changes nothing. It tells if the Bun server program took the text.
+func (a *Agent) pushDetails(text string) bool {
+	if _, err := a.detailsCall(context.Background(), "push", text, nil); err != nil {
+		log.Printf("add the new details of the session %d: %v", a.id, err)
+		return false
 	}
+	return true
 }
 
 // receiveDetails takes the new details that wait for the session old.
 func (a *Agent) receiveDetails(old *Agent) {
-	old.mu.Lock()
-	details := old.details
-	old.details = nil
-	old.mu.Unlock()
-	a.mu.Lock()
-	a.details = details
-	a.mu.Unlock()
+	ctx := context.Background()
+	details, err := old.detailsCall(ctx, "take", "", nil)
+	if err != nil {
+		log.Printf("take the new details of the session %d: %v", old.id, err)
+		return
+	}
+	if _, err := a.detailsCall(ctx, "set", "", details); err != nil {
+		log.Printf("set the new details of the session %d: %v", a.id, err)
+	}
 }
 
 // restoreDetails puts taken before the new details that wait.
 func (a *Agent) restoreDetails(taken string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.details = append([]string{taken}, a.details...)
+	if _, err := a.detailsCall(context.Background(), "restore", taken, nil); err != nil {
+		log.Printf("restore the new details of the session %d: %v", a.id, err)
+	}
 }
 
-// setCannotDo gives the reason of the cannot_do call to the Bun server program and ends the background state.
+// setCannotDo gives the reason of the cannot_do call to the Bun server program, which also ends the background state.
 func (a *Agent) setCannotDo(ctx context.Context, reason string) error {
-	a.mu.Lock()
-	a.cannotDo = reason
-	a.background = false
-	a.mu.Unlock()
 	return a.session.CannotDo(ctx, reason)
 }
 
 // cannotDoReason gives the reason of the cannot_do call of the last turn, or "".
-func (a *Agent) cannotDoReason() string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.cannotDo
+func (a *Agent) cannotDoReason(ctx context.Context) (string, error) {
+	return a.session.CannotDoReason(ctx)
 }
 
 // replyText gives the reply text of the last turn after its last tool call.
@@ -678,7 +715,6 @@ func (a *Agent) record(params json.RawMessage) error {
 	ctx := context.Background()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.track(notification, kind)
 	a.recordSkillUse(ctx, notification, kind)
 	return nil
 }

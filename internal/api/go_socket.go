@@ -83,10 +83,6 @@ type goEndedRequest struct {
 	Waited bool `json:"waited"`
 }
 
-type goBackgroundRequest struct {
-	Running bool `json:"running"`
-}
-
 type goPauseShownRequest struct {
 	Until *string `json:"until"`
 }
@@ -121,8 +117,7 @@ type goSlotTakenRequest struct {
 // reply text of a session to a chat, POST /internal/messages/{id}/deliver gives a chat message its delivery
 // time, POST /internal/sessions/{id}/ended finishes the end of a session, POST /internal/role-bindings gives the Role bindings, POST
 // /internal/agents/memory gives the state of the active agent list that only the memory of Go holds, POST
-// /internal/gh-token gives the installation token of a session, POST /internal/sessions/{id}/background updates the
-// background state of a session.
+// /internal/gh-token gives the installation token of a session.
 func GoSocketHandler(e *engine.Engine) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /internal/publish", func(w http.ResponseWriter, r *http.Request) {
@@ -382,17 +377,6 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		writeGoSocketJSON(w, map[string]string{"token": token})
-	})
-	mux.HandleFunc("POST /internal/sessions/{id}/background", func(w http.ResponseWriter, r *http.Request) {
-		var body goBackgroundRequest
-		if !readGoSocketBody(w, r, &body) {
-			return
-		}
-		if err := e.SetSessionBackground(r.PathValue("id"), body.Running); err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
 	})
 	return mux
 }

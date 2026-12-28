@@ -28,7 +28,11 @@ func (e *Engine) waitChatBackground(c *chat, a *Agent, started *time.Time) (bool
 		if err != nil {
 			return false, err
 		}
-		if !a.backgroundRunning() {
+		running, err := a.backgroundRunning(c.ctx)
+		if err != nil {
+			return false, err
+		}
+		if !running {
 			*started = time.Time{}
 			return cancelled && e.draining(), e.tellBackgroundResult(c, a)
 		}
@@ -113,8 +117,7 @@ func (e *Engine) tellBackgroundResult(c *chat, a *Agent) error {
 }
 
 // backgroundRunning tells if a background task of the session still runs, by the last state of the agent.
-func (a *Agent) backgroundRunning() bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.background
+func (a *Agent) backgroundRunning(ctx context.Context) (bool, error) {
+	running, _, err := a.backgroundCall(ctx, "read")
+	return running, err
 }

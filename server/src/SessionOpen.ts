@@ -12,12 +12,14 @@ import type {
 } from "./api/SessionOpen.ts";
 import { SessionFailed } from "./api/Sessions.ts";
 import type { SlotWait } from "./api/Slots.ts";
+import { Activity } from "./acp/Activity.ts";
 import { Drain } from "./Drain.ts";
 import { GoSession } from "./GoSession.ts";
 import type { GoSocketError } from "./GoSocket.ts";
 import { GoSocket } from "./GoSocket.ts";
 import { McpHost } from "./McpHost.ts";
 import { type CountMode, SessionHolds } from "./SessionHolds.ts";
+import { SessionTurns } from "./SessionTurns.ts";
 import { Slots } from "./Slots.ts";
 import { Steps } from "./Steps.ts";
 import { TranscriptWriter } from "./TranscriptWriter.ts";
@@ -71,6 +73,7 @@ export class SessionOpen extends Context.Service<
       const slots = yield* Slots;
       const drain = yield* Drain;
       const holds = yield* SessionHolds;
+      const turns = yield* SessionTurns;
       const steps = yield* Steps;
       const mcpHost = yield* McpHost;
       const runner = yield* AcpRunner;
@@ -151,6 +154,7 @@ export class SessionOpen extends Context.Service<
         );
         const session = inserted[0]?.id ?? 0;
         yield* holds.add(session, queuedAt, !request.worker);
+        yield* turns.open(session, new Activity());
         yield* viaGo(go.publishNode(session));
         return { refused: false, session };
       });

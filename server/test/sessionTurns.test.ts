@@ -29,7 +29,6 @@ const go = Layer.succeed(
     toolsList: () => Effect.succeed([]),
     toolsCall: () => Effect.succeed({ content: "", isError: false }),
     ghToken: () => Effect.succeed(""),
-    setBackground: () => Effect.void,
   }),
 );
 
@@ -173,12 +172,162 @@ layer(agentServer(), { excludeTestServices: true })("the stop of a turn", (turn)
       const started = yield* startSession(cwd, { session: 7 });
 
       const before = yield* transcriptRows(7);
-      yield* post(`/internal/sessions/${started.id}/cannot-do`, { reason: "No access." });
+      yield* post(`/internal/sessions/${started.id}/cannot-do`, {
+        action: "set",
+        reason: "No access.",
+      });
       const result = yield* prompt(started.id, "Work.");
 
       assert.strictEqual(result.outcome, "done");
       assert.strictEqual(result.cannotDo, "No access.");
       assert.deepStrictEqual(yield* transcriptRows(7), before);
     }),
+  );
+});
+
+const call = (id: string, meta: Schema.Json = {}, rawInput: Schema.Json = {}): Schema.Json => ({
+  update: { sessionUpdate: "tool_call", toolCallId: id, rawInput, _meta: meta },
+});
+
+const row = (path: string, body: object) =>
+  post(path, body).pipe(Effect.flatMap((response) => response.json));
+
+const rowPath = (name: string) => `/internal/sessions/7/${name}`;
+
+describe("the background state of a session", () => {
+  it.effect(
+    "starts with an async result, a command that went to the background, or run_in_background",
+    () =>
+      Effect.gen(function* () {
+        const { turns, state } = yield* open;
+        yield* turns.note(1, call("a"), false, 1);
+        assert.isFalse(state.background);
+
+        yield* turns.note(
+          1,
+          call("b", { claudeCode: { toolResponse: { isAsync: true } } }),
+          false,
+          2,
+        );
+        assert.isTrue(state.background);
+
+        state.background = false;
+        yield* turns.note(
+          1,
+          call("c", { claudeCode: { toolResponse: { backgroundedToDeliverMessage: true } } }),
+          false,
+          3,
+        );
+        assert.isTrue(state.background);
+
+        state.background = false;
+        yield* turns.note(1, call("d", {}, { run_in_background: true }), false, 4);
+        assert.isTrue(state.background);
+      }),
+  );
+
+  it.effect("ignores a task of a subagent", () =>
+    Effect.gen(function* () {
+      const { turns, state } = yield* open;
+      yield* turns.note(1, call("a", { claudeCode: { parentToolUseId: "p" } }), false, 1);
+      yield* turns.note(
+        1,
+        call("a", { claudeCode: { toolResponse: { isAsync: true } } }),
+        false,
+        2,
+      );
+      assert.isFalse(state.background);
+    }),
+  );
+});
+
+layer(agentServer(), { excludeTestServices: true })("the turn fields of a session", (turn) => {
+  turn.effect("holds the new details in order, and wakes a wait", () =>
+    Effect.gen(function* () {
+      const cwd = yield* workDirectory;
+      yield* startSession(cwd, { session: 7 });
+
+      yield* row(rowPath("details"), { action: "push", text: "A", details: [] });
+      assert.deepStrictEqual(
+        yield* row(rowPath("details"), { action: "push", text: "B", details: [] }),
+        { details: ["A", "B"] },
+      );
+      assert.deepStrictEqual(yield* row(rowPath("wait-wake"), { timeout: 1000 }), { woke: true });
+      assert.deepStrictEqual(yield* row(rowPath("wait-wake"), { timeout: 10 }), { woke: false });
+      assert.deepStrictEqual(
+        yield* row(rowPath("details"), { action: "steered", text: "", details: ["A"] }),
+        { details: ["B"] },
+      );
+      assert.deepStrictEqual(
+        yield* row(rowPath("details"), { action: "steered", text: "", details: ["X"] }),
+        { details: ["B"] },
+      );
+      assert.deepStrictEqual(
+        yield* row(rowPath("details"), { action: "restore", text: "R", details: [] }),
+        { details: ["R", "B"] },
+      );
+      assert.deepStrictEqual(
+        yield* row(rowPath("details"), { action: "take", text: "", details: [] }),
+        {
+          details: ["R", "B"],
+        },
+      );
+      assert.deepStrictEqual(
+        yield* row(rowPath("details"), { action: "read", text: "", details: [] }),
+        {
+          details: [],
+        },
+      );
+    }),
+  );
+
+  turn.effect(
+    "holds the saving mark and the cannot_do reason, and the cannot_do ends the background state",
+    () =>
+      Effect.gen(function* () {
+        const cwd = yield* workDirectory;
+        const started = yield* startSession(cwd, { session: 7 });
+        const acp = (name: string) => `/internal/sessions/${started.id}/${name}`;
+
+        assert.deepStrictEqual(yield* row(rowPath("saving"), { action: "set", saving: true }), {
+          saving: true,
+        });
+        assert.deepStrictEqual(yield* row(rowPath("saving"), { action: "read", saving: false }), {
+          saving: true,
+        });
+        assert.deepStrictEqual(yield* row(acp("cannot-do"), { action: "set", reason: "No." }), {
+          reason: "No.",
+        });
+        assert.deepStrictEqual(yield* row(acp("cannot-do"), { action: "read", reason: "" }), {
+          reason: "No.",
+        });
+        assert.deepStrictEqual(yield* row(rowPath("background"), { action: "clear" }), {
+          background: false,
+          waiting: false,
+        });
+      }),
+  );
+});
+
+describe("the turn state of a session row", () => {
+  it.effect(
+    "keeps its details when the agent opens it again and when the session moves to it",
+    () =>
+      Effect.gen(function* () {
+        const turns = yield* SessionTurns;
+        const first = yield* turns.open(1, new Activity());
+        first.details = ["A"];
+        const activity = new Activity();
+
+        const again = yield* turns.open(1, activity);
+        assert.strictEqual(again, first);
+        assert.strictEqual(again.activity, activity);
+        assert.deepStrictEqual(again.details, ["A"]);
+
+        const target = yield* turns.open(2, new Activity());
+        target.details = ["B"];
+        yield* turns.move(1, 2);
+        assert.deepStrictEqual((yield* turns.find(2)).pipe(Option.getOrThrow).details, ["B"]);
+      }).pipe(Effect.provide(SessionTurns.layer.pipe(Layer.provide(go)))),
   );
 });

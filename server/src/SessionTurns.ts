@@ -5,12 +5,20 @@ import { GoSocket, type GoSocketError } from "./GoSocket.ts";
 const Update = Schema.Struct({
   update: Schema.Struct({
     sessionUpdate: Schema.String,
+    toolCallId: Schema.optional(Schema.String),
+    rawInput: Schema.optional(Schema.Json),
     _meta: Schema.optional(
       Schema.Struct({
         "_claude/origin": Schema.optional(Schema.Struct({ kind: Schema.optional(Schema.String) })),
         claudeCode: Schema.optional(
           Schema.Struct({
-            toolResponse: Schema.optional(Schema.Struct({ isAsync: Schema.optional(Schema.Json) })),
+            parentToolUseId: Schema.optional(Schema.Json),
+            toolResponse: Schema.optional(
+              Schema.Struct({
+                isAsync: Schema.optional(Schema.Json),
+                backgroundedToDeliverMessage: Schema.optional(Schema.Json),
+              }),
+            ),
           }),
         ),
       }),
@@ -18,7 +26,10 @@ const Update = Schema.Struct({
   }),
 });
 
+const RawInput = Schema.Struct({ run_in_background: Schema.optional(Schema.Json) });
+
 const decodeUpdate = Schema.decodeUnknownOption(Update);
+const decodeRawInput = Schema.decodeUnknownOption(RawInput);
 
 const workUpdates = [
   "agent_message_chunk",
@@ -37,9 +48,33 @@ const autonomousOrigins = [
   "observer-activity",
 ];
 
+// markBackground sets state.background when the tool call update starts a background task of the session: an async result
+// of the Agent tool, a tool call with run_in_background, or a command that the CLI moved to the background to deliver a
+// message. The mark parentToolUseId can be only on the first update of a tool call, so the session keeps the calls of
+// subagents. A task of a subagent is no start: the CLI sends its end to the subagent.
+const markBackground = (state: TurnState, update: typeof Update.Type.update) => {
+  const { toolCallId = "", _meta } = update;
+  const id = toolCallId;
+  const claudeCode = _meta?.claudeCode;
+  if (claudeCode?.parentToolUseId !== undefined && claudeCode.parentToolUseId !== null) {
+    state.subagentCalls.add(id);
+  }
+  if (state.subagentCalls.has(id)) {
+    return;
+  }
+  const rawInput = Option.getOrUndefined(decodeRawInput(update.rawInput));
+  if (
+    claudeCode?.toolResponse?.isAsync === true ||
+    claudeCode?.toolResponse?.backgroundedToDeliverMessage === true ||
+    rawInput?.run_in_background === true
+  ) {
+    state.background = true;
+  }
+};
+
 // A turn of the session. Its fields change only between two yields of a fiber, so no lock holds them.
 export interface TurnState {
-  readonly activity: Activity;
+  activity: Activity;
   // prompted tells that the session row got a prompt row.
   prompted: boolean;
   // acpPrompted tells that the ACP session got a prompt, across the rows that continue it.
@@ -63,6 +98,16 @@ export interface TurnState {
   cannotDo: string;
   // delivery is the id of the chat message of the turn that has no delivery time yet, or 0.
   delivery: number;
+  // saving tells that the prompt is the save prompt of a chat that closes. Such a prompt waits for no pause.
+  saving: boolean;
+  // background tells that the session started a background task and the agent did not tell with background_state that
+  // it ended. subagentCalls are the ids of the tool calls of subagents.
+  background: boolean;
+  readonly subagentCalls: Set<string>;
+  // details are the new details from the Owner that the next prompt of the Implementer or the Researcher carries. wake
+  // gets a value at each push of details.
+  details: string[];
+  readonly wake: Queue.Queue<void>;
   // ended gets a value at each end of an autonomous turn while a prompt runs. stopped gets a value at each stop that
   // comes while no turn runs.
   readonly ended: Queue.Queue<void>;
@@ -72,7 +117,8 @@ export interface TurnState {
 export class SessionTurns extends Context.Service<
   SessionTurns,
   {
-    // open gives the turn state of the session row, and keeps the activity of its agent.
+    // open gives the turn state of the session row, and keeps the activity of its agent. The state of a session row that
+    // has one already keeps its fields.
     readonly open: (session: number, activity: Activity) => Effect.Effect<TurnState>;
     // touch records the activity of a Mobius tool call, also while no prompt runs.
     readonly touch: (session: number, now: number) => Effect.Effect<void>;
@@ -101,6 +147,11 @@ export class SessionTurns extends Context.Service<
       const states = new Map<number, TurnState>();
 
       const open = Effect.fn("SessionTurns.open")(function* (session: number, activity: Activity) {
+        const existing = states.get(session);
+        if (existing !== undefined) {
+          existing.activity = activity;
+          return existing;
+        }
         const state: TurnState = {
           activity,
           prompted: false,
@@ -116,6 +167,11 @@ export class SessionTurns extends Context.Service<
           retries: 0,
           cannotDo: "",
           delivery: 0,
+          saving: false,
+          background: false,
+          subagentCalls: new Set(),
+          details: [],
+          wake: yield* Queue.sliding<void>(1),
           ended: yield* Queue.sliding<void>(1),
           stopped: yield* Queue.sliding<void>(1),
         };
@@ -142,6 +198,9 @@ export class SessionTurns extends Context.Service<
             const { sessionUpdate, _meta } = decoded.value.update;
             const running = state.turn && !late;
             if (workUpdates.includes(sessionUpdate)) {
+              if (sessionUpdate === "tool_call" || sessionUpdate === "tool_call_update") {
+                markBackground(state, decoded.value.update);
+              }
               state.autonomousEnd = undefined;
               if (!running && state.acpPrompted) {
                 state.autonomous = true;

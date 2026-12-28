@@ -172,20 +172,6 @@ func (e *Engine) GoGHToken(ctx context.Context, session string) (string, error) 
 	return e.sessionGHToken(ctx, a.spec)
 }
 
-// SetSessionBackground records the background task state of the live session from background_state in Bun.
-func (e *Engine) SetSessionBackground(session string, running bool) error {
-	id, err := strconv.ParseInt(session, 10, 64)
-	if err != nil {
-		return refuse("Invalid session %q.", session)
-	}
-	a := e.liveAgent(id)
-	if a == nil {
-		return refuse("The session %s is not open.", session)
-	}
-	a.setBackground(running)
-	return nil
-}
-
 // AddReplyMessage adds text to the chat key as a message of author, and gives its id.
 func (e *Engine) AddReplyMessage(ctx context.Context, key ChatKey, author, text string) (int64, error) {
 	message, err := e.addChatMessage(ctx, key, author, text, "", "", nil, nil, false, 0)

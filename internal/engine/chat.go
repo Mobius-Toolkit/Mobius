@@ -1457,10 +1457,16 @@ func (e *Engine) chat(c *chat, a *Agent, first item) error {
 		if err != nil {
 			return err
 		}
-		if closing && !e.draining() && a.backgroundRunning() {
-			closing, err = e.waitChatBackground(c, a, &backgroundStart)
+		if closing && !e.draining() {
+			running, err := a.backgroundRunning(c.ctx)
 			if err != nil {
 				return err
+			}
+			if running {
+				closing, err = e.waitChatBackground(c, a, &backgroundStart)
+				if err != nil {
+					return err
+				}
 			}
 		}
 		if !closing {

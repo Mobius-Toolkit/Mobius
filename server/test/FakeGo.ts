@@ -16,7 +16,6 @@ const ToolsCallRequest = Schema.Struct({
   arguments: Schema.Record(Schema.String, Schema.Json),
 });
 const GhTokenRequest = Schema.Struct({ session: Schema.String });
-const BackgroundRequest = Schema.Struct({ running: Schema.Boolean });
 
 const SessionRoutes = [
   "slot-start",
@@ -63,7 +62,6 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     readonly toolLists: Array<typeof ToolsListRequest.Type>;
     readonly toolCalls: Array<typeof ToolsCallRequest.Type>;
     readonly ghTokens: Array<typeof GhTokenRequest.Type>;
-    readonly backgrounds: Array<{ readonly session: string; readonly running: boolean }>;
     readonly sessionCalls: Array<{
       readonly session: string;
       readonly route: string;
@@ -75,7 +73,6 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     toolLists: [],
     toolCalls: [],
     ghTokens: [],
-    backgrounds: [],
     sessionCalls: [],
   };
   const sessionAnswers = new Map<string, Schema.Json>(Object.entries(defaultSessionAnswers));
@@ -98,20 +95,6 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       const route = `${request.method} ${request.url}`;
-      if (
-        request.method === "POST" &&
-        request.url.startsWith("/internal/sessions/") &&
-        request.url.endsWith("/background")
-      ) {
-        const session = decodeURIComponent(
-          request.url.slice("/internal/sessions/".length, -"/background".length),
-        );
-        const body = yield* Schema.decodeEffect(Schema.fromJsonString(BackgroundRequest))(
-          yield* request.text,
-        );
-        calls.backgrounds.push({ session, running: body.running });
-        return HttpServerResponse.empty({ status: 204 });
-      }
       if (request.method === "POST" && request.url.startsWith("/internal/sessions/")) {
         const [session, name] = request.url.slice("/internal/sessions/".length).split("/");
         if (session !== undefined && name !== undefined && SessionRoutes.includes(name)) {

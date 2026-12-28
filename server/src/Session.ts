@@ -122,7 +122,32 @@ export class Session extends Context.Service<
       action: "set" | "deliver",
       message: number,
     ) => Effect.Effect<void, SessionFailed | SessionNotFound>;
-    readonly cannotDo: (id: string, reason: string) => Effect.Effect<void, SessionNotFound>;
+    // cannotDo sets the reason of the cannot_do call and ends the background state, or reads the reason.
+    readonly cannotDo: (
+      id: string,
+      action: "set" | "read",
+      reason: string,
+    ) => Effect.Effect<string, SessionNotFound>;
+    // details changes or reads the new details that wait. A steered removes the given details from the front, when they are
+    // there. It gives the details after the change, and for a take the details that it took.
+    readonly details: (
+      id: string,
+      action: "read" | "push" | "take" | "set" | "restore" | "steered",
+      text: string,
+      details: ReadonlyArray<string>,
+    ) => Effect.Effect<ReadonlyArray<string>, SessionNotFound>;
+    // waitWake holds until a push of details, or until timeout milliseconds pass. It gives true after a push.
+    readonly waitWake: (id: string, timeout: number) => Effect.Effect<boolean, SessionNotFound>;
+    readonly saving: (
+      id: string,
+      action: "set" | "read",
+      saving: boolean,
+    ) => Effect.Effect<boolean, SessionNotFound>;
+    // waiting tells that a background task runs and no new details wait.
+    readonly background: (
+      id: string,
+      action: "read" | "clear",
+    ) => Effect.Effect<{ background: boolean; waiting: boolean }, SessionNotFound>;
   }
 >()("mobius/server/Session") {
   static readonly layer = Layer.effect(
@@ -145,6 +170,15 @@ export class Session extends Context.Service<
           return yield* new SessionNotFound({ error: `no session ${id}` });
         }
         return { info, state: state.value };
+      });
+
+      // rowState finds the turn state by the session row. The state of a row exists from its add to its end.
+      const rowState = Effect.fn("Session.rowState")(function* (row: string) {
+        const state = yield* turns.find(Number(row));
+        if (Option.isNone(state)) {
+          return yield* new SessionNotFound({ error: `no session ${row}` });
+        }
+        return state.value;
       });
 
       const clearTurn = Effect.fn("Session.clearTurn")(function* (row: number, state: TurnState) {
@@ -468,7 +502,7 @@ export class Session extends Context.Service<
           }
           const rowJson = promptRow(lead + text, images);
           if (yield* pauses.isPaused(info.harness)) {
-            if (request.saving) {
+            if (state.saving) {
               yield* clearTurn(row, state);
               return;
             }
@@ -542,7 +576,7 @@ export class Session extends Context.Service<
               text: turn.limitText,
               subscription: turn.subscription,
             });
-            if (request.saving) {
+            if (state.saving) {
               return;
             }
             continue;
@@ -580,7 +614,7 @@ export class Session extends Context.Service<
           if (answer === undefined || !answer.paused) {
             return yield* error;
           }
-          if (request.saving) {
+          if (state.saving) {
             return;
           }
         }
@@ -674,12 +708,97 @@ export class Session extends Context.Service<
         yield* viaGo(turns.deliver(info.row));
       });
 
-      const cannotDo = Effect.fn("Session.cannotDo")(function* (id: string, reason: string) {
+      const cannotDo = Effect.fn("Session.cannotDo")(function* (
+        id: string,
+        action: "set" | "read",
+        reason: string,
+      ) {
         const { state } = yield* stateOf(id);
-        state.cannotDo = reason;
+        if (action === "set") {
+          state.cannotDo = reason;
+          state.background = false;
+        }
+        return state.cannotDo;
       });
 
-      return Session.of({ prompt, waitBeforeOpen, stop, cancel, steer, delivery, cannotDo });
+      const details = Effect.fn("Session.details")(function* (
+        id: string,
+        action: "read" | "push" | "take" | "set" | "restore" | "steered",
+        text: string,
+        given: ReadonlyArray<string>,
+      ) {
+        const state = yield* rowState(id);
+        const taken = state.details;
+        switch (action) {
+          case "push":
+            state.details = [...taken, text];
+            yield* Queue.offer(state.wake, undefined);
+            break;
+          case "take":
+            state.details = [];
+            return taken;
+          case "set":
+            state.details = [...given];
+            break;
+          case "restore":
+            state.details = [text, ...taken];
+            break;
+          case "steered":
+            if (given.length <= taken.length && given.every((item, i) => item === taken[i])) {
+              state.details = taken.slice(given.length);
+            }
+            break;
+        }
+        return state.details;
+      });
+
+      const waitWake = Effect.fn("Session.waitWake")(function* (id: string, timeout: number) {
+        const state = yield* rowState(id);
+        const woke = yield* Queue.take(state.wake).pipe(
+          Effect.timeoutOption(Duration.millis(timeout)),
+        );
+        return Option.isSome(woke);
+      });
+
+      const saving = Effect.fn("Session.saving")(function* (
+        id: string,
+        action: "set" | "read",
+        value: boolean,
+      ) {
+        const state = yield* rowState(id);
+        if (action === "set") {
+          state.saving = value;
+        }
+        return state.saving;
+      });
+
+      const background = Effect.fn("Session.background")(function* (
+        id: string,
+        action: "read" | "clear",
+      ) {
+        const state = yield* rowState(id);
+        if (action === "clear") {
+          state.background = false;
+        }
+        return {
+          background: state.background,
+          waiting: state.background && state.details.length === 0,
+        };
+      });
+
+      return Session.of({
+        prompt,
+        waitBeforeOpen,
+        stop,
+        cancel,
+        steer,
+        delivery,
+        cannotDo,
+        details,
+        waitWake,
+        saving,
+        background,
+      });
     }),
   );
 }

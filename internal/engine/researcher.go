@@ -142,18 +142,18 @@ func (e *Engine) research(ctx context.Context, c caller, repository github.Repos
 	}
 	a.dir = runner.ResearchDir(e.config.DataDir, repository.FullName, a.id)
 	report, err := e.researchTurn(ctx, a, id, question)
-	a.closeHarness()
 	ended := context.WithoutCancel(ctx)
 	if errors.Is(err, errMoved) && ctx.Err() == nil {
+		next, moveErr := e.moveResearcher(ctx, c, repository, id, question, a)
 		if err := errors.Join(e.removeCopy(ended, repository.FullName, a.dir), a.End(ended, "moved")); err != nil {
 			log.Printf("Researcher %d: end the moved session %d: %v", id, a.id, err)
 		}
-		next, err := e.moveResearcher(ctx, c, repository, id, question, a)
-		if err != nil || next == nil {
-			return err
+		if moveErr != nil || next == nil {
+			return moveErr
 		}
 		return e.research(ctx, c, repository, next, id, question)
 	}
+	a.closeHarness()
 	stopped := e.leave(ctx, id)
 	if stopped {
 		return errors.Join(e.removeCopy(ended, repository.FullName, a.dir), a.End(ended, "stopped"))
@@ -176,8 +176,9 @@ func (e *Engine) research(ctx context.Context, c caller, repository github.Repos
 	return errors.Join(delivery, remove, a.End(ended, "done"))
 }
 
-// moveResearcher adds a new session for the Researcher id after the session old ended with the reason "moved". The new
-// session gets the details that wait for old, and replaces old in e.researchers. It gives nil when a stop came before.
+// moveResearcher adds a new session for the Researcher id before the session old ends with the reason "moved". The Bun
+// server program holds the details of old until old ends. The new session gets the details that wait for old, and
+// replaces old in e.researchers. It gives nil when a stop came before.
 // When it cannot add the new session and no stop came, it reports the failure.
 func (e *Engine) moveResearcher(ctx context.Context, c caller, repository github.Repository, id int64, question string, old *Agent) (*Agent, error) {
 	next, err := e.newAgent(ctx, old.spec)
