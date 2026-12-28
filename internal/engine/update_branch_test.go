@@ -66,17 +66,29 @@ func TestUpdateBranchRefusesATaskWithNoPullRequest(t *testing.T) {
 	waitForChat(t, server, leadChat, "Lead", "error: The task of #41 has no open pull request.")
 }
 
-func TestUpdateBranchReportsARefusalOfGitHub(t *testing.T) {
+func TestUpdateBranchNamesTheNextStepOfAMergeConflict(t *testing.T) {
 	t.Parallel()
-	fake := testkit.NewFakeGitHub(t)
-	server, _ := connectTask(t, fake, leadUpdates+leadStarts, commits, noChange)
-	fake.AddLabel(shop, 41, "mobius:ready", "owner")
-	waitForReadyEvents(t, fake, server, 1)
+	for _, test := range []struct{ state, step string }{
+		{"approval", "Call start_fix_round with the merge of the default branch as the finding."},
+		{"stopped", "Write the merge of the default branch in the Done list with edit_issue_body, then call mark_ready."},
+	} {
+		t.Run(test.state, func(t *testing.T) {
+			t.Parallel()
+			fake := testkit.NewFakeGitHub(t)
+			server, _ := connectTask(t, fake, leadUpdates+leadStarts, commits, noChange)
+			fake.AddLabel(shop, 41, "mobius:ready", "owner")
+			waitForReadyEvents(t, fake, server, 1)
 
-	fake.SetMergeableUnknown(shop, 42, true)
-	fake.CommitFile(shop, "plan.txt", "euros\n", "Add price in euros")
+			fake.SetMergeableUnknown(shop, 42, true)
+			fake.CommitFile(shop, "plan.txt", "euros\n", "Add price in euros")
+			if _, err := server.DB.Exec("UPDATE tasks SET state = ? WHERE repository = ? AND issue = 41 AND state <> 'ended'", test.state, shop); err != nil {
+				t.Fatal(err)
+			}
 
-	sendChat(t, server, leadChat, "Update #41")
+			sendChat(t, server, leadChat, "Update #41")
 
-	waitForChat(t, server, leadChat, "Lead", "error: merge conflict between base and head")
+			want := "error: merge conflict between base and head. The default branch main does not merge into the branch of the pull request. " + test.step
+			waitForChat(t, server, leadChat, "Lead", want)
+		})
+	}
 }
