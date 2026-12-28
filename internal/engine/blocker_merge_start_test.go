@@ -85,9 +85,7 @@ func TestTheCloseOfABlockerInALaterRepositoryStartsTheBlockedIssueInTheSamePoll(
 	fake.AddForeignBlockedBy(shop, 43, zoo, 5)
 	server.WaitForFirstPoll(t, zoo)
 	waitForPolls(t, fake)
-	if _, err := server.Engine.StartIssue(t.Context(), shop, 43); err != nil {
-		t.Fatal(err)
-	}
+	setWorkstreamAutopilot(t, server, "start")
 	waitForPolls(t, fake)
 	if hasLiveTask(t, server, 43) {
 		t.Fatal("#43 started with an open blocker")

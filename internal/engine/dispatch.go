@@ -204,36 +204,6 @@ func (e *Engine) dispatchAll(ctx context.Context) {
 	}
 }
 
-// dispatchBlockedByClosed runs the dispatch step again for each other repository that has an open issue that a closed
-// issue of issues blocks. The poll of that repository can come before the poll that read the close.
-func (e *Engine) dispatchBlockedByClosed(ctx context.Context, polled github.Repository, issues []*gh.Issue) {
-	blocked := map[string]bool{}
-	for _, issue := range issues {
-		if issue.IsPullRequest() || issue.GetState() != "closed" {
-			continue
-		}
-		repositories, err := e.queries.ListRepositoriesBlockedByIssue(ctx, store.ListRepositoriesBlockedByIssueParams{Repository: polled.FullName, Number: int64(issue.GetNumber())})
-		if err != nil {
-			log.Printf("read the issues that %s#%d blocks: %v", polled.FullName, issue.GetNumber(), err)
-			continue
-		}
-		for _, repository := range repositories {
-			blocked[strings.ToLower(repository)] = true
-		}
-	}
-	for _, repository := range e.github.Repositories() {
-		if !blocked[strings.ToLower(repository.FullName)] || strings.EqualFold(repository.FullName, polled.FullName) {
-			continue
-		}
-		e.copyStepsMu.Lock()
-		err := e.dispatchSteps(ctx, repository)
-		e.copyStepsMu.Unlock()
-		if err != nil {
-			log.Printf("dispatch the issues of %s after the close of a blocker: %v", repository.FullName, err)
-		}
-	}
-}
-
 // wakePoll makes the poll run now.
 func (e *Engine) wakePoll() {
 	select {

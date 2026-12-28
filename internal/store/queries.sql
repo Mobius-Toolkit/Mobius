@@ -2481,9 +2481,3 @@ WHERE draining = 1 AND NOT EXISTS (SELECT 1 FROM drain_sessions WHERE uncounted 
 
 -- name: DeleteDrainUntracks :exec
 DELETE FROM drain_untracks;
-
--- name: ListRepositoriesBlockedByIssue :many
-SELECT DISTINCT i.repository FROM blockers b
-JOIN issues blocker ON blocker.id = b.blocker
-JOIN issues i ON i.id = b.issue
-WHERE blocker.repository = ? AND blocker.number = CAST(sqlc.arg(number) AS INTEGER) AND blocker.state = 'closed' AND i.state = 'open';
