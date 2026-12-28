@@ -324,6 +324,14 @@ func (e *Engine) roleTools(c caller) []toolDef {
 					"blocked_by": map[string]any{"type": "array", "items": map[string]any{"type": "string", "minLength": 1}, "description": "The full list of the issues that block it, each as owner/name#N. They can be in another repository or in another Workstream."},
 				},
 				e.updateBlockers),
+			taskTool(e, c, "hold_approval",
+				"Hold or release the automatic approval of one task issue of the Workstream. While the hold is set, Mobius does not approve the pull request of the task after a review with no open finding. It gives you the event ready_for_approval for each head, and you approve it with approve_pull_request. Use it when you must check something before the approval. A second call with the same value changes nothing.",
+				map[string]any{
+					"repository": repositoryProperty,
+					"n":          map[string]any{"type": "integer", "minimum": 1, "description": "The number of the task issue."},
+					"hold":       map[string]any{"type": "boolean", "description": "True to hold the automatic approval, false to release it."},
+				},
+				e.holdApproval),
 			taskTool(e, c, "mark_ready",
 				"Request a Start of an issue of the Workstream, or continue a task in mobius:needs-human. Use it when the Owner tells you to start or continue an issue. For a stopped task, it resets the round counters and continues the task; for a task in mobius:needs-human, the round counters keep their values.",
 				map[string]any{
@@ -985,6 +993,12 @@ type blockersInput struct {
 	repositoryInput
 	N         int64    `json:"n"`
 	BlockedBy []string `json:"blocked_by"`
+}
+
+type holdApprovalInput struct {
+	repositoryInput
+	N    int64 `json:"n"`
+	Hold bool  `json:"hold"`
 }
 
 type projectInput struct {
@@ -1809,6 +1823,31 @@ func (e *Engine) updateBlockers(ctx context.Context, c caller, repository github
 		return text, nil
 	}
 	return e.sentOrLater(ctx, changeID, text, text)
+}
+
+// holdApproval sets the flag that stops the automatic approval of the task issue input.N, which is an issue of the
+// Workstream of c.
+func (e *Engine) holdApproval(ctx context.Context, c caller, repository github.Repository, input holdApprovalInput) (string, error) {
+	if input.N < 1 {
+		return "", refuse("n must be 1 or more.")
+	}
+	row, err := e.queries.GetTreeIssue(ctx, store.GetTreeIssueParams{Repository: repository.FullName, Number: input.N})
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", refuse("%s#%d is not a task issue of this Workstream.", repository.FullName, input.N)
+	}
+	if err != nil {
+		return "", err
+	}
+	if row.Kind != "task" || !row.Workstream.Valid || !strings.EqualFold(row.WorkstreamRepository.String, c.repository) || row.WorkstreamNumber.Int64 != c.workstream {
+		return "", refuse("%s#%d is not a task issue of this Workstream.", repository.FullName, input.N)
+	}
+	if err := e.queries.SetIssueHoldApproval(ctx, store.SetIssueHoldApprovalParams{Hold: input.Hold, ID: row.ID}); err != nil {
+		return "", err
+	}
+	if input.Hold {
+		return fmt.Sprintf("Mobius holds the automatic approval of %s#%d.", repository.FullName, input.N), nil
+	}
+	return fmt.Sprintf("Mobius approves %s#%d automatically again.", repository.FullName, input.N), nil
 }
 
 func (e *Engine) resolveBlockers(ctx context.Context, blockers []issueAt) ([]resolvedBlocker, error) {

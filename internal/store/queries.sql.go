@@ -6252,6 +6252,24 @@ func (q *Queries) IsWorkstreamClosePending(ctx context.Context, arg IsWorkstream
 	return exists, err
 }
 
+const issueHoldsApproval = `-- name: IssueHoldsApproval :one
+SELECT EXISTS (
+  SELECT 1 FROM issues WHERE repository = ? AND number = CAST(?2 AS INTEGER) AND hold_approval = 1
+)
+`
+
+type IssueHoldsApprovalParams struct {
+	Repository string
+	Number     int64
+}
+
+func (q *Queries) IssueHoldsApproval(ctx context.Context, arg IssueHoldsApprovalParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, issueHoldsApproval, arg.Repository, arg.Number)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const keepLeadFindings = `-- name: KeepLeadFindings :execrows
 UPDATE tasks SET lead_findings = lead_findings || ?1 WHERE id = ?2 AND state IN ('queued', 'working', 'reviewed')
 `
@@ -12705,6 +12723,20 @@ func (q *Queries) SetIssueEvergreen(ctx context.Context, arg SetIssueEvergreenPa
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setIssueHoldApproval = `-- name: SetIssueHoldApproval :exec
+UPDATE issues SET hold_approval = CAST(?1 AS BOOLEAN) WHERE id = ?2
+`
+
+type SetIssueHoldApprovalParams struct {
+	Hold bool
+	ID   int64
+}
+
+func (q *Queries) SetIssueHoldApproval(ctx context.Context, arg SetIssueHoldApprovalParams) error {
+	_, err := q.db.ExecContext(ctx, setIssueHoldApproval, arg.Hold, arg.ID)
+	return err
 }
 
 const setIssueKind = `-- name: SetIssueKind :execrows
