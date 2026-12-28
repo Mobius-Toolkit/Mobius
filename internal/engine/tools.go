@@ -172,7 +172,7 @@ func (e *Engine) roleTools(c caller) []toolDef {
 				},
 				e.approvePullRequest),
 			taskTool(e, c, "update_branch",
-				"Update the branch of the pull request of a task with the default branch. Mobius merges the default branch into the branch and reads the pull request again at the next poll. It refuses a task with no open pull request and a task with a running Worker.",
+				"Update the branch of the pull request of a task with the default branch. Mobius merges the default branch into the branch and reads the pull request again at the next poll. It refuses a task with no open pull request and a task with a running Worker. When the default branch has a merge conflict with the branch, the refusal names the next step.",
 				map[string]any{
 					"repository": repositoryProperty,
 					"n":          map[string]any{"type": "integer", "minimum": 1, "description": "The number of the task issue."},
@@ -2032,6 +2032,14 @@ var (
 	updateBranchTimeout  = 30 * time.Second
 )
 
+func mergeConflictStep(state string) string {
+	switch state {
+	case "checks", "approval", "ready_for_review":
+		return "Call start_fix_round with the merge of the default branch as the finding."
+	}
+	return "Write the merge of the default branch in the Done list with edit_issue_body, then call mark_ready."
+}
+
 func (e *Engine) updateBranchTool(ctx context.Context, c caller, repository github.Repository, input taskInput) (string, error) {
 	if input.N < 1 {
 		return "", refuse("n must be 1 or more.")
@@ -2064,6 +2072,9 @@ func (e *Engine) updateBranchTool(ctx context.Context, c caller, repository gith
 	err = repository.UpdatePullRequestBranch(ctx, task.PullRequest.Int64, oldHead)
 	var refused *gh.ErrorResponse
 	if errors.As(err, &refused) && refused.Response.StatusCode >= 400 && refused.Response.StatusCode < 500 {
+		if strings.Contains(refused.Message, "merge conflict") {
+			return "", refuse("%s. The default branch %s does not merge into the branch of the pull request. %s", refused.Message, repository.DefaultBranch, mergeConflictStep(task.State))
+		}
 		return "", refuse("%s", refused.Message)
 	}
 	if err != nil {
