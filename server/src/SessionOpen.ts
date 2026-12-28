@@ -126,7 +126,7 @@ export class SessionOpen extends Context.Service<
       const add = Effect.fn("SessionOpen.add")(function* (request: typeof AddSession.Type) {
         const { spec, binding } = request;
         const counted = !request.worker && !request.tracked;
-        if (counted && !(yield* drain.track(spec.role))) {
+        if (counted && !(yield* drain.track(spec.role, true))) {
           return { refused: true, session: 0 };
         }
         const queuedAt = yield* now;
@@ -217,7 +217,7 @@ export class SessionOpen extends Context.Service<
               return Option.none();
             }
             let reason = answer.reason;
-            if (reason === null && worker && !(yield* drain.tryTrack(role))) {
+            if (reason === null && worker && !(yield* drain.tryTrack(role, true))) {
               // The drain can start after the check of the inputs.
               yield* slots.release(answer.ticket);
               yield* slots.enter({ task, session: row, role, since, ci, held: true });

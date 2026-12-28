@@ -2,11 +2,15 @@ import { Context, Effect, Layer, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
 
+const heldPrefix = "session:";
+
 export class Drain extends Context.Service<
   Drain,
   {
-    readonly track: (role: string) => Effect.Effect<boolean, DatabaseError>;
-    readonly tryTrack: (role: string) => Effect.Effect<boolean, DatabaseError>;
+    // A row of a session that Bun holds has an id with the prefix "session:". The start of the process removes these rows,
+    // because the holds that would release them are gone.
+    readonly track: (role: string, bunHeld?: boolean) => Effect.Effect<boolean, DatabaseError>;
+    readonly tryTrack: (role: string, bunHeld?: boolean) => Effect.Effect<boolean, DatabaseError>;
     readonly untrack: (id: string, uncounted: boolean) => Effect.Effect<void, DatabaseError>;
     // uncount stops the count of one counted session, and countAgain starts it. countAgain gives false after seal.
     readonly uncount: Effect.Effect<void, DatabaseError>;
@@ -96,17 +100,21 @@ export class Drain extends Context.Service<
       });
 
       const add = Effect.fn("Drain.add")(
-        function* (insert: typeof insertUnlessSealed, role: string) {
-          const id = yield* Effect.sync(() => crypto.randomUUID());
+        function* (insert: typeof insertUnlessSealed, role: string, bunHeld: boolean) {
+          const id = yield* Effect.sync(() => `${bunHeld ? heldPrefix : ""}${crypto.randomUUID()}`);
           const rows = yield* insert({ id, role });
           return rows.length > 0;
         },
         Effect.mapError((cause) => new DatabaseError({ cause })),
       );
 
-      const track = (role: string) => add(insertUnlessSealed, role);
+      const track = (role: string, bunHeld = false) => add(insertUnlessSealed, role, bunHeld);
 
-      const tryTrack = (role: string) => add(insertUnlessDraining, role);
+      const tryTrack = (role: string, bunHeld = false) => add(insertUnlessDraining, role, bunHeld);
+
+      yield* sql`DELETE FROM drain_sessions WHERE id LIKE ${`${heldPrefix}%`}`.pipe(
+        Effect.mapError((cause) => new DatabaseError({ cause })),
+      );
 
       const untrack = Effect.fn("Drain.untrack")(
         (id: string, uncounted: boolean) =>

@@ -84,5 +84,16 @@ describe("the drain tracking of the agent sessions", () => {
         assert.strictEqual((yield* roles()).length, 1);
       }),
     );
+
+    layered.effect("the start of the process removes the rows of the sessions that Bun held", () =>
+      Effect.gen(function* () {
+        yield* reset(0, 0);
+        const drain = yield* Drain;
+        yield* drain.track("chat");
+        yield* drain.track("implementer", true);
+        yield* Effect.void.pipe(Effect.provide(Layer.fresh(Drain.layer)));
+        assert.deepStrictEqual(yield* roles(), [{ role: "chat" }]);
+      }),
+    );
   });
 });

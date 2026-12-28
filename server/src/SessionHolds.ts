@@ -111,11 +111,13 @@ export class SessionHolds extends Context.Service<
       );
 
       const remove = Effect.fn("SessionHolds.remove")(function* (session: number) {
-        return yield* Effect.sync(() => {
-          const hold = holds.get(session);
-          holds.delete(session);
-          return Option.fromNullishOr(hold);
-        });
+        return yield* lock.withPermits(1)(
+          Effect.sync(() => {
+            const hold = holds.get(session);
+            holds.delete(session);
+            return Option.fromNullishOr(hold);
+          }),
+        );
       });
 
       return SessionHolds.of({ add, take, queuedAt, count, uncounted, remove });
