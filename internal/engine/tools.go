@@ -2021,7 +2021,7 @@ func (e *Engine) stopTaskTool(ctx context.Context, c caller, repository github.R
 	if err := e.clearStart(ctx, repository.FullName, input.N); err != nil {
 		return "", err
 	}
-	if err := e.stopTask(ctx, repository, task, "Stopped by the Owner."); err != nil {
+	if err := e.stopTask(ctx, repository, task, "Stopped by the Owner.", nil); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("Stopped the task of #%d.", input.N), nil

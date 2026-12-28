@@ -427,8 +427,8 @@ func (e *Engine) endMergedTask(ctx context.Context, repository github.Repository
 // stopTask stops the task and its Worker, and closes the open question of its issue. The state labels of the issue go
 // away with the send of the state. The head of its pull request gets a failed Mobius check with summary. A task that is
 // already stopped or ended stays as it is.
-func (e *Engine) stopTask(ctx context.Context, repository github.Repository, task store.Task, summary string) error {
-	stopped, change, err := e.stopTaskRow(ctx, task.ID)
+func (e *Engine) stopTask(ctx context.Context, repository github.Repository, task store.Task, summary string, event *stopEvent) error {
+	stopped, change, err := e.stopTaskRow(ctx, task, event)
 	if err != nil || stopped == 0 {
 		return err
 	}
