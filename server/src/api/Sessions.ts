@@ -107,13 +107,12 @@ export const TurnTexts = Schema.Struct({
   absorbFor: Schema.String,
 });
 
-// PromptTurn is one Prompt of a session: the loop of the retries, the pauses and the autonomous turns. saving tells that
-// the prompt is the save prompt of a chat that closes, which waits for no pause. followsRole tells that the session got its
-// binding from its Role, so a pause can move it. subject and dir are the fields of the usage row of the turn.
+// PromptTurn is one Prompt of a session: the loop of the retries, the pauses and the autonomous turns. followsRole tells
+// that the session got its binding from its Role, so a pause can move it. subject and dir are the fields of the usage row
+// of the turn.
 export const PromptTurn = Schema.Struct({
   text: Schema.String,
   images: Schema.Array(PromptImage),
-  saving: Schema.Boolean,
   followsRole: Schema.Boolean,
   dir: Schema.String,
   subject: UsageSubject,
@@ -158,7 +157,45 @@ export const WaitPause = Schema.Struct({
 
 export const PauseWaited = Schema.Struct({ outcome: Schema.Literals(["done", "moved"]) });
 
-export const CannotDoTurn = Schema.Struct({ reason: Schema.String });
+// A set gives the reason of the cannot_do call and ends the background state. A read gives the reason of the last turn, or "".
+export const CannotDoTurn = Schema.Struct({
+  action: Schema.Literals(["set", "read"]),
+  reason: Schema.String,
+});
+
+export const CannotDid = Schema.Struct({ reason: Schema.String });
+
+// The new details of the Owner that wait for the next prompt. A push adds text and wakes a waitWake. A take gives the
+// details and clears them. A set replaces them with details. A restore puts text before them. A steered removes details
+// from the front when they are there. The answer has the details after the change, or the details that a take took.
+export const DetailsTurn = Schema.Struct({
+  action: Schema.Literals(["read", "push", "take", "set", "restore", "steered"]),
+  text: Schema.String,
+  details: Schema.Array(Schema.String),
+});
+
+export const DetailsTurned = Schema.Struct({ details: Schema.Array(Schema.String) });
+
+// timeout is in milliseconds.
+export const WakeTurn = Schema.Struct({ timeout: Schema.Int });
+
+export const WokeTurn = Schema.Struct({ woke: Schema.Boolean });
+
+// saving tells that the prompt is the save prompt of a chat that closes, which waits for no pause.
+export const SavingTurn = Schema.Struct({
+  action: Schema.Literals(["set", "read"]),
+  saving: Schema.Boolean,
+});
+
+export const SavedTurn = Schema.Struct({ saving: Schema.Boolean });
+
+// A clear ends the background state. waiting tells that a background task runs and no new details wait.
+export const BackgroundTurn = Schema.Struct({ action: Schema.Literals(["read", "clear"]) });
+
+export const BackgroundedTurn = Schema.Struct({
+  background: Schema.Boolean,
+  waiting: Schema.Boolean,
+});
 
 // open is the first event of the updates stream, so the HTTP server writes the response headers before the agent writes any event.
 // An update event comes after the server wrote the Transcript row of the update. limited tells that
@@ -257,7 +294,33 @@ export class SessionsApiGroup extends HttpApiGroup.make("sessions").add(
   HttpApiEndpoint.post("cannotDoSession", "/internal/sessions/:id/cannot-do", {
     params: id,
     payload: CannotDoTurn,
-    success: done,
+    success: CannotDid,
+    error: SessionNotFound,
+  }),
+  // The id of the next four routes is the row of the session. The state exists from the add of the row, before the agent
+  // starts.
+  HttpApiEndpoint.post("detailsSession", "/internal/sessions/:id/details", {
+    params: id,
+    payload: DetailsTurn,
+    success: DetailsTurned,
+    error: SessionNotFound,
+  }),
+  HttpApiEndpoint.post("waitWakeSession", "/internal/sessions/:id/wait-wake", {
+    params: id,
+    payload: WakeTurn,
+    success: WokeTurn,
+    error: SessionNotFound,
+  }),
+  HttpApiEndpoint.post("savingSession", "/internal/sessions/:id/saving", {
+    params: id,
+    payload: SavingTurn,
+    success: SavedTurn,
+    error: SessionNotFound,
+  }),
+  HttpApiEndpoint.post("backgroundSession", "/internal/sessions/:id/background", {
+    params: id,
+    payload: BackgroundTurn,
+    success: BackgroundedTurn,
     error: SessionNotFound,
   }),
   HttpApiEndpoint.post("moveSession", "/internal/sessions/:id/move", {

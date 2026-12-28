@@ -98,7 +98,6 @@ export const turnBody = (
 ): typeof PromptTurn.Type => ({
   text,
   images: [],
-  saving: false,
   followsRole: true,
   dir: "",
   subject: {

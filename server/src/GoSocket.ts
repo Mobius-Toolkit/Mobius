@@ -128,10 +128,6 @@ export class GoSocket extends Context.Service<
       readonly arguments: Schema.JsonObject;
     }) => Effect.Effect<typeof GoToolResult.Type, GoSocketError>;
     readonly ghToken: (session: string) => Effect.Effect<string, GoSocketError>;
-    readonly setBackground: (request: {
-      readonly session: string;
-      readonly running: boolean;
-    }) => Effect.Effect<void, GoSocketError>;
   }
 >()("mobius/server/GoSocket") {
   static readonly make = Effect.gen(function* () {
@@ -264,15 +260,6 @@ export class GoSocket extends Context.Service<
       return body.token;
     });
 
-    const setBackground = Effect.fn("GoSocket.setBackground")(function* (request: {
-      readonly session: string;
-      readonly running: boolean;
-    }) {
-      yield* postRaw(`/internal/sessions/${encodeURIComponent(request.session)}/background`, {
-        running: request.running,
-      });
-    });
-
     return GoSocket.of({
       publishWorkstreams: send(
         "/internal/publish",
@@ -316,7 +303,6 @@ export class GoSocket extends Context.Service<
       toolsList,
       toolsCall,
       ghToken,
-      setBackground,
     });
   });
 

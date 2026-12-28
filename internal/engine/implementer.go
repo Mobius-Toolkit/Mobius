@@ -1542,7 +1542,10 @@ func (e *Engine) turnsAndChecks(ctx context.Context, a *Agent, j *job) (*result,
 			if errors.Is(err, errMoved) {
 				return nil, "", err
 			}
-			reason := a.cannotDoReason()
+			reason, reasonErr := a.cannotDoReason(ctx)
+			if reasonErr != nil {
+				return nil, "", reasonErr
+			}
 			if reason != "" {
 				return &result{outcome: cannotDo, text: reason}, "", nil
 			}
@@ -1602,8 +1605,6 @@ func detailsPrompt(subject, details string) string {
 func (e *Engine) takeDetails(open map[int64]*Agent, id int64, a *Agent, last bool) string {
 	e.detailsMu.Lock()
 	defer e.detailsMu.Unlock()
-	a.mu.Lock()
-	defer a.mu.Unlock()
 	details := a.takeAllDetails()
 	if last && details == "" {
 		delete(open, id)
@@ -1615,16 +1616,9 @@ func (e *Engine) takeDetails(open map[int64]*Agent, id int64, a *Agent, last boo
 // steering they go into the turn, else the turn ends. It tells if the session is open.
 func (e *Engine) addDetails(open map[int64]*Agent, id int64, text string) bool {
 	e.detailsMu.Lock()
+	defer e.detailsMu.Unlock()
 	a, ok := open[id]
-	if !ok {
-		e.detailsMu.Unlock()
-		return false
-	}
-	a.mu.Lock()
-	e.detailsMu.Unlock()
-	a.pushDetails(text)
-	a.mu.Unlock()
-	return true
+	return ok && a.pushDetails(text)
 }
 
 type sendMessageInput struct {

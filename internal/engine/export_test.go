@@ -217,9 +217,8 @@ func (a *Agent) Update(params json.RawMessage) {
 
 // CannotDo gives the reason of the last cannot_do of the agent, or "".
 func (a *Agent) CannotDo() string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.cannotDo
+	reason, _ := a.cannotDoReason(context.Background())
+	return reason
 }
 
 // ClaudeMemoryDir gives the directory of the Claude Code memory of the Lead with the directory leadDir.

@@ -30,7 +30,6 @@ const fakeGoSocket = Layer.succeed(
     toolsList: () => Effect.succeed([]),
     toolsCall: () => Effect.succeed({ content: "", isError: false }),
     ghToken: () => Effect.succeed(""),
-    setBackground: () => Effect.void,
   }),
 );
 

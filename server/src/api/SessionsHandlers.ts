@@ -39,7 +39,25 @@ export const SessionsHandlers = HttpApiBuilder.group(
           .pipe(Effect.map((outcome) => ({ outcome }))),
       )
       .handle("cannotDoSession", ({ params, payload }) =>
-        session.cannotDo(params.id, payload.reason).pipe(Effect.as({})),
+        session
+          .cannotDo(params.id, payload.action, payload.reason)
+          .pipe(Effect.map((reason) => ({ reason }))),
+      )
+      .handle("detailsSession", ({ params, payload }) =>
+        session
+          .details(params.id, payload.action, payload.text, payload.details)
+          .pipe(Effect.map((details) => ({ details }))),
+      )
+      .handle("waitWakeSession", ({ params, payload }) =>
+        session.waitWake(params.id, payload.timeout).pipe(Effect.map((woke) => ({ woke }))),
+      )
+      .handle("savingSession", ({ params, payload }) =>
+        session
+          .saving(params.id, payload.action, payload.saving)
+          .pipe(Effect.map((saving) => ({ saving }))),
+      )
+      .handle("backgroundSession", ({ params, payload }) =>
+        session.background(params.id, payload.action),
       )
       .handle("moveSession", ({ params, payload }) =>
         runner.move(params.id, payload.session).pipe(Effect.as({})),

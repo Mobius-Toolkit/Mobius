@@ -1,13 +1,15 @@
 import { BunServices } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { assert, describe, it } from "@effect/vitest";
-import { Context, Effect, FileSystem, Layer, Ref } from "effect";
+import { Context, Effect, FileSystem, Layer, Option, Ref } from "effect";
 import { SqlClient } from "effect/sql";
 import type { EndSession } from "../src/api/SessionEnd.ts";
 import { Drain } from "../src/Drain.ts";
 import { GoSocket, GoSocketError } from "../src/GoSocket.ts";
 import { SessionEnd } from "../src/SessionEnd.ts";
+import { Activity } from "../src/acp/Activity.ts";
 import { SessionHolds } from "../src/SessionHolds.ts";
+import { SessionTurns } from "../src/SessionTurns.ts";
 import { Slots } from "../src/Slots.ts";
 import { TranscriptWriter } from "../src/TranscriptWriter.ts";
 import { TurnUsage } from "../src/TurnUsage.ts";
@@ -103,13 +105,13 @@ const fakeGoSocket = Layer.effect(
       toolsList: () => Effect.succeed([]),
       toolsCall: () => Effect.succeed({ content: "", isError: false }),
       ghToken: () => Effect.succeed(""),
-      setBackground: () => Effect.void,
     });
   }),
 );
 
 const services = SessionEnd.layer.pipe(
   Layer.provideMerge(SessionHolds.layer),
+  Layer.provideMerge(SessionTurns.layer),
   Layer.provideMerge(fakeGoSession),
   Layer.provideMerge(Drain.layer),
   Layer.provideMerge(TranscriptWriter.layer),
@@ -259,6 +261,21 @@ describe("the end and the release of the agent sessions", () => {
 
         assert.deepStrictEqual(yield* Ref.get(calls.usageEnds), [true]);
         assert.isFalse(yield* fs.exists(directory));
+      }),
+    );
+
+    layered.effect("the end releases the turn state, and a kept end keeps it", () =>
+      Effect.gen(function* () {
+        yield* open(null);
+        const turns = yield* SessionTurns;
+        const ending = yield* SessionEnd;
+        yield* turns.open(session, new Activity());
+
+        yield* ending.end(session, request({ keep: true }));
+        assert.isTrue(Option.isSome(yield* turns.find(session)));
+
+        yield* ending.end(session, request({ untrackId: "end-2" }));
+        assert.isTrue(Option.isNone(yield* turns.find(session)));
       }),
     );
 

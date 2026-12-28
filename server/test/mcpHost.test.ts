@@ -370,22 +370,17 @@ layer(Seeded, { excludeTestServices: true })("the MCP host of the Bun server", (
     }),
   );
 
-  it.effect("serves background_state in Bun and syncs the state to go.sock", () =>
+  it.effect("serves background_state in Bun and refuses it for a session that is not open", () =>
     Effect.gen(function* () {
       const server = yield* TestServer;
       server.fakeGo.setToolsListHandler(() => []);
       const key = yield* openKey({ session: "2", role: "implementer", hasGhToken: false });
-      const bgBefore = server.go.backgrounds.length;
 
       const running = yield* callMcpTool(key, "background_state", { state: "running" });
-      assert.isFalse(running.isError);
+      assert.isTrue(running.isError);
       assert.deepStrictEqual(running.content, [
-        { type: "text", text: "Mobius has the state running." },
+        { type: "text", text: "The session 2 is not open." },
       ]);
-
-      const done = yield* callMcpTool(key, "background_state", { state: "done" });
-      assert.isFalse(done.isError);
-      assert.deepStrictEqual(done.content, [{ type: "text", text: "Mobius has the state done." }]);
 
       const invalid = yield* sendMcpJson(key, "2025-11-25", {
         jsonrpc: "2.0",
@@ -397,11 +392,6 @@ layer(Seeded, { excludeTestServices: true })("the MCP host of the Bun server", (
       assert.isTrue(invalidBody.result.isError);
       assert.deepStrictEqual(invalidBody.result.content, [
         { type: "text", text: "state must be running or done." },
-      ]);
-
-      assert.deepStrictEqual(server.go.backgrounds.slice(bgBefore), [
-        { session: "2", running: true },
-        { session: "2", running: false },
       ]);
 
       yield* closeKey(key);

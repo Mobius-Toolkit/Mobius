@@ -15,6 +15,7 @@ import { type EndSession, type FailSession, SessionEndFailed } from "./api/Sessi
 import { Drain } from "./Drain.ts";
 import { GoSocket } from "./GoSocket.ts";
 import { type Hold, SessionHolds } from "./SessionHolds.ts";
+import { SessionTurns } from "./SessionTurns.ts";
 import { Slots } from "./Slots.ts";
 import { compact } from "./transcript/Line.ts";
 import { TranscriptWriter } from "./TranscriptWriter.ts";
@@ -46,6 +47,7 @@ export class SessionEnd extends Context.Service<
       const slots = yield* Slots;
       const drain = yield* Drain;
       const holds = yield* SessionHolds;
+      const turns = yield* SessionTurns;
       const goSocket = yield* GoSocket;
 
       const readWait = SqlSchema.findAll({
@@ -90,6 +92,9 @@ export class SessionEnd extends Context.Service<
         request: typeof EndSession.Type,
       ) {
         const hold = yield* holds.remove(session);
+        if (!request.keep) {
+          yield* turns.release(session);
+        }
         yield* Effect.gen(function* () {
           yield* usage
             .end({ session, subject: request.subject, keep: request.keep })

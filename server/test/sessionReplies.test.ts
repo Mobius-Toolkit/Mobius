@@ -50,7 +50,6 @@ const run = <A>(
         toolsList: () => Effect.succeed([]),
         toolsCall: () => Effect.succeed({ content: "", isError: false }),
         ghToken: () => Effect.succeed(""),
-        setBackground: () => Effect.void,
       }),
     );
     const { replies, turns } = yield* Effect.all({

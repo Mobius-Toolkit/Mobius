@@ -162,14 +162,17 @@ func pauseSubject(spec OpenRequest) string {
 // pauseSession gives the fields of the session of a for the message of a pause, or nil for a session that saves its
 // chat: it adds no chat message.
 func (a *Agent) pauseSession(ctx context.Context) (*PauseSession, error) {
-	if a.isSaving() {
+	saving, err := a.isSaving(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if saving {
 		return nil, nil
 	}
 	spec := a.spec
 	hasChat := a.replyState().HasChat
 	moves := false
 	if !hasChat {
-		var err error
 		if moves, err = a.movesOnPause(ctx); err != nil {
 			return nil, err
 		}

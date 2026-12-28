@@ -317,19 +317,16 @@ export class McpHost extends Context.Service<
         }
         const running = args.state === "running";
         if (caller.session !== "") {
-          const syncError = yield* goSocket
-            .setBackground({ session: caller.session, running })
-            .pipe(
-              Effect.as<string | undefined>(undefined),
-              Effect.catchTag("GoSocketError", (error) => Effect.succeed(error.message)),
-            );
-          if (syncError !== undefined) {
-            yield* recordCall(caller.session, "background_state", args, syncError, true);
+          const state = yield* turns.find(Number(caller.session));
+          if (Option.isNone(state)) {
+            const content = `The session ${caller.session} is not open.`;
+            yield* recordCall(caller.session, "background_state", args, content, true);
             return new McpSchema.CallToolResult({
-              content: [{ type: "text", text: syncError }],
+              content: [{ type: "text", text: content }],
               isError: true,
             });
           }
+          state.value.background = running;
         }
         const content = `Mobius has the state ${args.state}.`;
         yield* recordCall(caller.session, "background_state", args, content, false);

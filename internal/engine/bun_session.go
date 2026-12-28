@@ -37,14 +37,12 @@ type sessionMCPServer struct {
 	Env     []sessionEnvPair
 }
 
-// sessionTurn is one Prompt of a session for the Bun server program. Saving tells that the prompt is the save prompt of a
-// chat that closes, which waits for no pause. FollowsRole tells that the session got its binding from its Role. Dir and
-// Subject are the fields of the usage row of the turn. The limits and the texts are the settings of the loop of the
-// retries, the pauses and the autonomous turns.
+// sessionTurn is one Prompt of a session for the Bun server program. FollowsRole tells that the session got its binding
+// from its Role. Dir and Subject are the fields of the usage row of the turn. The limits and the texts are the settings
+// of the loop of the retries, the pauses and the autonomous turns.
 type sessionTurn struct {
 	Text        string
 	Images      []Image
-	Saving      bool
 	FollowsRole bool
 	Dir         string
 	Subject     map[string]any
@@ -68,10 +66,9 @@ const (
 	outcomeHung  turnOutcome = "hung"
 )
 
-// turnResult is the answer of a Prompt. CannotDo is the reason of the cannot_do call of the last turn, or "".
+// turnResult is the answer of a Prompt.
 type turnResult struct {
-	Outcome  turnOutcome
-	CannotDo string
+	Outcome turnOutcome
 }
 
 // sessionError is the error of a request that the Bun server program refused. It wraps the error of the agent when the
@@ -334,12 +331,11 @@ func (s *bunSession) Prompt(ctx context.Context, turn sessionTurn) (turnResult, 
 		images = append(images, map[string]string{"mimeType": image.MIMEType, "data": base64.StdEncoding.EncodeToString(image.Data)})
 	}
 	var answer struct {
-		Outcome  turnOutcome `json:"outcome"`
-		CannotDo string      `json:"cannotDo"`
-		Updates  int         `json:"updates"`
+		Outcome turnOutcome `json:"outcome"`
+		Updates int         `json:"updates"`
 	}
 	request := map[string]any{
-		"text": turn.Text, "images": images, "saving": turn.Saving, "followsRole": turn.FollowsRole,
+		"text": turn.Text, "images": images, "followsRole": turn.FollowsRole,
 		"dir": turn.Dir, "subject": turn.Subject,
 		"limits": map[string]any{
 			"hangTimeout": turn.HangTimeout.Milliseconds(), "backgroundTimeout": turn.BackgroundTimeout.Milliseconds(),
@@ -364,7 +360,7 @@ func (s *bunSession) Prompt(ctx context.Context, turn sessionTurn) (turnResult, 
 	if err := s.waitForUpdates(ctx, answer.Updates); err != nil {
 		return turnResult{}, err
 	}
-	return turnResult{Outcome: answer.Outcome, CannotDo: answer.CannotDo}, nil
+	return turnResult{Outcome: answer.Outcome}, nil
 }
 
 // waitForUpdates holds until the session has handled count update events, or the session ended.
@@ -424,9 +420,18 @@ func (s *bunSession) Deliver(ctx context.Context) error {
 	return s.call(ctx, http.MethodPost, s.path("/delivery"), map[string]any{"action": "deliver", "message": 0}, nil)
 }
 
-// CannotDo gives the reason of the cannot_do call to the Bun server program.
+// CannotDo gives the reason of the cannot_do call to the Bun server program. It also ends the background state.
 func (s *bunSession) CannotDo(ctx context.Context, reason string) error {
-	return s.call(ctx, http.MethodPost, s.path("/cannot-do"), map[string]any{"reason": reason}, nil)
+	return s.call(ctx, http.MethodPost, s.path("/cannot-do"), map[string]any{"action": "set", "reason": reason}, nil)
+}
+
+// CannotDoReason gives the reason of the cannot_do call of the last turn, or "".
+func (s *bunSession) CannotDoReason(ctx context.Context) (string, error) {
+	var answer struct {
+		Reason string `json:"reason"`
+	}
+	err := s.call(ctx, http.MethodPost, s.path("/cannot-do"), map[string]any{"action": "read", "reason": ""}, &answer)
+	return answer.Reason, err
 }
 
 // Move makes the Transcript rows of the later updates belong to the sessions row row.
