@@ -10,7 +10,6 @@ export const SessionRepliesHandlers = HttpApiBuilder.group(
     const replies = yield* SessionReplies;
 
     return handlers
-      .handle("beginReply", ({ payload }) => replies.begin(payload.session).pipe(Effect.as({})))
       .handle("setReplyAuthor", ({ payload }) =>
         replies
           .setAuthor(payload.session, payload.author, {

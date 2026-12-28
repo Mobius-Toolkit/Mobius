@@ -18,10 +18,6 @@ export const ReplyState = Schema.Struct({
 });
 
 export class SessionRepliesApiGroup extends HttpApiGroup.make("sessionReplies").add(
-  HttpApiEndpoint.post("beginReply", "/internal/replies/begin", {
-    payload: bySession,
-    success: Schema.Struct({}),
-  }),
   HttpApiEndpoint.post("setReplyAuthor", "/internal/replies/author", {
     payload: SetReplyAuthor,
     success: Schema.Struct({}),
