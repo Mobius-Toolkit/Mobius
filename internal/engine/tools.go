@@ -172,7 +172,7 @@ func (e *Engine) roleTools(c caller) []toolDef {
 				},
 				e.approvePullRequest),
 			taskTool(e, c, "update_branch",
-				"Update the branch of the pull request of a task with the default branch. Mobius merges the default branch into the branch and reads the pull request again at the next poll. It refuses a task with no open pull request and a task with a running Worker.",
+				"Update the branch of the pull request of a task with the default branch. Mobius merges the default branch into the branch and reads the pull request again at the next poll. It refuses a task with no open pull request and a task with a running Worker. When the default branch has a merge conflict with the branch, the refusal names the next step.",
 				map[string]any{
 					"repository": repositoryProperty,
 					"n":          map[string]any{"type": "integer", "minimum": 1, "description": "The number of the task issue."},
@@ -324,6 +324,14 @@ func (e *Engine) roleTools(c caller) []toolDef {
 					"blocked_by": map[string]any{"type": "array", "items": map[string]any{"type": "string", "minLength": 1}, "description": "The full list of the issues that block it, each as owner/name#N. They can be in another repository or in another Workstream."},
 				},
 				e.updateBlockers),
+			taskTool(e, c, "hold_approval",
+				"Hold or release the automatic approval of one task issue of the Workstream. While the hold is set, Mobius does not approve the pull request of the task after a review with no open finding. It gives you the event ready_for_approval for each head, and you approve it with approve_pull_request. Use it when you must check something before the approval. A second call with the same value changes nothing.",
+				map[string]any{
+					"repository": repositoryProperty,
+					"n":          map[string]any{"type": "integer", "minimum": 1, "description": "The number of the task issue."},
+					"hold":       map[string]any{"type": "boolean", "description": "True to hold the automatic approval, false to release it."},
+				},
+				e.holdApproval),
 			taskTool(e, c, "mark_ready",
 				"Request a Start of an issue of the Workstream, or continue a task in mobius:needs-human. Use it when the Owner tells you to start or continue an issue. For a stopped task, it resets the round counters and continues the task; for a task in mobius:needs-human, the round counters keep their values.",
 				map[string]any{
@@ -985,6 +993,12 @@ type blockersInput struct {
 	repositoryInput
 	N         int64    `json:"n"`
 	BlockedBy []string `json:"blocked_by"`
+}
+
+type holdApprovalInput struct {
+	repositoryInput
+	N    int64 `json:"n"`
+	Hold bool  `json:"hold"`
 }
 
 type projectInput struct {
@@ -1811,6 +1825,31 @@ func (e *Engine) updateBlockers(ctx context.Context, c caller, repository github
 	return e.sentOrLater(ctx, changeID, text, text)
 }
 
+// holdApproval sets the flag that stops the automatic approval of the task issue input.N, which is an issue of the
+// Workstream of c.
+func (e *Engine) holdApproval(ctx context.Context, c caller, repository github.Repository, input holdApprovalInput) (string, error) {
+	if input.N < 1 {
+		return "", refuse("n must be 1 or more.")
+	}
+	row, err := e.queries.GetTreeIssue(ctx, store.GetTreeIssueParams{Repository: repository.FullName, Number: input.N})
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", refuse("%s#%d is not a task issue of this Workstream.", repository.FullName, input.N)
+	}
+	if err != nil {
+		return "", err
+	}
+	if row.Kind != "task" || !row.Workstream.Valid || !strings.EqualFold(row.WorkstreamRepository.String, c.repository) || row.WorkstreamNumber.Int64 != c.workstream {
+		return "", refuse("%s#%d is not a task issue of this Workstream.", repository.FullName, input.N)
+	}
+	if err := e.queries.SetIssueHoldApproval(ctx, store.SetIssueHoldApprovalParams{Hold: input.Hold, ID: row.ID}); err != nil {
+		return "", err
+	}
+	if input.Hold {
+		return fmt.Sprintf("Mobius holds the automatic approval of %s#%d.", repository.FullName, input.N), nil
+	}
+	return fmt.Sprintf("Mobius approves %s#%d automatically again.", repository.FullName, input.N), nil
+}
+
 func (e *Engine) resolveBlockers(ctx context.Context, blockers []issueAt) ([]resolvedBlocker, error) {
 	seen := map[issueRef]bool{}
 	resolved := make([]resolvedBlocker, len(blockers))
@@ -2021,7 +2060,7 @@ func (e *Engine) stopTaskTool(ctx context.Context, c caller, repository github.R
 	if err := e.clearStart(ctx, repository.FullName, input.N); err != nil {
 		return "", err
 	}
-	if err := e.stopTask(ctx, repository, task, "Stopped by the Owner."); err != nil {
+	if err := e.stopTask(ctx, repository, task, "Stopped by the Owner.", nil); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("Stopped the task of #%d.", input.N), nil
@@ -2031,6 +2070,14 @@ var (
 	updateBranchInterval = 2 * time.Second
 	updateBranchTimeout  = 30 * time.Second
 )
+
+func mergeConflictStep(state string) string {
+	switch state {
+	case "checks", "approval", "ready_for_review":
+		return "Call start_fix_round with the merge of the default branch as the finding."
+	}
+	return "Write the merge of the default branch in the Done list with edit_issue_body, then call mark_ready."
+}
 
 func (e *Engine) updateBranchTool(ctx context.Context, c caller, repository github.Repository, input taskInput) (string, error) {
 	if input.N < 1 {
@@ -2064,6 +2111,9 @@ func (e *Engine) updateBranchTool(ctx context.Context, c caller, repository gith
 	err = repository.UpdatePullRequestBranch(ctx, task.PullRequest.Int64, oldHead)
 	var refused *gh.ErrorResponse
 	if errors.As(err, &refused) && refused.Response.StatusCode >= 400 && refused.Response.StatusCode < 500 {
+		if strings.Contains(refused.Message, "merge conflict") {
+			return "", refuse("%s. The default branch %s does not merge into the branch of the pull request. %s", refused.Message, repository.DefaultBranch, mergeConflictStep(task.State))
+		}
 		return "", refuse("%s", refused.Message)
 	}
 	if err != nil {

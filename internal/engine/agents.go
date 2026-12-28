@@ -983,10 +983,34 @@ func (e *Engine) endTaskRow(ctx context.Context, id int64) (int64, error) {
 	return change, err
 }
 
+// stopEvent is the quiet Lead event that a stop of the task writes in its transaction.
+type stopEvent struct {
+	kind, text string
+	links      []ChatLink
+}
+
+// errNotStopped ends the transaction of a stop that changed no row.
+var errNotStopped = errors.New("the task is not live")
+
 // stopTaskRow stops the task like StopTask and adds the outgoing change of the state labels. It gives the number of
 // the rows that it changed and the id of the change, which the caller sends after it stopped the Worker of the task.
-func (e *Engine) stopTaskRow(ctx context.Context, id int64) (int64, int64, error) {
-	moved, _, change, err := e.changeTask(ctx, id, func(q *store.Queries) (int64, error) { return q.StopTask(ctx, id) })
+func (e *Engine) stopTaskRow(ctx context.Context, task store.Task, event *stopEvent) (int64, int64, error) {
+	if event == nil {
+		moved, _, change, err := e.changeTask(ctx, task.ID, func(q *store.Queries) (int64, error) { return q.StopTask(ctx, task.ID) })
+		return moved, change, err
+	}
+	var moved, change int64
+	err := e.addLeadEventWith(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, event.kind, event.text, event.links, func(q *store.Queries) error {
+		var err error
+		if moved, err = q.StopTask(ctx, task.ID); err != nil || moved == 0 {
+			return errors.Join(err, errNotStopped)
+		}
+		_, change, err = addTaskLabelsChange(ctx, q, task.ID)
+		return err
+	})
+	if errors.Is(err, errNotStopped) {
+		return 0, 0, nil
+	}
 	return moved, change, err
 }
 

@@ -264,7 +264,11 @@ func (e *Engine) onChecks(ctx context.Context, repository github.Repository, tas
 	if err != nil {
 		return err
 	}
-	reviewed := !again && task.ReviewedHead.String == head && !asked && len(neutralCheckRuns(state.checkRuns)) == 0
+	held, err := e.queries.IssueHoldsApproval(ctx, store.IssueHoldsApprovalParams{Repository: task.Repository, Number: task.Issue})
+	if err != nil {
+		return err
+	}
+	reviewed := !again && !held && task.ReviewedHead.String == head && !asked && len(neutralCheckRuns(state.checkRuns)) == 0
 	var level string
 	var checkRun int64
 	if again || reviewed {

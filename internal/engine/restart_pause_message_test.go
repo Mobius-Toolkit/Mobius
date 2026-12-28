@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -71,6 +72,26 @@ func testAMessageThatWaitsForAPauseGoesToANewSessionAfterTheRestart(t *testing.T
 	fake := testkit.NewFakeGitHub(t)
 	first, dataDir := connectWith(t, fake, "[[prompts]]"+claudeCodeLimitAfterWork, keepSessionOpen)
 	const text = "Plan the loyalty API"
+	restarted := false
+	logOnFailure := func(server *testserver.Server) {
+		if !t.Failed() {
+			return
+		}
+		logRows(t, server, "session", "SELECT id, role, started_at, ended_at, end_reason, queue_reason FROM sessions ORDER BY id")
+		view, err := server.Engine.ChatView(context.Background(), key, 0)
+		if err != nil {
+			t.Logf("chat view: %v", err)
+			return
+		}
+		for _, message := range view.Messages {
+			t.Logf("message %d of %s: delivered %q, stopped %q, failed %q, cancelled %q", message.ID, message.Author, message.DeliveredAt.String, message.StoppedAt.String, message.FailedAt.String, message.CancelledAt.String)
+		}
+	}
+	t.Cleanup(func() {
+		if !restarted {
+			logOnFailure(first)
+		}
+	})
 
 	if err := first.Engine.SendChat(t.Context(), key, "a1", text, nil, nil, nil, false, 0); err != nil {
 		t.Fatal(err)
@@ -81,6 +102,8 @@ func testAMessageThatWaitsForAPauseGoesToANewSessionAfterTheRestart(t *testing.T
 	old := lastSessionID(t, first, key, role)
 
 	second := restartInPause(t, first, fake, dataDir)
+	restarted = true
+	t.Cleanup(func() { logOnFailure(second) })
 
 	waitForChatSession(t, second, key, role, func(session store.Session) bool { return session.ID > old })
 	if got := deliveredAt(t, second, key, text); got != "" {
