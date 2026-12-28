@@ -10166,6 +10166,41 @@ func (q *Queries) ListReplaceablePendingActions(ctx context.Context, arg ListRep
 	return items, nil
 }
 
+const listRepositoriesBlockedByIssue = `-- name: ListRepositoriesBlockedByIssue :many
+SELECT DISTINCT i.repository FROM blockers b
+JOIN issues blocker ON blocker.id = b.blocker
+JOIN issues i ON i.id = b.issue
+WHERE blocker.repository = ? AND blocker.number = CAST(?2 AS INTEGER) AND blocker.state = 'closed' AND i.state = 'open'
+`
+
+type ListRepositoriesBlockedByIssueParams struct {
+	Repository string
+	Number     int64
+}
+
+func (q *Queries) ListRepositoriesBlockedByIssue(ctx context.Context, arg ListRepositoriesBlockedByIssueParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listRepositoriesBlockedByIssue, arg.Repository, arg.Number)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var repository string
+		if err := rows.Scan(&repository); err != nil {
+			return nil, err
+		}
+		items = append(items, repository)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRepositoriesWithOpenWorkstreams = `-- name: ListRepositoriesWithOpenWorkstreams :many
 SELECT DISTINCT repository FROM workstreams WHERE state = 'open'
 `

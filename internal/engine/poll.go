@@ -438,6 +438,7 @@ func (e *Engine) changedIssues(ctx context.Context, repository github.Repository
 	if listChanged {
 		e.publish(Change{Workstreams: true})
 	}
+	e.dispatchBlockedByClosed(ctx, repository, page.Issues)
 	for _, cursor := range commentCursors {
 		if err := e.queries.SetSyncCursor(ctx, cursor); err != nil {
 			return err

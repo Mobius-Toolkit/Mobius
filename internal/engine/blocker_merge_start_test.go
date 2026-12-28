@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"net/http"
 	"testing"
 	"time"
 
@@ -61,10 +62,41 @@ func TestTheMergeOfTheLastBlockerStartsTheBlockedIssueOfAWorkstreamWithAutopilot
 	fake := testkit.NewFakeGitHub(t)
 	server := mergeWhenBlocked(t, fake)
 
-	setWorkstreamAutopilot(t, server, "start_and_merge")
+	setWorkstreamAutopilot(t, server, "start")
+	if status, body := merge(t, server, waitForItem(t, server, "ready for review").ID); status != http.StatusOK {
+		t.Fatalf("status = %d: %s", status, body)
+	}
 
 	testkit.WaitFor(t, func() bool { return hasLiveTask(t, server, 43) })
 	if hasLiveTask(t, server, 39) {
 		t.Error("#39 started with an open blocker")
+	}
+}
+
+func TestTheCloseOfABlockerInALaterRepositoryStartsTheBlockedIssueInTheSamePoll(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	const zoo = "owner/zoo"
+	fake.AddRepository(zoo)
+	fake.AddIssue(zoo, 5, "Feed the lions")
+	server := connectSeen(t, fake)
+	fake.AddIssue(shop, 43, "Blocked issue")
+	fake.AddSubIssue(shop, 12, 43)
+	fake.AddForeignBlockedBy(shop, 43, zoo, 5)
+	server.WaitForFirstPoll(t, zoo)
+	waitForPolls(t, fake)
+	if _, err := server.Engine.StartIssue(t.Context(), shop, 43); err != nil {
+		t.Fatal(err)
+	}
+	waitForPolls(t, fake)
+	if hasLiveTask(t, server, 43) {
+		t.Fatal("#43 started with an open blocker")
+	}
+
+	fake.CloseIssue(zoo, 5)
+	server.Engine.Poll(t.Context())
+
+	if !hasLiveTask(t, server, 43) {
+		t.Error("#43 did not start in the poll that read the close")
 	}
 }
