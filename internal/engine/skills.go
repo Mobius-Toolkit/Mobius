@@ -63,7 +63,7 @@ func (a *Agent) copySkills(ctx context.Context) error {
 // skips a skill whose folder exists.
 func (a *Agent) exportSkills(ctx context.Context, folder string, worktree bool) ([]string, error) {
 	e := a.engine
-	repository, ok := e.github.SkillRepository(a.organization)
+	repository, ok := e.github.SkillRepository(a.spec.Organization)
 	if !ok {
 		return nil, nil
 	}
@@ -79,7 +79,7 @@ func (a *Agent) exportSkills(ctx context.Context, folder string, worktree bool) 
 	}
 	var own []string
 	repositoryFolder := ""
-	if _, name, found := strings.Cut(a.repository, "/"); found {
+	if _, name, found := strings.Cut(a.spec.Repository, "/"); found {
 		repositoryFolder = path.Join("repos", name)
 		own, err = runner.SkillNames(ctx, e.config.DataDir, repository.FullName, repository.DefaultBranch, repositoryFolder)
 		if err != nil {
@@ -127,9 +127,9 @@ func (a *Agent) addSessionSkills(ctx context.Context, names []string) {
 		a.copiedSkills = append(a.copiedSkills, name)
 		err := a.engine.queries.AddSessionSkill(ctx, store.AddSessionSkillParams{
 			Session:      a.id,
-			Organization: a.organization,
-			Repository:   a.repository,
-			Role:         a.role,
+			Organization: a.spec.Organization,
+			Repository:   a.spec.Repository,
+			Role:         a.spec.Role,
 			Harness:      string(a.binding.Harness),
 			Skill:        name,
 			CopiedAt:     now(),
@@ -225,9 +225,9 @@ func (a *Agent) recordSkillUse(ctx context.Context, notification map[string]any,
 	}
 	err := a.engine.queries.AddSkillUse(ctx, store.AddSkillUseParams{
 		Session:      a.id,
-		Organization: a.organization,
-		Repository:   a.repository,
-		Role:         a.role,
+		Organization: a.spec.Organization,
+		Repository:   a.spec.Repository,
+		Role:         a.spec.Role,
 		Harness:      string(a.binding.Harness),
 		Skill:        skill,
 		Source:       source,
@@ -357,7 +357,7 @@ func (a *Agent) viewedSkill(file string) string {
 
 // roleName gives the name of the Role of a in the config.
 func (a *Agent) roleName() string {
-	index := slices.IndexFunc(groups, func(g group) bool { return g.role == a.role })
+	index := slices.IndexFunc(groups, func(g group) bool { return g.role == a.spec.Role })
 	return groups[index].name
 }
 

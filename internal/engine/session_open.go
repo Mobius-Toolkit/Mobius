@@ -58,7 +58,7 @@ func (e *Engine) newAgent(ctx context.Context, spec OpenRequest) (*Agent, error)
 	if added.Refused {
 		return nil, refuse("Mobius restarts for an upgrade.")
 	}
-	a := &Agent{engine: e, id: added.Session, spec: spec, dir: spec.Dir, organization: spec.Organization, repository: spec.Repository, role: spec.Role, binding: binding, level: level}
+	a := &Agent{engine: e, id: added.Session, spec: spec, dir: spec.Dir, binding: binding, level: level}
 	e.addLiveAgent(a)
 	return a, nil
 }
