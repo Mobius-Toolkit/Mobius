@@ -1,6 +1,8 @@
 import { assert, describe, it, layer } from "@effect/vitest";
-import { Effect, Layer, Option, Queue, type Schema } from "effect";
+import { Effect, Fiber, Layer, Option, Queue, Ref, type Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { Activity } from "../src/acp/Activity.ts";
+import { waitBackgroundTasks } from "../src/BackgroundWait.ts";
 import { GoSocket } from "../src/GoSocket.ts";
 import { SessionTurns } from "../src/SessionTurns.ts";
 import {
@@ -9,6 +11,7 @@ import {
   prompt,
   startSession,
   transcriptRows,
+  turnBody,
   workDirectory,
 } from "./sessionKit.ts";
 
@@ -301,11 +304,30 @@ layer(agentServer(), { excludeTestServices: true })("the turn fields of a sessio
         assert.deepStrictEqual(yield* row(acp("cannot-do"), { action: "read", reason: "" }), {
           reason: "No.",
         });
-        assert.deepStrictEqual(yield* row(rowPath("background"), { action: "clear" }), {
+        assert.deepStrictEqual(yield* row(rowPath("background"), {}), {
           background: false,
           waiting: false,
         });
       }),
+  );
+});
+
+const waitBody = (text: string, timeout: number) => ({
+  turn: turnBody(text),
+  interval: 10,
+  timeout,
+  note: "The wait ended.",
+});
+
+layer(agentServer(), { excludeTestServices: true })("the wait for the background tasks", (turn) => {
+  turn.effect("sends no prompt while no background task runs", () =>
+    Effect.gen(function* () {
+      const cwd = yield* workDirectory;
+      const started = yield* startSession(cwd, { session: 7 });
+      yield* row(`/internal/sessions/${started.id}/wait-background`, waitBody("Check.", 1000));
+      const rows = yield* transcriptRows(7);
+      assert.isFalse(rows.some((item) => item.kind === "prompt"));
+    }),
   );
 });
 
@@ -329,5 +351,68 @@ describe("the turn state of a session row", () => {
         yield* turns.move(1, 2);
         assert.deepStrictEqual((yield* turns.find(2)).pipe(Option.getOrThrow).details, ["B"]);
       }).pipe(Effect.provide(SessionTurns.layer.pipe(Layer.provide(go)))),
+  );
+});
+
+describe("the wait for the background tasks of a session", () => {
+  const start = Effect.gen(function* () {
+    const { state } = yield* open;
+    state.background = true;
+    const sent = yield* Ref.make(0);
+    const notes = yield* Ref.make(0);
+    const send = Ref.updateAndGet(sent, (count) => count + 1).pipe(Effect.as("done" as const));
+    const addNote = Ref.update(notes, (count) => count + 1);
+    return { state, sent, notes, send, addNote };
+  });
+
+  it.effect("sends the prompt again each interval and ends with a note after the timeout", () =>
+    Effect.gen(function* () {
+      const { state, sent, notes, send, addNote } = yield* start;
+      const fiber = yield* waitBackgroundTasks(state, send, addNote, 100, 250).pipe(
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust(100);
+      assert.strictEqual(yield* Ref.get(sent), 2);
+      yield* TestClock.adjust(100);
+      assert.strictEqual(yield* Ref.get(sent), 3);
+      assert.strictEqual(yield* Ref.get(notes), 0);
+      yield* TestClock.adjust(100);
+      assert.strictEqual(yield* Fiber.join(fiber), "done");
+      assert.strictEqual(yield* Ref.get(sent), 4);
+      assert.strictEqual(yield* Ref.get(notes), 1);
+      assert.isFalse(state.background);
+    }),
+  );
+
+  it.effect("ends the sleep at once with new details", () =>
+    Effect.gen(function* () {
+      const { state, sent, notes, send, addNote } = yield* start;
+      const fiber = yield* waitBackgroundTasks(state, send, addNote, 1000, 5000).pipe(
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust(1);
+      assert.strictEqual(yield* Ref.get(sent), 1);
+      state.details = ["A"];
+      yield* Queue.offer(state.pushed, undefined);
+      yield* TestClock.adjust(1);
+      assert.strictEqual(yield* Fiber.join(fiber), "done");
+      assert.strictEqual(yield* Ref.get(sent), 1);
+      assert.strictEqual(yield* Ref.get(notes), 0);
+    }),
+  );
+
+  it.effect("ends when the agent ends the background state, and sends no prompt with none", () =>
+    Effect.gen(function* () {
+      const { state, sent, notes, addNote } = yield* start;
+      const send = Ref.update(sent, (count) => count + 1).pipe(
+        Effect.tap(() => Effect.sync(() => void (state.background = false))),
+        Effect.as("done" as const),
+      );
+      assert.strictEqual(yield* waitBackgroundTasks(state, send, addNote, 100, 1000), "done");
+      assert.strictEqual(yield* Ref.get(sent), 1);
+      assert.strictEqual(yield* waitBackgroundTasks(state, send, addNote, 100, 1000), "done");
+      assert.strictEqual(yield* Ref.get(sent), 1);
+      assert.strictEqual(yield* Ref.get(notes), 0);
+    }),
   );
 });

@@ -5,10 +5,12 @@ import type { PauseTrigger } from "./api/Pauses.ts";
 import {
   SessionFailed,
   SessionNotFound,
+  type BackgroundWait,
   type PromptedTurn,
   type PromptTurn,
   type SteeredTurn,
 } from "./api/Sessions.ts";
+import { waitBackgroundTasks } from "./BackgroundWait.ts";
 import { GoSession } from "./GoSession.ts";
 import { type CountMode, SessionHolds } from "./SessionHolds.ts";
 import type { GoSocketError } from "./GoSocket.ts";
@@ -146,8 +148,14 @@ export class Session extends Context.Service<
     // waiting tells that a background task runs and no new details wait.
     readonly background: (
       id: string,
-      action: "read" | "clear",
     ) => Effect.Effect<{ background: boolean; waiting: boolean }, SessionNotFound>;
+    // waitBackground sends the prompt of wait.turn while a background task runs and no new details wait, and again each
+    // wait.interval milliseconds, until no background task runs. After wait.timeout milliseconds it adds wait.note and ends.
+    // New details end the wait at once.
+    readonly waitBackground: (
+      id: string,
+      wait: typeof BackgroundWait.Type,
+    ) => Effect.Effect<typeof PromptedTurn.Type, SessionFailed | SessionNotFound | DatabaseError>;
   }
 >()("mobius/server/Session") {
   static readonly layer = Layer.effect(
@@ -733,6 +741,7 @@ export class Session extends Context.Service<
           case "push":
             state.details = [...taken, text];
             yield* Queue.offer(state.wake, undefined);
+            yield* Queue.offer(state.pushed, undefined);
             break;
           case "take":
             state.details = [];
@@ -772,18 +781,27 @@ export class Session extends Context.Service<
         return state.saving;
       });
 
-      const background = Effect.fn("Session.background")(function* (
-        id: string,
-        action: "read" | "clear",
-      ) {
+      const background = Effect.fn("Session.background")(function* (id: string) {
         const state = yield* rowState(id);
-        if (action === "clear") {
-          state.background = false;
-        }
         return {
           background: state.background,
           waiting: state.background && state.details.length === 0,
         };
+      });
+
+      const waitBackground = Effect.fn("Session.waitBackground")(function* (
+        id: string,
+        wait: typeof BackgroundWait.Type,
+      ) {
+        const { info, state } = yield* stateOf(id);
+        const outcome = yield* waitBackgroundTasks(
+          state,
+          prompt(id, wait.turn).pipe(Effect.map((sent) => sent.outcome)),
+          note(info.row, wait.note),
+          wait.interval,
+          wait.timeout,
+        );
+        return { outcome, cannotDo: state.cannotDo, updates: yield* runner.updates(id) };
       });
 
       return Session.of({
@@ -798,6 +816,7 @@ export class Session extends Context.Service<
         waitWake,
         saving,
         background,
+        waitBackground,
       });
     }),
   );
