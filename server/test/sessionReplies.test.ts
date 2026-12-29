@@ -31,6 +31,8 @@ const run = <A>(
     const go = Layer.succeed(
       GoSocket,
       GoSocket.of({
+        skillRepository: () => Effect.die("unused"),
+        skillNamesEver: () => Effect.die("unused"),
         publishWorkstreams: Effect.void,
         publishPauses: Effect.void,
         publishTranscriptRow: () => Effect.void,

@@ -272,17 +272,6 @@ type MissingWorkstreamDismissal struct {
 	Kind         string
 }
 
-type OldSkillUse struct {
-	ID           int64
-	Session      int64
-	Organization string
-	Repository   string
-	Role         string
-	Harness      string
-	Skill        string
-	UsedAt       string
-}
-
 type OutgoingChange struct {
 	ID          int64
 	Integration string
@@ -387,29 +376,6 @@ type Session struct {
 	ContextUsed          sql.NullInt64
 	ContextSize          sql.NullInt64
 	QueueWait            sql.NullString
-}
-
-type SessionSkill struct {
-	ID           int64
-	Session      int64
-	Organization string
-	Repository   string
-	Role         string
-	Harness      string
-	Skill        string
-	CopiedAt     string
-}
-
-type SkillUse struct {
-	ID           int64
-	Session      int64
-	Organization string
-	Repository   string
-	Role         string
-	Harness      string
-	Skill        string
-	Source       string
-	UsedAt       string
 }
 
 type StopNotice struct {

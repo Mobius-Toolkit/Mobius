@@ -638,21 +638,6 @@ export const UserCallbackQueryParams = S.Struct({
 
 
 /**
- * ListHarnesses returns each Harness on the PATH of the agents with its models and their effort levels.
- */
-export const ListHarnessesResponse = S.Struct({
-  "data": S.Array(S.Struct({
-  "error": S.String.annotate({ description: 'Error is the reason of a failed read, or empty' }),
-  "harness": S.String.annotate({ description: 'Harness is the agent program' }),
-  "models": S.Array(S.Struct({
-  "efforts": S.Array(S.String).annotate({ description: 'Efforts are the effort levels of the model, or empty when the model has no effort levels' }),
-  "model": S.String.annotate({ description: 'Model is the name of the model' })
-}).annotate({ description: 'ModelChoice is a model of a Harness with its effort levels.' })).annotate({ description: 'Models are the models of the Harness. They are empty when the read failed.' })
-}).annotate({ description: 'HarnessChoices is a Harness with the models that it gives.' })).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
-
-
-/**
  * GetHealth returns the state of the server.
  */
 export const GetHealthResponse = S.Struct({

@@ -16,6 +16,7 @@ import { SessionLimitsHandlers } from "./api/SessionLimitsHandlers.ts";
 import { SessionOpenHandlers } from "./api/SessionOpenHandlers.ts";
 import { SessionRepliesHandlers } from "./api/SessionRepliesHandlers.ts";
 import { SessionsHandlers } from "./api/SessionsHandlers.ts";
+import { SkillUsageHandlers } from "./api/SkillUsageHandlers.ts";
 import { SlotsHandlers } from "./api/SlotsHandlers.ts";
 import { DrainHandlers } from "./api/DrainHandlers.ts";
 import { StepsHandlers } from "./api/StepsHandlers.ts";
@@ -68,6 +69,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     KeptHandlers,
     HarnessesHandlers,
     HarnessReadsHandlers,
+    SkillUsageHandlers,
   ]),
   Layer.provide([QueryErrorsLayer, RequestLimitsLayer]),
 );

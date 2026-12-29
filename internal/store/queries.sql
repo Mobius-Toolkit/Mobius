@@ -63,25 +63,9 @@ INSERT INTO sessions (role, harness, model, effort, organization, repository, wo
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
--- name: AddSkillUse :exec
-INSERT INTO skill_uses (session, organization, repository, role, harness, skill, source, used_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
-
--- name: ListOldSkillUses :many
-SELECT * FROM old_skill_uses ORDER BY id;
-
--- name: DeleteOldSkillUse :exec
-DELETE FROM old_skill_uses WHERE id = ?;
-
 -- name: AddSessionSkill :exec
 INSERT INTO session_skills (session, organization, repository, role, harness, skill, copied_at)
 VALUES (?, ?, ?, ?, ?, ?, ?);
-
--- name: ListSkillUsesBetween :many
-SELECT * FROM skill_uses WHERE used_at >= sqlc.arg(after) AND used_at < sqlc.arg(before);
-
--- name: ListSessionSkillsBetween :many
-SELECT * FROM session_skills WHERE copied_at >= sqlc.arg(after) AND copied_at < sqlc.arg(before);
 
 -- name: SetACPSessionID :exec
 UPDATE sessions SET acp_session_id = ? WHERE id = ?;

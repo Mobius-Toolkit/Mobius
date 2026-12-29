@@ -34,6 +34,8 @@ const recordingGoSocket = Layer.effect(
     const sql = yield* SqlClient.SqlClient;
     const state = yield* GoCalls;
     return GoSocket.of({
+      skillRepository: () => Effect.die("unused"),
+      skillNamesEver: () => Effect.die("unused"),
       publishWorkstreams: Effect.void,
       publishPauses: Ref.update(state.publishes, (count) => count + 1),
       publishTranscriptRow: () => Effect.void,

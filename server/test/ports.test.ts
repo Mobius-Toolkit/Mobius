@@ -16,6 +16,8 @@ const lastPort = 32767;
 const fakeGoSocket = Layer.succeed(
   GoSocket,
   GoSocket.of({
+    skillRepository: () => Effect.die("unused"),
+    skillNamesEver: () => Effect.die("unused"),
     publishWorkstreams: Effect.void,
     publishPauses: Effect.void,
     publishTranscriptRow: () => Effect.void,

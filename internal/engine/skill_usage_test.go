@@ -115,7 +115,7 @@ No copy and no use
 | Skill | Harness | Role | Used | Uses | Last use |
 |---|---|---|---|---|---|
 | frontend-design | claude-code | lead | 2 | 2 | %s |
-`, now.AddDate(0, 0, -30).UTC().Format(time.RFC3339), now.UTC().Format(time.RFC3339),
+`, now.UTC().AddDate(0, 0, -30).Format(time.RFC3339), now.UTC().Format(time.RFC3339),
 		now.Add(-day).UTC().Format(time.RFC3339), now.Add(-day).UTC().Format(time.RFC3339), now.Add(-5*day).UTC().Format(time.RFC3339))
 	if got := calls[0]["result"]; got != want {
 		t.Errorf("result = %q\nwant %q", got, want)

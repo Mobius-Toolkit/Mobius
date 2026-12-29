@@ -1213,36 +1213,6 @@ func (q *Queries) AddSkillRejection(ctx context.Context, arg AddSkillRejectionPa
 	return err
 }
 
-const addSkillUse = `-- name: AddSkillUse :exec
-INSERT INTO skill_uses (session, organization, repository, role, harness, skill, source, used_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-`
-
-type AddSkillUseParams struct {
-	Session      int64
-	Organization string
-	Repository   string
-	Role         string
-	Harness      string
-	Skill        string
-	Source       string
-	UsedAt       string
-}
-
-func (q *Queries) AddSkillUse(ctx context.Context, arg AddSkillUseParams) error {
-	_, err := q.db.ExecContext(ctx, addSkillUse,
-		arg.Session,
-		arg.Organization,
-		arg.Repository,
-		arg.Role,
-		arg.Harness,
-		arg.Skill,
-		arg.Source,
-		arg.UsedAt,
-	)
-	return err
-}
-
 const addStartIssue = `-- name: AddStartIssue :exec
 INSERT INTO issues (repository, number, title, body, state, author, kind, triage, start_requested_at, start_requested_by, metadata)
 VALUES (?1, CAST(?2 AS INTEGER), ?3, ?4, ?5, ?6,
@@ -2397,15 +2367,6 @@ DELETE FROM own_writes WHERE julianday(created_at) < julianday(?)
 
 func (q *Queries) DeleteOldOwnWrites(ctx context.Context, julianday interface{}) error {
 	_, err := q.db.ExecContext(ctx, deleteOldOwnWrites, julianday)
-	return err
-}
-
-const deleteOldSkillUse = `-- name: DeleteOldSkillUse :exec
-DELETE FROM old_skill_uses WHERE id = ?
-`
-
-func (q *Queries) DeleteOldSkillUse(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, deleteOldSkillUse, id)
 	return err
 }
 
@@ -8809,42 +8770,6 @@ func (q *Queries) ListMissingWorkstreamDismissals(ctx context.Context) ([]Missin
 	return items, nil
 }
 
-const listOldSkillUses = `-- name: ListOldSkillUses :many
-SELECT id, session, organization, repository, role, harness, skill, used_at FROM old_skill_uses ORDER BY id
-`
-
-func (q *Queries) ListOldSkillUses(ctx context.Context) ([]OldSkillUse, error) {
-	rows, err := q.db.QueryContext(ctx, listOldSkillUses)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []OldSkillUse
-	for rows.Next() {
-		var i OldSkillUse
-		if err := rows.Scan(
-			&i.ID,
-			&i.Session,
-			&i.Organization,
-			&i.Repository,
-			&i.Role,
-			&i.Harness,
-			&i.Skill,
-			&i.UsedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listOpenActionRequests = `-- name: ListOpenActionRequests :many
 SELECT inbox_items.id, pending_actions.tool, inbox_items.title, inbox_items.time
 FROM pending_actions
@@ -10301,47 +10226,6 @@ func (q *Queries) ListRoleSettings(ctx context.Context) ([]RoleSetting, error) {
 	return items, nil
 }
 
-const listSessionSkillsBetween = `-- name: ListSessionSkillsBetween :many
-SELECT id, session, organization, repository, role, harness, skill, copied_at FROM session_skills WHERE copied_at >= ?1 AND copied_at < ?2
-`
-
-type ListSessionSkillsBetweenParams struct {
-	After  string
-	Before string
-}
-
-func (q *Queries) ListSessionSkillsBetween(ctx context.Context, arg ListSessionSkillsBetweenParams) ([]SessionSkill, error) {
-	rows, err := q.db.QueryContext(ctx, listSessionSkillsBetween, arg.After, arg.Before)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []SessionSkill
-	for rows.Next() {
-		var i SessionSkill
-		if err := rows.Scan(
-			&i.ID,
-			&i.Session,
-			&i.Organization,
-			&i.Repository,
-			&i.Role,
-			&i.Harness,
-			&i.Skill,
-			&i.CopiedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listSessions = `-- name: ListSessions :many
 SELECT id, role, harness, model, repository, workstream, acp_session_id, started_at, ended_at, end_reason, queue_reason, organization, issue, parent, effort, workstream_repository, continued, context_used, context_size, queue_wait FROM sessions WHERE organization = ? AND workstream_repository = ? AND workstream = ? ORDER BY id
 `
@@ -10416,48 +10300,6 @@ func (q *Queries) ListSkillRejections(ctx context.Context, organization string) 
 	for rows.Next() {
 		var i ListSkillRejectionsRow
 		if err := rows.Scan(&i.Name, &i.Reason, &i.RejectedAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listSkillUsesBetween = `-- name: ListSkillUsesBetween :many
-SELECT id, session, organization, repository, role, harness, skill, source, used_at FROM skill_uses WHERE used_at >= ?1 AND used_at < ?2
-`
-
-type ListSkillUsesBetweenParams struct {
-	After  string
-	Before string
-}
-
-func (q *Queries) ListSkillUsesBetween(ctx context.Context, arg ListSkillUsesBetweenParams) ([]SkillUse, error) {
-	rows, err := q.db.QueryContext(ctx, listSkillUsesBetween, arg.After, arg.Before)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []SkillUse
-	for rows.Next() {
-		var i SkillUse
-		if err := rows.Scan(
-			&i.ID,
-			&i.Session,
-			&i.Organization,
-			&i.Repository,
-			&i.Role,
-			&i.Harness,
-			&i.Skill,
-			&i.Source,
-			&i.UsedAt,
-		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

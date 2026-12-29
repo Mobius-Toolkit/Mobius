@@ -97,6 +97,10 @@ type goSlotStartAnswer struct {
 	CI bool `json:"ci"`
 }
 
+type goOrganizationRequest struct {
+	Organization string `json:"organization"`
+}
+
 type goSlotInputsRequest struct {
 	CI bool `json:"ci"`
 }
@@ -117,7 +121,8 @@ type goSlotTakenRequest struct {
 // reply text of a session to a chat, POST /internal/messages/{id}/deliver gives a chat message its delivery
 // time, POST /internal/sessions/{id}/ended finishes the end of a session, POST /internal/role-bindings gives the Role bindings, POST
 // /internal/agents/memory gives the state of the active agent list that only the memory of Go holds, POST
-// /internal/gh-token gives the installation token of a session.
+// /internal/gh-token gives the installation token of a session, POST /internal/skills/read gives the skill folders of the
+// skill repository of an organization, and POST /internal/skills/names gives the skill names that its history ever had.
 func GoSocketHandler(e *engine.Engine) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /internal/publish", func(w http.ResponseWriter, r *http.Request) {
@@ -341,6 +346,30 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		writeGoSocketJSON(w, memory)
+	})
+	mux.HandleFunc("POST /internal/skills/read", func(w http.ResponseWriter, r *http.Request) {
+		var body goOrganizationRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		read, err := e.ReadSkillRepository(r.Context(), body.Organization)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, read)
+	})
+	mux.HandleFunc("POST /internal/skills/names", func(w http.ResponseWriter, r *http.Request) {
+		var body goOrganizationRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		names, err := e.SkillNamesEver(r.Context(), body.Organization)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]any{"names": names})
 	})
 	mux.HandleFunc("POST /internal/tools/list", func(w http.ResponseWriter, r *http.Request) {
 		var body goToolsListRequest
