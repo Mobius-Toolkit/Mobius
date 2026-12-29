@@ -37,6 +37,7 @@ import { GoSession } from "./GoSession.ts";
 import { Hangs } from "./Hangs.ts";
 import { SessionLimits } from "./SessionLimits.ts";
 import { SessionReplies } from "./SessionReplies.ts";
+import { SessionSkills } from "./SessionSkills.ts";
 import { SessionTurns } from "./SessionTurns.ts";
 import { TranscriptWriter } from "./TranscriptWriter.ts";
 import { TurnUsage } from "./TurnUsage.ts";
@@ -163,6 +164,7 @@ interface Live {
   // row is the id of the sessions row that the Transcript rows of the updates have.
   readonly row: Ref.Ref<number>;
   readonly harness: Harness;
+  readonly cwd: string;
   readonly scope: Scope.Closeable;
   readonly connection: ClientConnection;
   // incoming has the events that the agent wrote. A fiber of the session handles each of them, and then it adds it to
@@ -232,6 +234,7 @@ export class AcpRunner extends Context.Service<
       const transcript = yield* TranscriptWriter;
       const limits = yield* SessionLimits;
       const replies = yield* SessionReplies;
+      const skills = yield* SessionSkills;
       const turns = yield* SessionTurns;
       const goSession = yield* GoSession;
       const usage = yield* TurnUsage;
@@ -416,6 +419,7 @@ export class AcpRunner extends Context.Service<
           id: created.sessionId,
           row: yield* Ref.make(request.session),
           harness: request.harness,
+          cwd: request.cwd,
           scope,
           connection,
           incoming,
@@ -671,6 +675,7 @@ export class AcpRunner extends Context.Service<
           yield* transcript.forget(row);
           yield* limits.release(row);
           yield* replies.release(row);
+          yield* skills.release(row);
           yield* turns.release(row);
         }
       });
@@ -698,6 +703,15 @@ export class AcpRunner extends Context.Service<
             Effect.catchTag("GoSocketError", (error) =>
               Effect.logWarning("The reply text of an update was not written").pipe(
                 Effect.annotateLogs({ session: String(row), error: error.message }),
+              ),
+            ),
+          );
+        yield* skills
+          .note(row, live.harness, live.cwd, event.params)
+          .pipe(
+            Effect.catchTag("DatabaseError", (error) =>
+              Effect.logWarning("The skill use of an update was not written").pipe(
+                Effect.annotateLogs({ session: String(row), error: String(error.cause) }),
               ),
             ),
           );
@@ -781,6 +795,7 @@ export class AcpRunner extends Context.Service<
         const row = yield* Ref.get(live.row);
         yield* transcript.forget(row);
         yield* limits.release(row);
+        yield* skills.release(row);
         yield* replies.move(row, session);
         yield* turns.move(row, session);
         yield* Ref.set(live.row, session);

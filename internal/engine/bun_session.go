@@ -112,8 +112,6 @@ type bunSession struct {
 	finished chan struct{}
 
 	mu sync.Mutex
-	// updates receives each session/update event.
-	updates func(json.RawMessage, bool)
 	// received is the number of update events and auth events that the session has handled. changed closes at each change of received
 	// and ended.
 	received int
@@ -168,10 +166,8 @@ func unixClient(socket string) *http.Client {
 
 // attachSession reads the updates of the session id that the Bun server program started on socket. images and steering tell what
 // the agent supports.
-// It gives the params of each session/update notification to updates, as the agent sent them. The second argument is
-// true when the agent wrote the notification after the response to the last prompt.
-func attachSession(socket, id string, images, steering bool, updates func(json.RawMessage, bool)) (*bunSession, error) {
-	session := &bunSession{client: unixClient(socket), id: id, images: images, steering: steering, updates: updates, changed: make(chan struct{}), finished: make(chan struct{})}
+func attachSession(socket, id string, images, steering bool) (*bunSession, error) {
+	session := &bunSession{client: unixClient(socket), id: id, images: images, steering: steering, changed: make(chan struct{}), finished: make(chan struct{})}
 	streamCtx, stop := context.WithCancel(context.Background())
 	body, err := session.open(streamCtx)
 	if err != nil {
@@ -269,24 +265,16 @@ func (s *bunSession) read(body io.ReadCloser) {
 	lines.Buffer(nil, 1<<28)
 	for lines.Scan() {
 		var event struct {
-			Type   string          `json:"type"`
-			Params json.RawMessage `json:"params"`
-			Late   bool            `json:"late"`
-			Kind   string          `json:"kind"`
-			Label  string          `json:"label"`
-			Detail string          `json:"detail"`
+			Type   string `json:"type"`
+			Kind   string `json:"kind"`
+			Label  string `json:"label"`
+			Detail string `json:"detail"`
 		}
 		if err := json.Unmarshal(lines.Bytes(), &event); err != nil {
 			continue
 		}
 		switch event.Type {
 		case "update":
-			s.mu.Lock()
-			updates := s.updates
-			s.mu.Unlock()
-			if updates != nil {
-				updates(event.Params, event.Late)
-			}
 			s.mu.Lock()
 			s.received++
 			s.notify()
@@ -456,13 +444,6 @@ func (s *bunSession) CannotDoReason(ctx context.Context) (string, error) {
 // Move makes the Transcript rows of the later updates belong to the sessions row row.
 func (s *bunSession) Move(ctx context.Context, row int64) error {
 	return s.call(ctx, http.MethodPost, s.path("/move"), map[string]any{"session": row}, nil)
-}
-
-// SetUpdates makes the session send its session/update notifications to updates.
-func (s *bunSession) SetUpdates(updates func(json.RawMessage, bool)) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.updates = updates
 }
 
 // Alive tells if the Harness process of the session runs.
