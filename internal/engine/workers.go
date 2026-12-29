@@ -318,7 +318,9 @@ func (e *Engine) implementerSlots(ctx context.Context, spec OpenRequest) (*imple
 			return nil, err
 		}
 		if hold.none() {
-			hold = e.accessHold(b.Binding)
+			if hold, err = e.accessHold(ctx, b.Binding); err != nil {
+				return nil, err
+			}
 		}
 		slots.choices = append(slots.choices, slotChoice{b, hold})
 	}

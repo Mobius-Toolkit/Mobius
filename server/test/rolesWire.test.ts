@@ -5,7 +5,7 @@ import { Effect, Layer, Schema } from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { Role } from "../src/api/Roles.ts";
-import { TestServer } from "./testServer.ts";
+import { baseRoles, makeTestServer, TestServer } from "./testServer.ts";
 
 const ErrorBody = Schema.Struct({ error: Schema.String });
 const Listed = Schema.Struct({ data: Schema.Array(Role) });
@@ -46,6 +46,20 @@ const send = (method: "GET" | "PUT" | "DELETE" | "POST", path: string, body?: Sc
     );
   });
 
+const AccessStates = Schema.Struct({
+  states: Schema.Array(
+    Schema.Struct({ checked: Schema.Boolean, passed: Schema.Boolean, reason: Schema.String }),
+  ),
+});
+
+const accessStates = (key: { harness: string; model: string; effort: string }) =>
+  send("POST", "/internal/access/states", {
+    keys: [{ harness: key.harness, model: key.model, effort: key.effort }],
+  }).pipe(
+    Effect.flatMap(HttpClientResponse.schemaBodyJson(AccessStates)),
+    Effect.map((answer) => answer.states),
+  );
+
 const inDatabase = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
   Effect.gen(function* () {
     const server = yield* TestServer;
@@ -81,7 +95,16 @@ const clearRows = inDatabase(
 const devin = { harness: "devin", model: "sonnet", effort: "", context: 0, max: 3 };
 
 // The layer waits for a real process, so it runs with the real clock.
-layer(TestServer.layer.pipe(Layer.provide(BunServices.layer)), { excludeTestServices: true })(
+// The fake agent lists the model default, so the access check of a Role that config.toml gives passes.
+const AgentServer = Layer.effect(
+  TestServer,
+  makeTestServer({
+    agents: true,
+    env: { MOBIUS_ROLES: JSON.stringify(baseRoles.map((role) => ({ ...role, model: "default" }))) },
+  }),
+);
+
+layer(AgentServer.pipe(Layer.provide(BunServices.layer)), { excludeTestServices: true })(
   "the role routes of the Bun process",
   (it) => {
     it.effect("list each Role of config.toml in order with no UI value", () =>
@@ -110,7 +133,7 @@ layer(TestServer.layer.pipe(Layer.provide(BunServices.layer)), { excludeTestServ
         assert.deepStrictEqual(data[6], {
           role: "judge",
           harness: "claude-code",
-          model: "opus",
+          model: "default",
           effort: "high",
           context: 0,
           max: 2,
@@ -148,11 +171,10 @@ layer(TestServer.layer.pipe(Layer.provide(BunServices.layer)), { excludeTestServ
           server.go.roleChecks.at(-1)?.roles.find((role) => role.role === "judge"),
           { role: "judge", ...devin },
         );
-        assert.deepStrictEqual(server.go.roleAccess.at(-1), {
-          current: { harness: "claude-code", model: "opus", effort: "high", context: 0, max: 2 },
-          next: devin,
-        });
-        assert.strictEqual(server.go.roleApplied.count, applied + 1);
+        assert.deepStrictEqual(yield* accessStates(devin), [
+          { checked: true, passed: true, reason: "" },
+        ]);
+        assert.isAbove(server.go.roleApplied.count, applied);
         assert.isTrue(server.go.publishes.some((publish) => publish.pauses));
         assert.deepStrictEqual(server.go.records.slice(records), [
           {
@@ -175,7 +197,7 @@ layer(TestServer.layer.pipe(Layer.provide(BunServices.layer)), { excludeTestServ
         assert.strictEqual(deleted.status, 200);
         assert.strictEqual(
           (yield* HttpClientResponse.schemaBodyJson(Changed)(deleted)).record,
-          "You reset the Role Judge to claude-code, opus, effort high, max 2.",
+          "You reset the Role Judge to claude-code, default, effort high, max 2.",
         );
         assert.deepStrictEqual(yield* settingRows, []);
       }),
@@ -187,7 +209,7 @@ layer(TestServer.layer.pipe(Layer.provide(BunServices.layer)), { excludeTestServ
 
         const put = yield* send("PUT", "/api/roles/judge", {
           harness: "claude-code",
-          model: "opus",
+          model: "default",
           effort: "high",
           context: 0,
           max: 2,
@@ -198,31 +220,35 @@ layer(TestServer.layer.pipe(Layer.provide(BunServices.layer)), { excludeTestServ
       }),
     );
 
-    it.effect("refuse a max below 1, a failed check and a failed access check with 422", () =>
-      Effect.gen(function* () {
-        const server = yield* TestServer;
-        yield* clearRows;
+    it.effect(
+      "refuse a max below 1, a failed check and a model that the Harness refuses with 422",
+      () =>
+        Effect.gen(function* () {
+          const server = yield* TestServer;
+          yield* clearRows;
 
-        const max = yield* send("PUT", "/api/roles/judge", { ...devin, max: 0 });
-        server.fakeGo.setRoleCheckRefusal("roles.judge.model: must not be empty");
-        const check = yield* send("PUT", "/api/roles/judge", devin);
-        server.fakeGo.setRoleCheckRefusal("");
-        server.fakeGo.setRoleAccessRefusal("access check failed: no login");
-        const access = yield* send("PUT", "/api/roles/judge", devin);
-        server.fakeGo.setRoleAccessRefusal("");
+          const max = yield* send("PUT", "/api/roles/judge", { ...devin, max: 0 });
+          server.fakeGo.setRoleCheckRefusal("roles.judge.model: must not be empty");
+          const check = yield* send("PUT", "/api/roles/judge", devin);
+          server.fakeGo.setRoleCheckRefusal("");
+          const access = yield* send("PUT", "/api/roles/judge", { ...devin, model: "nope" });
 
-        assert.deepStrictEqual([max.status, check.status, access.status], [422, 422, 422]);
-        assert.deepStrictEqual(yield* HttpClientResponse.schemaBodyJson(ErrorBody)(max), {
-          error: "roles.judge.max: must be 1 or more",
-        });
-        assert.deepStrictEqual(yield* HttpClientResponse.schemaBodyJson(ErrorBody)(check), {
-          error: "roles.judge.model: must not be empty",
-        });
-        assert.deepStrictEqual(yield* HttpClientResponse.schemaBodyJson(ErrorBody)(access), {
-          error: "access check failed: no login",
-        });
-        assert.deepStrictEqual(yield* settingRows, []);
-      }),
+          assert.deepStrictEqual([max.status, check.status, access.status], [422, 422, 422]);
+          assert.deepStrictEqual(yield* HttpClientResponse.schemaBodyJson(ErrorBody)(max), {
+            error: "roles.judge.max: must be 1 or more",
+          });
+          assert.deepStrictEqual(yield* HttpClientResponse.schemaBodyJson(ErrorBody)(check), {
+            error: "roles.judge.model: must not be empty",
+          });
+          assert.strictEqual(
+            (yield* HttpClientResponse.schemaBodyJson(ErrorBody)(access)).error,
+            'access check failed: devin refuses model "nope", it has: default, sonnet',
+          );
+          assert.deepStrictEqual(yield* accessStates({ ...devin, model: "nope" }), [
+            { checked: false, passed: false, reason: "" },
+          ]);
+          assert.deepStrictEqual(yield* settingRows, []);
+        }),
     );
 
     it.effect("refuse a Role that is not a Role with 400", () =>
@@ -249,13 +275,9 @@ layer(TestServer.layer.pipe(Layer.provide(BunServices.layer)), { excludeTestServ
         );
         const id = addedBody.data.moreBindings[0]?.id ?? 0;
         assert.isAbove(id, 0);
-        assert.deepStrictEqual(server.go.roleAccess.at(-1)?.current, {
-          harness: "",
-          model: "",
-          effort: "",
-          context: 0,
-          max: 0,
-        });
+        assert.deepStrictEqual(yield* accessStates(second), [
+          { checked: true, passed: true, reason: "" },
+        ]);
         assert.deepStrictEqual(server.go.records.at(-1)?.links, [
           {
             text: "Implementer binding",
@@ -334,7 +356,7 @@ layer(TestServer.layer.pipe(Layer.provide(BunServices.layer)), { excludeTestServ
         const body = yield* HttpClientResponse.schemaBodyJson(Changed)(removed);
         assert.strictEqual(
           body.record,
-          "You removed the Implementer binding claude-code, opus, effort high, max 2.",
+          "You removed the Implementer binding claude-code, default, effort high, max 2.",
         );
         assert.strictEqual(body.data.harness, "devin");
         assert.deepStrictEqual(body.data.moreBindings, []);

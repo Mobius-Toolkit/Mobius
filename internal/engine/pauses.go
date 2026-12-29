@@ -9,8 +9,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/coder/acp-go-sdk"
-
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
@@ -32,28 +30,8 @@ var errMoved = errors.New("the Harness of the Role changed")
 // The Bun server program keeps the pauses: it writes the table harness_pauses, adds the chat message of a pause, ends
 // each pause at its time and keeps the sessions that wait for the end of a pause.
 
-type pauseErrorJSON struct {
-	Code    int     `json:"code"`
-	Message string  `json:"message"`
-	Data    *string `json:"data"`
-}
-
 // pauseTrigger is the cause of a pause: a failed prompt, the text of a reply, or an account notification.
 type pauseTrigger map[string]any
-
-func errorTrigger(err *acp.RequestError, hint time.Time) pauseTrigger {
-	failure := pauseErrorJSON{Code: err.Code, Message: err.Message}
-	if len(err.Data) > 0 && string(err.Data) != "null" {
-		data := string(err.Data)
-		failure.Data = &data
-	}
-	var text *string
-	if !hint.IsZero() {
-		nanos := nanoseconds(hint)
-		text = &nanos
-	}
-	return pauseTrigger{"kind": "error", "error": failure, "hint": text}
-}
 
 var accountTrigger = pauseTrigger{"kind": "account"}
 
@@ -134,14 +112,6 @@ func pauseRoles(roles *config.Roles, implementers []ImplementerBinding) []PauseR
 		list = append(list, PauseRoleHarnesses{role, harnesses})
 	}
 	return list
-}
-
-// pauseQuiet pauses the Harness harness with no chat message when err of its access check is a usage limit. It tells if
-// the pause started or was there.
-func (e *Engine) pauseQuiet(ctx context.Context, harness config.Harness, err *acp.RequestError) (pauseAnswer, error) {
-	var answer pauseAnswer
-	callErr := e.pauseCall(ctx, "/internal/pauses/pause", map[string]any{"harness": string(harness), "trigger": errorTrigger(err, time.Time{}), "session": nil}, &answer)
-	return answer, callErr
 }
 
 // pauseSubject names the session of spec in the message of a pause of a session with no chat of its own.
@@ -327,7 +297,11 @@ func (e *Engine) hasFreeImplementerBinding(ctx context.Context, harness config.H
 	}
 	bindings := make([]binding, 0, len(list))
 	for _, b := range list {
-		bindings = append(bindings, binding{string(b.Binding.Harness), !e.accessHold(b.Binding).none()})
+		hold, err := e.accessHold(ctx, b.Binding)
+		if err != nil {
+			return false, err
+		}
+		bindings = append(bindings, binding{string(b.Binding.Harness), !hold.none()})
 	}
 	var answer struct {
 		Free bool `json:"free"`

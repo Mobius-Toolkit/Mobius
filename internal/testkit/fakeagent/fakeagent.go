@@ -121,7 +121,7 @@ import (
 // prompt and no matching when calls report_deployment_needs with an empty list.
 const deploymentNeedsRequest = "Call `report_deployment_needs` one time"
 
-// accessCheckRequest is the prompt of the access check of Mobius (runner.AccessPrompt).
+// accessCheckRequest is the prompt of the access check of Mobius (AccessPrompt in server/src/AcpRunner.ts).
 const accessCheckRequest = "Reply with the word OK."
 
 // busyInterval is the time between two updates of a busy turn.

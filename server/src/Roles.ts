@@ -3,6 +3,7 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
 import { RoleNotFound, RoleRefused } from "./api/Roles.ts";
 import type { MergedRole, MoreBinding, Role } from "./api/Roles.ts";
+import { Access } from "./Access.ts";
 import { Binding, GoRoles, NamedBinding } from "./GoRoles.ts";
 import { type ChatRecord, GoSocket, GoSocketError } from "./GoSocket.ts";
 import { HarnessChoices } from "./HarnessChoices.ts";
@@ -164,6 +165,7 @@ export class Roles extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const go = yield* GoRoles;
+      const access = yield* Access;
       const goSocket = yield* GoSocket;
       const pauses = yield* Pauses;
       const kept = yield* KeptSessions;
@@ -334,7 +336,7 @@ export class Roles extends Context.Service<
         current: RoleBinding,
         next: RoleBinding,
       ) {
-        yield* requireClear(yield* go.access(bindingOf(current), bindingOf(next)));
+        yield* requireClear(yield* access.check(bindingOf(current), bindingOf(next)));
       });
 
       // apply wakes the sessions that wait for a pause or a slot, after a change of the Roles. It moves each waiting

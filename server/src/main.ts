@@ -1,6 +1,7 @@
 import { BunHttpClient, BunRuntime, BunServices } from "@effect/platform-bun";
 import { Layer } from "effect";
 import { AcpRunner } from "./AcpRunner.ts";
+import { Access } from "./Access.ts";
 import { Agents } from "./Agents.ts";
 import { Database } from "./Database.ts";
 import { Devices } from "./Devices.ts";
@@ -45,8 +46,19 @@ const KeptLive = KeptSessions.layer.pipe(
   Layer.provide([AcpRunner.layer, McpHost.layer, TurnUsage.layer, GoSession.layer]),
 );
 const HarnessLive = HarnessChoices.layer.pipe(Layer.provide(AcpRunner.layer));
+const AccessLive = Access.layer.pipe(
+  Layer.provide([AcpRunner.layer, GoRoles.layer, PausesLive, Slots.layer]),
+);
 const RolesLive = Roles.layer.pipe(
-  Layer.provide([GoRoles.layer, GoSocket.layer, PausesLive, KeptLive, Slots.layer, HarnessLive]),
+  Layer.provide([
+    GoRoles.layer,
+    GoSocket.layer,
+    PausesLive,
+    KeptLive,
+    Slots.layer,
+    HarnessLive,
+    AccessLive,
+  ]),
 );
 
 const Application = Layer.mergeAll(
@@ -78,6 +90,8 @@ const Application = Layer.mergeAll(
         Layer.provide([GoIssueBindings.layer, GoSocket.layer, Slots.layer, RolesLive]),
       ),
       RolesLive,
+      AccessLive,
+      Access.schedule.pipe(Layer.provide(AccessLive)),
       McpHost.layer,
       Slots.layer,
       TurnUsage.layer,

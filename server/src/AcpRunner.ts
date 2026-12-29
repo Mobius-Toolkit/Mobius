@@ -62,6 +62,8 @@ type Category = "model" | "thought_level" | "mode";
 // steeringMethod is the request of claude-agent-acp that puts a message into a running turn.
 const steeringMethod = "_session/steering";
 
+const accessPrompt = "Reply with the word OK.";
+
 const decodeJson = Schema.decodeUnknownOption(Schema.Json);
 const decodePermission = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -214,6 +216,18 @@ export class AcpRunner extends Context.Service<
       ReadonlyArray<{ readonly model: string; readonly efforts: ReadonlyArray<string> }>,
       SessionFailed
     >;
+    // access starts the Harness in cwd with no MCP server, sets the model and the effort, and sends one short prompt. The
+    // access of the Harness to the model is good when the turn ends with no error, because a model without access
+    // passes the start and the set. The error holds the error text of the Harness.
+    access(request: {
+      readonly harness: Harness;
+      readonly cwd: string;
+      readonly dataDir: string;
+      readonly model: string;
+      readonly effort: string;
+      readonly startTimeout: number;
+      readonly promptTimeout: number;
+    }): Effect.Effect<void, SessionFailed>;
     // sessionInfo gives the sessions row of the session, the Harness, and what the agent supports.
     // updates gives the number of update events and auth events that the session handled.
     updates(id: string): Effect.Effect<number, SessionNotFound>;
@@ -467,7 +481,8 @@ export class AcpRunner extends Context.Service<
         );
         const guarded = limited(request, request.startTimeout, run).pipe(
           Effect.mapError((error) =>
-            error.error.includes("the start took longer than")
+            error.error.includes("the start took longer than") ||
+            error.error === `${program(request.harness)} is not on PATH`
               ? error
               : new SessionFailed({
                   error: `${program(request.harness)}: ${withoutSecrets(error.error, request.servers)}`,
@@ -537,11 +552,10 @@ export class AcpRunner extends Context.Service<
         yield* Ref.set(live.options, response.configOptions);
       });
 
-      const configure = Effect.fn("AcpRunner.configure")(function* (
-        id: string,
-        request: typeof ConfigureSession.Type,
+      const applyConfig = Effect.fn("AcpRunner.applyConfig")(function* (
+        live: Live,
+        request: { readonly model: string; readonly effort: string; readonly startTimeout: number },
       ) {
-        const live = yield* find(id);
         yield* limited(
           live,
           request.startTimeout,
@@ -555,7 +569,15 @@ export class AcpRunner extends Context.Service<
               yield* set(live, "mode", "mode", mode);
             }
           }),
-        ).pipe(
+        );
+      });
+
+      const configure = Effect.fn("AcpRunner.configure")(function* (
+        id: string,
+        request: typeof ConfigureSession.Type,
+      ) {
+        const live = yield* find(id);
+        yield* applyConfig(live, request).pipe(
           Effect.mapError(
             (error) =>
               new SessionFailed({
@@ -566,6 +588,62 @@ export class AcpRunner extends Context.Service<
           ),
         );
         return { updates: live.wire.events };
+      });
+
+      const access = Effect.fn("AcpRunner.access")(function* (request: {
+        readonly harness: Harness;
+        readonly cwd: string;
+        readonly dataDir: string;
+        readonly model: string;
+        readonly effort: string;
+        readonly startTimeout: number;
+        readonly promptTimeout: number;
+      }) {
+        const mark = yield* newMark;
+        const scope = yield* Scope.make();
+        const live = yield* launch(
+          {
+            harness: request.harness,
+            cwd: request.cwd,
+            dataDir: request.dataDir,
+            startTimeout: request.startTimeout,
+            session: 0,
+            contextLimit: 0,
+            shortCache: false,
+            chrome: false,
+            mcpUrl: "",
+            servers: [],
+            ghTokenUrl: "",
+            ghMark: "",
+            portUrl: "",
+          },
+          scope,
+          mark,
+        );
+        return yield* applyConfig(live, request).pipe(
+          Effect.andThen(
+            Effect.tryPromise({
+              try: () =>
+                live.connection.agent.request("session/prompt", {
+                  sessionId: live.id,
+                  prompt: [{ type: "text", text: accessPrompt }],
+                }),
+              catch: (cause) => failure(cause, `${program(live.harness)}: `),
+            }).pipe(
+              Effect.timeoutOrElse({
+                duration: Duration.millis(request.promptTimeout),
+                orElse: () =>
+                  Effect.fail(
+                    new SessionFailed({
+                      error: `${program(live.harness)}: no answer to the prompt in ${Duration.format(Duration.millis(request.promptTimeout))}`,
+                    }),
+                  ),
+              }),
+            ),
+          ),
+          Effect.asVoid,
+          Effect.ensuring(stop(scope, mark)),
+        );
       });
 
       const probe = Effect.fn("AcpRunner.probe")(function* (request: {
@@ -877,6 +955,7 @@ export class AcpRunner extends Context.Service<
         steer,
         cancel,
         probe,
+        access,
         sessionInfo,
         updates,
         close,

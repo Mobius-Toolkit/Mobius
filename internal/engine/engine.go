@@ -45,10 +45,6 @@ type Engine struct {
 	github  *github.GitHub
 	config  *config.Config
 	agents  Agents
-	// accessMu guards access.
-	accessMu sync.Mutex
-	// access holds the result of the access check of each key. A key with no result is in the check.
-	access map[accessKey]accessState
 	// labelsFixed holds the full names of the repositories whose labels the poll fixed. Only the poll uses it.
 	labelsFixed map[string]bool
 	// recovered holds the full names of the repositories whose lost tasks the poll handed to a human. Only the poll uses it.
@@ -321,7 +317,6 @@ func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engi
 		refusedRuns:        map[int64]refusedRun{},
 		newest:             map[string]newestVersion{},
 		upgrades:           map[string]bool{},
-		access:             map[accessKey]accessState{},
 		chats:              map[ChatKey]*chat{},
 		triages:            map[triageKey]triage{},
 		triagerStarts:      map[triageKey]*sync.Mutex{},
@@ -485,7 +480,6 @@ func (e *Engine) Run(ctx context.Context) {
 	}
 	var wg sync.WaitGroup
 	wg.Go(func() { every(ctx, e.config.HousekeeperInterval, nil, e.keepHouse) })
-	wg.Go(func() { every(ctx, e.config.PollInterval, nil, e.checkAccess) })
 	wg.Go(func() { every(ctx, e.config.PollInterval, nil, e.autoUpgradeTools) })
 	wg.Go(func() { every(ctx, e.config.PollInterval, nil, e.endDuePauses) })
 	wg.Go(func() { every(ctx, e.config.PollInterval, nil, e.checkNetwork) })
