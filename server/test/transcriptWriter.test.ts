@@ -24,6 +24,8 @@ const fakeGoSocket = Layer.effect(
   Effect.gen(function* () {
     const published = yield* PublishedRows;
     return GoSocket.of({
+      skillRepository: () => Effect.die("unused"),
+      skillNamesEver: () => Effect.die("unused"),
       publishWorkstreams: Effect.void,
       publishPauses: Effect.void,
       publishTranscriptRow: (row, folded) =>

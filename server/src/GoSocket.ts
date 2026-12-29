@@ -57,6 +57,23 @@ export const GoToolResult = Schema.Struct({
   isError: Schema.Boolean,
 });
 
+// roles is the text of the roles of the skill for a person. A problem tells why Mobius cannot read the frontmatter or
+// metadata.roles of the skill.
+export const SkillFolder = Schema.Struct({
+  folder: Schema.String,
+  description: Schema.String,
+  roles: Schema.String,
+  problems: Schema.Array(Schema.String),
+});
+
+// found is false when the organization has no skill repository.
+export const SkillRepository = Schema.Struct({
+  found: Schema.Boolean,
+  folders: Schema.Array(SkillFolder),
+});
+
+const SkillNamesBody = Schema.Struct({ names: Schema.Array(Schema.String) });
+
 const ReplyMessageBody = Schema.Struct({ id: Schema.Int });
 
 const ToolsListBody = Schema.Struct({ tools: Schema.Array(GoTool) });
@@ -69,6 +86,8 @@ const decodeToolResult = HttpClientResponse.schemaBodyJson(GoToolResult);
 const decodeRoleBindings = HttpClientResponse.schemaBodyJson(RoleBindings);
 const decodeReplyMessage = HttpClientResponse.schemaBodyJson(ReplyMessageBody);
 const decodeToken = HttpClientResponse.schemaBodyJson(TokenBody);
+const decodeSkillRepository = HttpClientResponse.schemaBodyJson(SkillRepository);
+const decodeSkillNames = HttpClientResponse.schemaBodyJson(SkillNamesBody);
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 
 export class GoSocketFailed extends Schema.TaggedError<GoSocketFailed>()("GoSocketFailed", {
@@ -126,6 +145,16 @@ export class GoSocket extends Context.Service<
       readonly arguments: Schema.JsonObject;
     }) => Effect.Effect<typeof GoToolResult.Type, GoSocketError>;
     readonly ghToken: (session: string) => Effect.Effect<string, GoSocketError>;
+    // skillRepository fetches the skill repository of the organization, and gives the skill folders of its default
+    // branch in the order of their names.
+    readonly skillRepository: (
+      organization: string,
+    ) => Effect.Effect<typeof SkillRepository.Type, GoSocketError>;
+    // skillNamesEver fetches the skill repository of the organization, and gives each skill name that its history ever
+    // had. It gives no name when the organization has no skill repository.
+    readonly skillNamesEver: (
+      organization: string,
+    ) => Effect.Effect<ReadonlyArray<string>, GoSocketError>;
   }
 >()("mobius/server/GoSocket") {
   static readonly make = Effect.gen(function* () {
@@ -258,6 +287,21 @@ export class GoSocket extends Context.Service<
       return body.token;
     });
 
+    const skillRepository = Effect.fn("GoSocket.skillRepository")(function* (organization: string) {
+      const response = yield* postRaw("/internal/skills/read", { organization });
+      return yield* decodeSkillRepository(response).pipe(
+        Effect.mapError((cause) => new GoSocketError({ message: String(cause) })),
+      );
+    });
+
+    const skillNamesEver = Effect.fn("GoSocket.skillNamesEver")(function* (organization: string) {
+      const response = yield* postRaw("/internal/skills/names", { organization });
+      const body = yield* decodeSkillNames(response).pipe(
+        Effect.mapError((cause) => new GoSocketError({ message: String(cause) })),
+      );
+      return body.names;
+    });
+
     return GoSocket.of({
       publishWorkstreams: send(
         "/internal/publish",
@@ -301,6 +345,8 @@ export class GoSocket extends Context.Service<
       toolsList,
       toolsCall,
       ghToken,
+      skillRepository,
+      skillNamesEver,
     });
   });
 

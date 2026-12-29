@@ -156,10 +156,6 @@ type Engine struct {
 	upgrades map[string]bool
 	// autoUpgradeAt is the time of the last run of the auto-upgrade check. Only the loop of that check uses it.
 	autoUpgradeAt time.Time
-	// harnessReadsMu guards harnessReads.
-	harnessReadsMu sync.Mutex
-	// harnessReads holds the newest read of the models of each Harness.
-	harnessReads map[config.Harness]*harnessRead
 
 	drain drain
 	// fullDiskItem makes one Inbox item of two checks on a full disk.
@@ -334,7 +330,6 @@ func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engi
 		refusedRuns:        map[int64]refusedRun{},
 		newest:             map[string]newestVersion{},
 		upgrades:           map[string]bool{},
-		harnessReads:       map[config.Harness]*harnessRead{},
 		access:             map[accessKey]accessState{},
 		chats:              map[ChatKey]*chat{},
 		triages:            map[triageKey]triage{},

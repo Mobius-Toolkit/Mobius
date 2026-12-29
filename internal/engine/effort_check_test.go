@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"testing"
 
@@ -31,7 +32,21 @@ func connectWithChoices(t *testing.T) (*testserver.Server, string) {
 
 func readChoices(t *testing.T, server *testserver.Server) {
 	t.Helper()
-	for _, choice := range server.Engine.HarnessChoices(t.Context()) {
+	response, err := server.Client.Get(server.URL + "/api/harnesses")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	var body struct {
+		Data []struct {
+			Harness string `json:"harness"`
+			Error   string `json:"error"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	for _, choice := range body.Data {
 		if choice.Error != "" {
 			t.Fatalf("%s: %s", choice.Harness, choice.Error)
 		}
@@ -116,12 +131,6 @@ func TestLoadRolesLoadsAStoredEffortThatTheHarnessDoesNotGiveAfterASuccessfulRea
 	first.Stop()
 	testkit.InstallFakeAgent(t, dataDir, effortScript)
 	second := engine.New(first.DB, nil, testserver.Config(t, dataDir), engine.Agents{Path: filepath.Join(dataDir, "harnesses")})
-	second.ReadHarnessChoices(t.Context())
-	for _, choice := range second.HarnessChoices(t.Context()) {
-		if choice.Error != "" {
-			t.Fatalf("%s: %s", choice.Harness, choice.Error)
-		}
-	}
 
 	if err := second.Recover(t.Context()); err != nil {
 		t.Fatalf("Recover = %v", err)

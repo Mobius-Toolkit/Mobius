@@ -181,7 +181,7 @@ func (e *Engine) SetRole(ctx context.Context, role string, binding config.RoleBi
 	if err := e.checkRoles(&merged, role); err != nil {
 		return Record{}, refuse("%s", err)
 	}
-	if err := e.checkEffort(role, binding); err != nil {
+	if err := e.checkEffort(ctx, role, binding); err != nil {
 		return Record{}, refuse("%s", err)
 	}
 	if err := e.checkChange(ctx, current, binding); err != nil {
@@ -262,7 +262,7 @@ func (e *Engine) ResetRole(ctx context.Context, role string) (Record, error) {
 	if err := e.checkRoles(&merged, role); err != nil {
 		return Record{}, refuse("%s", err)
 	}
-	if err := e.checkEffort(role, *target); err != nil {
+	if err := e.checkEffort(ctx, role, *target); err != nil {
 		return Record{}, refuse("%s", err)
 	}
 	if err := e.checkChange(ctx, current, *target); err != nil {
@@ -302,7 +302,7 @@ func (e *Engine) checkImplementerChange(ctx context.Context, current, binding co
 	if err := e.checkImplementer(binding); err != nil {
 		return refuse("%s", err)
 	}
-	if err := e.checkEffort("implementer", binding); err != nil {
+	if err := e.checkEffort(ctx, "implementer", binding); err != nil {
 		return refuse("%s", err)
 	}
 	return e.checkChange(ctx, current, binding)

@@ -61,8 +61,7 @@ func (e *Engine) reviewOrganizationSkills(ctx context.Context, organization stri
 	if err != nil {
 		return err
 	}
-	repository, ok := e.github.SkillRepository(organization)
-	if !ok {
+	if _, ok := e.github.SkillRepository(organization); !ok {
 		return nil
 	}
 	to := e.timeNow().UTC()
@@ -78,7 +77,7 @@ func (e *Engine) reviewOrganizationSkills(ctx context.Context, organization stri
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	usage, err := e.readSkillUsageSums(ctx, repository, organization, to.AddDate(0, 0, -skillReviewDays), to)
+	usage, err := e.readSkillUsageSums(ctx, organization, to.AddDate(0, 0, -skillReviewDays), to)
 	if err != nil {
 		return err
 	}
@@ -89,9 +88,9 @@ func (e *Engine) reviewOrganizationSkills(ctx context.Context, organization stri
 // reviewText gives the text of the event skill review. The rules count only the Harnesses for which Mobius records a
 // skill use.
 func (u skillUsage) reviewText() string {
-	copied, harness := u.roleCounts(u.copied), u.roleCounts(u.harness)
+	copied, harness := u.roleCounts("copied"), u.roleCounts("harness")
 	var text strings.Builder
-	fmt.Fprintf(&text, "Weekly review of the skills for the last %d days.\n\n%s", skillReviewDays, u.text())
+	fmt.Fprintf(&text, "Weekly review of the skills for the last %d days.\n\n%s", skillReviewDays, u.Text)
 
 	fmt.Fprintf(&text, "\n## Many copies, few uses\n\nThe role got the skill in %d or more sessions, and used it in less than %d%% of them.\n\n", manyCopies, fewUsesPercent)
 	count := 0
@@ -112,9 +111,9 @@ func (u skillUsage) reviewText() string {
 		used[key.skill] += c.used
 	}
 	count = 0
-	for _, folder := range u.folders {
-		if used[folder] == 0 {
-			fmt.Fprintf(&text, "- %s/\n", folder)
+	for _, folder := range u.Folders {
+		if used[folder.Folder] == 0 {
+			fmt.Fprintf(&text, "- %s/\n", folder.Folder)
 			count++
 		}
 	}
@@ -136,9 +135,9 @@ func (u skillUsage) reviewText() string {
 
 	text.WriteString("\n## Skills with a problem in the frontmatter\n\nMobius cannot read the frontmatter or metadata.roles of the skill, or metadata.roles has a name that is not a role. A skill with no valid metadata.roles goes to each role.\n\n")
 	count = 0
-	for i, folder := range u.folders {
-		for _, problem := range u.skills[i].problems {
-			fmt.Fprintf(&text, "- %s/: %s\n", folder, problem)
+	for _, folder := range u.Folders {
+		for _, problem := range folder.Problems {
+			fmt.Fprintf(&text, "- %s/: %s\n", folder.Folder, problem)
 			count++
 		}
 	}
@@ -148,17 +147,18 @@ func (u skillUsage) reviewText() string {
 	return text.String()
 }
 
-// roleCounts adds the sessions of each skill and role over the Harnesses for which Mobius records a skill use.
-func (u skillUsage) roleCounts(sums map[skillUsageKey]*skillUsageSum) map[skillRole]skillRoleCount {
+// roleCounts adds the sessions of each skill and role of the source over the Harnesses for which Mobius records a skill
+// use.
+func (u skillUsage) roleCounts(source string) map[skillRole]skillRoleCount {
 	counts := map[skillRole]skillRoleCount{}
-	for key, sum := range sums {
-		if !slices.Contains(recordedSkillHarnesses, config.Harness(key.harness)) {
+	for _, usage := range u.Roles {
+		if usage.Source != source || !slices.Contains(recordedSkillHarnesses, config.Harness(usage.Harness)) {
 			continue
 		}
-		role := skillRole{key.skill, key.role}
+		role := skillRole{usage.Skill, usage.Role}
 		c := counts[role]
-		c.had += len(sum.had)
-		c.used += len(sum.used)
+		c.had += usage.Had
+		c.used += usage.Used
 		counts[role] = c
 	}
 	return counts

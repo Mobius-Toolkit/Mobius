@@ -46,6 +46,7 @@ const fakeRunner = Layer.effect(
       prompt: () => unused,
       steer: () => unused,
       cancel: () => unused,
+      probe: () => unused,
       sessionInfo: () => unused,
       updates: () => unused,
       move: () => unused,

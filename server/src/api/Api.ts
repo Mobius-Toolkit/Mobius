@@ -3,6 +3,7 @@ import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { AgentsApiGroup } from "./Agents.ts";
 import { DatabaseError } from "./DatabaseError.ts";
 import { DevicesApiGroup } from "./Devices.ts";
+import { HarnessesApiGroup, HarnessReadsApiGroup } from "./Harnesses.ts";
 import { KeptApiGroup } from "./Kept.ts";
 import { McpHostApiGroup } from "./McpHost.ts";
 import { McpServersApiGroup, OperatorServersApiGroup } from "./McpServers.ts";
@@ -12,6 +13,7 @@ import { SessionLimitsApiGroup } from "./SessionLimits.ts";
 import { SessionOpenApiGroup } from "./SessionOpen.ts";
 import { SessionRepliesApiGroup } from "./SessionReplies.ts";
 import { SessionsApiGroup } from "./Sessions.ts";
+import { SkillUsageApiGroup } from "./SkillUsage.ts";
 import { SlotsApiGroup } from "./Slots.ts";
 import { DrainApiGroup } from "./Drain.ts";
 import { StepsApiGroup } from "./Steps.ts";
@@ -52,4 +54,7 @@ export class Api extends HttpApi.make("mobius")
   .add(StepsApiGroup)
   .add(DrainApiGroup)
   .add(TranscriptRowsApiGroup)
-  .add(KeptApiGroup) {}
+  .add(KeptApiGroup)
+  .add(HarnessesApiGroup)
+  .add(HarnessReadsApiGroup)
+  .add(SkillUsageApiGroup) {}

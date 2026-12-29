@@ -6,6 +6,7 @@ import { Database } from "./Database.ts";
 import { AgentsHandlers } from "./api/AgentsHandlers.ts";
 import { Api, HealthResponse } from "./api/Api.ts";
 import { DevicesHandlers } from "./api/DevicesHandlers.ts";
+import { HarnessesHandlers, HarnessReadsHandlers } from "./api/HarnessesHandlers.ts";
 import { McpHostHandlers } from "./api/McpHostHandlers.ts";
 import { McpServersHandlers, OperatorServersHandlers } from "./api/McpServersHandlers.ts";
 import { PauseControlHandlers, PausesHandlers } from "./api/PausesHandlers.ts";
@@ -15,6 +16,7 @@ import { SessionLimitsHandlers } from "./api/SessionLimitsHandlers.ts";
 import { SessionOpenHandlers } from "./api/SessionOpenHandlers.ts";
 import { SessionRepliesHandlers } from "./api/SessionRepliesHandlers.ts";
 import { SessionsHandlers } from "./api/SessionsHandlers.ts";
+import { SkillUsageHandlers } from "./api/SkillUsageHandlers.ts";
 import { SlotsHandlers } from "./api/SlotsHandlers.ts";
 import { DrainHandlers } from "./api/DrainHandlers.ts";
 import { StepsHandlers } from "./api/StepsHandlers.ts";
@@ -65,6 +67,9 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     DrainHandlers,
     TranscriptRowsHandlers,
     KeptHandlers,
+    HarnessesHandlers,
+    HarnessReadsHandlers,
+    SkillUsageHandlers,
   ]),
   Layer.provide([QueryErrorsLayer, RequestLimitsLayer]),
 );

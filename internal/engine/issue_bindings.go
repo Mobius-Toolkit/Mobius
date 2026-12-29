@@ -169,7 +169,7 @@ func (e *Engine) checkIssueBinding(ctx context.Context, spec OpenRequest, harnes
 	if err := e.checkRoles(&roles, role); err != nil {
 		return refuse("%s", err)
 	}
-	if err := e.checkEffort(role, next); err != nil {
+	if err := e.checkEffort(ctx, role, next); err != nil {
 		return refuse("%s", err)
 	}
 	return e.checkChange(ctx, current, next)
