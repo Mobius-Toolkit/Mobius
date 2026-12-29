@@ -7,9 +7,11 @@ import { Devices } from "./Devices.ts";
 import { GitHub } from "./GitHub.ts";
 import { GoSession } from "./GoSession.ts";
 import { GoSocket } from "./GoSocket.ts";
+import { GoIssueBindings } from "./GoIssueBindings.ts";
 import { HarnessChoices } from "./HarnessChoices.ts";
 import { Hangs } from "./Hangs.ts";
 import { Housekeeper } from "./Housekeeper.ts";
+import { IssueBindings } from "./IssueBindings.ts";
 import { KeptSessions } from "./KeptSessions.ts";
 import { McpHost } from "./McpHost.ts";
 import { McpOAuth } from "./McpOAuth.ts";
@@ -68,6 +70,7 @@ const Application = Layer.mergeAll(
       ),
       HarnessChoices.layer.pipe(Layer.provide(AcpRunner.layer)),
       SkillUsage.layer.pipe(Layer.provide(GoSocket.layer)),
+      IssueBindings.layer.pipe(Layer.provide([GoIssueBindings.layer, GoSocket.layer, Slots.layer])),
       McpHost.layer,
       Slots.layer,
       TurnUsage.layer,

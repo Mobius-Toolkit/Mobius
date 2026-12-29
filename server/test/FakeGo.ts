@@ -16,6 +16,17 @@ const ToolsCallRequest = Schema.Struct({
   arguments: Schema.Record(Schema.String, Schema.Json),
 });
 const GhTokenRequest = Schema.Struct({ session: Schema.String });
+const IssueSettingRequest = Schema.Struct({
+  role: Schema.String,
+  repository: Schema.String,
+  workstreamRepository: Schema.String,
+  workstream: Schema.Int,
+  issue: Schema.Int,
+  harness: Schema.optional(Schema.String),
+  model: Schema.optional(Schema.String),
+  effort: Schema.optional(Schema.String),
+});
+const RepositoryRequest = Schema.Struct({ repository: Schema.String });
 
 const SessionRoutes = [
   "slot-start",
@@ -62,6 +73,7 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     readonly toolLists: Array<typeof ToolsListRequest.Type>;
     readonly toolCalls: Array<typeof ToolsCallRequest.Type>;
     readonly ghTokens: Array<typeof GhTokenRequest.Type>;
+    readonly issueBindings: Array<typeof IssueSettingRequest.Type>;
     readonly sessionCalls: Array<{
       readonly session: string;
       readonly route: string;
@@ -73,8 +85,12 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     toolLists: [],
     toolCalls: [],
     ghTokens: [],
+    issueBindings: [],
     sessionCalls: [],
   };
+  let issueBindingRefusal = "";
+  let sessionBinding = { harness: "claude-code", model: "opus", effort: "high", level: "role" };
+  const knownRepositories = new Set(["owner/shop"]);
   const sessionAnswers = new Map<string, Schema.Json>(Object.entries(defaultSessionAnswers));
 
   let agentsMemory: typeof AgentsMemory.Type = { maxes: {}, writing: [] };
@@ -137,6 +153,28 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
           calls.toolCalls.push(body);
           return yield* HttpServerResponse.json(toolsCallHandler(body));
         }
+        case "POST /internal/issue-bindings/binding": {
+          calls.issueBindings.push(
+            yield* Schema.decodeEffect(Schema.fromJsonString(IssueSettingRequest))(
+              yield* request.text,
+            ),
+          );
+          return yield* HttpServerResponse.json(sessionBinding);
+        }
+        case "POST /internal/issue-bindings/check": {
+          calls.issueBindings.push(
+            yield* Schema.decodeEffect(Schema.fromJsonString(IssueSettingRequest))(
+              yield* request.text,
+            ),
+          );
+          return yield* HttpServerResponse.json({ refused: issueBindingRefusal });
+        }
+        case "POST /internal/repositories/known": {
+          const body = yield* Schema.decodeEffect(Schema.fromJsonString(RepositoryRequest))(
+            yield* request.text,
+          );
+          return yield* HttpServerResponse.json({ known: knownRepositories.has(body.repository) });
+        }
         case "POST /internal/gh-token": {
           const body = yield* Schema.decodeEffect(Schema.fromJsonString(GhTokenRequest))(
             yield* request.text,
@@ -166,6 +204,12 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     },
     setToolsCallHandler(handler: typeof toolsCallHandler) {
       toolsCallHandler = handler;
+    },
+    setIssueBindingRefusal(refusal: string) {
+      issueBindingRefusal = refusal;
+    },
+    setSessionBinding(binding: typeof sessionBinding) {
+      sessionBinding = binding;
     },
     setGhTokenHandler(handler: typeof ghTokenHandler) {
       ghTokenHandler = handler;

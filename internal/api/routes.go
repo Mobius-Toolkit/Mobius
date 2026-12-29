@@ -19,7 +19,7 @@ const maxMessageBody = 4*5*1024*1024 + 1024*1024
 
 // Routes registers the API routes below /api/ on mux.
 // Each route but POST /api/login needs the cookie of a device login.
-// The routes below /api/usage, /api/devices, /api/voice and /api/pauses, GET /api/agents, GET /api/agents/{id}/transcript, GET /api/harnesses, the routes of the MCP
+// The routes below /api/usage, /api/devices, /api/voice and /api/pauses, GET /api/agents, GET /api/agents/{id}/transcript, GET /api/harnesses, the routes of the issue settings, the routes of the MCP
 // servers and GET /api/mcp-oauth/callback and /api/mcp-oauth/client are routes of the Bun server program on the Unix
 // socket bunSocket. GET /api/mcp-oauth/client needs no device login, because an authorization server reads it.
 func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github.GitHub, e *engine.Engine, bunSocket string) *stdlib.Router {
@@ -36,12 +36,6 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	r.Get("/api/workstreams/{owner}/{name}/{number}/details", h.GetWorkstreamDetails, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusConflict))...)
 	r.Get("/api/workstreams/{owner}/{name}/{number}/closure", h.WorkstreamClosure, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusConflict))...)
 	ownerActionNoBody(e, r.Post, "/api/workstreams/{owner}/{name}/{number}/close", h.CloseWorkstream, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusConflict))...)
-	ownerActionNoBody(e, r.Put, "/api/workstreams/{owner}/{name}/{number}/lead", h.SetWorkstreamLead, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusConflict, http.StatusUnprocessableEntity))...)
-	ownerActionNoBody(e, r.Delete, "/api/workstreams/{owner}/{name}/{number}/lead", h.ClearWorkstreamLead, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusConflict))...)
-	ownerActionNoBody(e, r.Put, "/api/workstreams/{owner}/{name}/{number}/operator", h.SetWorkstreamOperator, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusConflict, http.StatusUnprocessableEntity))...)
-	ownerActionNoBody(e, r.Delete, "/api/workstreams/{owner}/{name}/{number}/operator", h.ClearWorkstreamOperator, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusConflict))...)
-	ownerActionNoBody(e, r.Put, "/api/workstreams/{owner}/{name}/{number}/implementer", h.SetWorkstreamImplementer, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusConflict, http.StatusUnprocessableEntity))...)
-	ownerActionNoBody(e, r.Delete, "/api/workstreams/{owner}/{name}/{number}/implementer", h.ClearWorkstreamImplementer, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusConflict))...)
 	r.Get("/api/workstreams/{owner}/{name}/{number}/recurring-tasks", h.ListRecurringTasks, loggedIn("workstreams")...)
 	ownerAction(e, r.Put, "/api/workstreams/{owner}/{name}/{number}/recurring-tasks/{id}/paused", h.SetRecurringTaskPaused, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusNotFound))...)
 	ownerAction(e, r.Post, "/api/workstreams/{owner}/{name}/{number}/recurring-tasks/{id}/runs", h.RunRecurringTask, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusNotFound, http.StatusConflict))...)
@@ -61,8 +55,6 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	ownerActionNoBody(e, r.Post, "/api/repositories/{owner}/{name}/issues/{number}/resume", h.ResumeIssue, append(loggedIn("tasks"), api.WithErrorResponses(http.StatusConflict))...)
 	ownerActionNoBody(e, r.Post, "/api/repositories/{owner}/{name}/issues/{number}/start", h.StartIssue, append(loggedIn("tasks"), api.WithErrorResponses(http.StatusConflict))...)
 	ownerActionNoBody(e, r.Post, "/api/repositories/{owner}/{name}/issues/{number}/stop", h.StopIssue, append(loggedIn("tasks"), api.WithErrorResponses(http.StatusConflict))...)
-	ownerActionNoBody(e, r.Put, "/api/repositories/{owner}/{name}/issues/{number}/implementer", h.SetTaskImplementer, append(loggedIn("tasks"), api.WithErrorResponses(http.StatusUnprocessableEntity))...)
-	ownerActionNoBody(e, r.Delete, "/api/repositories/{owner}/{name}/issues/{number}/implementer", h.ClearTaskImplementer, loggedIn("tasks")...)
 	r.Get("/api/chat", h.GetChat, loggedIn("chat")...)
 	r.Post("/api/chat/messages", h.SendChat, append(loggedIn("chat"), api.WithErrorResponses(http.StatusConflict))...)
 	r.Get("/api/chat/messages/{id}/images/{position}", h.GetChatImage, append(loggedIn("chat"), api.WithResponseContentTypes(imageTypes...), api.WithErrorResponses(http.StatusNotFound))...)
@@ -120,6 +112,15 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	}
 	mux.Handle("GET /api/agents", bun)
 	mux.Handle("GET /api/harnesses", bun)
+	for _, pattern := range []string{
+		"/api/repositories/{owner}/{name}/issues/{number}/implementer",
+		"/api/workstreams/{owner}/{name}/{number}/implementer",
+		"/api/workstreams/{owner}/{name}/{number}/lead",
+		"/api/workstreams/{owner}/{name}/{number}/operator",
+	} {
+		mux.Handle("PUT "+pattern, bun)
+		mux.Handle("DELETE "+pattern, bun)
+	}
 	mux.Handle("GET /api/agents/{id}/transcript", bun)
 	for _, pattern := range []string{
 		"/api/organizations/{organization}/mcp-servers",

@@ -2307,21 +2307,6 @@ func (q *Queries) DeleteImplementerBinding(ctx context.Context, id int64) error 
 	return err
 }
 
-const deleteIssueBinding = `-- name: DeleteIssueBinding :exec
-DELETE FROM issue_bindings WHERE repository = ? AND issue = ? AND role = ?
-`
-
-type DeleteIssueBindingParams struct {
-	Repository string
-	Issue      int64
-	Role       string
-}
-
-func (q *Queries) DeleteIssueBinding(ctx context.Context, arg DeleteIssueBindingParams) error {
-	_, err := q.db.ExecContext(ctx, deleteIssueBinding, arg.Repository, arg.Issue, arg.Role)
-	return err
-}
-
 const deleteIssueChanges = `-- name: DeleteIssueChanges :exec
 DELETE FROM outgoing_changes WHERE issue = ?
 `
@@ -3446,31 +3431,6 @@ func (q *Queries) GetCopiedIssueTitle(ctx context.Context, arg GetCopiedIssueTit
 	var title string
 	err := row.Scan(&title)
 	return title, err
-}
-
-const getCopiedIssueTree = `-- name: GetCopiedIssueTree :one
-SELECT w.repository, CAST(w.number AS INTEGER) AS workstream FROM issues i
-JOIN workstreams w ON w.id = i.workstream
-WHERE i.number = CAST(?1 AS INTEGER) AND i.repository = ?2
-ORDER BY w.repository, w.number
-LIMIT 1
-`
-
-type GetCopiedIssueTreeParams struct {
-	Number     int64
-	Repository string
-}
-
-type GetCopiedIssueTreeRow struct {
-	Repository string
-	Workstream int64
-}
-
-func (q *Queries) GetCopiedIssueTree(ctx context.Context, arg GetCopiedIssueTreeParams) (GetCopiedIssueTreeRow, error) {
-	row := q.db.QueryRowContext(ctx, getCopiedIssueTree, arg.Number, arg.Repository)
-	var i GetCopiedIssueTreeRow
-	err := row.Scan(&i.Repository, &i.Workstream)
-	return i, err
 }
 
 const getCopiedIssueWorkstream = `-- name: GetCopiedIssueWorkstream :one
