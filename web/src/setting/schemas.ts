@@ -1,11 +1,8 @@
 import { Schema } from "effect";
-import {
-  GetWorkstreamDetailsResponse,
-  ListHarnessesResponse,
-  ListRolesResponse,
-} from "@/api/schemas.gen";
+import { HarnessChoices as HarnessChoicesSchema } from "server/api/harnesses";
+import { GetWorkstreamDetailsResponse, ListRolesResponse } from "@/api/schemas.gen";
 
-export const HarnessChoices = ListHarnessesResponse.fields.data.value;
+export const HarnessChoices = HarnessChoicesSchema;
 export const NextSetting = GetWorkstreamDetailsResponse.fields.data.fields.lead;
 export const Role = ListRolesResponse.fields.data.value;
 

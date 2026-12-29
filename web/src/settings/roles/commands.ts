@@ -1,8 +1,11 @@
 import { Effect, Schema } from "effect";
 import { Command } from "foldkit";
+import { FetchHttpClient } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
+import { Api } from "server/api";
+import { failureOf, unavailable, unreadable } from "@/lib/apiFailure";
 import {
   addImplementerBinding,
-  listHarnesses,
   listRoles,
   removeImplementerBinding,
   resetRole,
@@ -40,19 +43,21 @@ export const FetchRoles = Command.define("FetchRoles", {
 
 export const FetchHarnesses = Command.define("FetchHarnesses", {
   messages: [Message.HarnessesLoaded, Message.LoginRequired, Message.HarnessesFailed],
-  execute: request(() => listHarnesses()).pipe(
-    Effect.map((res) => {
-      if (res.status === 401) {
-        return Message.LoginRequired();
-      }
-      if (res.status !== 200) {
-        return Message.HarnessesFailed({ error: res.data.error });
-      }
-      return Message.HarnessesLoaded({ harnesses: res.data.data });
+  execute: HttpApiClient.make(Api).pipe(
+    Effect.flatMap((client) => client.harnesses.listHarnesses()),
+    Effect.map((res) => Message.HarnessesLoaded({ harnesses: res.data })),
+    Effect.catchTags({
+      HttpClientError: (error) =>
+        failureOf(error).pipe(
+          Effect.map(({ status, error: text }) =>
+            status === 401
+              ? Message.LoginRequired()
+              : Message.HarnessesFailed({ error: text || unavailable(status) }),
+          ),
+        ),
+      SchemaError: () => Effect.succeed(Message.HarnessesFailed({ error: unreadable })),
     }),
-    Effect.catchTag("RequestFailed", (error) =>
-      Effect.succeed(Message.HarnessesFailed({ error: error.message })),
-    ),
+    Effect.provide(FetchHttpClient.layer),
   ),
 });
 

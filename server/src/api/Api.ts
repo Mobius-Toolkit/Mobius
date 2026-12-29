@@ -3,6 +3,7 @@ import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { AgentsApiGroup } from "./Agents.ts";
 import { DatabaseError } from "./DatabaseError.ts";
 import { DevicesApiGroup } from "./Devices.ts";
+import { HarnessesApiGroup, HarnessReadsApiGroup } from "./Harnesses.ts";
 import { KeptApiGroup } from "./Kept.ts";
 import { McpHostApiGroup } from "./McpHost.ts";
 import { McpServersApiGroup, OperatorServersApiGroup } from "./McpServers.ts";
@@ -52,4 +53,6 @@ export class Api extends HttpApi.make("mobius")
   .add(StepsApiGroup)
   .add(DrainApiGroup)
   .add(TranscriptRowsApiGroup)
-  .add(KeptApiGroup) {}
+  .add(KeptApiGroup)
+  .add(HarnessesApiGroup)
+  .add(HarnessReadsApiGroup) {}

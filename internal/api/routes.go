@@ -19,7 +19,7 @@ const maxMessageBody = 4*5*1024*1024 + 1024*1024
 
 // Routes registers the API routes below /api/ on mux.
 // Each route but POST /api/login needs the cookie of a device login.
-// The routes below /api/usage, /api/devices, /api/voice and /api/pauses, GET /api/agents, GET /api/agents/{id}/transcript, the routes of the MCP
+// The routes below /api/usage, /api/devices, /api/voice and /api/pauses, GET /api/agents, GET /api/agents/{id}/transcript, GET /api/harnesses, the routes of the MCP
 // servers and GET /api/mcp-oauth/callback and /api/mcp-oauth/client are routes of the Bun server program on the Unix
 // socket bunSocket. GET /api/mcp-oauth/client needs no device login, because an authorization server reads it.
 func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github.GitHub, e *engine.Engine, bunSocket string) *stdlib.Router {
@@ -88,7 +88,6 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	ownerAction(e, r.Post, "/api/roles/implementer/bindings", h.AddImplementerBinding, append(loggedIn("roles"), api.WithErrorResponses(http.StatusUnprocessableEntity))...)
 	ownerAction(e, r.Put, "/api/roles/implementer/bindings/{id}", h.SetImplementerBinding, append(loggedIn("roles"), api.WithErrorResponses(http.StatusNotFound, http.StatusUnprocessableEntity))...)
 	ownerAction(e, r.Delete, "/api/roles/implementer/bindings/{id}", h.RemoveImplementerBinding, append(loggedIn("roles"), api.WithErrorResponses(http.StatusNotFound, http.StatusUnprocessableEntity))...)
-	r.Get("/api/harnesses", h.ListHarnesses, loggedIn("harnesses")...)
 	r.Get("/api/ci-stops", h.ListCIStops, loggedIn("ci-stops")...)
 	r.Get("/api/drain", h.GetDrain, loggedIn("upgrade")...)
 	ownerAction(e, r.Post, "/api/drain", h.StartDrain, loggedIn("upgrade")...)
@@ -120,6 +119,7 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 		mux.Handle(path+"/", bun)
 	}
 	mux.Handle("GET /api/agents", bun)
+	mux.Handle("GET /api/harnesses", bun)
 	mux.Handle("GET /api/agents/{id}/transcript", bun)
 	for _, pattern := range []string{
 		"/api/organizations/{organization}/mcp-servers",

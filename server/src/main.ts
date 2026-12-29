@@ -7,6 +7,7 @@ import { Devices } from "./Devices.ts";
 import { GitHub } from "./GitHub.ts";
 import { GoSession } from "./GoSession.ts";
 import { GoSocket } from "./GoSocket.ts";
+import { HarnessChoices } from "./HarnessChoices.ts";
 import { Hangs } from "./Hangs.ts";
 import { Housekeeper } from "./Housekeeper.ts";
 import { KeptSessions } from "./KeptSessions.ts";
@@ -64,6 +65,7 @@ const Application = Layer.mergeAll(
           Holds,
         ]),
       ),
+      HarnessChoices.layer.pipe(Layer.provide(AcpRunner.layer)),
       McpHost.layer,
       Slots.layer,
       TurnUsage.layer,

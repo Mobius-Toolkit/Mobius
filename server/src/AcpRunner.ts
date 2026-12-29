@@ -203,6 +203,17 @@ export class AcpRunner extends Context.Service<
       request: typeof AgentSteer.Type,
     ): Effect.Effect<typeof AgentSteered.Type, SessionFailed | SessionNotFound>;
     cancel(id: string): Effect.Effect<void, SessionFailed | SessionNotFound>;
+    // probe starts the Harness with no MCP server, reads each model with its effort levels, and ends the process. The
+    // effort list follows the model, so probe sets each model and reads the list that the Harness gives after the set.
+    probe(request: {
+      readonly harness: Harness;
+      readonly cwd: string;
+      readonly dataDir: string;
+      readonly startTimeout: number;
+    }): Effect.Effect<
+      ReadonlyArray<{ readonly model: string; readonly efforts: ReadonlyArray<string> }>,
+      SessionFailed
+    >;
     // sessionInfo gives the sessions row of the session, the Harness, and what the agent supports.
     // updates gives the number of update events and auth events that the session handled.
     updates(id: string): Effect.Effect<number, SessionNotFound>;
@@ -436,14 +447,14 @@ export class AcpRunner extends Context.Service<
           images: initialized.agentCapabilities?.promptCapabilities?.image === true,
           steering: initialized["_meta"]?.steering?.supported === true,
         };
-        yield* turns.open(request.session, activity);
-        yield* Effect.forkDetach(pump(live));
         return live;
       });
 
-      const start = Effect.fn("AcpRunner.start")(function* (request: typeof StartSession.Type) {
-        const mark = yield* newMark;
-        const scope = yield* Scope.make();
+      const launch = Effect.fn("AcpRunner.launch")(function* (
+        request: typeof StartSession.Type,
+        scope: Scope.Closeable,
+        mark: string,
+      ) {
         const run = open(request, scope, mark).pipe(
           Effect.mapError((error) =>
             error.acp === undefined || request.servers.length === 0
@@ -465,9 +476,17 @@ export class AcpRunner extends Context.Service<
           ),
           Effect.onError(() => stop(scope, mark)),
         );
-        const live = yield* request.harness === "antigravity"
+        return yield* request.harness === "antigravity"
           ? antigravityStart.withPermits(1)(guarded)
           : guarded;
+      });
+
+      const start = Effect.fn("AcpRunner.start")(function* (request: typeof StartSession.Type) {
+        const mark = yield* newMark;
+        const scope = yield* Scope.make();
+        const live = yield* launch(request, scope, mark);
+        yield* turns.open(request.session, live.activity);
+        yield* Effect.forkDetach(pump(live));
         sessions.set(live.id, live);
         return { id: live.id, images: live.images, steering: live.steering };
       });
@@ -547,6 +566,49 @@ export class AcpRunner extends Context.Service<
           ),
         );
         return { updates: live.wire.events };
+      });
+
+      const probe = Effect.fn("AcpRunner.probe")(function* (request: {
+        readonly harness: Harness;
+        readonly cwd: string;
+        readonly dataDir: string;
+        readonly startTimeout: number;
+      }) {
+        const mark = yield* newMark;
+        const scope = yield* Scope.make();
+        const live = yield* launch(
+          {
+            ...request,
+            session: 0,
+            contextLimit: 0,
+            shortCache: false,
+            chrome: false,
+            mcpUrl: "",
+            servers: [],
+            ghTokenUrl: "",
+            ghMark: "",
+            portUrl: "",
+          },
+          scope,
+          mark,
+        );
+        return yield* Effect.gen(function* () {
+          const models = yield* choices(live, "model");
+          if (models.length === 0) {
+            return yield* new SessionFailed({
+              error: `${program(live.harness)} gave no model option`,
+            });
+          }
+          return yield* Effect.forEach(models, (model) =>
+            limited(
+              live,
+              request.startTimeout,
+              set(live, "model", "model", model).pipe(
+                Effect.andThen(choices(live, "thought_level")),
+              ),
+            ).pipe(Effect.map((efforts) => ({ model, efforts }))),
+          );
+        }).pipe(Effect.ensuring(stop(scope, mark)));
       });
 
       const steerLive = Effect.fn("AcpRunner.steerLive")(function* (
@@ -814,6 +876,7 @@ export class AcpRunner extends Context.Service<
         prompt,
         steer,
         cancel,
+        probe,
         sessionInfo,
         updates,
         close,

@@ -10,7 +10,8 @@
     "./api/voice": "./src/api/Voice.ts",
     "./api/agents": "./src/api/Agents.ts",
     "./api/mcp-servers": "./src/api/McpServers.ts",
-    "./api/pauses": "./src/api/Pauses.ts"
+    "./api/pauses": "./src/api/Pauses.ts",
+    "./api/harnesses": "./src/api/Harnesses.ts"
   },
   "scripts": {
     "dev": "bun --watch src/main.ts",
