@@ -458,13 +458,6 @@ func (s *bunSession) Move(ctx context.Context, row int64) error {
 	return s.call(ctx, http.MethodPost, s.path("/move"), map[string]any{"session": row}, nil)
 }
 
-// SetUpdates makes the session send its session/update notifications to updates.
-func (s *bunSession) SetUpdates(updates func(json.RawMessage, bool)) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.updates = updates
-}
-
 // Alive tells if the Harness process of the session runs.
 func (s *bunSession) Alive() bool {
 	s.mu.Lock()

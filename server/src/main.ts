@@ -17,6 +17,7 @@ import { SessionEnd } from "./SessionEnd.ts";
 import { SessionOpen } from "./SessionOpen.ts";
 import { SessionLimits } from "./SessionLimits.ts";
 import { SessionReplies } from "./SessionReplies.ts";
+import { SessionSkills } from "./SessionSkills.ts";
 import { SessionTurns } from "./SessionTurns.ts";
 import { Pauses } from "./Pauses.ts";
 import { HttpServerLayer } from "./Http.ts";
@@ -75,6 +76,7 @@ const Application = Layer.mergeAll(
         Layer.provideMerge(TranscriptWriter.layer),
         Layer.provideMerge(SessionLimits.layer),
         Layer.provideMerge(SessionReplies.layer),
+        Layer.provideMerge(SessionSkills.layer),
         Layer.provideMerge(SessionTurns.layer),
         Layer.provideMerge(TurnUsage.layer),
         Layer.provideMerge(GoSocket.layer),
