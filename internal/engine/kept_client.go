@@ -64,21 +64,23 @@ func (e *Engine) keptCall(path string, request, answer any) error {
 }
 
 // keepSession keeps k for the next round of the task. The Bun server program closes the earlier kept session of the
-// task. When the Bun server program does not keep k, the engine closes it.
+// task. After the call, the Bun server program owns k, also when the call fails, so the engine never closes it then.
 func (e *Engine) keepSession(task int64, k *keptSession) {
 	state, err := json.Marshal(k.keptState)
-	if err == nil {
-		e.keptMu.Lock()
-		e.keptReaders[task] = k.session
-		e.keptMu.Unlock()
-		err = e.keptCall("/internal/kept", map[string]any{
-			"task": task, "row": k.row, "session": k.session.ID(), "key": k.key, "binding": bindingKey(k.binding),
-			"level": k.level, "state": string(state), "now": e.timeNow().Format(time.RFC3339Nano),
-		}, nil)
+	if err != nil {
+		log.Printf("write the state of the kept session %d: %v", k.row, err)
+		e.closeUnkept(k)
+		return
 	}
+	e.keptMu.Lock()
+	e.keptReaders[task] = k.session
+	e.keptMu.Unlock()
+	err = e.keptCall("/internal/kept", map[string]any{
+		"task": task, "row": k.row, "session": k.session.ID(), "key": k.key, "binding": bindingKey(k.binding),
+		"level": k.level, "state": string(state), "now": e.timeNow().Format(time.RFC3339Nano),
+	}, nil)
 	if err != nil {
 		e.closeKeptReader(task)
-		e.closeUnkept(k)
 	}
 }
 

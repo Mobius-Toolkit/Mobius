@@ -136,14 +136,18 @@ export class KeptSessions extends Context.Service<
           state: request.state,
           keptAt: request.now,
         };
-        const old = kept.get(request.task);
-        kept.set(request.task, entry);
+        // A failed keep closes the session, so Bun owns the session after each answer of this route.
         yield* store({
           task: request.task,
           row: entry.row,
           session: entry.session,
           keptUntil: DateTime.formatIso(endsAt(entry)),
-        }).pipe(Effect.mapError((cause) => new DatabaseError({ cause })));
+        }).pipe(
+          Effect.mapError((cause) => new DatabaseError({ cause })),
+          Effect.tapError(() => closeSession(entry).pipe(Effect.ignore)),
+        );
+        const old = kept.get(request.task);
+        kept.set(request.task, entry);
         yield* publish(entry.row);
         if (old !== undefined) {
           yield* closeSession(old);
