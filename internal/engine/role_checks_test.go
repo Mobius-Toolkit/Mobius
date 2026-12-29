@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/engine"
@@ -147,27 +146,6 @@ error = { code = -32603, message = "You've hit your session limit · resets 8:30
 	}
 }
 
-func TestAFailedKeyGetsACheckAfterOneHourAndAPassStartsTheSessionAndDismissesTheItem(t *testing.T) {
-	t.Parallel()
-	server, fake, dataDir := accessServer(t, countStarts, noKey)
-	held := startLater(t.Context(), server, accessSpec(t))
-	waitForAccessItems(t, server, 1)
-	testkit.InstallFakeHarness(t, dataDir, "devin", countStarts+options)
-	starts := agentStarts(t, dataDir)
-	server.Engine.SetClock(func() time.Time { return time.Now().Add(59 * time.Minute) })
-	waitForPolls(t, fake)
-	waitForPolls(t, fake)
-
-	if got := queued(t, server, engine.ImplementerRole); !strings.HasPrefix(got.QueueReason.String, "access check failed:") || agentStarts(t, dataDir) != starts {
-		t.Errorf("queue reason = %q, starts = %d, want %d", got.QueueReason.String, agentStarts(t, dataDir), starts)
-	}
-	server.Engine.SetClock(func() time.Time { return time.Now().Add(time.Hour) })
-
-	agent := await(t, held)
-	defer end(t, agent, "idle")
-	waitForAccessItems(t, server, 0)
-}
-
 func TestASessionThatWaitsOnAFailedKeyStartsOnTheNewBindingAfterAPutOfItsRole(t *testing.T) {
 	t.Parallel()
 	server, _, _ := accessServer(t, "", noKey)
@@ -258,12 +236,11 @@ func TestAHarnessThatIsNotOnThePathFailsTheAccessCheckWithItsProgramName(t *test
 	server := startServerWith(t, fake, testserver.Config(t, t.TempDir()), "")
 	held := startLater(t.Context(), server, leadSpec(t))
 
-	waiting := queued(t, server, engine.LeadRole)
 	items := waitForAccessItems(t, server, checkedKeys)
 
-	if waiting.QueueReason.String != "access check failed: claude-agent-acp is not on PATH" {
-		t.Errorf("queue reason = %q", waiting.QueueReason.String)
-	}
+	testkit.WaitFor(t, func() bool {
+		return queued(t, server, engine.LeadRole).QueueReason.String == "access check failed: claude-agent-acp is not on PATH"
+	})
 	reasons := map[string]string{}
 	for _, item := range items {
 		reasons[item.Title] = item.Reason

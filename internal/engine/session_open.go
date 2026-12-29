@@ -241,7 +241,10 @@ func (e *Engine) SlotInputs(ctx context.Context, session string, ci bool) (SlotI
 			return SlotInputs{}, err
 		}
 	}
-	noAccess := e.accessHold(a.binding)
+	noAccess, err := e.accessHold(ctx, a.binding)
+	if err != nil {
+		return SlotInputs{}, err
+	}
 	var draining, stopped queueWait
 	if worker && e.draining() {
 		draining = queueWait{waitDrain, drainReason}

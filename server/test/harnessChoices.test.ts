@@ -31,6 +31,7 @@ const runner = (probe: Ref.Ref<Probe>, calls: Ref.Ref<ReadonlyArray<string>>) =>
       prompt: () => unused,
       steer: () => unused,
       cancel: () => unused,
+      access: () => unused,
       probe: (request) =>
         Ref.update(calls, (all) => [...all, request.harness]).pipe(
           Effect.andThen(Ref.get(probe)),

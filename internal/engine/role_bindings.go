@@ -28,6 +28,10 @@ type BindingSpec struct {
 	Max     int    `json:"max"`
 }
 
+func specOf(binding config.RoleBinding) BindingSpec {
+	return BindingSpec{Harness: string(binding.Harness), Model: binding.Model, Effort: binding.Effort, Context: binding.Context, Max: binding.Max}
+}
+
 func (b BindingSpec) binding() config.RoleBinding {
 	return config.RoleBinding{Harness: config.Harness(b.Harness), Model: b.Model, Effort: b.Effort, Context: b.Context, Max: b.Max}
 }
@@ -186,15 +190,6 @@ func (e *Engine) CheckRoleSpecs(specs []RoleBindingSpec, changed []string) strin
 		}
 	}
 	if err := e.checkRoles(&roles, changed...); err != nil {
-		return err.Error()
-	}
-	return ""
-}
-
-// CheckRoleAccess gives the reason that the access check of next fails, when its key differs from the key of current.
-// It gives an empty text when the check passes.
-func (e *Engine) CheckRoleAccess(ctx context.Context, current, next BindingSpec) string {
-	if err := e.checkChange(ctx, current.binding(), next.binding()); err != nil {
 		return err.Error()
 	}
 	return ""

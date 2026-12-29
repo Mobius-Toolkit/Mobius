@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
+import { AccessApiGroup } from "./Access.ts";
 import { AgentsApiGroup } from "./Agents.ts";
 import { DatabaseError } from "./DatabaseError.ts";
 import { DevicesApiGroup } from "./Devices.ts";
@@ -63,4 +64,5 @@ export class Api extends HttpApi.make("mobius")
   .add(IssueSettingsApiGroup)
   .add(IssueBindingsApiGroup)
   .add(RolesApiGroup)
-  .add(RoleReadsApiGroup) {}
+  .add(RoleReadsApiGroup)
+  .add(AccessApiGroup) {}

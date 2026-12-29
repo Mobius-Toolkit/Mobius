@@ -4,7 +4,7 @@ import { assert, layer } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Layer, Schema } from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
-import { TestServer, testServer } from "./testServer.ts";
+import { makeTestServer, TestServer } from "./testServer.ts";
 
 const ErrorBody = Schema.Struct({ error: Schema.String });
 const RecordBody = Schema.Struct({ record: Schema.String });
@@ -29,7 +29,7 @@ const Rows = Schema.Array(
 const Seeded = Layer.effect(
   TestServer,
   Effect.gen(function* () {
-    const server = yield* testServer;
+    const server = yield* makeTestServer({ agents: true });
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`INSERT INTO workstreams (id, repository, number, state, title)
@@ -195,8 +195,8 @@ layer(Seeded, { excludeTestServices: true })(
         const server = yield* TestServer;
         const gate = yield* Deferred.make<void>();
         const stores = server.go.issueBindings.length;
-        const accesses = server.go.roleAccess.length;
-        server.fakeGo.setRoleAccessGate(Deferred.await(gate));
+        const checks = server.go.roleChecks.length;
+        server.fakeGo.setRoleCheckGate(Deferred.await(gate));
         const role = yield* send("PUT", "/api/roles/judge", {
           harness: "devin",
           model: "sonnet",
@@ -205,7 +205,7 @@ layer(Seeded, { excludeTestServices: true })(
           max: 3,
         }).pipe(Effect.forkChild);
         yield* Effect.gen(function* () {
-          while (server.go.roleAccess.length === accesses) {
+          while (server.go.roleChecks.length === checks) {
             yield* Effect.sleep("10 millis");
           }
         });
@@ -217,7 +217,7 @@ layer(Seeded, { excludeTestServices: true })(
 
         yield* Effect.sleep("300 millis");
         assert.strictEqual(server.go.issueBindings.length, stores);
-        server.fakeGo.setRoleAccessGate(Effect.void);
+        server.fakeGo.setRoleCheckGate(Effect.void);
         yield* Deferred.succeed(gate, undefined);
 
         assert.strictEqual((yield* Fiber.join(role)).status, 200);
