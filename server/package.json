@@ -11,7 +11,8 @@
     "./api/agents": "./src/api/Agents.ts",
     "./api/mcp-servers": "./src/api/McpServers.ts",
     "./api/pauses": "./src/api/Pauses.ts",
-    "./api/harnesses": "./src/api/Harnesses.ts"
+    "./api/harnesses": "./src/api/Harnesses.ts",
+    "./api/issue-settings": "./src/api/IssueSettings.ts"
   },
   "scripts": {
     "dev": "bun --watch src/main.ts",

@@ -1,20 +1,11 @@
 import { Effect, Match } from "effect";
 import { Command } from "foldkit";
 import { FetchHttpClient } from "effect/http";
+import type { HttpClientError } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { Api } from "server/api";
 import { failureOf, unavailable, unreadable } from "@/lib/apiFailure";
-import {
-  clearTaskImplementer,
-  clearWorkstreamImplementer,
-  clearWorkstreamLead,
-  clearWorkstreamOperator,
-  setTaskImplementer,
-  setWorkstreamImplementer,
-  setWorkstreamLead,
-  setWorkstreamOperator,
-} from "@/api/api.gen";
-import { answer } from "@/lib/effects";
+import { showRecord } from "@/lib/notice";
 import { Message } from "./message";
 import { IssueSetting, Target } from "./schemas";
 
@@ -38,32 +29,52 @@ export const FetchHarnesses = Command.define("FetchHarnesses", {
   ),
 });
 
+const client = HttpApiClient.make(Api).pipe(Effect.map((api) => api.issueSettings));
+
+const failures = <Login, Failed>(login: () => Login, failed: (error: string) => Failed) => ({
+  BadRequest: (error: { readonly error: string }) => Effect.succeed(failed(error.error)),
+  IssueSettingConflict: (error: { readonly error: string }) => Effect.succeed(failed(error.error)),
+  IssueSettingRefused: (error: { readonly error: string }) => Effect.succeed(failed(error.error)),
+  DatabaseError: () => Effect.succeed(failed("The server cannot save the setting.")),
+  HttpClientError: (error: HttpClientError.HttpClientError) =>
+    failureOf(error).pipe(
+      Effect.map(({ status, error: text }) =>
+        status === 401 ? login() : failed(text || unavailable(status)),
+      ),
+    ),
+  SchemaError: () => Effect.succeed(failed(unreadable)),
+});
+
 export const SaveSetting = Command.define("SaveSetting", {
   args: { target: Target, setting: IssueSetting },
   messages: [Message.Saved, Message.LoginRequired, Message.Failed],
   execute: ({ target, setting }) =>
-    answer(
-      () =>
-        Match.value(target).pipe(
-          Match.tag("Task", ({ owner, name, number }) =>
-            setTaskImplementer(owner, name, number, setting),
+    client.pipe(
+      Effect.flatMap((api) => {
+        const { owner, name, number } = target;
+        const params = { owner, name, number };
+        const payload = { ...setting };
+        return Match.value(target).pipe(
+          Match.tag("Task", () => api.setTaskImplementer({ params, payload })),
+          Match.tag("Lead", () => api.setWorkstreamLead({ params, payload })),
+          Match.tag("WorkstreamImplementer", () =>
+            api.setWorkstreamImplementer({ params, payload }),
           ),
-          Match.tag("Lead", ({ owner, name, number }) =>
-            setWorkstreamLead(owner, name, number, setting),
-          ),
-          Match.tag("WorkstreamImplementer", ({ owner, name, number }) =>
-            setWorkstreamImplementer(owner, name, number, setting),
-          ),
-          Match.tag("Operator", ({ owner, name, number }) =>
-            setWorkstreamOperator(owner, name, number, setting),
-          ),
+          Match.tag("Operator", () => api.setWorkstreamOperator({ params, payload })),
           Match.exhaustive,
+        );
+      }),
+      Effect.map((res) => {
+        showRecord(res.record);
+        return Message.Saved({ setting });
+      }),
+      Effect.catchTags(
+        failures(
+          () => Message.LoginRequired(),
+          (error) => Message.Failed({ error }),
         ),
-      {
-        done: () => Message.Saved({ setting }),
-        login: Message.LoginRequired,
-        failed: (error) => Message.Failed({ error }),
-      },
+      ),
+      Effect.provide(FetchHttpClient.layer),
     ),
 });
 
@@ -71,23 +82,28 @@ export const ClearSetting = Command.define("ClearSetting", {
   args: { target: Target },
   messages: [Message.Cleared, Message.LoginRequired, Message.Failed],
   execute: ({ target }) =>
-    answer(
-      () =>
-        Match.value(target).pipe(
-          Match.tag("Task", ({ owner, name, number }) => clearTaskImplementer(owner, name, number)),
-          Match.tag("Lead", ({ owner, name, number }) => clearWorkstreamLead(owner, name, number)),
-          Match.tag("WorkstreamImplementer", ({ owner, name, number }) =>
-            clearWorkstreamImplementer(owner, name, number),
-          ),
-          Match.tag("Operator", ({ owner, name, number }) =>
-            clearWorkstreamOperator(owner, name, number),
-          ),
+    client.pipe(
+      Effect.flatMap((api) => {
+        const { owner, name, number } = target;
+        const params = { owner, name, number };
+        return Match.value(target).pipe(
+          Match.tag("Task", () => api.clearTaskImplementer({ params })),
+          Match.tag("Lead", () => api.clearWorkstreamLead({ params })),
+          Match.tag("WorkstreamImplementer", () => api.clearWorkstreamImplementer({ params })),
+          Match.tag("Operator", () => api.clearWorkstreamOperator({ params })),
           Match.exhaustive,
+        );
+      }),
+      Effect.map((res) => {
+        showRecord(res.record);
+        return Message.Cleared();
+      }),
+      Effect.catchTags(
+        failures(
+          () => Message.LoginRequired(),
+          (error) => Message.Failed({ error }),
         ),
-      {
-        done: () => Message.Cleared(),
-        login: Message.LoginRequired,
-        failed: (error) => Message.Failed({ error }),
-      },
+      ),
+      Effect.provide(FetchHttpClient.layer),
     ),
 });

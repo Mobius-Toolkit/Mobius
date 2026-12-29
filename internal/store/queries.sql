@@ -1091,13 +1091,6 @@ LIMIT 1;
 -- name: HasCopiedWorkstreamAnyCase :one
 SELECT EXISTS (SELECT 1 FROM workstreams WHERE repository = ? COLLATE NOCASE AND number = CAST(sqlc.arg(number) AS INTEGER) AND state = 'open');
 
--- name: GetCopiedIssueTree :one
-SELECT w.repository, CAST(w.number AS INTEGER) AS workstream FROM issues i
-JOIN workstreams w ON w.id = i.workstream
-WHERE i.number = CAST(sqlc.arg(number) AS INTEGER) AND i.repository = sqlc.arg(repository)
-ORDER BY w.repository, w.number
-LIMIT 1;
-
 -- name: ListCopiedWorkstreamsWithLabelChange :many
 SELECT w.repository, CAST(w.number AS INTEGER) AS workstream FROM issues i
 JOIN workstreams w ON w.id = i.workstream
@@ -2216,9 +2209,6 @@ ORDER BY b.repository, b.issue, b.role;
 -- name: UpsertIssueBinding :exec
 INSERT INTO issue_bindings (repository, issue, role, harness, model, effort, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (repository, issue, role) DO UPDATE SET harness = excluded.harness, model = excluded.model, effort = excluded.effort, updated_at = excluded.updated_at;
-
--- name: DeleteIssueBinding :exec
-DELETE FROM issue_bindings WHERE repository = ? AND issue = ? AND role = ?;
 
 -- name: ListBlockerEdges :many
 SELECT w.repository, CAST(w.number AS INTEGER) AS workstream, i.repository AS issue_repository, CAST(i.number AS INTEGER) AS number,
