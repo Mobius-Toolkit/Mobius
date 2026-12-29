@@ -101,7 +101,11 @@ type ToolCheck struct {
 func (e *Engine) Tools(ctx context.Context) []ToolCheck {
 	path := runner.AgentPath(e.config.DataDir, e.agents.Path)
 	used := map[config.Harness]bool{}
+	// The tools list shows what Mobius needs, so it uses the Roles of config.toml when the Roles are not readable.
 	roles, rolesErr := e.mergedRoles(ctx)
+	if rolesErr != nil {
+		roles = e.config.Roles
+	}
 	more, moreErr := e.implementerBindings(ctx)
 	if err := errors.Join(rolesErr, moreErr); err != nil {
 		log.Printf("read the Roles for the tools: %v", err)
