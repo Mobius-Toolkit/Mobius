@@ -1,7 +1,7 @@
 import { BunServices } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { assert, layer } from "@effect/vitest";
-import { Effect, Layer, Schema } from "effect";
+import { Deferred, Effect, Fiber, Layer, Schema } from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestServer, testServer } from "./testServer.ts";
@@ -188,6 +188,43 @@ layer(Seeded, { excludeTestServices: true })(
             ],
           });
         }),
+    );
+
+    it.effect("check and store a setting while no Role write runs", () =>
+      Effect.gen(function* () {
+        const server = yield* TestServer;
+        const gate = yield* Deferred.make<void>();
+        const stores = server.go.issueBindings.length;
+        const accesses = server.go.roleAccess.length;
+        server.fakeGo.setRoleAccessGate(Deferred.await(gate));
+        const role = yield* send("PUT", "/api/roles/judge", {
+          harness: "devin",
+          model: "sonnet",
+          effort: "",
+          context: 0,
+          max: 3,
+        }).pipe(Effect.forkChild);
+        yield* Effect.gen(function* () {
+          while (server.go.roleAccess.length === accesses) {
+            yield* Effect.sleep("10 millis");
+          }
+        });
+        const stored = yield* send(
+          "PUT",
+          "/api/repositories/owner/shop/issues/41/implementer",
+          setting,
+        ).pipe(Effect.forkChild);
+
+        yield* Effect.sleep("300 millis");
+        assert.strictEqual(server.go.issueBindings.length, stores);
+        server.fakeGo.setRoleAccessGate(Effect.void);
+        yield* Deferred.succeed(gate, undefined);
+
+        assert.strictEqual((yield* Fiber.join(role)).status, 200);
+        assert.strictEqual((yield* Fiber.join(stored)).status, 200);
+        assert.strictEqual(server.go.issueBindings.length, stores + 1);
+        yield* send("DELETE", "/api/roles/judge");
+      }),
     );
 
     it.effect("set the Lead, the Operator and the Implementer of a Workstream", () =>

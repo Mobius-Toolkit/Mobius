@@ -1,10 +1,11 @@
 import { Schema } from "effect";
 import { HarnessChoices as HarnessChoicesSchema } from "server/api/harnesses";
-import { GetWorkstreamDetailsResponse, ListRolesResponse } from "@/api/schemas.gen";
+import { Role as ServerRole } from "server/api/roles";
+import { GetWorkstreamDetailsResponse } from "@/api/schemas.gen";
 
 export const HarnessChoices = HarnessChoicesSchema;
 export const NextSetting = GetWorkstreamDetailsResponse.fields.data.fields.lead;
-export const Role = ListRolesResponse.fields.data.value;
+export const Role = ServerRole;
 
 export const IssueSetting = Schema.Struct({
   harness: Schema.String,

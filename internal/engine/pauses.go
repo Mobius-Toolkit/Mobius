@@ -136,12 +136,6 @@ func pauseRoles(roles *config.Roles, implementers []ImplementerBinding) []PauseR
 	return list
 }
 
-// movePauseWaiters moves each session that waits for a pause and whose Harness is not the Harness of its Role in
-// roles. A session that got its binding from a setting of its task or Workstream never moves.
-func (e *Engine) movePauseWaiters(roles *config.Roles, implementers []ImplementerBinding) {
-	e.pauseCallQuiet("/internal/pauses/move", map[string]any{"roles": pauseRoles(roles, implementers)})
-}
-
 // pauseQuiet pauses the Harness harness with no chat message when err of its access check is a usage limit. It tells if
 // the pause started or was there.
 func (e *Engine) pauseQuiet(ctx context.Context, harness config.Harness, err *acp.RequestError) (pauseAnswer, error) {

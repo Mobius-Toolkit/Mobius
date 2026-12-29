@@ -643,21 +643,15 @@ func TestTheOperatorMigrationKeepsTheRoleSettingsAndAcceptsTheOperator(t *testin
 	}
 	defer func() { _ = db.Close() }()
 
-	rows, err := New(db).ListRoleSettings(t.Context())
+	var role, harness, model, effort, updatedAt string
+	var maxSessions, contextLimit int64
+	err = db.QueryRowContext(t.Context(), "SELECT role, harness, model, effort, max, context, updated_at FROM role_settings").
+		Scan(&role, &harness, &model, &effort, &maxSessions, &contextLimit, &updatedAt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []RoleSetting{{
-		Role:      "lead",
-		Harness:   sql.NullString{String: "claude-code", Valid: true},
-		Model:     sql.NullString{String: "opus", Valid: true},
-		Effort:    sql.NullString{String: "high", Valid: true},
-		Max:       sql.NullInt64{Int64: 3, Valid: true},
-		Context:   sql.NullInt64{Int64: 200000, Valid: true},
-		UpdatedAt: "2027-02-01T10:00:00Z",
-	}}
-	if !slices.Equal(rows, want) {
-		t.Errorf("role_settings = %+v, want %+v", rows, want)
+	if role != "lead" || harness != "claude-code" || model != "opus" || effort != "high" || maxSessions != 3 || contextLimit != 200000 || updatedAt != "2027-02-01T10:00:00Z" {
+		t.Errorf("role_settings = %q %q %q %q %d %d %q", role, harness, model, effort, maxSessions, contextLimit, updatedAt)
 	}
 	if _, err := db.Exec(`INSERT INTO role_settings (role, harness, model, effort, updated_at)
 		VALUES ('operator', 'claude-code', 'opus', 'medium', '2027-02-01T10:00:00Z')`); err != nil {

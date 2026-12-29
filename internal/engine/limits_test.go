@@ -202,7 +202,7 @@ func moveImplementerToClaudeCode(t *testing.T, server *testserver.Server) {
 		}
 	}
 	binding.Harness, binding.Model = config.ClaudeCode, "haiku"
-	if _, err := server.Engine.SetRole(t.Context(), engine.ImplementerRole, binding); err != nil {
+	if err := server.Engine.SetRole(t.Context(), engine.ImplementerRole, binding); err != nil {
 		t.Fatal(err)
 	}
 }

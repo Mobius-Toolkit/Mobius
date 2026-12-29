@@ -171,8 +171,12 @@ func serve(configPath string) error {
 	bunSocket := filepath.Join(cfg.DataDir, "bun.sock")
 	githubAPI := "https://api.github.com"
 	goSocket := filepath.Join(cfg.DataDir, "go.sock")
+	rolesEnv, err := bun.RolesEnv(cfg.Roles)
+	if err != nil {
+		return err
+	}
 	bunServer, err := bun.Start(bunPath, dbPath, bunSocket, githubAPI, runner.AgentPath(cfg.DataDir, path), cfg.PollInterval, cfg.HousekeeperInterval, engine.Release,
-		"MOBIUS_GO_SOCKET="+goSocket, "MOBIUS_UI_URL="+cfg.UIURL)
+		"MOBIUS_GO_SOCKET="+goSocket, "MOBIUS_UI_URL="+cfg.UIURL, rolesEnv)
 	if err != nil {
 		return err
 	}

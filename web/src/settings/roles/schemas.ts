@@ -1,10 +1,10 @@
 import { Schema } from "effect";
-import { ListRolesResponse } from "@/api/schemas.gen";
+import { Role as ServerRole } from "server/api/roles";
 import { RoleName } from "../schemas";
 
-const ListedRole = ListRolesResponse.fields.data.value;
-
 // The server gives the name of a role as a text, and the request of a role takes only the names of RoleName.
+const ListedRole = ServerRole;
+
 export const Role = Schema.Struct({ ...ListedRole.fields, role: RoleName });
 
 export const Choice = Schema.Literals(["harness", "model", "effort"]);

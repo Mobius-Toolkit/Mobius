@@ -6,6 +6,7 @@ import { Row } from "../src/transcript/Line.ts";
 
 const Publish = Schema.Struct({
   workstreams: Schema.Boolean,
+  pauses: Schema.optional(Schema.Boolean),
   transcriptRow: Schema.optional(Row),
 });
 const ToolsListRequest = Schema.Struct({ session: Schema.String, role: Schema.String });
@@ -26,6 +27,18 @@ const IssueSettingRequest = Schema.Struct({
   model: Schema.optional(Schema.String),
   effort: Schema.optional(Schema.String),
 });
+const RoleBinding = Schema.Struct({
+  harness: Schema.String,
+  model: Schema.String,
+  effort: Schema.String,
+  context: Schema.Int,
+  max: Schema.Int,
+});
+const RolesCheckRequest = Schema.Struct({
+  roles: Schema.Array(Schema.Struct({ role: Schema.String, ...RoleBinding.fields })),
+  changed: Schema.Array(Schema.String),
+});
+const RolesAccessRequest = Schema.Struct({ current: RoleBinding, next: RoleBinding });
 const RepositoryRequest = Schema.Struct({ repository: Schema.String });
 
 const SessionRoutes = [
@@ -74,6 +87,9 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     readonly toolCalls: Array<typeof ToolsCallRequest.Type>;
     readonly ghTokens: Array<typeof GhTokenRequest.Type>;
     readonly issueBindings: Array<typeof IssueSettingRequest.Type>;
+    readonly roleChecks: Array<typeof RolesCheckRequest.Type>;
+    readonly roleAccess: Array<typeof RolesAccessRequest.Type>;
+    readonly roleApplied: { count: number };
     readonly sessionCalls: Array<{
       readonly session: string;
       readonly route: string;
@@ -86,9 +102,15 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     toolCalls: [],
     ghTokens: [],
     issueBindings: [],
+    roleChecks: [],
+    roleAccess: [],
+    roleApplied: { count: 0 },
     sessionCalls: [],
   };
   let issueBindingRefusal = "";
+  let roleCheckRefusal = "";
+  let roleAccessRefusal = "";
+  let roleAccessGate: Effect.Effect<void> = Effect.void;
   let sessionBinding = { harness: "claude-code", model: "opus", effort: "high", level: "role" };
   const knownRepositories = new Set(["owner/shop"]);
   const sessionAnswers = new Map<string, Schema.Json>(Object.entries(defaultSessionAnswers));
@@ -169,6 +191,26 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
           );
           return yield* HttpServerResponse.json({ refused: issueBindingRefusal });
         }
+        case "POST /internal/roles/check": {
+          calls.roleChecks.push(
+            yield* Schema.decodeEffect(Schema.fromJsonString(RolesCheckRequest))(
+              yield* request.text,
+            ),
+          );
+          return yield* HttpServerResponse.json({ refused: roleCheckRefusal });
+        }
+        case "POST /internal/roles/access": {
+          calls.roleAccess.push(
+            yield* Schema.decodeEffect(Schema.fromJsonString(RolesAccessRequest))(
+              yield* request.text,
+            ),
+          );
+          yield* roleAccessGate;
+          return yield* HttpServerResponse.json({ refused: roleAccessRefusal });
+        }
+        case "POST /internal/roles/applied":
+          calls.roleApplied.count += 1;
+          return HttpServerResponse.empty({ status: 204 });
         case "POST /internal/repositories/known": {
           const body = yield* Schema.decodeEffect(Schema.fromJsonString(RepositoryRequest))(
             yield* request.text,
@@ -207,6 +249,16 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     },
     setIssueBindingRefusal(refusal: string) {
       issueBindingRefusal = refusal;
+    },
+    setRoleCheckRefusal(refusal: string) {
+      roleCheckRefusal = refusal;
+    },
+    // gate holds each access check of a Role until it completes.
+    setRoleAccessGate(gate: Effect.Effect<void>) {
+      roleAccessGate = gate;
+    },
+    setRoleAccessRefusal(refusal: string) {
+      roleAccessRefusal = refusal;
     },
     setSessionBinding(binding: typeof sessionBinding) {
       sessionBinding = binding;

@@ -6,6 +6,7 @@ import { DevicesApiGroup } from "./Devices.ts";
 import { HarnessesApiGroup, HarnessReadsApiGroup } from "./Harnesses.ts";
 import { IssueBindingsApiGroup, IssueSettingsApiGroup } from "./IssueSettings.ts";
 import { KeptApiGroup } from "./Kept.ts";
+import { RoleReadsApiGroup, RolesApiGroup } from "./Roles.ts";
 import { McpHostApiGroup } from "./McpHost.ts";
 import { McpServersApiGroup, OperatorServersApiGroup } from "./McpServers.ts";
 import { PauseControlApiGroup, PausesApiGroup } from "./Pauses.ts";
@@ -60,4 +61,6 @@ export class Api extends HttpApi.make("mobius")
   .add(HarnessReadsApiGroup)
   .add(SkillUsageApiGroup)
   .add(IssueSettingsApiGroup)
-  .add(IssueBindingsApiGroup) {}
+  .add(IssueBindingsApiGroup)
+  .add(RolesApiGroup)
+  .add(RoleReadsApiGroup) {}

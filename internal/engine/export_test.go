@@ -441,8 +441,85 @@ func ParseSkill(text string) (description string, allRoles bool, roles, problems
 // BunSession is the client of the session routes of the Bun server program.
 type BunSession = bunSession
 
-// LockRoleWrites takes the lock of the Role writes, and gives the function that releases it.
-func (e *Engine) LockRoleWrites() func() {
-	e.roleWriteMu.Lock()
-	return e.roleWriteMu.Unlock
+// RoleSetting is a Role with its merged binding and the Implementer bindings after the first binding.
+type RoleSetting struct {
+	Role    string
+	Binding config.RoleBinding
+	More    []ImplementerBinding
+}
+
+type roleAnswer struct {
+	Role string `json:"role"`
+	BindingSpec
+	MoreBindings []struct {
+		ID int64 `json:"id"`
+		BindingSpec
+	} `json:"moreBindings"`
+}
+
+func (r roleAnswer) setting() RoleSetting {
+	setting := RoleSetting{Role: r.Role, Binding: r.binding()}
+	for _, b := range r.MoreBindings {
+		setting.More = append(setting.More, ImplementerBinding{ID: b.ID, Binding: b.binding()})
+	}
+	return setting
+}
+
+func bindingBody(binding config.RoleBinding) BindingSpec {
+	return BindingSpec{Harness: string(binding.Harness), Model: binding.Model, Effort: binding.Effort, Context: binding.Context, Max: binding.Max}
+}
+
+// roleCall calls a route of the Roles of the Bun server program. A failure of the call is a refusal of the change.
+func (e *Engine) roleCall(ctx context.Context, method, path string, request, answer any) error {
+	if err := e.bunCall(ctx, method, path, request, answer); err != nil {
+		return refuse("%s", err)
+	}
+	return nil
+}
+
+// Roles gives each Role with its merged binding, from the route GET /api/roles of the Bun server program.
+func (e *Engine) Roles(ctx context.Context) ([]RoleSetting, error) {
+	var answer struct {
+		Data []roleAnswer `json:"data"`
+	}
+	if err := e.bunCall(ctx, http.MethodGet, "/api/roles", nil, &answer); err != nil {
+		return nil, err
+	}
+	settings := make([]RoleSetting, 0, len(answer.Data))
+	for _, role := range answer.Data {
+		settings = append(settings, role.setting())
+	}
+	return settings, nil
+}
+
+// SetRole sets the binding of the Role role with the route PUT /api/roles/{role} of the Bun server program.
+func (e *Engine) SetRole(ctx context.Context, role string, binding config.RoleBinding) error {
+	return e.roleCall(ctx, http.MethodPut, "/api/roles/"+role, bindingBody(binding), nil)
+}
+
+// ResetRole removes the UI values of the Role role with the route DELETE /api/roles/{role} of the Bun server program.
+func (e *Engine) ResetRole(ctx context.Context, role string) error {
+	return e.roleCall(ctx, http.MethodDelete, "/api/roles/"+role, nil, nil)
+}
+
+// AddImplementerBinding adds binding to the Implementer bindings and gives its id.
+func (e *Engine) AddImplementerBinding(ctx context.Context, binding config.RoleBinding) (int64, error) {
+	var answer struct {
+		Data roleAnswer `json:"data"`
+	}
+	if err := e.roleCall(ctx, http.MethodPost, "/api/roles/implementer/bindings", bindingBody(binding), &answer); err != nil {
+		return 0, err
+	}
+	more := answer.Data.setting().More
+	return more[len(more)-1].ID, nil
+}
+
+// SetImplementerBinding changes the binding with the id id.
+func (e *Engine) SetImplementerBinding(ctx context.Context, id int64, binding config.RoleBinding) error {
+	return e.roleCall(ctx, http.MethodPut, fmt.Sprintf("/api/roles/implementer/bindings/%d", id), bindingBody(binding), nil)
+}
+
+// RemoveImplementerBinding removes the binding with the id id.
+func (e *Engine) RemoveImplementerBinding(ctx context.Context, id int64) error {
+	return e.roleCall(ctx, http.MethodDelete, fmt.Sprintf("/api/roles/implementer/bindings/%d", id), nil, nil)
 }

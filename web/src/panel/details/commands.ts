@@ -6,10 +6,10 @@ import { Api } from "server/api";
 import {
   closeWorkstream,
   getWorkstreamDetails,
-  listRoles,
   setEvergreen,
   workstreamClosure,
 } from "@/api/api.gen";
+import { failureOf, unavailable, unreadable } from "@/lib/apiFailure";
 import { answer, request } from "@/lib/effects";
 import { mcpFailures } from "@/lib/mcpFailure";
 import { showRecord } from "@/lib/notice";
@@ -39,15 +39,22 @@ export const FetchDetails = Command.define("FetchDetails", {
 
 export const FetchRoles = Command.define("FetchRoles", {
   messages: [Message.RolesLoaded, Message.LoadFailed],
-  execute: request(() => listRoles()).pipe(
-    Effect.map((res) =>
-      res.status === 200
-        ? Message.RolesLoaded({ roles: res.data.data })
-        : Message.LoadFailed({ error: res.data.error }),
-    ),
-    Effect.catchTag("RequestFailed", (error) =>
-      Effect.succeed(Message.LoadFailed({ error: error.message })),
-    ),
+  execute: HttpApiClient.make(Api).pipe(
+    Effect.flatMap((api) => api.roles.listRoles()),
+    Effect.map((res) => Message.RolesLoaded({ roles: res.data })),
+    Effect.catchTags({
+      BadRequest: (error) => Effect.succeed(Message.LoadFailed({ error: error.error })),
+      DatabaseError: () =>
+        Effect.succeed(Message.LoadFailed({ error: "The server cannot read the Roles." })),
+      HttpClientError: (error) =>
+        failureOf(error).pipe(
+          Effect.map(({ status, error: text }) =>
+            Message.LoadFailed({ error: text || unavailable(status) }),
+          ),
+        ),
+      SchemaError: () => Effect.succeed(Message.LoadFailed({ error: unreadable })),
+    }),
+    Effect.provide(FetchHttpClient.layer),
   ),
 });
 

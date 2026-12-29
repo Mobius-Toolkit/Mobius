@@ -578,34 +578,3 @@ func TestAnImplementerWithATaskSettingThatWaitsForAPauseStaysAfterAChangeOfTheHa
 	}
 	requireBinding(t, sessions[0], "devin", "opus", "low")
 }
-
-func TestAStoredSettingWaitsForARoleWriteBetweenItsCheckAndItsRow(t *testing.T) {
-	t.Parallel()
-	fake := testkit.NewFakeGitHub(t)
-	server, _ := connect(t, fake, answersDone)
-	addCopiedTask(t, server, fake, 41)
-	spec := engine.IssueSettingSpec{Role: "implementer", Repository: shop, WorkstreamRepository: shop, Workstream: 12, Issue: 41}
-	unlock := server.Engine.LockRoleWrites()
-	stored := make(chan error, 1)
-	go func() {
-		stored <- server.Engine.StoreIssueSetting(t.Context(), spec, config.Devin, "opus", "low")
-	}()
-
-	select {
-	case err := <-stored:
-		unlock()
-		t.Fatalf("the setting was stored while a Role write held the lock: %v", err)
-	case <-time.After(300 * time.Millisecond):
-	}
-	rows, err := store.New(server.DB).ListIssueBindings(t.Context())
-	if err != nil || len(rows) != 0 {
-		t.Errorf("rows = %+v, err = %v", rows, err)
-	}
-	unlock()
-	if err := <-stored; err != nil {
-		t.Fatal(err)
-	}
-	if rows, err := store.New(server.DB).ListIssueBindings(t.Context()); err != nil || len(rows) != 1 {
-		t.Errorf("rows = %+v, err = %v", rows, err)
-	}
-}

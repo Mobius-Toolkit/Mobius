@@ -122,10 +122,6 @@ func recurringLink(name string, id int64) ChatLink {
 	return ChatLink{Text: name, Kind: linkRecurring, Number: id}
 }
 
-func roleLink(text, role string) ChatLink {
-	return ChatLink{Text: text, Kind: linkRole, Name: role}
-}
-
 func checkupLink(text string) ChatLink {
 	return ChatLink{Text: text, Kind: linkCheckup}
 }

@@ -8,6 +8,7 @@ import { GitHub } from "./GitHub.ts";
 import { GoSession } from "./GoSession.ts";
 import { GoSocket } from "./GoSocket.ts";
 import { GoIssueBindings } from "./GoIssueBindings.ts";
+import { GoRoles } from "./GoRoles.ts";
 import { HarnessChoices } from "./HarnessChoices.ts";
 import { Hangs } from "./Hangs.ts";
 import { Housekeeper } from "./Housekeeper.ts";
@@ -16,6 +17,7 @@ import { KeptSessions } from "./KeptSessions.ts";
 import { McpHost } from "./McpHost.ts";
 import { McpOAuth } from "./McpOAuth.ts";
 import { McpServers } from "./McpServers.ts";
+import { Roles } from "./Roles.ts";
 import { Session } from "./Session.ts";
 import { SessionEnd } from "./SessionEnd.ts";
 import { SessionOpen } from "./SessionOpen.ts";
@@ -38,6 +40,15 @@ import { Voice } from "./Voice.ts";
 
 const Holds = SessionHolds.layer.pipe(Layer.provide([Drain.layer, GoSession.layer]));
 
+const PausesLive = Pauses.layer.pipe(Layer.provide(Slots.layer));
+const KeptLive = KeptSessions.layer.pipe(
+  Layer.provide([AcpRunner.layer, McpHost.layer, TurnUsage.layer, GoSession.layer]),
+);
+const HarnessLive = HarnessChoices.layer.pipe(Layer.provide(AcpRunner.layer));
+const RolesLive = Roles.layer.pipe(
+  Layer.provide([GoRoles.layer, GoSocket.layer, PausesLive, KeptLive, Slots.layer, HarnessLive]),
+);
+
 const Application = Layer.mergeAll(
   HttpServerLayer.pipe(
     Layer.provide([
@@ -49,14 +60,7 @@ const Application = Layer.mergeAll(
       McpServers.layer,
       McpOAuth.layer,
       AcpRunner.layer,
-      Session.layer.pipe(
-        Layer.provide([
-          AcpRunner.layer,
-          Pauses.layer.pipe(Layer.provide(Slots.layer)),
-          GoSession.layer,
-          Holds,
-        ]),
-      ),
+      Session.layer.pipe(Layer.provide([AcpRunner.layer, PausesLive, GoSession.layer, Holds])),
       SessionOpen.layer.pipe(
         Layer.provide([
           AcpRunner.layer,
@@ -68,19 +72,20 @@ const Application = Layer.mergeAll(
           Holds,
         ]),
       ),
-      HarnessChoices.layer.pipe(Layer.provide(AcpRunner.layer)),
+      HarnessLive,
       SkillUsage.layer.pipe(Layer.provide(GoSocket.layer)),
-      IssueBindings.layer.pipe(Layer.provide([GoIssueBindings.layer, GoSocket.layer, Slots.layer])),
+      IssueBindings.layer.pipe(
+        Layer.provide([GoIssueBindings.layer, GoSocket.layer, Slots.layer, RolesLive]),
+      ),
+      RolesLive,
       McpHost.layer,
       Slots.layer,
       TurnUsage.layer,
       Steps.layer,
       Drain.layer,
       SessionEnd.layer.pipe(Layer.provide([Slots.layer, TurnUsage.layer, Drain.layer, Holds])),
-      Pauses.layer.pipe(Layer.provide(Slots.layer)),
-      KeptSessions.layer.pipe(
-        Layer.provide([AcpRunner.layer, McpHost.layer, TurnUsage.layer, GoSession.layer]),
-      ),
+      PausesLive,
+      KeptLive,
     ]),
     Layer.provide(
       Hangs.layer.pipe(

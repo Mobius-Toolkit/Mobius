@@ -371,9 +371,3 @@ func (e *Engine) slotState(ctx context.Context) (slotState, error) {
 	err := e.bunCall(ctx, http.MethodGet, "/internal/slots/state", nil, &state)
 	return state, err
 }
-
-// removeSlotBinding removes the counter of the Implementer binding id. With replaceWith, the counter of the binding
-// replaceWith takes its place.
-func (e *Engine) removeSlotBinding(id int64, replaceWith *int64) {
-	e.slotsCallQuiet("/internal/slots/bindings/remove", map[string]any{"id": id, "replaceWith": replaceWith})
-}

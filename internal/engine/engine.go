@@ -45,14 +45,6 @@ type Engine struct {
 	github  *github.GitHub
 	config  *config.Config
 	agents  Agents
-	// rolesMu guards roles.
-	rolesMu sync.RWMutex
-	// roles are the Roles of config.toml with the rows of role_settings over them.
-	roles config.Roles
-	// moreBindings are the rows of implementer_bindings in the order of their id. rolesMu guards it, and a writer replaces the slice and never changes it.
-	moreBindings []ImplementerBinding
-	// roleWriteMu makes SetRole, ResetRole and the writes of the Implementer bindings take turns. They check the access of a new binding before they take rolesMu.
-	roleWriteMu sync.Mutex
 	// accessMu guards access.
 	accessMu sync.Mutex
 	// access holds the result of the access check of each key. A key with no result is in the check.
@@ -308,7 +300,6 @@ func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engi
 		queries:            store.New(db),
 		github:             gh,
 		config:             cfg,
-		roles:              cfg.Roles,
 		agents:             agents,
 		labelsFixed:        map[string]bool{},
 		recovered:          map[string]bool{},
@@ -467,7 +458,7 @@ func (e *Engine) Recover(ctx context.Context) error {
 	if err := e.queries.SetDrainSealed(ctx, 0); err != nil {
 		return err
 	}
-	if err := e.loadRoles(ctx); err != nil {
+	if err := e.checkStoredRoles(ctx); err != nil {
 		return err
 	}
 	ids, err := e.queries.ListOpenSessionIDs(ctx)

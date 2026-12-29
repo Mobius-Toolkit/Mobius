@@ -9,6 +9,29 @@ import { makeFakeModel } from "./FakeModel.ts";
 import { testDatabase } from "./testDatabase.ts";
 import { freeAddress, installFakeWhisper } from "./whisperKit.ts";
 
+const roleMaxes: ReadonlyArray<readonly [string, number]> = [
+  ["lead", 8],
+  ["coordinator", 4],
+  ["triager", 12],
+  ["implementer", 2],
+  ["researcher", 2],
+  ["reviewer", 2],
+  ["judge", 2],
+  ["curator", 2],
+  ["diagnoser", 2],
+  ["operator", 2],
+];
+
+// The Roles of config.toml of the test server.
+export const baseRoles = roleMaxes.map(([role, max]) => ({
+  role,
+  harness: "claude-code",
+  model: "opus",
+  effort: "high",
+  context: 0,
+  max,
+}));
+
 export class TestServerError extends Schema.TaggedError<TestServerError>()("TestServerError", {
   cause: Schema.Defect(),
 }) {}
@@ -55,6 +78,7 @@ export const makeTestServer = Effect.fn("makeTestServer")(function* (settings: T
           MOBIUS_GITHUB_API_URL: github.url,
           MOBIUS_GO_SOCKET: goSocket,
           MOBIUS_UI_URL: "https://mobius.example.com",
+          MOBIUS_ROLES: JSON.stringify(baseRoles),
           MOBIUS_POLL_SECONDS: "30",
           MOBIUS_HOUSEKEEPER_SECONDS: "3600",
           MOBIUS_WHISPER_MODELS_URL: model.url,

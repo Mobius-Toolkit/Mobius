@@ -566,33 +566,6 @@ func (q *Queries) AddHeldWork(ctx context.Context, arg AddHeldWorkParams) (int64
 	return result.RowsAffected()
 }
 
-const addImplementerBinding = `-- name: AddImplementerBinding :one
-INSERT INTO implementer_bindings (harness, model, effort, context, max, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id
-`
-
-type AddImplementerBindingParams struct {
-	Harness   string
-	Model     string
-	Effort    string
-	Context   int64
-	Max       int64
-	UpdatedAt string
-}
-
-func (q *Queries) AddImplementerBinding(ctx context.Context, arg AddImplementerBindingParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, addImplementerBinding,
-		arg.Harness,
-		arg.Model,
-		arg.Effort,
-		arg.Context,
-		arg.Max,
-		arg.UpdatedAt,
-	)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
 const addInboxItem = `-- name: AddInboxItem :one
 INSERT INTO inbox_items (kind, organization, repository, workstream_repository, workstream, issue, title, reason, text, link, pull_request, report_link, chat_message, merging, questions, time)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -2298,15 +2271,6 @@ func (q *Queries) DeleteHeldWork(ctx context.Context, kind string) error {
 	return err
 }
 
-const deleteImplementerBinding = `-- name: DeleteImplementerBinding :exec
-DELETE FROM implementer_bindings WHERE id = ?
-`
-
-func (q *Queries) DeleteImplementerBinding(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, deleteImplementerBinding, id)
-	return err
-}
-
 const deleteIssueChanges = `-- name: DeleteIssueChanges :exec
 DELETE FROM outgoing_changes WHERE issue = ?
 `
@@ -2474,15 +2438,6 @@ DELETE FROM recurring_task_runs WHERE recurring_task = ?
 
 func (q *Queries) DeleteRecurringTaskRuns(ctx context.Context, recurringTask int64) error {
 	_, err := q.db.ExecContext(ctx, deleteRecurringTaskRuns, recurringTask)
-	return err
-}
-
-const deleteRoleSetting = `-- name: DeleteRoleSetting :exec
-DELETE FROM role_settings WHERE role = ?
-`
-
-func (q *Queries) DeleteRoleSetting(ctx context.Context, role string) error {
-	_, err := q.db.ExecContext(ctx, deleteRoleSetting, role)
 	return err
 }
 
@@ -8185,41 +8140,6 @@ func (q *Queries) ListHungSessionsSince(ctx context.Context, arg ListHungSession
 	return items, nil
 }
 
-const listImplementerBindings = `-- name: ListImplementerBindings :many
-SELECT id, harness, model, effort, context, max, updated_at FROM implementer_bindings ORDER BY id
-`
-
-func (q *Queries) ListImplementerBindings(ctx context.Context) ([]ImplementerBinding, error) {
-	rows, err := q.db.QueryContext(ctx, listImplementerBindings)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ImplementerBinding
-	for rows.Next() {
-		var i ImplementerBinding
-		if err := rows.Scan(
-			&i.ID,
-			&i.Harness,
-			&i.Model,
-			&i.Effort,
-			&i.Context,
-			&i.Max,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listIssueBindings = `-- name: ListIssueBindings :many
 SELECT repository, issue, role, harness, model, effort, updated_at FROM issue_bindings ORDER BY repository, issue, role
 `
@@ -10137,41 +10057,6 @@ func (q *Queries) ListRetryPromptsSince(ctx context.Context, arg ListRetryPrompt
 			&i.Issue,
 			&i.Time,
 			&i.Text,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listRoleSettings = `-- name: ListRoleSettings :many
-SELECT role, harness, model, effort, max, updated_at, context FROM role_settings
-`
-
-func (q *Queries) ListRoleSettings(ctx context.Context) ([]RoleSetting, error) {
-	rows, err := q.db.QueryContext(ctx, listRoleSettings)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []RoleSetting
-	for rows.Next() {
-		var i RoleSetting
-		if err := rows.Scan(
-			&i.Role,
-			&i.Harness,
-			&i.Model,
-			&i.Effort,
-			&i.Max,
-			&i.UpdatedAt,
-			&i.Context,
 		); err != nil {
 			return nil, err
 		}
@@ -13809,33 +13694,6 @@ func (q *Queries) UpdateCopiedIssue(ctx context.Context, arg UpdateCopiedIssuePa
 	return result.RowsAffected()
 }
 
-const updateImplementerBinding = `-- name: UpdateImplementerBinding :exec
-UPDATE implementer_bindings SET harness = ?, model = ?, effort = ?, context = ?, max = ?, updated_at = ? WHERE id = ?
-`
-
-type UpdateImplementerBindingParams struct {
-	Harness   string
-	Model     string
-	Effort    string
-	Context   int64
-	Max       int64
-	UpdatedAt string
-	ID        int64
-}
-
-func (q *Queries) UpdateImplementerBinding(ctx context.Context, arg UpdateImplementerBindingParams) error {
-	_, err := q.db.ExecContext(ctx, updateImplementerBinding,
-		arg.Harness,
-		arg.Model,
-		arg.Effort,
-		arg.Context,
-		arg.Max,
-		arg.UpdatedAt,
-		arg.ID,
-	)
-	return err
-}
-
 const updateRecurringTask = `-- name: UpdateRecurringTask :one
 UPDATE recurring_tasks
 SET checked_at = CASE WHEN cron != ?1 THEN ?2 ELSE checked_at END,
@@ -13903,34 +13761,6 @@ func (q *Queries) UpsertIssueBinding(ctx context.Context, arg UpsertIssueBinding
 		arg.Harness,
 		arg.Model,
 		arg.Effort,
-		arg.UpdatedAt,
-	)
-	return err
-}
-
-const upsertRoleSetting = `-- name: UpsertRoleSetting :exec
-INSERT INTO role_settings (role, harness, model, effort, max, context, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (role) DO UPDATE SET harness = excluded.harness, model = excluded.model, effort = excluded.effort, max = excluded.max, context = excluded.context, updated_at = excluded.updated_at
-`
-
-type UpsertRoleSettingParams struct {
-	Role      string
-	Harness   sql.NullString
-	Model     sql.NullString
-	Effort    sql.NullString
-	Max       sql.NullInt64
-	Context   sql.NullInt64
-	UpdatedAt string
-}
-
-func (q *Queries) UpsertRoleSetting(ctx context.Context, arg UpsertRoleSettingParams) error {
-	_, err := q.db.ExecContext(ctx, upsertRoleSetting,
-		arg.Role,
-		arg.Harness,
-		arg.Model,
-		arg.Effort,
-		arg.Max,
-		arg.Context,
 		arg.UpdatedAt,
 	)
 	return err

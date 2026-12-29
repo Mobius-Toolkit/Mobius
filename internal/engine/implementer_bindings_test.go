@@ -116,45 +116,6 @@ func bindingRows(t *testing.T, server *testserver.Server) int {
 	return count
 }
 
-func TestABindingIsAddedChangedAndRemovedAndEachChangeIsReadBackWithGetRoles(t *testing.T) {
-	t.Parallel()
-	fake := testkit.NewFakeGitHub(t)
-	server, _ := connect(t, fake, "")
-
-	added := changeBinding(t, server, http.MethodPost, "", sonnetHigh)
-
-	first := moreBinding{ID: added.MoreBindings[0].ID, Harness: "claude-code", Model: "sonnet", Effort: "high", Max: 3}
-	if want := []moreBinding{first}; !reflect.DeepEqual(added.MoreBindings, want) || added.Harness != "devin" || added.Model != "swe-1.5" {
-		t.Errorf("POST answer = %+v, want moreBindings %+v and the first binding of config", added, want)
-	}
-	if listed := listedImplementer(t, server); !reflect.DeepEqual(listed, added) {
-		t.Errorf("GET answer = %+v, want %+v", listed, added)
-	}
-
-	second := changeBinding(t, server, http.MethodPost, "", geminiPro).MoreBindings[1]
-	changed := changeBinding(t, server, http.MethodPut, "/"+strconv.FormatInt(first.ID, 10), opusLow)
-
-	want := []moreBinding{
-		{ID: first.ID, Harness: "claude-code", Model: "opus", Effort: "low", Context: 200000, Max: 1},
-		{ID: second.ID, Harness: "antigravity", Model: "gemini-3-pro", Max: 2},
-	}
-	if second.ID <= first.ID || !reflect.DeepEqual(changed.MoreBindings, want) {
-		t.Errorf("PUT answer = %+v, want moreBindings %+v", changed.MoreBindings, want)
-	}
-	if listed := listedImplementer(t, server); !reflect.DeepEqual(listed, changed) {
-		t.Errorf("GET answer = %+v, want %+v", listed, changed)
-	}
-
-	removed := changeBinding(t, server, http.MethodDelete, "/"+strconv.FormatInt(first.ID, 10), "")
-
-	if !reflect.DeepEqual(removed.MoreBindings, want[1:]) || bindingRows(t, server) != 1 {
-		t.Errorf("DELETE answer = %+v, rows = %d", removed.MoreBindings, bindingRows(t, server))
-	}
-	if listed := listedImplementer(t, server); !reflect.DeepEqual(listed, removed) {
-		t.Errorf("GET answer = %+v, want %+v", listed, removed)
-	}
-}
-
 func TestABindingThatFailsACheckGives422AndStoresNoRow(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
@@ -202,29 +163,6 @@ func TestABindingWhoseAccessCheckFailsGives422AndStoresNoRow(t *testing.T) {
 	}
 }
 
-func TestAChangeOrARemovalOfAnUnknownBindingGives404(t *testing.T) {
-	t.Parallel()
-	fake := testkit.NewFakeGitHub(t)
-	server, _ := connect(t, fake, "")
-	changeBinding(t, server, http.MethodPost, "", sonnetHigh)
-	before := listedImplementer(t, server)
-
-	for _, request := range []struct{ method, path, body string }{
-		{http.MethodPut, "/999", sonnetHigh},
-		{http.MethodPut, "/0", sonnetHigh},
-		{http.MethodDelete, "/999", ""},
-	} {
-		status, text := sendBinding(t, server, request.method, request.path, request.body)
-
-		if status != http.StatusNotFound {
-			t.Errorf("%s %s: status %d: %s", request.method, request.path, status, text)
-		}
-	}
-	if after := listedImplementer(t, server); !reflect.DeepEqual(after, before) {
-		t.Errorf("implementer = %+v, want %+v", after, before)
-	}
-}
-
 func TestARemovalOfTheFirstBindingMovesTheSecondBindingToTheFirstPlace(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
@@ -258,22 +196,6 @@ func resetImplementer(t *testing.T, server *testserver.Server) implementerState 
 		t.Fatalf("DELETE /api/roles/implementer: status %d: %s", status, text)
 	}
 	return decodeImplementer(t, text)
-}
-
-func TestARemovalOfTheFirstBindingWithNoOtherBindingGives422AndChangesNothing(t *testing.T) {
-	t.Parallel()
-	fake := testkit.NewFakeGitHub(t)
-	server, _ := connect(t, fake, "")
-	before := listedImplementer(t, server)
-
-	status, text := sendBinding(t, server, http.MethodDelete, "/0", "")
-
-	if status != http.StatusUnprocessableEntity || !strings.Contains(text, "The Implementer has only one binding") {
-		t.Errorf("status %d, answer %s", status, text)
-	}
-	if after := listedImplementer(t, server); !reflect.DeepEqual(after, before) || roleRows(t, server) != 0 {
-		t.Errorf("implementer = %+v, want %+v, role rows = %d", after, before, roleRows(t, server))
-	}
 }
 
 func TestARemovalOfTheFirstBindingWhoseSecondBindingFailsACheckGives422AndChangesNothing(t *testing.T) {

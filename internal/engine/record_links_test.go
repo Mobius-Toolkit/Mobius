@@ -175,12 +175,9 @@ func TestTheRecordOfAnImplementerBindingLinksTheRoleImplementer(t *testing.T) {
 	t.Parallel()
 	server, _ := connect(t, testkit.NewFakeGitHub(t), usageTurn)
 
-	_, record, err := server.Engine.AddImplementerBinding(t.Context(), config.RoleBinding{Harness: config.ClaudeCode, Model: "sonnet", Effort: "high", Max: 1})
-	if err != nil {
+	if _, err := server.Engine.AddImplementerBinding(t.Context(), config.RoleBinding{Harness: config.ClaudeCode, Model: "sonnet", Effort: "high", Max: 1}); err != nil {
 		t.Fatal(err)
 	}
-
-	server.Engine.AddRecord(t.Context(), record)
 
 	requireLinkedRecords(t, server, coordinatorChat, linkedRecord{
 		"You added the Implementer binding claude-code, sonnet, effort high, max 1.",

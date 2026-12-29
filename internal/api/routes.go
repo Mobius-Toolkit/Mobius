@@ -19,7 +19,7 @@ const maxMessageBody = 4*5*1024*1024 + 1024*1024
 
 // Routes registers the API routes below /api/ on mux.
 // Each route but POST /api/login needs the cookie of a device login.
-// The routes below /api/usage, /api/devices, /api/voice and /api/pauses, GET /api/agents, GET /api/agents/{id}/transcript, GET /api/harnesses, the routes of the issue settings, the routes of the MCP
+// The routes below /api/usage, /api/devices, /api/voice and /api/pauses, GET /api/agents, GET /api/agents/{id}/transcript, GET /api/harnesses, the routes of the issue settings, the routes of the Roles, the routes of the MCP
 // servers and GET /api/mcp-oauth/callback and /api/mcp-oauth/client are routes of the Bun server program on the Unix
 // socket bunSocket. GET /api/mcp-oauth/client needs no device login, because an authorization server reads it.
 func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github.GitHub, e *engine.Engine, bunSocket string) *stdlib.Router {
@@ -74,12 +74,6 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	r.Get("/api/network", h.GetNetwork, loggedIn("network")...)
 	r.Get("/api/switches", h.GetSwitches, loggedIn("switches")...)
 	ownerActionNoBody(e, r.Put, "/api/switches/{kind}", h.SetSwitch, loggedIn("switches")...)
-	r.Get("/api/roles", h.ListRoles, loggedIn("roles")...)
-	ownerAction(e, r.Put, "/api/roles/{role}", h.SetRole, append(loggedIn("roles"), api.WithErrorResponses(http.StatusUnprocessableEntity))...)
-	ownerAction(e, r.Delete, "/api/roles/{role}", h.ResetRole, append(loggedIn("roles"), api.WithErrorResponses(http.StatusUnprocessableEntity))...)
-	ownerAction(e, r.Post, "/api/roles/implementer/bindings", h.AddImplementerBinding, append(loggedIn("roles"), api.WithErrorResponses(http.StatusUnprocessableEntity))...)
-	ownerAction(e, r.Put, "/api/roles/implementer/bindings/{id}", h.SetImplementerBinding, append(loggedIn("roles"), api.WithErrorResponses(http.StatusNotFound, http.StatusUnprocessableEntity))...)
-	ownerAction(e, r.Delete, "/api/roles/implementer/bindings/{id}", h.RemoveImplementerBinding, append(loggedIn("roles"), api.WithErrorResponses(http.StatusNotFound, http.StatusUnprocessableEntity))...)
 	r.Get("/api/ci-stops", h.ListCIStops, loggedIn("ci-stops")...)
 	r.Get("/api/drain", h.GetDrain, loggedIn("upgrade")...)
 	ownerAction(e, r.Post, "/api/drain", h.StartDrain, loggedIn("upgrade")...)
@@ -120,6 +114,16 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	} {
 		mux.Handle("PUT "+pattern, bun)
 		mux.Handle("DELETE "+pattern, bun)
+	}
+	for _, pattern := range []string{
+		"GET /api/roles",
+		"PUT /api/roles/{role}",
+		"DELETE /api/roles/{role}",
+		"POST /api/roles/implementer/bindings",
+		"PUT /api/roles/implementer/bindings/{id}",
+		"DELETE /api/roles/implementer/bindings/{id}",
+	} {
+		mux.Handle(pattern, bun)
 	}
 	mux.Handle("GET /api/agents/{id}/transcript", bun)
 	for _, pattern := range []string{

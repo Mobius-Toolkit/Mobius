@@ -2169,16 +2169,6 @@ JOIN issues i ON i.number = h.issue AND i.state = 'open' AND i.repository = h.re
 JOIN workstreams w ON w.id = i.workstream AND w.state = 'open'
 ORDER BY julianday(h.held_at), h.kind, h.repository, h.issue;
 
--- name: ListRoleSettings :many
-SELECT * FROM role_settings;
-
--- name: UpsertRoleSetting :exec
-INSERT INTO role_settings (role, harness, model, effort, max, context, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (role) DO UPDATE SET harness = excluded.harness, model = excluded.model, effort = excluded.effort, max = excluded.max, context = excluded.context, updated_at = excluded.updated_at;
-
--- name: DeleteRoleSetting :exec
-DELETE FROM role_settings WHERE role = ?;
-
 -- name: GetIssueBinding :one
 SELECT * FROM issue_bindings WHERE repository = ? AND issue = ? AND role = ?;
 
@@ -2375,18 +2365,6 @@ SELECT EXISTS (SELECT 1 FROM release_changelogs WHERE organization = ? AND tag =
 
 -- name: AddReleaseChangelog :exec
 INSERT INTO release_changelogs (organization, tag, sent_at) VALUES (?, ?, ?);
-
--- name: ListImplementerBindings :many
-SELECT * FROM implementer_bindings ORDER BY id;
-
--- name: AddImplementerBinding :one
-INSERT INTO implementer_bindings (harness, model, effort, context, max, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id;
-
--- name: UpdateImplementerBinding :exec
-UPDATE implementer_bindings SET harness = ?, model = ?, effort = ?, context = ?, max = ?, updated_at = ? WHERE id = ?;
-
--- name: DeleteImplementerBinding :exec
-DELETE FROM implementer_bindings WHERE id = ?;
 
 -- name: ListOpenWorkstreamsOfOrganization :many
 SELECT w.repository, CAST(w.number AS INTEGER) AS number, CAST(w.maintenance AS BOOLEAN) AS maintenance, CAST(w.skills AS BOOLEAN) AS skills
