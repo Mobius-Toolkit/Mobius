@@ -53,6 +53,17 @@ const rows = Effect.gen(function* () {
   }).pipe(Effect.provide(SqliteClient.layer({ filename: server.file })));
 });
 
+// The fake Go host does not write the row of a stored setting, so a test that clears a setting seeds it.
+const seed = (repository: string, issue: number, role: string) =>
+  Effect.gen(function* () {
+    const server = yield* TestServer;
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT OR REPLACE INTO issue_bindings (repository, issue, role, harness, model, effort, updated_at)
+        VALUES (${repository}, ${issue}, ${role}, 'claude-code', 'sonnet', 'low', '2026-10-04T10:00:00Z')`;
+    }).pipe(Effect.provide(SqliteClient.layer({ filename: server.file })));
+  });
+
 const send = (method: "PUT" | "DELETE" | "POST", path: string, body?: Schema.Json) =>
   Effect.gen(function* () {
     const server = yield* TestServer;
@@ -82,9 +93,14 @@ layer(Seeded, { excludeTestServices: true })(
             record:
               "The Owner set the Implementer of #41 Add plan model to claude-code · sonnet · low.",
           });
-          assert.deepStrictEqual(yield* rows, [
-            { repository: "owner/shop", issue: 41, role: "implementer", ...setting },
-          ]);
+          assert.deepStrictEqual(server.go.issueBindings.at(-1), {
+            role: "implementer",
+            repository: "owner/shop",
+            workstreamRepository: "owner/shop",
+            workstream: 12,
+            issue: 41,
+            ...setting,
+          });
           assert.deepStrictEqual(server.go.records.at(-1), {
             text: "The Owner set the Implementer of #41 Add plan model to claude-code · sonnet · low.",
             chats: [{ organization: "owner", repository: "owner/shop", workstream: 12 }],
@@ -100,6 +116,7 @@ layer(Seeded, { excludeTestServices: true })(
           });
           assert.isTrue(server.go.publishes.some((publish) => publish.workstreams));
 
+          yield* seed("owner/shop", 41, "implementer");
           const cleared = yield* send("DELETE", path);
 
           assert.strictEqual(cleared.status, 200);
@@ -197,17 +214,20 @@ layer(Seeded, { excludeTestServices: true })(
           ],
         );
         assert.deepStrictEqual(
-          (yield* rows).map((row) => [row.issue, row.role]),
+          server.go.issueBindings.slice(-3).map((call) => [call.workstream, call.role]),
           [
-            [12, "implementer"],
             [12, "lead"],
             [12, "operator"],
+            [12, "implementer"],
           ],
         );
         assert.deepStrictEqual(server.go.records.at(-1)?.chats, [
           { organization: "owner", repository: "owner/shop", workstream: 12 },
         ]);
 
+        yield* seed("owner/shop", 12, "lead");
+        yield* seed("owner/shop", 12, "operator");
+        yield* seed("owner/shop", 12, "implementer");
         yield* send("DELETE", `${base}/lead`);
         yield* send("DELETE", `${base}/operator`);
         yield* send("DELETE", `${base}/implementer`);

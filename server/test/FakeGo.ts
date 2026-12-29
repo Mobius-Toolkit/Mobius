@@ -161,7 +161,7 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
           );
           return yield* HttpServerResponse.json(sessionBinding);
         }
-        case "POST /internal/issue-bindings/check": {
+        case "POST /internal/issue-bindings/store": {
           calls.issueBindings.push(
             yield* Schema.decodeEffect(Schema.fromJsonString(IssueSettingRequest))(
               yield* request.text,

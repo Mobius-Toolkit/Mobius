@@ -1,4 +1,4 @@
-import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
 import { IssueSettingConflict, IssueSettingRefused } from "./api/IssueSettings.ts";
@@ -165,20 +165,6 @@ export class IssueBindings extends Context.Service<
           WHERE repository = ${repository} AND issue = ${issue} AND role = ${role}`,
       });
 
-      const upsert = SqlSchema.void({
-        Request: Schema.Struct({
-          ...BindingRequest.fields,
-          ...StoredBinding.fields,
-          updatedAt: Schema.String,
-        }),
-        execute: (row) => sql`
-          INSERT INTO issue_bindings (repository, issue, role, harness, model, effort, updated_at)
-          VALUES (${row.repository}, ${row.issue}, ${row.role}, ${row.harness}, ${row.model}, ${row.effort},
-                  ${row.updatedAt})
-          ON CONFLICT (repository, issue, role) DO UPDATE SET harness = excluded.harness, model = excluded.model,
-            effort = excluded.effort, updated_at = excluded.updated_at`,
-      });
-
       const remove = SqlSchema.void({
         Request: BindingRequest,
         execute: ({ repository, issue, role }) =>
@@ -237,14 +223,10 @@ export class IssueBindings extends Context.Service<
         setting: Setting,
       ) {
         const spec = yield* specOf(role, repository, issue);
-        const refused = yield* go.check(spec, setting);
+        const refused = yield* go.store(spec, setting);
         if (refused !== "") {
           return yield* refuse(refused);
         }
-        const now = yield* DateTime.now;
-        yield* database(
-          upsert({ repository, issue, role, ...setting, updatedAt: DateTime.formatIso(now) }),
-        );
         yield* goSocket.publishPauses;
         yield* slots.wake;
       });

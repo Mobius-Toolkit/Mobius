@@ -117,6 +117,14 @@ type IssueSettingSpec struct {
 	Issue                int64  `json:"issue"`
 }
 
+// issueNumber gives the number of the issue that the setting belongs to: the task issue, or the Workstream issue.
+func (s IssueSettingSpec) issueNumber() int64 {
+	if s.Issue != 0 {
+		return s.Issue
+	}
+	return s.Workstream
+}
+
 func (s IssueSettingSpec) request() (OpenRequest, error) {
 	request := OpenRequest{Repository: s.Repository, WorkstreamRepository: s.WorkstreamRepository, Workstream: s.Workstream}
 	switch s.Role {
@@ -143,16 +151,28 @@ func (e *Engine) IssueSettingBinding(ctx context.Context, spec IssueSettingSpec)
 	return e.sessionBinding(ctx, &roles, request)
 }
 
-// CheckIssueSetting refuses a setting for the session of spec that the Roles page would refuse, and a setting whose
-// access check fails. It gives the reason as a refusal.
-func (e *Engine) CheckIssueSetting(ctx context.Context, spec IssueSettingSpec, harness config.Harness, model, effort string) error {
+// StoreIssueSetting refuses a setting for the session of spec that the Roles page would refuse, and a setting whose
+// access check fails. Else it stores the setting. The check and the write hold roleWriteMu together, so a Role change
+// cannot run between them.
+func (e *Engine) StoreIssueSetting(ctx context.Context, spec IssueSettingSpec, harness config.Harness, model, effort string) error {
 	request, err := spec.request()
 	if err != nil {
 		return err
 	}
 	e.roleWriteMu.Lock()
 	defer e.roleWriteMu.Unlock()
-	return e.checkIssueBinding(ctx, request, harness, model, effort)
+	if err := e.checkIssueBinding(ctx, request, harness, model, effort); err != nil {
+		return err
+	}
+	return e.queries.UpsertIssueBinding(ctx, store.UpsertIssueBindingParams{
+		Repository: spec.Repository,
+		Issue:      spec.issueNumber(),
+		Role:       spec.Role,
+		Harness:    string(harness),
+		Model:      model,
+		Effort:     effort,
+		UpdatedAt:  now(),
+	})
 }
 
 // HasRepository tells if the Mobius App has access to the repository.

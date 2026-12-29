@@ -440,3 +440,9 @@ func ParseSkill(text string) (description string, allRoles bool, roles, problems
 
 // BunSession is the client of the session routes of the Bun server program.
 type BunSession = bunSession
+
+// LockRoleWrites takes the lock of the Role writes, and gives the function that releases it.
+func (e *Engine) LockRoleWrites() func() {
+	e.roleWriteMu.Lock()
+	return e.roleWriteMu.Unlock
+}

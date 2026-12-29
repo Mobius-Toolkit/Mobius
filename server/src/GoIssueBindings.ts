@@ -44,8 +44,9 @@ export class GoIssueBindings extends Context.Service<
     readonly binding: (
       spec: BindingSpec,
     ) => Effect.Effect<typeof SessionBinding.Type, GoSocketError>;
-    // check gives the reason that the Roles page would refuse the setting for the session of spec, or an empty text.
-    readonly check: (
+    // store checks the setting for the session of spec and stores it, in one hold of the lock of the Role writes. It gives
+    // the reason that the Roles page would refuse the setting, or an empty text.
+    readonly store: (
       spec: BindingSpec,
       setting: BindingSetting,
     ) => Effect.Effect<string, GoSocketError>;
@@ -81,8 +82,8 @@ export class GoIssueBindings extends Context.Service<
         post("/internal/issue-bindings/binding", spec).pipe(
           Effect.flatMap((response) => decodeBinding(response).pipe(Effect.mapError(failed))),
         ),
-      check: (spec, setting) =>
-        post("/internal/issue-bindings/check", { ...spec, ...setting }).pipe(
+      store: (spec, setting) =>
+        post("/internal/issue-bindings/store", { ...spec, ...setting }).pipe(
           Effect.flatMap((response) => decodeChecked(response).pipe(Effect.mapError(failed))),
           Effect.map((answer) => answer.refused),
         ),

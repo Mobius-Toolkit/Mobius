@@ -135,7 +135,7 @@ type goSlotTakenRequest struct {
 // /internal/agents/memory gives the state of the active agent list that only the memory of Go holds, POST
 // /internal/gh-token gives the installation token of a session, POST /internal/skills/read gives the skill folders of the
 // skill repository of an organization, POST /internal/skills/names gives the skill names that its history ever had, POST
-// /internal/issue-bindings/binding and /check give the binding of a session of an issue and the check of a setting, and POST
+// /internal/issue-bindings/binding gives the binding of a session of an issue, POST /internal/issue-bindings/store checks and stores a setting, and POST
 // /internal/repositories/known tells if the Mobius App has access to a repository.
 func GoSocketHandler(e *engine.Engine) http.Handler {
 	mux := http.NewServeMux()
@@ -397,12 +397,12 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		writeGoSocketJSON(w, map[string]string{"harness": string(binding.Harness), "model": binding.Model, "effort": binding.Effort, "level": level})
 	})
-	mux.HandleFunc("POST /internal/issue-bindings/check", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /internal/issue-bindings/store", func(w http.ResponseWriter, r *http.Request) {
 		var body goIssueSettingRequest
 		if !readGoSocketBody(w, r, &body) {
 			return
 		}
-		err := e.CheckIssueSetting(r.Context(), body.IssueSettingSpec, config.Harness(body.Harness), body.Model, body.Effort)
+		err := e.StoreIssueSetting(r.Context(), body.IssueSettingSpec, config.Harness(body.Harness), body.Model, body.Effort)
 		if engine.Refused(err) {
 			writeGoSocketJSON(w, map[string]string{"refused": err.Error()})
 			return
