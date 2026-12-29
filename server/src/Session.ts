@@ -10,6 +10,7 @@ import {
   type PromptTurn,
   type SteeredTurn,
 } from "./api/Sessions.ts";
+import { waitBackgroundTasks } from "./BackgroundWait.ts";
 import { GoSession } from "./GoSession.ts";
 import { type CountMode, SessionHolds } from "./SessionHolds.ts";
 import type { GoSocketError } from "./GoSocket.ts";
@@ -793,31 +794,14 @@ export class Session extends Context.Service<
         wait: typeof BackgroundWait.Type,
       ) {
         const { info, state } = yield* stateOf(id);
-        const started = yield* Clock.currentTimeMillis;
-        while (true) {
-          if (!(yield* background(String(info.row))).waiting) {
-            return {
-              outcome: "done" as const,
-              cannotDo: state.cannotDo,
-              updates: yield* runner.updates(id),
-            };
-          }
-          const sent = yield* prompt(id, wait.turn);
-          if (sent.outcome !== "done" || !(yield* background(String(info.row))).waiting) {
-            return sent;
-          }
-          if ((yield* Clock.currentTimeMillis) - started >= wait.timeout) {
-            state.background = false;
-            yield* note(info.row, wait.note);
-            return sent;
-          }
-          yield* Queue.clear(state.pushed);
-          if (state.details.length === 0) {
-            yield* Queue.take(state.pushed).pipe(
-              Effect.timeoutOption(Duration.millis(wait.interval)),
-            );
-          }
-        }
+        const outcome = yield* waitBackgroundTasks(
+          state,
+          prompt(id, wait.turn).pipe(Effect.map((sent) => sent.outcome)),
+          note(info.row, wait.note),
+          wait.interval,
+          wait.timeout,
+        );
+        return { outcome, cannotDo: state.cannotDo, updates: yield* runner.updates(id) };
       });
 
       return Session.of({
