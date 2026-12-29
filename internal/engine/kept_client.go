@@ -123,21 +123,25 @@ func (e *Engine) closeKept(task int64) {
 // takeKeptSession gives the kept session of the task for a round with binding, and removes it. The Bun server program
 // closes the kept session when the round cannot use it.
 func (e *Engine) takeKeptSession(task int64, binding config.RoleBinding) *keptSession {
+	e.keptMu.Lock()
+	reader := e.keptReaders[task]
+	delete(e.keptReaders, task)
+	e.keptMu.Unlock()
+	if reader == nil {
+		// The Bun server program can still keep a session that Go has no reader for.
+		_ = e.keptCall("/internal/kept/close", map[string]any{"task": task}, nil)
+		return nil
+	}
 	var answer struct {
 		Kept *struct {
-			Row     int64  `json:"row"`
-			Session string `json:"session"`
-			Key     string `json:"key"`
-			State   string `json:"state"`
+			Row   int64  `json:"row"`
+			Key   string `json:"key"`
+			State string `json:"state"`
 		} `json:"kept"`
 	}
 	err := e.keptCall("/internal/kept/take", map[string]any{
 		"task": task, "binding": bindingKey(binding), "now": e.timeNow().Format(time.RFC3339Nano),
 	}, &answer)
-	e.keptMu.Lock()
-	reader := e.keptReaders[task]
-	delete(e.keptReaders, task)
-	e.keptMu.Unlock()
 	if err != nil || answer.Kept == nil {
 		return nil
 	}
