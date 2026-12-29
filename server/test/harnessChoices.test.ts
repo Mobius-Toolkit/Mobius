@@ -83,7 +83,7 @@ describe("the models of the Harnesses", () => {
         ],
       );
       assert.deepStrictEqual(listed[0]?.models, choices);
-      assert.deepStrictEqual([...(yield* Ref.get(calls))].sort(), ["claude-code", "codex"]);
+      assert.deepStrictEqual((yield* Ref.get(calls)).toSorted(), ["claude-code", "codex"]);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
@@ -177,8 +177,8 @@ describe("the models of the Harnesses", () => {
 
 layer(agentServer(), { excludeTestServices: true })(
   "the Harness routes of the Bun process",
-  (it) => {
-    it.effect("GET /api/harnesses gives the models of the fake agent of each Harness", () =>
+  (wired) => {
+    wired.effect("GET /api/harnesses gives the models of the fake agent of each Harness", () =>
       Effect.gen(function* () {
         yield* workDirectory;
         const server = yield* TestServer;
