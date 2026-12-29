@@ -4110,6 +4110,17 @@ func (q *Queries) GetIssueTriageEndedAt(ctx context.Context, arg GetIssueTriageE
 	return triage_ended_at, err
 }
 
+const getKeptUntil = `-- name: GetKeptUntil :one
+SELECT kept_until FROM kept_sessions WHERE session = ?
+`
+
+func (q *Queries) GetKeptUntil(ctx context.Context, session int64) (string, error) {
+	row := q.db.QueryRowContext(ctx, getKeptUntil, session)
+	var kept_until string
+	err := row.Scan(&kept_until)
+	return kept_until, err
+}
+
 const getLastChatMessageOf = `-- name: GetLastChatMessageOf :one
 SELECT id, repository, workstream, author, time, text, organization, browser_id, delivered_at, stopped_at, inbox_items, failed_at, cancelled_at, voice, selections, display_only, voice_seconds, links FROM chat_messages
 WHERE organization = ? AND repository = ? AND workstream = ? AND author = ?
@@ -5801,6 +5812,17 @@ SELECT EXISTS (SELECT 1 FROM incoming_changes WHERE integration = 'github' AND e
 
 func (q *Queries) HasIncomingChange(ctx context.Context, externalID string) (bool, error) {
 	row := q.db.QueryRowContext(ctx, hasIncomingChange, externalID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const hasKeptSession = `-- name: HasKeptSession :one
+SELECT EXISTS (SELECT 1 FROM kept_sessions WHERE task_id = ?)
+`
+
+func (q *Queries) HasKeptSession(ctx context.Context, taskID int64) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasKeptSession, taskID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

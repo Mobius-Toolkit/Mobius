@@ -2481,3 +2481,9 @@ WHERE draining = 1 AND NOT EXISTS (SELECT 1 FROM drain_sessions WHERE uncounted 
 
 -- name: DeleteDrainUntracks :exec
 DELETE FROM drain_untracks;
+
+-- name: GetKeptUntil :one
+SELECT kept_until FROM kept_sessions WHERE session = ?;
+
+-- name: HasKeptSession :one
+SELECT EXISTS (SELECT 1 FROM kept_sessions WHERE task_id = ?);

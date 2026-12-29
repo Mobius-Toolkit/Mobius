@@ -9,6 +9,7 @@ import { GoSession } from "./GoSession.ts";
 import { GoSocket } from "./GoSocket.ts";
 import { Hangs } from "./Hangs.ts";
 import { Housekeeper } from "./Housekeeper.ts";
+import { KeptSessions } from "./KeptSessions.ts";
 import { McpHost } from "./McpHost.ts";
 import { McpOAuth } from "./McpOAuth.ts";
 import { McpServers } from "./McpServers.ts";
@@ -70,6 +71,9 @@ const Application = Layer.mergeAll(
       Drain.layer,
       SessionEnd.layer.pipe(Layer.provide([Slots.layer, TurnUsage.layer, Drain.layer, Holds])),
       Pauses.layer.pipe(Layer.provide(Slots.layer)),
+      KeptSessions.layer.pipe(
+        Layer.provide([AcpRunner.layer, McpHost.layer, TurnUsage.layer, GoSession.layer]),
+      ),
     ]),
     Layer.provide(
       Hangs.layer.pipe(

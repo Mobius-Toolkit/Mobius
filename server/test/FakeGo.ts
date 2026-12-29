@@ -77,7 +77,7 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
   };
   const sessionAnswers = new Map<string, Schema.Json>(Object.entries(defaultSessionAnswers));
 
-  let agentsMemory: typeof AgentsMemory.Type = { maxes: {}, writing: [], kept: [] };
+  let agentsMemory: typeof AgentsMemory.Type = { maxes: {}, writing: [] };
   let toolsListHandler: (
     request: typeof ToolsListRequest.Type,
   ) => ReadonlyArray<typeof GoTool.Type> = defaultToolsList;

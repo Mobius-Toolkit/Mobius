@@ -221,6 +221,8 @@ export class AcpRunner extends Context.Service<
     move(id: string, session: number): Effect.Effect<void, SessionNotFound>;
     // close ends the Harness process and each process that it started. It does nothing for an unknown id.
     close(id: string): Effect.Effect<void>;
+    // alive tells if the Harness process of the session runs.
+    alive(id: string): Effect.Effect<boolean>;
     // events gives the events of the session. They wait in a queue until a client reads them.
     events(id: string): Effect.Effect<Stream.Stream<typeof SessionEvent.Type>, SessionNotFound>;
   }
@@ -671,6 +673,11 @@ export class AcpRunner extends Context.Service<
         }
       });
 
+      const alive = Effect.fn("AcpRunner.alive")(function* (id: string) {
+        const live = sessions.get(id);
+        return live !== undefined && !(yield* Ref.get(live.finished));
+      });
+
       const handleUpdate = Effect.fn("AcpRunner.handleUpdate")(function* (
         live: Live,
         event: Extract<typeof SessionEvent.Type, { type: "update" }>,
@@ -801,6 +808,7 @@ export class AcpRunner extends Context.Service<
         sessionInfo,
         updates,
         close,
+        alive,
         move,
         events,
       });

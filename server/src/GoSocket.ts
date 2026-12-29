@@ -34,8 +34,7 @@ export const RoleBindings = Schema.Struct({
   ),
 });
 
-// maxes has the max of each Role. writing has the chat of each chat session that has a turn that writes. kept has the time
-// when Mobius closes the kept Harness process of each ended session that it keeps, as RFC 3339 text.
+// maxes has the max of each Role. writing has the chat of each chat session that has a turn that writes.
 export const AgentsMemory = Schema.Struct({
   maxes: Schema.Record(Schema.String, Schema.Int),
   writing: Schema.Array(
@@ -45,7 +44,6 @@ export const AgentsMemory = Schema.Struct({
       workstream: Schema.Int,
     }),
   ),
-  kept: Schema.Array(Schema.Struct({ session: Schema.Int, until: Schema.String })),
 });
 
 export const GoTool = Schema.Struct({

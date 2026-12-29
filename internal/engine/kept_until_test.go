@@ -142,3 +142,21 @@ func TestAChangeOfTheImplementerRoleRemovesKeptUntil(t *testing.T) {
 		setRoleModel(t, server, engine.ImplementerRole, "opus")
 	})
 }
+
+func TestTheKeptSessionHasItsCloseTimeSixtyMinutesAfterTheRound(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, _ := keptServer(t, fake, commits, noChange)
+	before := time.Now()
+	first := firstRound(t, server, fake)
+	waitForKept(t, server, 41)
+
+	until := testkit.WaitForValue(t, func() (time.Time, bool) {
+		until := keptUntilOf(t, server, first.ID)
+		return until, !until.IsZero()
+	})
+
+	if until.Before(before.Add(60 * time.Minute)) {
+		t.Errorf("KeptUntil = %v, want a close time 60 minutes after the round", until)
+	}
+}
