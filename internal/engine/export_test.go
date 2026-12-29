@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -206,13 +205,6 @@ func (a *Agent) WaitBackground(ctx context.Context, prompt string) error {
 // Stop asks the agent to end its turn, or its wait for a pause.
 func (a *Agent) Stop(ctx context.Context) error {
 	return a.stop(ctx)
-}
-
-// Update gives params to the agent as a session/update of its Harness, and adds its Transcript row as the Bun server
-// program does.
-func (a *Agent) Update(params json.RawMessage) {
-	_ = a.engine.addRow(context.Background(), a.id, "update", string(params))
-	a.update(params, false)
 }
 
 // CannotDo gives the reason of the last cannot_do of the agent, or "".

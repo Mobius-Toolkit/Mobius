@@ -146,7 +146,7 @@ func (a *Agent) open(ctx context.Context) error {
 		return err
 	}
 	a.key = opened.Key
-	session, err := attachSession(*socket, opened.ID, opened.Images, opened.Steering, a.update)
+	session, err := attachSession(*socket, opened.ID, opened.Images, opened.Steering)
 	if err != nil {
 		return err
 	}

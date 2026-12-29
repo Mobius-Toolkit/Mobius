@@ -95,10 +95,8 @@ type Agent struct {
 	keep func()
 
 	mu sync.Mutex
-	// copiedSkills are the names of the skills that exportSkills copied into the session. skillCalls are the
-	// toolCallId values that have a skill_uses row.
+	// copiedSkills are the names of the skills that exportSkills copied into the session.
 	copiedSkills []string
-	skillCalls   map[string]bool
 	// account is the label and the detail of the last account notification that is not the Claude subscription, or ""
 	// after a notification of the Claude subscription.
 	account string
@@ -288,7 +286,6 @@ func (a *Agent) continueSession(ctx context.Context, k *keptSession) error {
 	if err := a.session.Move(ctx, a.id); err != nil {
 		return err
 	}
-	a.session.SetUpdates(a.update)
 	if err := a.engine.setMCPCaller(ctx, a.key, a.id, a.spec.Role, true); err != nil {
 		return err
 	}
@@ -701,26 +698,6 @@ func (e *Engine) SessionEnded(ctx context.Context, session string, waited bool) 
 // Fail adds err to the Transcript, and ends the agent and the session with the reason "failed". It gives err.
 func (a *Agent) Fail(ctx context.Context, err error) error {
 	return errors.Join(err, a.finish(ctx, "fail", endRequest{Error: err.Error()}, nil))
-}
-func (a *Agent) update(params json.RawMessage, _ bool) {
-	if err := a.record(params); err != nil {
-		log.Printf("record an update of the session %d: %v", a.id, err)
-	}
-}
-
-// record handles the update after the Bun server program handled it: it added the Transcript row, followed the turn and
-// read the usage.
-func (a *Agent) record(params json.RawMessage) error {
-	notification, err := decodeObject(params)
-	if err != nil {
-		return err
-	}
-	kind := stringField(notification, "update", "sessionUpdate")
-	ctx := context.Background()
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.recordSkillUse(ctx, notification, kind)
-	return nil
 }
 
 // addRow asks the Bun server program to add a Transcript row of the session. The Bun server program sends the line to
