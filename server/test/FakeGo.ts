@@ -1,5 +1,5 @@
 import { BunHttpServer } from "@effect/platform-bun";
-import { DateTime, Effect, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { AgentsMemory, ChatRecord, GoTool, GoToolResult } from "../src/GoSocket.ts";
 import { Row } from "../src/transcript/Line.ts";
@@ -87,7 +87,6 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     readonly ghTokens: Array<typeof GhTokenRequest.Type>;
     readonly issueBindings: Array<typeof IssueSettingRequest.Type>;
     readonly roleChecks: Array<typeof RolesCheckRequest.Type>;
-    readonly accessSyncs: { count: number };
     readonly roleApplied: { count: number };
     readonly sessionCalls: Array<{
       readonly session: string;
@@ -102,18 +101,12 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     ghTokens: [],
     issueBindings: [],
     roleChecks: [],
-    accessSyncs: { count: 0 },
     roleApplied: { count: 0 },
     sessionCalls: [],
   };
   let issueBindingRefusal = "";
   let roleCheckRefusal = "";
   let roleCheckGate: Effect.Effect<void> = Effect.void;
-  let accessKeys: ReadonlyArray<{
-    readonly harness: string;
-    readonly model: string;
-    readonly effort: string;
-  }> = [];
   let sessionBinding = { harness: "claude-code", model: "opus", effort: "high", level: "role" };
   const knownRepositories = new Set(["owner/shop"]);
   const sessionAnswers = new Map<string, Schema.Json>(Object.entries(defaultSessionAnswers));
@@ -203,13 +196,10 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
           yield* roleCheckGate;
           return yield* HttpServerResponse.json({ refused: roleCheckRefusal });
         }
-        case "POST /internal/access/keys":
-          return yield* HttpServerResponse.json({
-            keys: accessKeys,
-            now: DateTime.formatIso(yield* DateTime.now),
-          });
-        case "POST /internal/access/sync":
-          calls.accessSyncs.count += 1;
+        case "POST /internal/inbox/open":
+          return yield* HttpServerResponse.json({ items: [] });
+        case "POST /internal/inbox/add-access":
+        case "POST /internal/inbox/dismiss":
           return HttpServerResponse.empty({ status: 204 });
         case "POST /internal/roles/applied":
           calls.roleApplied.count += 1;
@@ -259,9 +249,6 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     // gate holds each check of config.toml for a Role change until it completes.
     setRoleCheckGate(gate: Effect.Effect<void>) {
       roleCheckGate = gate;
-    },
-    setAccessKeys(keys: typeof accessKeys) {
-      accessKeys = keys;
     },
     setSessionBinding(binding: typeof sessionBinding) {
       sessionBinding = binding;

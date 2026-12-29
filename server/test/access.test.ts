@@ -1,13 +1,19 @@
 import { BunServices } from "@effect/platform-bun";
+import { SqliteClient } from "@effect/sql-sqlite-bun";
+import { Octokit } from "@octokit/core";
 import { assert, describe, it } from "@effect/vitest";
-import { DateTime, Duration, Effect, Layer, Ref } from "effect";
+import { Duration, Effect, Layer, Ref } from "effect";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Access } from "../src/Access.ts";
 import { AcpRunner } from "../src/AcpRunner.ts";
 import { SessionFailed } from "../src/api/Sessions.ts";
+import { GitHub } from "../src/GitHub.ts";
 import { GoRoles } from "../src/GoRoles.ts";
 import { Pauses } from "../src/Pauses.ts";
+import { RoleReads } from "../src/RoleReads.ts";
 import { Slots } from "../src/Slots.ts";
+import { testDatabase } from "./testDatabase.ts";
 
 const key = { harness: "devin", model: "sonnet", effort: "" };
 const limit = { code: -32603, message: "usage limit reached", data: "resets in 2 hours" };
@@ -16,7 +22,30 @@ const starts = Ref.makeUnsafe(0);
 const failure = Ref.makeUnsafe<SessionFailed | undefined>(undefined);
 const paused = Ref.makeUnsafe(false);
 const pauses = Ref.makeUnsafe<ReadonlyArray<string>>([]);
-const syncs = Ref.makeUnsafe(0);
+const items = Ref.makeUnsafe<ReadonlyArray<{ id: number; organization: string; title: string }>>(
+  [],
+);
+const added = Ref.makeUnsafe<
+  ReadonlyArray<{ organization: string; title: string; reason: string; text: string; link: string }>
+>([]);
+const dismissed = Ref.makeUnsafe<ReadonlyArray<number>>([]);
+const title = "Access check failed: devin sonnet";
+
+const repository = (fullName: string) => {
+  const [owner = "", name = ""] = fullName.split("/");
+  return {
+    fullName,
+    owner,
+    name,
+    defaultBranch: "main",
+    cloneUrl: "",
+    appId: 1,
+    appSlug: "mobius",
+    octokit: new Octokit(),
+    token: () => Effect.succeed(""),
+    readToken: () => Effect.succeed(""),
+  };
+};
 const wakes = Ref.makeUnsafe(0);
 
 const services = Access.layer.pipe(
@@ -29,9 +58,20 @@ const services = Access.layer.pipe(
         ),
     }),
     Layer.mock(GoRoles)({
-      accessKeys: DateTime.now.pipe(Effect.map((now) => ({ keys: [key], now }))),
-      accessSync: Ref.update(syncs, (count) => count + 1),
+      openInboxItems: () => Ref.get(items),
+      addAccessInboxItem: (item) => Ref.update(added, (all) => [...all, item]),
+      dismissInboxItem: (id) => Ref.update(dismissed, (all) => [...all, id]),
       applied: Effect.void,
+    }),
+    Layer.mock(RoleReads)({
+      base: [],
+      withSetting: (named) => named,
+      merged: Effect.succeed([{ role: "lead", ...key, context: 0, max: 1 }]),
+      implementerBindings: Effect.succeed([]),
+    }),
+    Layer.mock(GitHub)({
+      repositories: () =>
+        Effect.succeed([repository("beta/shop"), repository("acme/shop"), repository("acme/b")]),
     }),
     Layer.mock(Pauses)({
       isPaused: () => Ref.get(paused),
@@ -48,6 +88,11 @@ const services = Access.layer.pipe(
     }),
     Layer.mock(Slots)({ wake: Ref.update(wakes, (count) => count + 1) }),
   ]),
+  Layer.provideMerge(
+    Layer.unwrap(
+      testDatabase.pipe(Effect.map(({ file }) => SqliteClient.layer({ filename: file }))),
+    ),
+  ),
   Layer.provideMerge(BunServices.layer),
 );
 
@@ -56,7 +101,9 @@ const reset = Effect.gen(function* () {
   yield* Ref.set(failure, undefined);
   yield* Ref.set(paused, false);
   yield* Ref.set(pauses, []);
-  yield* Ref.set(syncs, 0);
+  yield* Ref.set(items, []);
+  yield* Ref.set(added, []);
+  yield* Ref.set(dismissed, []);
   yield* Ref.set(wakes, 0);
 });
 
@@ -76,7 +123,7 @@ describe("the access check", () => {
 
       assert.strictEqual(yield* Ref.get(starts), 1);
       assert.deepStrictEqual(yield* state, { checked: true, passed: true, reason: "" });
-      assert.strictEqual(yield* Ref.get(syncs), 2);
+      assert.deepStrictEqual(yield* Ref.get(added), []);
       assert.isAbove(yield* Ref.get(wakes), 0);
     }).pipe(Effect.provide(services)),
   );
@@ -128,7 +175,6 @@ describe("the access check", () => {
 
       assert.deepStrictEqual(yield* Ref.get(pauses), ["devin"]);
       assert.deepStrictEqual(yield* state, { checked: false, passed: false, reason: "" });
-      assert.strictEqual(yield* Ref.get(syncs), 1);
     }).pipe(Effect.provide(services)),
   );
 
@@ -149,6 +195,65 @@ describe("the access check", () => {
         passed: false,
         reason: "devin: no key",
       });
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("add one item of a failed key in each organization with the roles that use it", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO workstreams (id, repository, number, state, title)
+        VALUES (1, 'acme/shop', 12, 'open', 'Loyalty')`;
+      yield* sql`INSERT INTO issue_bindings (repository, issue, role, harness, model, effort, updated_at)
+        VALUES ('acme/shop', 12, 'lead', 'devin', 'sonnet', '', '2026-10-04T10:00:00Z')`;
+      const access = yield* Access;
+      yield* Ref.set(failure, new SessionFailed({ error: "devin: no key" }));
+
+      yield* access.checkAll;
+
+      assert.deepStrictEqual(yield* Ref.get(added), [
+        {
+          organization: "acme",
+          title,
+          reason: "devin: no key",
+          link: "https://github.com/Mobius-Toolkit/Mobius/blob/main/docs/install.md#3-install-and-log-in-to-the-harnesses",
+          text: "The Harness devin refused the access check for the model sonnet and no effort. These roles use it: lead, lead of Workstream acme/shop#12. Mobius holds the new sessions of these roles. It checks again each hour.\n\ndevin: no key",
+        },
+        {
+          organization: "beta",
+          title,
+          reason: "devin: no key",
+          link: "https://github.com/Mobius-Toolkit/Mobius/blob/main/docs/install.md#3-install-and-log-in-to-the-harnesses",
+          text: "The Harness devin refused the access check for the model sonnet and no effort. These roles use it: lead, lead of Workstream acme/shop#12. Mobius holds the new sessions of these roles. It checks again each hour.\n\ndevin: no key",
+        },
+      ]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("add no second item for an open item and dismiss the item of a key that passed", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      yield* Ref.set(items, [
+        { id: 7, organization: "acme", title },
+        { id: 8, organization: "acme", title: "Access check failed: devin old" },
+      ]);
+      const access = yield* Access;
+      yield* Ref.set(failure, new SessionFailed({ error: "devin: no key" }));
+
+      yield* access.checkAll;
+
+      assert.deepStrictEqual(
+        (yield* Ref.get(added)).map((item) => item.organization),
+        ["beta"],
+      );
+      assert.deepStrictEqual(yield* Ref.get(dismissed), [8]);
+
+      yield* Ref.set(failure, undefined);
+      yield* Ref.set(dismissed, []);
+      yield* TestClock.adjust(Duration.hours(1));
+      yield* access.checkAll;
+
+      assert.deepStrictEqual(yield* Ref.get(dismissed), [7, 8]);
     }).pipe(Effect.provide(services)),
   );
 });

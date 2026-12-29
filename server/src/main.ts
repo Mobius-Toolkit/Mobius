@@ -18,6 +18,7 @@ import { KeptSessions } from "./KeptSessions.ts";
 import { McpHost } from "./McpHost.ts";
 import { McpOAuth } from "./McpOAuth.ts";
 import { McpServers } from "./McpServers.ts";
+import { RoleReads } from "./RoleReads.ts";
 import { Roles } from "./Roles.ts";
 import { Session } from "./Session.ts";
 import { SessionEnd } from "./SessionEnd.ts";
@@ -47,7 +48,14 @@ const KeptLive = KeptSessions.layer.pipe(
 );
 const HarnessLive = HarnessChoices.layer.pipe(Layer.provide(AcpRunner.layer));
 const AccessLive = Access.layer.pipe(
-  Layer.provide([AcpRunner.layer, GoRoles.layer, PausesLive, Slots.layer]),
+  Layer.provide([
+    AcpRunner.layer,
+    GoRoles.layer,
+    PausesLive,
+    Slots.layer,
+    RoleReads.layer,
+    GitHub.layer,
+  ]),
 );
 const RolesLive = Roles.layer.pipe(
   Layer.provide([
@@ -58,6 +66,7 @@ const RolesLive = Roles.layer.pipe(
     Slots.layer,
     HarnessLive,
     AccessLive,
+    RoleReads.layer,
   ]),
 );
 

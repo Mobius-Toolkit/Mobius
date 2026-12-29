@@ -10,13 +10,16 @@ import {
   Schema,
 } from "effect";
 import { FileSystem } from "effect/FileSystem";
+import { SqlClient, SqlSchema } from "effect/sql";
 import { AcpRunner } from "./AcpRunner.ts";
 import type { AccessKey, AccessState } from "./api/Access.ts";
-import type { DatabaseError } from "./api/DatabaseError.ts";
+import { DatabaseError } from "./api/DatabaseError.ts";
 import { Harness, SessionFailed } from "./api/Sessions.ts";
+import { GitHub } from "./GitHub.ts";
 import { Binding, GoRoles } from "./GoRoles.ts";
 import type { GoSocketError } from "./GoSocket.ts";
 import { Pauses } from "./Pauses.ts";
+import { RoleReads } from "./RoleReads.ts";
 import { Slots } from "./Slots.ts";
 
 type Key = typeof AccessKey.Type;
@@ -26,6 +29,9 @@ type RoleBinding = typeof Binding.Type;
 const retry = Duration.hours(1);
 const startTimeout = Duration.toMillis(Duration.minutes(5));
 const promptTimeout = Duration.toMillis(Duration.minutes(2));
+
+const accessDocs =
+  "https://github.com/Mobius-Toolkit/Mobius/blob/main/docs/install.md#3-install-and-log-in-to-the-harnesses";
 
 const decodeHarness = Schema.decodeUnknownOption(Harness);
 
@@ -37,7 +43,25 @@ interface Result {
 
 const keyText = (key: Key) => JSON.stringify([key.harness, key.model, key.effort]);
 
-const keyOf = (binding: RoleBinding): Key => ({
+const keyTitle = (key: Key) =>
+  `Access check failed: ${key.harness} ${key.model}${key.effort === "" ? "" : ` ${key.effort}`}`;
+
+const accessText = (key: Key, roles: ReadonlyArray<string>, reason: string) =>
+  `The Harness ${key.harness} refused the access check for the model ${key.model} and ${
+    key.effort === "" ? "no effort" : `the effort ${key.effort}`
+  }. These roles use it: ${roles.join(", ")}. Mobius holds the new sessions of these roles. It checks again each hour.\n\n${reason}`;
+
+const Setting = Schema.Struct({
+  role: Schema.String,
+  repository: Schema.String,
+  issue: Schema.Int,
+  harness: Schema.String,
+  model: Schema.String,
+  effort: Schema.String,
+  workstream: Schema.Int,
+});
+
+const keyOf = (binding: Key): Key => ({
   harness: binding.harness,
   model: binding.model,
   effort: binding.effort,
@@ -53,9 +77,9 @@ export class Access extends Context.Service<
     // check runs the access check of next when its key differs from the key of current. It gives the reason of a
     // refusal, or an empty text.
     readonly check: (current: RoleBinding, next: RoleBinding) => Effect.Effect<string>;
-    // checkAll checks each key that the Go program lists and that has no result, or that failed an hour ago, one key at a
-    // time. A key whose check gives a usage limit pauses its Harness and has no result. Then it tells the Go program to
-    // sync the Inbox items. It fails when the Go program or the database cannot give the keys.
+    // checkAll checks each key of the Roles and of the settings of a task or a Workstream that has no result, or that
+    // failed an hour ago, one key at a time. A key whose check gives a usage limit pauses its Harness and has no
+    // result. Then it syncs the Inbox items. It fails when the Go program or the database cannot give the keys.
     readonly checkAll: Effect.Effect<void, DatabaseError | GoSocketError>;
   }
 >()("mobius/server/Access") {
@@ -65,8 +89,24 @@ export class Access extends Context.Service<
       const runner = yield* AcpRunner;
       const fs = yield* FileSystem;
       const go = yield* GoRoles;
+      const sql = yield* SqlClient.SqlClient;
+      const reads = yield* RoleReads;
+      const github = yield* GitHub;
       const pauses = yield* Pauses;
       const slots = yield* Slots;
+      const findSettings = SqlSchema.findAll({
+        Request: Schema.Void,
+        Result: Setting,
+        execute: () => sql`
+          SELECT b.role, b.repository, b.issue, b.harness, b.model, b.effort,
+            EXISTS (SELECT 1 FROM workstreams w WHERE w.repository = b.repository COLLATE NOCASE
+              AND w.number = b.issue AND w.state = 'open') AS workstream
+          FROM issue_bindings b
+          WHERE EXISTS (SELECT 1 FROM workstreams w WHERE b.repository = w.repository AND w.number = b.issue AND w.state = 'open')
+            OR EXISTS (SELECT 1 FROM issues i WHERE i.number = b.issue AND i.state = 'open' AND i.workstream IS NOT NULL AND i.repository = b.repository)
+          ORDER BY b.repository, b.issue, b.role`,
+      });
+
       const results = new Map<string, Result>();
 
       const changed = Effect.gen(function* () {
@@ -195,10 +235,86 @@ export class Access extends Context.Service<
         yield* record(key, failed?.error, now);
       });
 
+      // uses gives the users of each access key in the order of their first user. A user is a Role, or the open task issue
+      // or the Workstream issue that has a setting.
+      const uses = Effect.gen(function* () {
+        const found = new Map<string, { readonly key: Key; readonly users: Array<string> }>();
+        const use = (key: Key, user: string) => {
+          const entry = found.get(keyText(key)) ?? { key, users: [] };
+          found.set(keyText(key), entry);
+          if (!entry.users.includes(user)) {
+            entry.users.push(user);
+          }
+        };
+        for (const named of yield* reads.merged) {
+          use(keyOf(named), named.role);
+        }
+        for (const binding of yield* reads.implementerBindings) {
+          use(keyOf(binding), "implementer");
+        }
+        const settings = yield* Effect.mapError(
+          findSettings(),
+          (cause) => new DatabaseError({ cause }),
+        );
+        for (const setting of settings) {
+          use(
+            keyOf(setting),
+            `${setting.role} of ${setting.workstream === 0 ? "" : "Workstream "}${setting.repository}#${setting.issue}`,
+          );
+        }
+        return [...found.values()];
+      });
+
+      // sync gives each failed key of used one open Inbox item in each organization, and dismisses each open item whose
+      // key passed or is not in used.
+      const sync = Effect.fn("Access.sync")(function* (
+        used: ReadonlyArray<{ readonly key: Key; readonly users: ReadonlyArray<string> }>,
+      ) {
+        const items = yield* go.openInboxItems("access check");
+        const known = yield* states(used.map((entry) => entry.key));
+        const titles = new Map(used.map((entry, index) => [keyTitle(entry.key), index]));
+        const open = new Set<string>();
+        for (const item of items) {
+          const index = titles.get(item.title);
+          const state = index === undefined ? undefined : known[index];
+          if (state === undefined || (state.checked && state.passed)) {
+            yield* go.dismissInboxItem(item.id);
+            continue;
+          }
+          open.add(JSON.stringify([item.organization, item.title]));
+        }
+        const failed = used
+          .flatMap((entry, index) => {
+            const state = known[index];
+            return state !== undefined && state.checked && !state.passed
+              ? [{ entry, reason: state.reason }]
+              : [];
+          })
+          .toSorted((a, b) => keyTitle(a.entry.key).localeCompare(keyTitle(b.entry.key)));
+        const organizations = [
+          ...new Set((yield* github.repositories()).map((repository) => repository.owner)),
+        ].toSorted();
+        for (const { entry, reason } of failed) {
+          for (const organization of organizations) {
+            const title = keyTitle(entry.key);
+            if (!open.has(JSON.stringify([organization, title]))) {
+              yield* go.addAccessInboxItem({
+                organization,
+                title,
+                reason,
+                text: accessText(entry.key, entry.users, reason),
+                link: accessDocs,
+              });
+            }
+          }
+        }
+      });
+
       const checkAll = Effect.gen(function* () {
-        const { keys, now } = yield* go.accessKeys;
-        yield* Effect.forEach(keys, (key) => checkKey(key, now), { discard: true });
-        yield* go.accessSync;
+        const used = yield* uses;
+        const now = yield* DateTime.now;
+        yield* Effect.forEach(used, (entry) => checkKey(entry.key, now), { discard: true });
+        yield* sync(used);
       }).pipe(
         Effect.catchTags({
           PauseFailed: (error) =>
