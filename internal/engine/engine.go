@@ -219,10 +219,11 @@ type Engine struct {
 	detailsMu sync.Mutex
 	// implementers holds the open Implementer session of each task, by the id of the task.
 	implementers map[int64]*Agent
-	// keptMu guards kept.
+	// keptMu guards keptReaders.
 	keptMu sync.Mutex
-	// kept holds the open Harness session of the Implementer of each task, by the id of the task.
-	kept map[int64]*keptSession
+	// keptReaders holds the update reader of the kept Harness session of each task, by the id of the task. The Bun server
+	// program keeps the session.
+	keptReaders map[int64]*bunSession
 	// researchers holds the session of each Researcher that runs, by the id of its session.
 	researchers map[int64]*Agent
 	// operators holds the session of each Operator that runs, by the id of its session.
@@ -342,7 +343,7 @@ func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engi
 		stops:              map[any]stopper{},
 		live:               map[any]int{},
 		implementers:       map[int64]*Agent{},
-		kept:               map[int64]*keptSession{},
+		keptReaders:        map[int64]*bunSession{},
 		loadWaits:          map[int64]loadWait{},
 		researchers:        map[int64]*Agent{},
 		operators:          map[int64]*Agent{},

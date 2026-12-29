@@ -9,6 +9,7 @@ import { DevicesHandlers } from "./api/DevicesHandlers.ts";
 import { McpHostHandlers } from "./api/McpHostHandlers.ts";
 import { McpServersHandlers, OperatorServersHandlers } from "./api/McpServersHandlers.ts";
 import { PauseControlHandlers, PausesHandlers } from "./api/PausesHandlers.ts";
+import { KeptHandlers } from "./api/KeptHandlers.ts";
 import { SessionEndHandlers } from "./api/SessionEndHandlers.ts";
 import { SessionLimitsHandlers } from "./api/SessionLimitsHandlers.ts";
 import { SessionOpenHandlers } from "./api/SessionOpenHandlers.ts";
@@ -63,6 +64,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     StepsHandlers,
     DrainHandlers,
     TranscriptRowsHandlers,
+    KeptHandlers,
   ]),
   Layer.provide([QueryErrorsLayer, RequestLimitsLayer]),
 );

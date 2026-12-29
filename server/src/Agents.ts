@@ -42,6 +42,7 @@ const SessionRow = Schema.Struct({
   pullRequest: Schema.NullOr(Schema.Int),
   issueTitle: Schema.NullOr(Schema.String),
   pausedUntil: Schema.NullOr(Schema.String),
+  keptUntil: Schema.NullOr(Schema.String),
 });
 
 export class Agents extends Context.Service<
@@ -76,7 +77,8 @@ export class Agents extends Context.Service<
                   LIMIT 1) AS issueTitle,
                  CASE WHEN s.queue_wait = 'paused'
                    THEN (SELECT p.paused_until FROM harness_pauses p WHERE p.harness = s.harness)
-                 END AS pausedUntil
+                 END AS pausedUntil,
+                 (SELECT k.kept_until FROM kept_sessions k WHERE k.session = s.id) AS keptUntil
           FROM sessions s
           LEFT JOIN workstreams w ON w.repository = s.workstream_repository
             AND w.number = s.workstream AND w.state = 'open'
@@ -97,7 +99,6 @@ export class Agents extends Context.Service<
             (chat) => `${chat.organization}\n${chat.repository}\n${chat.workstream}`,
           ),
         );
-        const kept = new Map(memory.kept.map((entry) => [entry.session, entry.until]));
 
         const rowOf = (row: typeof SessionRow.Type) => {
           const chat = chatRoles.has(row.role);
@@ -136,7 +137,7 @@ export class Agents extends Context.Service<
               pausedUntil: row.pausedUntil,
               wait,
               working,
-              keptUntil: kept.get(row.id) ?? null,
+              keptUntil: row.keptUntil,
             },
             workstreamTitle: row.workstreamTitle,
             issueTitle: row.rowIssueTitle,

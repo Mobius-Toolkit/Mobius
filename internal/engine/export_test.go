@@ -117,15 +117,15 @@ func (e *Engine) AccessChecked() bool {
 	return true
 }
 
-// KeptSession gives the Harness session that the engine keeps for the task, or nil.
+// KeptSession gives the update reader of the Harness session that the Bun server program keeps for the task, or nil.
 func (e *Engine) KeptSession(task int64) *bunSession {
-	e.keptMu.Lock()
-	defer e.keptMu.Unlock()
-	k := e.kept[task]
-	if k == nil {
+	kept, err := e.queries.HasKeptSession(context.Background(), task)
+	if err != nil || !kept {
 		return nil
 	}
-	return k.session
+	e.keptMu.Lock()
+	defer e.keptMu.Unlock()
+	return e.keptReaders[task]
 }
 
 // StartImplementerForIssue starts the Implementer of the issue as the Lead tool does.

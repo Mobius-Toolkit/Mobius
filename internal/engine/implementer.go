@@ -1212,19 +1212,19 @@ func shortPrompt(j job, kept *keptSession) (string, []string) {
 	text.WriteString("# Open items\n")
 	text.WriteString(j.items)
 	text.WriteString("\nIf your change makes your report wrong, call `submit_report` with the full new report.\n")
-	if j.brief != kept.brief {
+	if j.brief != kept.Brief {
 		fmt.Fprintf(&text, "\n# Brief\n\n%s\n\nThis Brief replaces the Brief that the earlier round read.\n", j.brief)
 	}
-	if j.project != "" && j.project != kept.project {
+	if j.project != "" && j.project != kept.Project {
 		fmt.Fprintf(&text, "\n%sThis Project replaces the Project that the earlier round read.\n", j.project)
 	}
-	if j.issueBody != kept.issue {
+	if j.issueBody != kept.Issue {
 		fmt.Fprintf(&text, "\n# Issue\n\n#%d %s\n\n%s\n\nThis issue text replaces the issue text that the earlier round read.\n", j.task.Issue, j.title, j.issueBody)
 	}
-	if j.comments != kept.comments {
+	if j.comments != kept.Comments {
 		fmt.Fprintf(&text, "\n%s\nThese comments replace the comments that the earlier round read.\n", j.comments)
 	}
-	if j.report != kept.report {
+	if j.report != kept.Report {
 		fmt.Fprintf(&text, "\n# Report\n\n%s\n\nThis report replaces the report that the earlier round read.\n", j.report)
 	}
 	return j.assets.mark(text.String())
@@ -1234,11 +1234,11 @@ func shortPrompt(j job, kept *keptSession) (string, []string) {
 // row ends as each other, so a kept session holds no slot. The keep runs before end frees the drain count, because a
 // drain that completes in between lets the restart leave the Harness process behind.
 func (e *Engine) keepImplementer(ctx context.Context, a *Agent, task store.Task, j *job) error {
-	k := &keptSession{row: a.id, binding: a.binding, level: a.level, keptAt: e.timeNow(), brief: j.brief, project: j.project, issue: j.issueBody, comments: j.comments}
+	k := &keptSession{row: a.id, binding: a.binding, level: a.level, keptState: keptState{Brief: j.brief, Project: j.project, Issue: j.issueBody, Comments: j.comments}}
 	err := a.end(ctx, string(done), func() {
 		a.mu.Lock()
-		k.copiedSkills = a.copiedSkills
-		k.report = a.report
+		k.CopiedSkills = a.copiedSkills
+		k.Report = a.report
 		a.mu.Unlock()
 		k.session, k.key = a.session, a.key
 		a.session, a.key = nil, ""
@@ -1255,7 +1255,7 @@ func (e *Engine) keepImplementer(ctx context.Context, a *Agent, task store.Task,
 		}
 		e.rolesMu.RUnlock()
 		if stale {
-			e.closeKeptSession(k)
+			e.closeUnkept(k)
 			return
 		}
 		if !e.taskContinues(ctx, task) {

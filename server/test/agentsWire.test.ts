@@ -33,11 +33,12 @@ const Seeded = Layer.effect(
           (6, 'researcher', 'devin', 'swe', NULL, 'owner', 'owner/shop', 'owner/shop', 12, NULL, NULL, ${started}, NULL, 'no free researcher slot (1/1)', 'slot'),
           (7, 'implementer', 'devin', 'swe', NULL, 'owner', 'owner/shop', 'owner/shop', 12, 41, NULL, ${started}, ${started}, NULL, NULL),
           (8, 'lead_event', 'devin', 'swe', NULL, 'owner', 'owner/shop', 'owner/shop', 12, NULL, NULL, ${started}, NULL, NULL, NULL)`;
+      yield* sql`INSERT INTO kept_sessions (task_id, session, acp_session, kept_until)
+        VALUES (1, 5, 'acp-5', '2026-10-04T11:00:00Z')`;
     }).pipe(Effect.provide(SqliteClient.layer({ filename: server.file })));
     server.fakeGo.setAgentsMemory({
       maxes: { lead_chat: 8, implementer: 3, researcher: 1 },
       writing: [{ organization: "owner", repository: "owner/shop", workstream: 12 }],
-      kept: [{ session: 5, until: "2026-10-04T11:00:00Z" }],
     });
     return server;
   }),

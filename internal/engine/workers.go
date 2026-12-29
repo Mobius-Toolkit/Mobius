@@ -246,10 +246,7 @@ func slotChoicesOf(slots *implementerSlots) *slotChoicesJSON {
 		choices = append(choices, slotChoiceJSON{c.ID, bindingKey(c.Binding), c.Binding.Max, slotWaitOf(c.hold)})
 	}
 	answer := &slotChoicesJSON{Choices: choices}
-	if slots.kept != nil {
-		key := bindingKey(*slots.kept)
-		answer.Kept = &key
-	}
+	answer.Kept = slots.kept
 	return answer
 }
 
@@ -297,8 +294,8 @@ type slotChoice struct {
 // implementerSlots are the bindings of the Implementer that a session can take a slot of.
 type implementerSlots struct {
 	choices []slotChoice
-	// kept is the binding of the kept session of the task of the session when it follows the Role, or nil.
-	kept *config.RoleBinding
+	// kept is the key of the binding of the kept session of the task of the session when it follows the Role, or nil.
+	kept *string
 }
 
 // implementerSlots gives the bindings of the Implementer with their holds, for the session of spec. A session that

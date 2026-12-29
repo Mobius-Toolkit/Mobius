@@ -281,8 +281,8 @@ func (a *Agent) continueSession(ctx context.Context, k *keptSession) error {
 	a.key = k.key
 	a.binding = k.binding
 	a.usageCall("/internal/usage/continue", map[string]any{"from": k.row, "to": a.id})
-	a.report = k.report
-	a.addSessionSkills(ctx, k.copiedSkills)
+	a.report = k.Report
+	a.addSessionSkills(ctx, k.CopiedSkills)
 	if err := a.session.Move(ctx, a.id); err != nil {
 		return err
 	}
@@ -782,12 +782,10 @@ func (e *Engine) SessionIssueTitle(ctx context.Context, session store.Session) (
 }
 
 // AgentsMemory is the state of the active agent list that only the memory of Go holds. Maxes has the max of each Role.
-// Writing has the chat of each chat session that has a turn that writes. Kept has the time when Mobius closes the
-// kept Harness process of each ended session that it keeps.
+// Writing has the chat of each chat session that has a turn that writes.
 type AgentsMemory struct {
 	Maxes   map[string]int `json:"maxes"`
 	Writing []WritingChat  `json:"writing"`
-	Kept    []KeptSession  `json:"kept"`
 }
 
 // WritingChat is the chat of a chat session that has a turn that writes.
@@ -797,15 +795,9 @@ type WritingChat struct {
 	Workstream   int64  `json:"workstream"`
 }
 
-// KeptSession is the kept Harness process of an ended session.
-type KeptSession struct {
-	Session int64     `json:"session"`
-	Until   time.Time `json:"until"`
-}
-
 // AgentsMemory gives the state of the active agent list that the memory of Go holds.
 func (e *Engine) AgentsMemory(ctx context.Context) (AgentsMemory, error) {
-	memory := AgentsMemory{Maxes: map[string]int{}, Writing: []WritingChat{}, Kept: []KeptSession{}}
+	memory := AgentsMemory{Maxes: map[string]int{}, Writing: []WritingChat{}}
 	roles := e.mergedRoles()
 	for _, g := range groups {
 		binding, _ := roleBinding(&roles, g.role)
@@ -823,11 +815,6 @@ func (e *Engine) AgentsMemory(ctx context.Context) (AgentsMemory, error) {
 		}
 	}
 	e.chatsMu.Unlock()
-	e.keptMu.Lock()
-	for _, k := range e.kept {
-		memory.Kept = append(memory.Kept, KeptSession{Session: k.row, Until: k.keptAt.Add(keepTime)})
-	}
-	e.keptMu.Unlock()
 	return memory, nil
 }
 
