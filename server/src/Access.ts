@@ -12,8 +12,10 @@ import {
 import { FileSystem } from "effect/FileSystem";
 import { AcpRunner } from "./AcpRunner.ts";
 import type { AccessKey, AccessState } from "./api/Access.ts";
+import type { DatabaseError } from "./api/DatabaseError.ts";
 import { Harness, SessionFailed } from "./api/Sessions.ts";
 import { Binding, GoRoles } from "./GoRoles.ts";
+import type { GoSocketError } from "./GoSocket.ts";
 import { Pauses } from "./Pauses.ts";
 import { Slots } from "./Slots.ts";
 
@@ -53,8 +55,8 @@ export class Access extends Context.Service<
     readonly check: (current: RoleBinding, next: RoleBinding) => Effect.Effect<string>;
     // checkAll checks each key that the Go program lists and that has no result, or that failed an hour ago, one key at a
     // time. A key whose check gives a usage limit pauses its Harness and has no result. Then it tells the Go program to
-    // sync the Inbox items.
-    readonly checkAll: Effect.Effect<void>;
+    // sync the Inbox items. It fails when the Go program or the database cannot give the keys.
+    readonly checkAll: Effect.Effect<void, DatabaseError | GoSocketError>;
   }
 >()("mobius/server/Access") {
   static readonly layer = Layer.effect(
@@ -199,17 +201,9 @@ export class Access extends Context.Service<
         yield* go.accessSync;
       }).pipe(
         Effect.catchTags({
-          DatabaseError: (error) =>
-            Effect.logWarning("The access check cannot read the database.").pipe(
-              Effect.annotateLogs({ error: String(error.cause) }),
-            ),
           PauseFailed: (error) =>
             Effect.logWarning("The access check cannot pause the Harness.").pipe(
               Effect.annotateLogs({ error: error.error }),
-            ),
-          GoSocketError: (error) =>
-            Effect.logWarning("The access check cannot call the Go program.").pipe(
-              Effect.annotateLogs({ error: error.message }),
             ),
         }),
       );
@@ -218,12 +212,24 @@ export class Access extends Context.Service<
     }),
   );
 
-  // The check runs at once and then after each interval of MOBIUS_POLL_SECONDS.
+  // The check runs at once and then after each interval of MOBIUS_POLL_SECONDS, at least one second. A poll interval
+  // under one second gives 0 seconds.
   static readonly schedule = Layer.effectDiscard(
     Effect.gen(function* () {
       const access = yield* Access;
-      const interval = yield* Config.Int("MOBIUS_POLL_SECONDS").pipe(Config.map(Duration.seconds));
-      yield* access.checkAll.pipe(Effect.repeat(Schedule.spaced(interval)), Effect.forkScoped);
+      const interval = yield* Config.Int("MOBIUS_POLL_SECONDS").pipe(
+        Config.map((seconds) => Duration.seconds(Math.max(seconds, 1))),
+      );
+      yield* access.checkAll.pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("The access check cannot read its keys.").pipe(
+            Effect.annotateLogs({ error: error._tag }),
+          ),
+        ),
+        Effect.retry(Schedule.spaced(Duration.seconds(1))),
+        Effect.repeat(Schedule.spaced(interval)),
+        Effect.forkScoped,
+      );
     }),
   );
 }
