@@ -154,26 +154,6 @@ func TestAPutOfTheModelGivesTheNextSessionTheNewModel(t *testing.T) {
 	}
 }
 
-func TestAPutWithTheValuesOfConfigStoresNoRow(t *testing.T) {
-	t.Parallel()
-	fake := testkit.NewFakeGitHub(t)
-	server, _ := connect(t, fake, "")
-
-	got := putRole(t, server, "lead", leadOpus)
-
-	if got.UI != (roleFields{}) || roleRows(t, server) != 0 {
-		t.Errorf("answer = %+v, rows = %d", got, roleRows(t, server))
-	}
-	putRole(t, server, "lead", leadHaiku)
-	if roleRows(t, server) != 1 {
-		t.Fatalf("rows = %d, want 1", roleRows(t, server))
-	}
-	putRole(t, server, "lead", leadOpus)
-	if listed := getRole(t, server, "lead"); listed.UI != (roleFields{}) || listed.Model != "opus" || roleRows(t, server) != 0 {
-		t.Errorf("lead = %+v, rows = %d", listed, roleRows(t, server))
-	}
-}
-
 func TestAPutOfTheContextStoresItAndRefusesAContextOfAnotherHarness(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
@@ -349,7 +329,10 @@ func TestANewStartFailsWhenARowFailsTheChecksWithTheValuesOfConfig(t *testing.T)
 	cfg := testserver.Config(t, dataDir)
 	cfg.Roles.Implementer = config.RoleBinding{Harness: config.ClaudeCode, Model: "sonnet", Effort: "high", Max: 2}
 
-	err := engine.New(first.DB, nil, cfg, engine.Agents{}).Recover(t.Context())
+	second := engine.New(first.DB, nil, cfg, engine.Agents{})
+	second.SetBunSocket(first.BunSocket)
+
+	err := second.Recover(t.Context())
 
 	if err == nil || !strings.HasPrefix(err.Error(), "role settings of the UI: ") || !strings.Contains(err.Error(), "roles.reviewer") {
 		t.Errorf("Recover = %v", err)

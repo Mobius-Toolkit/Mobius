@@ -136,12 +136,6 @@ func pauseRoles(roles *config.Roles, implementers []ImplementerBinding) []PauseR
 	return list
 }
 
-// movePauseWaiters moves each session that waits for a pause and whose Harness is not the Harness of its Role in
-// roles. A session that got its binding from a setting of its task or Workstream never moves.
-func (e *Engine) movePauseWaiters(roles *config.Roles, implementers []ImplementerBinding) {
-	e.pauseCallQuiet("/internal/pauses/move", map[string]any{"roles": pauseRoles(roles, implementers)})
-}
-
 // pauseQuiet pauses the Harness harness with no chat message when err of its access check is a usage limit. It tells if
 // the pause started or was there.
 func (e *Engine) pauseQuiet(ctx context.Context, harness config.Harness, err *acp.RequestError) (pauseAnswer, error) {
@@ -232,9 +226,16 @@ func (e *Engine) SessionMovesOnPause(ctx context.Context, session string) (bool,
 }
 
 // PauseHarnesses gives the Harnesses that each moving Role accepts.
-func (e *Engine) PauseHarnesses() []PauseRoleHarnesses {
-	roles := e.mergedRoles()
-	return pauseRoles(&roles, e.implementerList())
+func (e *Engine) PauseHarnesses(ctx context.Context) ([]PauseRoleHarnesses, error) {
+	roles, err := e.mergedRoles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := e.implementerList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return pauseRoles(&roles, list), nil
 }
 
 // ShowSessionPause shows the end of the pause that the session waits for in its queue reason, or with nil until it
@@ -320,7 +321,10 @@ func (e *Engine) hasFreeImplementerBinding(ctx context.Context, harness config.H
 		Harness string `json:"harness"`
 		Held    bool   `json:"held"`
 	}
-	list := e.implementerList()
+	list, err := e.implementerList(ctx)
+	if err != nil {
+		return false, err
+	}
 	bindings := make([]binding, 0, len(list))
 	for _, b := range list {
 		bindings = append(bindings, binding{string(b.Binding.Harness), !e.accessHold(b.Binding).none()})
@@ -328,7 +332,7 @@ func (e *Engine) hasFreeImplementerBinding(ctx context.Context, harness config.H
 	var answer struct {
 		Free bool `json:"free"`
 	}
-	err := e.pauseCall(ctx, "/internal/pauses/has-free-binding", map[string]any{"harness": string(harness), "bindings": bindings}, &answer)
+	err = e.pauseCall(ctx, "/internal/pauses/has-free-binding", map[string]any{"harness": string(harness), "bindings": bindings}, &answer)
 	return answer.Free, err
 }
 
@@ -391,9 +395,16 @@ type PauseRoleBindings struct {
 }
 
 // PauseRoleBindings gives the Role bindings that the list of pauses shows as users of a paused Harness.
-func (e *Engine) PauseRoleBindings() []PauseRoleBindings {
-	roles := e.mergedRoles()
-	implementer := bindingList(roles.Implementer, e.implementerBindings())
+func (e *Engine) PauseRoleBindings(ctx context.Context) ([]PauseRoleBindings, error) {
+	roles, err := e.mergedRoles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	more, err := e.implementerBindings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	implementer := bindingList(roles.Implementer, more)
 	var list []PauseRoleBindings
 	for _, named := range roles.Bindings() {
 		bindings := []PauseBinding{{string(named.Binding.Harness), named.Binding.Model}}
@@ -405,7 +416,7 @@ func (e *Engine) PauseRoleBindings() []PauseRoleBindings {
 		}
 		list = append(list, PauseRoleBindings{named.Role, bindings})
 	}
-	return list
+	return list, nil
 }
 
 // AddPauseMessage adds text to the chat key as a message of Mobius.

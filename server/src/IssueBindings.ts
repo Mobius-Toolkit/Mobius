@@ -6,6 +6,7 @@ import type { IssueSetting } from "./api/IssueSettings.ts";
 import { GoIssueBindings } from "./GoIssueBindings.ts";
 import type { BindingSpec, SessionBinding } from "./GoIssueBindings.ts";
 import { type ChatRecord, GoSocket, GoSocketError } from "./GoSocket.ts";
+import { Roles } from "./Roles.ts";
 import { Slots } from "./Slots.ts";
 
 export type Setting = typeof IssueSetting.Type;
@@ -122,6 +123,7 @@ export class IssueBindings extends Context.Service<
       const go = yield* GoIssueBindings;
       const goSocket = yield* GoSocket;
       const slots = yield* Slots;
+      const roles = yield* Roles;
 
       const findWorkstream = SqlSchema.findOneOption({
         Request: TargetRequest,
@@ -223,7 +225,7 @@ export class IssueBindings extends Context.Service<
         setting: Setting,
       ) {
         const spec = yield* specOf(role, repository, issue);
-        const refused = yield* go.store(spec, setting);
+        const refused = yield* roles.withWriteLock(go.store(spec, setting));
         if (refused !== "") {
           return yield* refuse(refused);
         }

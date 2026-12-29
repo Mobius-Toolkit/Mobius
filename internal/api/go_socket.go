@@ -109,6 +109,16 @@ type goIssueSettingRequest struct {
 	Effort  string `json:"effort"`
 }
 
+type goRolesCheckRequest struct {
+	Roles   []engine.RoleBindingSpec `json:"roles"`
+	Changed []string                 `json:"changed"`
+}
+
+type goRolesAccessRequest struct {
+	Current engine.BindingSpec `json:"current"`
+	Next    engine.BindingSpec `json:"next"`
+}
+
 type goRepositoryRequest struct {
 	Repository string `json:"repository"`
 }
@@ -136,7 +146,9 @@ type goSlotTakenRequest struct {
 // /internal/gh-token gives the installation token of a session, POST /internal/skills/read gives the skill folders of the
 // skill repository of an organization, POST /internal/skills/names gives the skill names that its history ever had, POST
 // /internal/issue-bindings/binding gives the binding of a session of an issue, POST /internal/issue-bindings/store checks and stores a setting, and POST
-// /internal/repositories/known tells if the Mobius App has access to a repository.
+// /internal/repositories/known tells if the Mobius App has access to a repository, POST /internal/roles/check and
+// /internal/roles/access run the checks of a Role change, and POST /internal/roles/applied wakes the sessions that wait for a
+// check slot.
 func GoSocketHandler(e *engine.Engine) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /internal/publish", func(w http.ResponseWriter, r *http.Request) {
@@ -245,8 +257,13 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		writeGoSocketJSON(w, map[string]bool{"moves": moves})
 	})
-	mux.HandleFunc("POST /internal/pause-roles", func(w http.ResponseWriter, _ *http.Request) {
-		writeGoSocketJSON(w, map[string]any{"roles": e.PauseHarnesses()})
+	mux.HandleFunc("POST /internal/pause-roles", func(w http.ResponseWriter, r *http.Request) {
+		roles, err := e.PauseHarnesses(r.Context())
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]any{"roles": roles})
 	})
 	mux.HandleFunc("POST /internal/sessions/{id}/pause-shown", func(w http.ResponseWriter, r *http.Request) {
 		var body goPauseShownRequest
@@ -350,8 +367,13 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("POST /internal/role-bindings", func(w http.ResponseWriter, _ *http.Request) {
-		writeGoSocketJSON(w, map[string]any{"roles": e.PauseRoleBindings()})
+	mux.HandleFunc("POST /internal/role-bindings", func(w http.ResponseWriter, r *http.Request) {
+		roles, err := e.PauseRoleBindings(r.Context())
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]any{"roles": roles})
 	})
 	mux.HandleFunc("POST /internal/agents/memory", func(w http.ResponseWriter, r *http.Request) {
 		memory, err := e.AgentsMemory(r.Context())
@@ -412,6 +434,24 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		writeGoSocketJSON(w, map[string]string{"refused": ""})
+	})
+	mux.HandleFunc("POST /internal/roles/check", func(w http.ResponseWriter, r *http.Request) {
+		var body goRolesCheckRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		writeGoSocketJSON(w, map[string]string{"refused": e.CheckRoleSpecs(body.Roles, body.Changed)})
+	})
+	mux.HandleFunc("POST /internal/roles/access", func(w http.ResponseWriter, r *http.Request) {
+		var body goRolesAccessRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		writeGoSocketJSON(w, map[string]string{"refused": e.CheckRoleAccess(r.Context(), body.Current, body.Next)})
+	})
+	mux.HandleFunc("POST /internal/roles/applied", func(w http.ResponseWriter, _ *http.Request) {
+		e.WakeCheckSlots()
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /internal/repositories/known", func(w http.ResponseWriter, r *http.Request) {
 		var body goRepositoryRequest

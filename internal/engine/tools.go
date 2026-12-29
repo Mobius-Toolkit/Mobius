@@ -1389,8 +1389,6 @@ func (a *Agent) clearLeadIssue(key leadIssueKey, issue *leadIssue) {
 // checkNewTaskBinding checks the Implementer setting of a task that does not exist yet. spec is the spec of an Implementer
 // session of the task, with no issue.
 func (e *Engine) checkNewTaskBinding(ctx context.Context, spec OpenRequest, setting implementerSettingInput) error {
-	e.roleWriteMu.Lock()
-	defer e.roleWriteMu.Unlock()
 	return e.checkIssueBinding(ctx, spec, config.Harness(setting.Harness), setting.Model, setting.Effort)
 }
 

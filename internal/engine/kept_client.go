@@ -170,16 +170,6 @@ func hasBinding(list []ImplementerBinding, binding config.RoleBinding) bool {
 	return slices.ContainsFunc(list, func(b ImplementerBinding) bool { return b.Binding == binding })
 }
 
-// closeStaleKept closes each kept session that follows the Role and whose binding is no binding of the Implementer
-// bindings in list.
-func (e *Engine) closeStaleKept(list []ImplementerBinding) {
-	keys := make([]string, 0, len(list))
-	for _, b := range list {
-		keys = append(keys, bindingKey(b.Binding))
-	}
-	_ = e.keptCall("/internal/kept/close-stale", map[string]any{"bindings": keys}, nil)
-}
-
 // closeKeptSessions closes each kept session. The Engine calls it at its stop, and the drain before the restart.
 func (e *Engine) closeKeptSessions() {
 	e.keptMu.Lock()

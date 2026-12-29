@@ -163,16 +163,6 @@ type HarnessPause struct {
 	Reason      string
 }
 
-type ImplementerBinding struct {
-	ID        int64
-	Harness   string
-	Model     string
-	Effort    string
-	Context   int64
-	Max       int64
-	UpdatedAt string
-}
-
 type InboxItem struct {
 	ID                   int64
 	Kind                 string
@@ -343,16 +333,6 @@ type RecurringTaskRun struct {
 	Time          string
 	Result        string
 	Reason        string
-}
-
-type RoleSetting struct {
-	Role      string
-	Harness   sql.NullString
-	Model     sql.NullString
-	Effort    sql.NullString
-	Max       sql.NullInt64
-	UpdatedAt string
-	Context   sql.NullInt64
 }
 
 type Session struct {

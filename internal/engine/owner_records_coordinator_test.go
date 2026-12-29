@@ -44,14 +44,13 @@ func TestAChangeOfOnlyTheMaxOfAnImplementerBindingGivesARecordThatNamesTheNewMax
 	id := addBinding(t, server, binding.Harness, binding.Model, binding.Effort, binding.Max)
 
 	binding.Max = 2
-	record, err := server.Engine.SetImplementerBinding(t.Context(), id, binding)
-	if err != nil {
+	if err := server.Engine.SetImplementerBinding(t.Context(), id, binding); err != nil {
 		t.Fatal(err)
 	}
 
-	want := "You changed the Implementer binding claude-code, sonnet, effort high, max 1 to claude-code, sonnet, effort high, max 2."
-	if record.Text != want {
-		t.Errorf("record = %q, want %q", record.Text, want)
+	want := []string{"You changed the Implementer binding claude-code, sonnet, effort high, max 1 to claude-code, sonnet, effort high, max 2."}
+	if got := records(t, server, coordinatorChat); got[len(got)-1] != want[0] {
+		t.Errorf("records = %q, want the last record %q", got, want[0])
 	}
 }
 

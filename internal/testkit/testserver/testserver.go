@@ -262,9 +262,13 @@ func startBun(t testing.TB, e *engine.Engine, cfg *config.Config, socketDir, git
 		t.Fatal(err)
 	}
 	t.Cleanup(stopGoSocket)
+	rolesEnv, err := bun.RolesEnv(cfg.Roles)
+	if err != nil {
+		t.Fatal(err)
+	}
 	program, err := bun.Start(path, filepath.Join(dataDir, "mobius.db"), bunSocket(socketDir), githubURL, agentPath,
 		cfg.PollInterval, cfg.HousekeeperInterval, "", "MOBIUS_WHISPER_ADDRESS="+testkit.FreeAddress(t), "MOBIUS_WHISPER_DRAFT_ADDRESS="+testkit.FreeAddress(t),
-		"MOBIUS_GO_SOCKET="+goSocket, "MOBIUS_UI_URL="+cfg.UIURL)
+		"MOBIUS_GO_SOCKET="+goSocket, "MOBIUS_UI_URL="+cfg.UIURL, rolesEnv)
 	if err != nil {
 		t.Fatal(err)
 	}

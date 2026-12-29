@@ -124,7 +124,11 @@ func (e *Engine) accessUses(ctx context.Context, roles *config.Roles) (map[acces
 	for _, named := range roles.Bindings() {
 		use(keyOf(*named.Binding), named.Role)
 	}
-	for _, b := range e.implementerBindings() {
+	more, err := e.implementerBindings(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, b := range more {
 		use(keyOf(b.Binding), ImplementerRole)
 	}
 	for _, setting := range settings {
@@ -145,7 +149,11 @@ func (e *Engine) accessUses(ctx context.Context, roles *config.Roles) (map[acces
 // that failed an hour ago, one key at a time. Then it adds an Inbox item for each failed key, and dismisses the item of
 // each key that passed or that nothing uses.
 func (e *Engine) checkAccess(ctx context.Context) {
-	roles := e.mergedRoles()
+	roles, err := e.mergedRoles(ctx)
+	if err != nil {
+		log.Printf("access check roles: %v", err)
+		return
+	}
 	uses, keys, err := e.accessUses(ctx, &roles)
 	if err != nil {
 		log.Printf("access check keys: %v", err)

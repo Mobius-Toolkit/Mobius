@@ -1008,7 +1008,12 @@ func (e *Engine) ChatView(ctx context.Context, key ChatKey, before int64) (ChatV
 	if err != nil {
 		return ChatView{}, err
 	}
-	roles := e.mergedRoles()
+	// The Harness is only a label of the view, so the view shows the Harness of config.toml when the Roles are not readable.
+	roles, err := e.mergedRoles(ctx)
+	if err != nil {
+		log.Printf("read the Roles for the chat view: %v", err)
+		roles = e.config.Roles
+	}
 	view := ChatView{Older: len(messages) > chatPageSize, Harness: roles.Lead.Harness}
 	if view.Older {
 		messages = messages[:chatPageSize]

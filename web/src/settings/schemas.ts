@@ -1,12 +1,12 @@
 import { Schema } from "effect";
 import { HarnessChoices as HarnessChoicesSchema } from "server/api/harnesses";
+import { RoleName as RoleNameSchema } from "server/api/roles";
 import { Devices as DevicesSchema } from "server/api/devices";
 import { VoiceLanguage as VoiceLanguageSchema } from "server/api/voice";
 import {
   ListGitHubAppsResponse,
   ListMemoryFilesResponse,
   ListMemoryVersionsResponse,
-  SetRoleParams,
 } from "@/api/schemas.gen";
 
 export const GitHubApp = ListGitHubAppsResponse.fields.data.value;
@@ -15,7 +15,7 @@ export const VoiceLanguage = VoiceLanguageSchema;
 export const MemoryFile = ListMemoryFilesResponse.fields.data.value;
 export const MemoryVersion = ListMemoryVersionsResponse.fields.data.fields.versions.value;
 export const HarnessChoices = HarnessChoicesSchema;
-export const RoleName = SetRoleParams.fields.role;
+export const RoleName = RoleNameSchema;
 
 export const SwitchKind = Schema.Literals(["start", "merge", "repairs"]);
 export const SwitchStates = Schema.Struct({

@@ -32,8 +32,7 @@ func issueBindingRole(role string) string {
 }
 
 // sessionBinding gives the binding of the session of spec, and its level. The first setting of the task, the Workstream
-// or the Role wins. A setting gives the Harness, the model and the effort over the Role binding in roles. The caller
-// can hold the lock of rolesMu, so sessionBinding does not read e.roles.
+// or the Role wins. A setting gives the Harness, the model and the effort over the Role binding in roles.
 func (e *Engine) sessionBinding(ctx context.Context, roles *config.Roles, spec OpenRequest) (config.RoleBinding, string, error) {
 	binding, ok := roleBinding(roles, spec.Role)
 	if !ok {
@@ -87,9 +86,12 @@ func (e *Engine) IssueBinding(ctx context.Context, role, repository string, issu
 }
 
 // checkIssueBinding refuses a setting for the session of spec that the Roles page would refuse, and a setting whose
-// access check fails. The caller holds roleWriteMu.
+// access check fails.
 func (e *Engine) checkIssueBinding(ctx context.Context, spec OpenRequest, harness config.Harness, model, effort string) error {
-	roles := e.mergedRoles()
+	roles, err := e.mergedRoles(ctx)
+	if err != nil {
+		return err
+	}
 	current, _, err := e.sessionBinding(ctx, &roles, spec)
 	if err != nil {
 		return err
@@ -147,20 +149,21 @@ func (e *Engine) IssueSettingBinding(ctx context.Context, spec IssueSettingSpec)
 	if err != nil {
 		return config.RoleBinding{}, "", err
 	}
-	roles := e.mergedRoles()
+	roles, err := e.mergedRoles(ctx)
+	if err != nil {
+		return config.RoleBinding{}, "", err
+	}
 	return e.sessionBinding(ctx, &roles, request)
 }
 
 // StoreIssueSetting refuses a setting for the session of spec that the Roles page would refuse, and a setting whose
-// access check fails. Else it stores the setting. The check and the write hold roleWriteMu together, so a Role change
-// cannot run between them.
+// access check fails. Else it stores the setting. The Bun server program calls it while it holds the lock of the Role
+// writes, so a Role change cannot run between the check and the write.
 func (e *Engine) StoreIssueSetting(ctx context.Context, spec IssueSettingSpec, harness config.Harness, model, effort string) error {
 	request, err := spec.request()
 	if err != nil {
 		return err
 	}
-	e.roleWriteMu.Lock()
-	defer e.roleWriteMu.Unlock()
 	if err := e.checkIssueBinding(ctx, request, harness, model, effort); err != nil {
 		return err
 	}

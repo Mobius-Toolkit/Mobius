@@ -275,9 +275,11 @@ func (e *Engine) reviewer(ctx context.Context, j *reviewJob) error {
 	case ctx.Err() != nil:
 		reason = "The task stopped."
 	case errors.Is(err, errMoved):
-		roles := e.mergedRoles()
-		binding, _ := roleBinding(&roles, ReviewerRole)
-		reason = fmt.Sprintf("The Reviewer moved to %s.", binding.Harness)
+		reason = "The Reviewer moved."
+		if roles, rolesErr := e.mergedRoles(ctx); rolesErr == nil {
+			binding, _ := roleBinding(&roles, ReviewerRole)
+			reason = fmt.Sprintf("The Reviewer moved to %s.", binding.Harness)
+		}
 	case err != nil:
 		reason = "The run failed: " + err.Error()
 	}

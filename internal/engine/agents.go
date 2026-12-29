@@ -798,7 +798,10 @@ type WritingChat struct {
 // AgentsMemory gives the state of the active agent list that the memory of Go holds.
 func (e *Engine) AgentsMemory(ctx context.Context) (AgentsMemory, error) {
 	memory := AgentsMemory{Maxes: map[string]int{}, Writing: []WritingChat{}}
-	roles := e.mergedRoles()
+	roles, err := e.mergedRoles(ctx)
+	if err != nil {
+		return AgentsMemory{}, err
+	}
 	for _, g := range groups {
 		binding, _ := roleBinding(&roles, g.role)
 		memory.Maxes[g.role] = binding.Max
