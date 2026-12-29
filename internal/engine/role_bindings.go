@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"fmt"
-	"log"
 	"net/http"
 	"time"
 
@@ -69,28 +68,18 @@ func (e *Engine) fetchRoles(ctx context.Context) (config.Roles, []string, error)
 	return roles, set, nil
 }
 
-// mergedRoles gives the Roles of config.toml with the role_settings rows over them. When the Bun server program does not
-// answer, it gives the Roles of config.toml.
-func (e *Engine) mergedRoles() config.Roles {
-	ctx, cancel := context.WithTimeout(context.Background(), rolesTimeout)
+// mergedRoles gives the Roles of config.toml with the role_settings rows over them. It gives the error of the Bun server
+// program when the program does not answer.
+func (e *Engine) mergedRoles(ctx context.Context) (config.Roles, error) {
+	ctx, cancel := context.WithTimeout(ctx, rolesTimeout)
 	defer cancel()
 	roles, _, err := e.fetchRoles(ctx)
-	if err != nil {
-		log.Printf("read the Roles: %v", err)
-		return e.config.Roles
-	}
-	return roles
-}
-
-// roleBinding gives the merged binding of role, a Role of the sessions table.
-func (e *Engine) roleBinding(role string) (config.RoleBinding, bool) {
-	roles := e.mergedRoles()
-	return roleBinding(&roles, role)
+	return roles, err
 }
 
 // implementerBindings gives the Implementer bindings after the first binding, in the order of their id.
-func (e *Engine) implementerBindings() []ImplementerBinding {
-	ctx, cancel := context.WithTimeout(context.Background(), rolesTimeout)
+func (e *Engine) implementerBindings(ctx context.Context) ([]ImplementerBinding, error) {
+	ctx, cancel := context.WithTimeout(ctx, rolesTimeout)
 	defer cancel()
 	var answer struct {
 		Bindings []struct {
@@ -99,14 +88,13 @@ func (e *Engine) implementerBindings() []ImplementerBinding {
 		} `json:"bindings"`
 	}
 	if err := e.bunCall(ctx, http.MethodPost, "/internal/roles/implementer-bindings", map[string]any{}, &answer); err != nil {
-		log.Printf("read the Implementer bindings: %v", err)
-		return nil
+		return nil, err
 	}
 	more := make([]ImplementerBinding, 0, len(answer.Bindings))
 	for _, b := range answer.Bindings {
 		more = append(more, ImplementerBinding{ID: b.ID, Binding: b.binding()})
 	}
-	return more
+	return more, nil
 }
 
 // bindingList gives first with the id 0, and then more.
@@ -116,9 +104,16 @@ func bindingList(first config.RoleBinding, more []ImplementerBinding) []Implemen
 
 // implementerList gives the bindings of the Implementer in the order of the list: the first binding with the id 0, and
 // then the other bindings.
-func (e *Engine) implementerList() []ImplementerBinding {
-	roles := e.mergedRoles()
-	return bindingList(roles.Implementer, e.implementerBindings())
+func (e *Engine) implementerList(ctx context.Context) ([]ImplementerBinding, error) {
+	roles, err := e.mergedRoles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	more, err := e.implementerBindings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return bindingList(roles.Implementer, more), nil
 }
 
 // implementerMax gives the sum of the max of the Implementer bindings that have no hold.
@@ -145,7 +140,11 @@ func (e *Engine) checkStoredRoles(ctx context.Context) error {
 	if err := e.checkRoles(&merged, changed...); err != nil {
 		return fmt.Errorf("role settings of the UI: %w", err)
 	}
-	for _, b := range e.implementerBindings() {
+	more, err := e.implementerBindings(ctx)
+	if err != nil {
+		return err
+	}
+	for _, b := range more {
 		roles := e.config.Roles
 		roles.Implementer = b.Binding
 		if err := e.checkRoles(&roles, "implementer"); err != nil {

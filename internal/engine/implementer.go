@@ -1248,7 +1248,8 @@ func (e *Engine) keepImplementer(ctx context.Context, a *Agent, task store.Task,
 			return
 		}
 		beforeKeep(task.ID, k.session)
-		stale := k.level == LevelRole && !hasBinding(e.implementerList(), k.binding)
+		list, listErr := e.implementerList(ctx)
+		stale := k.level == LevelRole && (listErr != nil || !hasBinding(list, k.binding))
 		if !stale {
 			e.keepSession(task.ID, k)
 		}

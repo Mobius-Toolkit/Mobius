@@ -255,7 +255,10 @@ func slotChoicesOf(slots *implementerSlots) *slotChoicesJSON {
 // Implementer, the binding of the Role is the first binding. A session of the level LevelRole gets the binding of its
 // slot when it takes the slot.
 func (e *Engine) followBinding(ctx context.Context, a *Agent) error {
-	roles := e.mergedRoles()
+	roles, err := e.mergedRoles(ctx)
+	if err != nil {
+		return err
+	}
 	binding, level, err := e.sessionBinding(ctx, &roles, a.spec)
 	if err != nil {
 		return err
@@ -301,7 +304,10 @@ type implementerSlots struct {
 // implementerSlots gives the bindings of the Implementer with their holds, for the session of spec. A session that
 // cannot continue the kept session of its task has no kept binding.
 func (e *Engine) implementerSlots(ctx context.Context, spec OpenRequest) (*implementerSlots, error) {
-	list := e.implementerList()
+	list, err := e.implementerList(ctx)
+	if err != nil {
+		return nil, err
+	}
 	slots := &implementerSlots{choices: make([]slotChoice, 0, len(list))}
 	if spec.Continues {
 		slots.kept = e.keptBinding(spec.Task)

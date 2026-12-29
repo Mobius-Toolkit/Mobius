@@ -35,7 +35,10 @@ func (e *Engine) newAgent(ctx context.Context, spec OpenRequest) (*Agent, error)
 	if spec.WorkstreamRepository == "" {
 		spec.WorkstreamRepository = spec.Repository
 	}
-	roles := e.mergedRoles()
+	roles, err := e.mergedRoles(ctx)
+	if err != nil {
+		return nil, err
+	}
 	binding, level, err := e.sessionBinding(ctx, &roles, spec)
 	if err != nil {
 		return nil, err
@@ -246,7 +249,10 @@ func (e *Engine) SlotInputs(ctx context.Context, session string, ci bool) (SlotI
 	if startOff {
 		stopped = queueWait{waitStartOff, startOffReason}
 	}
-	merged := e.mergedRoles()
+	merged, err := e.mergedRoles(ctx)
+	if err != nil {
+		return SlotInputs{}, err
+	}
 	maxes := map[string]int{}
 	for _, g := range groups {
 		binding, _ := roleBinding(&merged, g.role)

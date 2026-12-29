@@ -88,7 +88,10 @@ func (e *Engine) IssueBinding(ctx context.Context, role, repository string, issu
 // checkIssueBinding refuses a setting for the session of spec that the Roles page would refuse, and a setting whose
 // access check fails.
 func (e *Engine) checkIssueBinding(ctx context.Context, spec OpenRequest, harness config.Harness, model, effort string) error {
-	roles := e.mergedRoles()
+	roles, err := e.mergedRoles(ctx)
+	if err != nil {
+		return err
+	}
 	current, _, err := e.sessionBinding(ctx, &roles, spec)
 	if err != nil {
 		return err
@@ -146,7 +149,10 @@ func (e *Engine) IssueSettingBinding(ctx context.Context, spec IssueSettingSpec)
 	if err != nil {
 		return config.RoleBinding{}, "", err
 	}
-	roles := e.mergedRoles()
+	roles, err := e.mergedRoles(ctx)
+	if err != nil {
+		return config.RoleBinding{}, "", err
+	}
 	return e.sessionBinding(ctx, &roles, request)
 }
 

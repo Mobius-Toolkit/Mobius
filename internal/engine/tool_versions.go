@@ -101,11 +101,15 @@ type ToolCheck struct {
 func (e *Engine) Tools(ctx context.Context) []ToolCheck {
 	path := runner.AgentPath(e.config.DataDir, e.agents.Path)
 	used := map[config.Harness]bool{}
-	roles := e.mergedRoles()
+	roles, rolesErr := e.mergedRoles(ctx)
+	more, moreErr := e.implementerBindings(ctx)
+	if err := errors.Join(rolesErr, moreErr); err != nil {
+		log.Printf("read the Roles for the tools: %v", err)
+	}
 	for _, b := range roles.Bindings() {
 		used[b.Binding.Harness] = true
 	}
-	for _, b := range e.implementerBindings() {
+	for _, b := range more {
 		used[b.Binding.Harness] = true
 	}
 	auto := e.autoUpgradePackages(ctx)

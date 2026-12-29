@@ -257,8 +257,13 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		writeGoSocketJSON(w, map[string]bool{"moves": moves})
 	})
-	mux.HandleFunc("POST /internal/pause-roles", func(w http.ResponseWriter, _ *http.Request) {
-		writeGoSocketJSON(w, map[string]any{"roles": e.PauseHarnesses()})
+	mux.HandleFunc("POST /internal/pause-roles", func(w http.ResponseWriter, r *http.Request) {
+		roles, err := e.PauseHarnesses(r.Context())
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]any{"roles": roles})
 	})
 	mux.HandleFunc("POST /internal/sessions/{id}/pause-shown", func(w http.ResponseWriter, r *http.Request) {
 		var body goPauseShownRequest
@@ -362,8 +367,13 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("POST /internal/role-bindings", func(w http.ResponseWriter, _ *http.Request) {
-		writeGoSocketJSON(w, map[string]any{"roles": e.PauseRoleBindings()})
+	mux.HandleFunc("POST /internal/role-bindings", func(w http.ResponseWriter, r *http.Request) {
+		roles, err := e.PauseRoleBindings(r.Context())
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]any{"roles": roles})
 	})
 	mux.HandleFunc("POST /internal/agents/memory", func(w http.ResponseWriter, r *http.Request) {
 		memory, err := e.AgentsMemory(r.Context())

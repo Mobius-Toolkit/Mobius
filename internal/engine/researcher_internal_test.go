@@ -157,7 +157,7 @@ func TestAResearcherThatStartsAfterTheShutdownIsDeclined(t *testing.T) {
 func TestAReportBeforeTheStopRefusesTheStop(t *testing.T) {
 	t.Parallel()
 	e := researchEngine(t)
-	binding, _ := e.roleBinding(ResearcherRole)
+	binding, _ := roleBinding(&e.config.Roles, ResearcherRole)
 	e.setAccess(keyOf(binding), nil)
 	a, err := e.newAgent(t.Context(), OpenRequest{Role: ResearcherRole, Organization: "owner", Repository: "owner/shop", Workstream: 12})
 	if err != nil {

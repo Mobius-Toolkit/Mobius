@@ -1008,7 +1008,10 @@ func (e *Engine) ChatView(ctx context.Context, key ChatKey, before int64) (ChatV
 	if err != nil {
 		return ChatView{}, err
 	}
-	roles := e.mergedRoles()
+	roles, err := e.mergedRoles(ctx)
+	if err != nil {
+		return ChatView{}, err
+	}
 	view := ChatView{Older: len(messages) > chatPageSize, Harness: roles.Lead.Harness}
 	if view.Older {
 		messages = messages[:chatPageSize]

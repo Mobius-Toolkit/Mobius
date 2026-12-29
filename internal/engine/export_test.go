@@ -95,7 +95,10 @@ var MemoryRoleFiles = memoryRoleFiles
 
 // AccessChecked tells if the access check of each Role binding has a result.
 func (e *Engine) AccessChecked() bool {
-	roles := e.mergedRoles()
+	roles, err := e.mergedRoles(context.Background())
+	if err != nil {
+		return false
+	}
 	pauses, err := e.queries.ListHarnessPauses(context.Background())
 	if err != nil {
 		return false
