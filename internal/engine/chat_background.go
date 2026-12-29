@@ -118,6 +118,6 @@ func (e *Engine) tellBackgroundResult(c *chat, a *Agent) error {
 
 // backgroundRunning tells if a background task of the session still runs, by the last state of the agent.
 func (a *Agent) backgroundRunning(ctx context.Context) (bool, error) {
-	running, _, err := a.backgroundCall(ctx, "read")
+	running, _, err := a.backgroundCall(ctx)
 	return running, err
 }

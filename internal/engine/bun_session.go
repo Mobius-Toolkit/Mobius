@@ -53,6 +53,16 @@ type sessionTurn struct {
 	MaxRetries        int
 	// RetryText is the retry prompt of the Role. It is also the prompt of a check.
 	RetryText string
+	// Wait makes the Bun server program send the prompt again while a background task runs.
+	Wait *backgroundWait
+}
+
+// backgroundWait is the wait for the background tasks of a session. Interval is the time between two prompts, Timeout the
+// total time of the wait, and Note the Transcript note that ends the wait after Timeout.
+type backgroundWait struct {
+	Interval time.Duration
+	Timeout  time.Duration
+	Note     string
 }
 
 // turnOutcome is how a Prompt ended: outcomeDone, outcomeMoved or outcomeHung.
@@ -347,7 +357,16 @@ func (s *bunSession) Prompt(ctx context.Context, turn sessionTurn) (turnResult, 
 			"absorbFor": turn.AbsorbTimeout.String(),
 		},
 	}
-	if err := s.call(ctx, http.MethodPost, s.path("/prompt"), request, &answer); err != nil {
+	route := "/prompt"
+	var body any = request
+	if turn.Wait != nil {
+		route = "/wait-background"
+		body = map[string]any{
+			"turn": request, "interval": turn.Wait.Interval.Milliseconds(), "timeout": turn.Wait.Timeout.Milliseconds(),
+			"note": turn.Wait.Note,
+		}
+	}
+	if err := s.call(ctx, http.MethodPost, s.path(route), body, &answer); err != nil {
 		var refused *sessionError
 		if !errors.As(err, &refused) {
 			return turnResult{}, err

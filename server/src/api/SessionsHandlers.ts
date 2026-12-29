@@ -56,8 +56,9 @@ export const SessionsHandlers = HttpApiBuilder.group(
           .saving(params.id, payload.action, payload.saving)
           .pipe(Effect.map((saving) => ({ saving }))),
       )
-      .handle("backgroundSession", ({ params, payload }) =>
-        session.background(params.id, payload.action),
+      .handle("backgroundSession", ({ params }) => session.background(params.id))
+      .handle("waitBackgroundSession", ({ params, payload }) =>
+        session.waitBackground(params.id, payload),
       )
       .handle("moveSession", ({ params, payload }) =>
         runner.move(params.id, payload.session).pipe(Effect.as({})),

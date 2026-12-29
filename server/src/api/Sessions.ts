@@ -189,8 +189,16 @@ export const SavingTurn = Schema.Struct({
 
 export const SavedTurn = Schema.Struct({ saving: Schema.Boolean });
 
-// A clear ends the background state. waiting tells that a background task runs and no new details wait.
-export const BackgroundTurn = Schema.Struct({ action: Schema.Literals(["read", "clear"]) });
+// waiting tells that a background task runs and no new details wait.
+export const BackgroundTurn = Schema.Struct({});
+
+// interval and timeout are in milliseconds. note is the Transcript note that ends the wait after the timeout.
+export const BackgroundWait = Schema.Struct({
+  turn: PromptTurn,
+  interval: Schema.Int,
+  timeout: Schema.Int,
+  note: Schema.String,
+});
 
 export const BackgroundedTurn = Schema.Struct({
   background: Schema.Boolean,
@@ -322,6 +330,12 @@ export class SessionsApiGroup extends HttpApiGroup.make("sessions").add(
     payload: BackgroundTurn,
     success: BackgroundedTurn,
     error: SessionNotFound,
+  }),
+  HttpApiEndpoint.post("waitBackgroundSession", "/internal/sessions/:id/wait-background", {
+    params: id,
+    payload: BackgroundWait,
+    success: PromptedTurn,
+    error: turnErrors,
   }),
   HttpApiEndpoint.post("moveSession", "/internal/sessions/:id/move", {
     params: id,

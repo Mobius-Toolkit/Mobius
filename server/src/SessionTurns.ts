@@ -105,9 +105,11 @@ export interface TurnState {
   background: boolean;
   readonly subagentCalls: Set<string>;
   // details are the new details from the Owner that the next prompt of the Implementer or the Researcher carries. wake
-  // gets a value at each push of details.
+  // gets a value at each push of details. pushed also gets it, and only the wait for the background tasks takes it, because
+  // Go takes wake while a prompt runs.
   details: string[];
   readonly wake: Queue.Queue<void>;
+  readonly pushed: Queue.Queue<void>;
   // ended gets a value at each end of an autonomous turn while a prompt runs. stopped gets a value at each stop that
   // comes while no turn runs.
   readonly ended: Queue.Queue<void>;
@@ -172,6 +174,7 @@ export class SessionTurns extends Context.Service<
           subagentCalls: new Set(),
           details: [],
           wake: yield* Queue.sliding<void>(1),
+          pushed: yield* Queue.sliding<void>(1),
           ended: yield* Queue.sliding<void>(1),
           stopped: yield* Queue.sliding<void>(1),
         };

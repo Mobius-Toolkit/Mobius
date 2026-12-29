@@ -9,6 +9,7 @@ import {
   prompt,
   startSession,
   transcriptRows,
+  turnBody,
   workDirectory,
 } from "./sessionKit.ts";
 
@@ -301,11 +302,30 @@ layer(agentServer(), { excludeTestServices: true })("the turn fields of a sessio
         assert.deepStrictEqual(yield* row(acp("cannot-do"), { action: "read", reason: "" }), {
           reason: "No.",
         });
-        assert.deepStrictEqual(yield* row(rowPath("background"), { action: "clear" }), {
+        assert.deepStrictEqual(yield* row(rowPath("background"), {}), {
           background: false,
           waiting: false,
         });
       }),
+  );
+});
+
+const waitBody = (text: string, timeout: number) => ({
+  turn: turnBody(text),
+  interval: 10,
+  timeout,
+  note: "The wait ended.",
+});
+
+layer(agentServer(), { excludeTestServices: true })("the wait for the background tasks", (turn) => {
+  turn.effect("sends no prompt while no background task runs", () =>
+    Effect.gen(function* () {
+      const cwd = yield* workDirectory;
+      const started = yield* startSession(cwd, { session: 7 });
+      yield* row(`/internal/sessions/${started.id}/wait-background`, waitBody("Check.", 1000));
+      const rows = yield* transcriptRows(7);
+      assert.isFalse(rows.some((item) => item.kind === "prompt"));
+    }),
   );
 });
 

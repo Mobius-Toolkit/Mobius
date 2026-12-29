@@ -30,39 +30,15 @@ const chatBackgroundPrompt = "Check each background task that you started. If a 
 // ends. They get the tool background_state.
 var backgroundRoles = []string{OperatorRole, ResearcherRole, JudgeRole, DiagnoserRole, CuratorRole, TriagerRole, ReviewerRole, ImplementerRole, LeadRole, CoordinatorRole}
 
-// waitBackground is the step of a Role that waits for the background tasks of its session after a Prompt. When the
-// session started a background task, it sends prompt, and again each backgroundCheckInterval, until the agent calls
-// background_state with done. Prompt holds while an autonomous turn runs. After backgroundTimeout, waitBackground adds
-// a note and ends. The reply text of the session is the reply text of the last turn. New details end the wait at once,
-// also during the sleep between two prompts, so that the caller sends them. A stop ends the wait with no error: the
-// caller reads ctx.
+// waitBackground is the step of a Role that waits for the background tasks of its session after a Prompt. The Bun server
+// program sends prompt while the session has a background task, and again each backgroundCheckInterval, until the agent
+// calls background_state with done. After backgroundTimeout, it adds a note and ends. New details end the wait at once.
 func (a *Agent) waitBackground(ctx context.Context, prompt string) error {
-	started := time.Now()
-	for {
-		_, waiting, err := a.backgroundCall(ctx, "read")
-		if err != nil || !waiting {
-			return err
-		}
-		if err := a.Prompt(ctx, prompt, nil); err != nil {
-			return err
-		}
-		_, waiting, err = a.backgroundCall(ctx, "read")
-		if err != nil || !waiting || ctx.Err() != nil {
-			return err
-		}
-		if time.Since(started) >= backgroundTimeout {
-			if _, _, err := a.backgroundCall(ctx, "clear"); err != nil {
-				return err
-			}
-			return a.addNote(ctx, backgroundTimeoutNote())
-		}
-		if err := a.waitWake(ctx, backgroundCheckInterval); err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return err
-		}
-	}
+	return a.prompt(ctx, prompt, nil, &backgroundWait{
+		Interval: backgroundCheckInterval,
+		Timeout:  backgroundTimeout,
+		Note:     backgroundTimeoutNote(),
+	})
 }
 
 func backgroundTimeoutNote() string {

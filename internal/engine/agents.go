@@ -310,6 +310,11 @@ func (a *Agent) ID() int64 {
 // The save prompt of a closing chat waits for no pause: it is not sent during a pause, and a usage limit of it ends
 // Prompt with no second send.
 func (a *Agent) Prompt(ctx context.Context, text string, images []Image) error {
+	return a.prompt(ctx, text, images, nil)
+}
+
+// prompt is Prompt. With wait, the Bun server program sends the prompt again while a background task runs.
+func (a *Agent) prompt(ctx context.Context, text string, images []Image, wait *backgroundWait) error {
 	if len(images) > 0 && !a.session.ImagesSupported() {
 		text += imagesNote(text, len(images))
 		images = nil
@@ -331,6 +336,7 @@ func (a *Agent) Prompt(ctx context.Context, text string, images []Image) error {
 		AbsorbTimeout:     absorbTimeout,
 		MaxRetries:        maxRetries,
 		RetryText:         retryText(a.spec.Role),
+		Wait:              wait,
 	})
 	stopResend()
 	<-resent
@@ -428,13 +434,13 @@ func (a *Agent) savingCall(ctx context.Context, action string, saving bool) (boo
 }
 
 // backgroundCall gives the background state of the session. waiting tells that a background task runs and no new details
-// wait. With the action clear, it ends the background state first.
-func (a *Agent) backgroundCall(ctx context.Context, action string) (background, waiting bool, err error) {
+// wait.
+func (a *Agent) backgroundCall(ctx context.Context) (background, waiting bool, err error) {
 	var answer struct {
 		Background bool `json:"background"`
 		Waiting    bool `json:"waiting"`
 	}
-	err = a.turnCall(ctx, "background", map[string]any{"action": action}, &answer)
+	err = a.turnCall(ctx, "background", map[string]any{}, &answer)
 	return answer.Background, answer.Waiting, err
 }
 
