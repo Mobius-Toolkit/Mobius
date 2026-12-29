@@ -307,6 +307,9 @@ export class AcpRunner extends Context.Service<
             Effect.mapError((cause) => failure(cause, `${name}: `)),
           );
 
+        yield* Effect.logInfo("The Harness process started").pipe(
+          Effect.annotateLogs({ session: String(request.session), harness: name }),
+        );
         const wire = new Wire();
         const activity = new Activity();
         const incoming = yield* Queue.unbounded<typeof SessionEvent.Type, Cause.Done>();
@@ -375,6 +378,9 @@ export class AcpRunner extends Context.Service<
           Effect.flatMap(Schema.decodeUnknownEffect(Initialized)),
           Effect.mapError((cause) => (cause instanceof SessionFailed ? cause : failure(cause))),
         );
+        yield* Effect.logInfo("The Harness answered initialize").pipe(
+          Effect.annotateLogs({ session: String(request.session), harness: name }),
+        );
         const servers: McpServer[] = [];
         if (request.mcpUrl !== "") {
           servers.push({ type: "http", name: "mobius", url: request.mcpUrl, headers: [] });
@@ -403,6 +409,9 @@ export class AcpRunner extends Context.Service<
             }),
           catch: (cause) => failure(cause),
         });
+        yield* Effect.logInfo("The Harness answered session/new").pipe(
+          Effect.annotateLogs({ session: String(request.session), harness: name }),
+        );
         const options = yield* Ref.make<ReadonlyArray<SessionConfigOption>>(
           created.configOptions ?? [],
         );

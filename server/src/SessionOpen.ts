@@ -339,6 +339,13 @@ export class SessionOpen extends Context.Service<
                 Effect.map(Option.isSome),
                 Effect.catchTag("McpKeyNotFound", () => Effect.succeed(false)),
               ));
+            yield* Effect.logInfo("The wait for the first tools/list ended").pipe(
+              Effect.annotateLogs({
+                session: String(row),
+                harness: binding.harness,
+                listed: String(listed),
+              }),
+            );
             if (listed) {
               const configured = yield* runner
                 .configure(started.id, {
