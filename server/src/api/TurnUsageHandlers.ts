@@ -10,12 +10,6 @@ export const TurnUsageHandlers = HttpApiBuilder.group(
     const usage = yield* TurnUsage;
 
     return handlers
-      .handle("startUsageTurn", ({ payload }) =>
-        usage.startTurn(payload.session).pipe(Effect.as({})),
-      )
-      .handle("readUsageUpdate", ({ payload }) => usage.update(payload).pipe(Effect.as({})))
-      .handle("endUsageTurn", ({ payload }) => usage.endTurn(payload).pipe(Effect.as({})))
-      .handle("endUsageSession", ({ payload }) => usage.end(payload).pipe(Effect.as({})))
       .handle("continueUsage", ({ payload }) =>
         usage.continueSession(payload.from, payload.to).pipe(Effect.as({})),
       )

@@ -57,9 +57,6 @@ func fakeSlots(t *testing.T, queries *store.Queries) string {
 		t.Fatal(err)
 	}
 	answers := map[string]string{
-		"/internal/slots/enter":     `{"version":0,"epoch":"fake"}`,
-		"/internal/slots/wait":      `{"version":1,"epoch":"fake"}`,
-		"/internal/slots/take":      `{"epoch":"fake","inQueue":true,"reason":null,"ticket":1,"binding":0}`,
 		"/internal/drain/track":     `{"counted":true}`,
 		"/internal/drain/try-track": `{"counted":true}`,
 	}

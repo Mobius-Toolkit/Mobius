@@ -123,8 +123,6 @@ export const PauseWait = Schema.Struct({
   pause: Schema.NullOr(Schema.Struct({ until: Schema.String, reason: Schema.String })),
 });
 
-export const ForgetPauseWaiter = Schema.Struct({ session: Schema.Int });
-
 export const MovePauseWaiters = Schema.Struct({ roles: Schema.Array(RoleHarnesses) });
 
 // held tells that the binding has an access hold.
@@ -142,15 +140,6 @@ export class PauseControlApiGroup extends HttpApiGroup.make("pauseControl").add(
     payload: PauseRequest,
     success: PauseAnswer,
     error: [PauseFailedBody, DatabaseError],
-  }),
-  HttpApiEndpoint.post("waitForPause", "/internal/pauses/wait", {
-    payload: WaitForPause,
-    success: PauseWait,
-    error: DatabaseError,
-  }),
-  HttpApiEndpoint.post("forgetPauseWaiter", "/internal/pauses/forget", {
-    payload: ForgetPauseWaiter,
-    success: done,
   }),
   HttpApiEndpoint.post("movePauseWaiters", "/internal/pauses/move", {
     payload: MovePauseWaiters,

@@ -1,6 +1,5 @@
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
-import { DatabaseError } from "./DatabaseError.ts";
 
 // The session is the id of the sessions row. The fields of the row are the data of the session spec and of its Role binding.
 export const UsageSubject = Schema.Struct({
@@ -50,24 +49,6 @@ export const UsageContinue = Schema.Struct({ from: Schema.Int, to: Schema.Int })
 const done = Schema.Struct({});
 
 export class TurnUsageApiGroup extends HttpApiGroup.make("turnUsage").add(
-  HttpApiEndpoint.post("startUsageTurn", "/internal/usage/turn-start", {
-    payload: UsageSessionId,
-    success: done,
-  }),
-  HttpApiEndpoint.post("readUsageUpdate", "/internal/usage/update", {
-    payload: UsageUpdate,
-    success: done,
-  }),
-  HttpApiEndpoint.post("endUsageTurn", "/internal/usage/turn-end", {
-    payload: UsageTurnEnd,
-    success: done,
-    error: DatabaseError,
-  }),
-  HttpApiEndpoint.post("endUsageSession", "/internal/usage/end", {
-    payload: UsageEnd,
-    success: done,
-    error: DatabaseError,
-  }),
   HttpApiEndpoint.post("continueUsage", "/internal/usage/continue", {
     payload: UsageContinue,
     success: done,

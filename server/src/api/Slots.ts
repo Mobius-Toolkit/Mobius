@@ -29,8 +29,6 @@ export const EnterSlotQueue = Schema.Struct({
   held: Schema.Boolean,
 });
 
-export const LeaveSlotQueue = Schema.Struct({ task: Schema.Int, session: Schema.Int });
-
 export const QueuedTask = Schema.Struct({
   id: Schema.Int,
   queuedAt: Nanoseconds,
@@ -64,10 +62,6 @@ export const SlotTaken = Schema.Struct({
   binding: Schema.Int,
 });
 
-export const ReleaseSlot = Schema.Struct({ ticket: Schema.Int });
-
-export const SlotVersion = Schema.Struct({ version: Schema.Int });
-
 // epoch is the same for the life of one Bun process. A client that sees a new epoch sends its state again.
 export const SlotEpoch = Schema.Struct({ version: Schema.Int, epoch: Schema.String });
 
@@ -99,27 +93,7 @@ export const RemoveSlotBinding = Schema.Struct({
 const done = Schema.Struct({});
 
 export class SlotsApiGroup extends HttpApiGroup.make("slots").add(
-  HttpApiEndpoint.post("enterSlotQueue", "/internal/slots/enter", {
-    payload: EnterSlotQueue,
-    success: SlotEpoch,
-  }),
-  HttpApiEndpoint.post("leaveSlotQueue", "/internal/slots/leave", {
-    payload: LeaveSlotQueue,
-    success: done,
-  }),
-  HttpApiEndpoint.post("takeSlot", "/internal/slots/take", {
-    payload: TakeSlot,
-    success: SlotTaken,
-  }),
-  HttpApiEndpoint.post("releaseSlot", "/internal/slots/release", {
-    payload: ReleaseSlot,
-    success: done,
-  }),
   HttpApiEndpoint.post("wakeQueue", "/internal/slots/wake", { success: done }),
-  HttpApiEndpoint.post("waitQueue", "/internal/slots/wait", {
-    payload: SlotVersion,
-    success: SlotEpoch,
-  }),
   HttpApiEndpoint.post("replaceWork", "/internal/slots/work/replace", {
     payload: ReplaceWork,
     success: done,

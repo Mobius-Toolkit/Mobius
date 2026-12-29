@@ -33,10 +33,6 @@ export const PauseControlHandlers = HttpApiBuilder.group(
 
     return handlers
       .handle("pause", ({ payload }) => pauses.pause(payload))
-      .handle("waitForPause", ({ payload }) => pauses.waitForPause(payload))
-      .handle("forgetPauseWaiter", ({ payload }) =>
-        pauses.forget(payload.session).pipe(Effect.as({})),
-      )
       .handle("movePauseWaiters", ({ payload }) => pauses.move(payload.roles).pipe(Effect.as({})))
       .handle("endDuePauses", ({ payload }) => pauses.endDue(payload.now).pipe(Effect.as({})))
       .handle("notifyPauses", () => pauses.notify.pipe(Effect.as({})))
