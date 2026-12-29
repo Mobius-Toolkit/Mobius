@@ -2,13 +2,11 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 )
@@ -57,13 +55,7 @@ func TestWaitForUpdatesHoldsUntilTheAttachedSessionHandledTheUpdates(t *testing.
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
 
-	var mu sync.Mutex
-	var got []string
-	session, err := attachSession(socket, "sess-1", true, false, func(params json.RawMessage, _ bool) {
-		mu.Lock()
-		got = append(got, string(params))
-		mu.Unlock()
-	})
+	session, err := attachSession(socket, "sess-1", true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,9 +68,9 @@ func TestWaitForUpdatesHoldsUntilTheAttachedSessionHandledTheUpdates(t *testing.
 	if err := session.WaitForUpdates(context.Background(), 2); err != nil {
 		t.Fatal(err)
 	}
-	mu.Lock()
-	count := len(got)
-	mu.Unlock()
+	session.mu.Lock()
+	count := session.received
+	session.mu.Unlock()
 	if count != 2 {
 		t.Fatalf("updates before WaitForUpdates returned = %d, want 2", count)
 	}
