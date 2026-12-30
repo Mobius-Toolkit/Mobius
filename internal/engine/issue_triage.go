@@ -47,7 +47,6 @@ func (e *Engine) setTriageAt(ctx context.Context, repository github.Repository, 
 		}
 	}
 	var id int64
-	e.copyWrite.Lock()
 	err = e.inTx(ctx, func(q *store.Queries) error {
 		var err error
 		if found == nil {
@@ -61,7 +60,6 @@ func (e *Engine) setTriageAt(ctx context.Context, repository github.Repository, 
 		id, err = addFieldChange(ctx, q, repository.FullName, number, triageField)
 		return err
 	})
-	e.copyWrite.Unlock()
 	if err != nil {
 		return false, err
 	}
@@ -114,8 +112,6 @@ func (e *Engine) addTriageRows(ctx context.Context, repository github.Repository
 	if err != nil {
 		return err
 	}
-	e.copyWrite.Lock()
-	defer e.copyWrite.Unlock()
 	return e.inTx(ctx, func(q *store.Queries) error {
 		for _, issue := range issues {
 			number := int64(issue.GetNumber())
