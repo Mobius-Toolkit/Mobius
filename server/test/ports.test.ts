@@ -29,7 +29,6 @@ const fakeGoSocket = Layer.succeed(
     appendReplyMessage: () => Effect.void,
     deliver: () => Effect.void,
     sessionEnded: () => Effect.void,
-    roleBindings: Effect.succeed({ roles: [] }),
     agentsMemory: Effect.succeed({ maxes: {}, writing: [] }),
     toolsList: () => Effect.succeed([]),
     toolsCall: () => Effect.succeed({ content: "", isError: false }),

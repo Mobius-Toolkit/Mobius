@@ -1,12 +1,13 @@
 import { BunServices } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { assert, describe, it } from "@effect/vitest";
-import { Context, DateTime, Duration, Effect, Fiber, Layer, Ref } from "effect";
+import { ConfigProvider, Context, DateTime, Duration, Effect, Fiber, Layer, Ref } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import type { PauseRequest, PauseSession } from "../src/api/Pauses.ts";
 import { GoSocket, type ChatRecord } from "../src/GoSocket.ts";
 import { Pauses } from "../src/Pauses.ts";
+import { RoleReads } from "../src/RoleReads.ts";
 import { Slots } from "../src/Slots.ts";
 import { testDatabase } from "./testDatabase.ts";
 
@@ -15,7 +16,6 @@ class GoCalls extends Context.Service<
   {
     readonly publishes: Ref.Ref<number>;
     readonly records: Ref.Ref<ReadonlyArray<typeof ChatRecord.Type>>;
-    readonly roles: Ref.Ref<ReadonlyArray<{ role: string; harness: string; model: string }>>;
   }
 >()("mobius/server/test/PauseGoCalls") {}
 
@@ -24,7 +24,6 @@ const calls = Layer.effect(
   Effect.all({
     publishes: Ref.make(0),
     records: Ref.make<ReadonlyArray<typeof ChatRecord.Type>>([]),
-    roles: Ref.make<ReadonlyArray<{ role: string; harness: string; model: string }>>([]),
   }),
 );
 
@@ -52,11 +51,6 @@ const recordingGoSocket = Layer.effect(
       appendReplyMessage: () => Effect.void,
       deliver: () => Effect.void,
       sessionEnded: () => Effect.void,
-      roleBindings: Ref.get(state.roles).pipe(
-        Effect.map((all) => ({
-          roles: all.map(({ role, harness, model }) => ({ role, bindings: [{ harness, model }] })),
-        })),
-      ),
       agentsMemory: Effect.succeed({ maxes: {}, writing: [] }),
       toolsList: () => Effect.succeed([]),
       toolsCall: () => Effect.succeed({ content: "", isError: false }),
@@ -65,14 +59,23 @@ const recordingGoSocket = Layer.effect(
   }),
 );
 
+const baseRoles = [
+  { role: "implementer", harness: "devin", model: "swe", effort: "", context: 0, max: 1 },
+  { role: "lead", harness: "claude-code", model: "opus", effort: "high", context: 0, max: 1 },
+];
+
 const services = Pauses.layer.pipe(
   Layer.provideMerge(Slots.layer),
+  Layer.provideMerge(RoleReads.layer),
   Layer.provideMerge(recordingGoSocket),
   Layer.provideMerge(calls),
   Layer.provideMerge(
     Layer.unwrap(
       testDatabase.pipe(Effect.map(({ file }) => SqliteClient.layer({ filename: file }))),
     ),
+  ),
+  Layer.provide(
+    ConfigProvider.layer(ConfigProvider.fromUnknown({ MOBIUS_ROLES: JSON.stringify(baseRoles) })),
   ),
   Layer.provide(BunServices.layer),
 );
@@ -452,30 +455,54 @@ describe("the pauses of the Bun process", () => {
     Effect.gen(function* () {
       yield* start;
       const sql = yield* SqlClient.SqlClient;
-      const state = yield* GoCalls;
       const pauses = yield* Pauses;
       yield* sql`PRAGMA foreign_keys = ON`;
       yield* sql`INSERT INTO workstreams (repository, number, state, title) VALUES ('owner/shop', 12, 'open', 'Shop')`;
       yield* sql`INSERT INTO issue_bindings (repository, issue, role, harness, model, effort, updated_at)
         VALUES ('owner/shop', 12, 'lead', 'devin', 'swe', 'high', '')`;
-      yield* Ref.set(state.roles, [
-        { role: "implementer", harness: "devin", model: "swe" },
-        { role: "lead_chat", harness: "claude-code", model: "opus" },
-      ]);
       assert.deepStrictEqual(yield* pauses.list, []);
       yield* pauses.pause(devinLimit(noSession));
       const [pause] = yield* pauses.list;
       assert.deepStrictEqual(
-        pause?.users.map((user) => [user.kind, user.role, user.repository, user.number]),
+        pause?.users.map((user) => [
+          user.kind,
+          user.role,
+          user.binding,
+          user.repository,
+          user.number,
+        ]),
         [
-          ["role", "implementer", "", 0],
-          ["workstream", "lead", "owner/shop", 12],
+          ["role", "implementer", "", "", 0],
+          ["workstream", "lead", "", "owner/shop", 12],
         ],
       );
       assert.strictEqual(pause?.harness, "devin");
       assert.strictEqual(
         DateTime.formatIso(DateTime.makeUnsafe(pause?.pausedUntil ?? "")),
         "2026-10-08T10:10:00.000Z",
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("a pause reads Role overrides and multiple Implementer bindings from the store", () =>
+    Effect.gen(function* () {
+      yield* start;
+      const sql = yield* SqlClient.SqlClient;
+      const pauses = yield* Pauses;
+      yield* sql`INSERT INTO role_settings (role, harness, model, effort, context, max, updated_at)
+        VALUES ('lead', 'devin', 'swe', '', NULL, NULL, '2026-10-08T10:00:00.000Z')`;
+      yield* sql`INSERT INTO implementer_bindings (harness, model, effort, context, max, updated_at)
+        VALUES ('devin', 'sonnet', '', 0, 1, '2026-10-08T10:00:00.000Z'),
+               ('claude-code', 'haiku', '', 0, 1, '2026-10-08T10:00:00.000Z')`;
+      yield* pauses.pause(devinLimit(noSession));
+      const [pause] = yield* pauses.list;
+      assert.deepStrictEqual(
+        pause?.users.map((user) => [user.kind, user.role, user.binding]),
+        [
+          ["role", "implementer", "devin · swe"],
+          ["role", "implementer", "devin · sonnet"],
+          ["role", "lead", ""],
+        ],
       );
     }).pipe(Effect.provide(services)),
   );
