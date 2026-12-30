@@ -62,7 +62,7 @@ type Engine struct {
 	sealedApprovals map[ChatKey][]item
 	// copied holds the full names of the repositories whose copy is complete. Only the poll uses it.
 	copied map[string]bool
-	// copyWrite makes the sections of the files other than copy.go and incoming_changes.go that write single issues of the copy take turns.
+	// copyWrite makes the sections of issue_create.go, issue_start.go, issue_triage.go and tools.go that write single issues of the copy take turns.
 	// The sections of copy.go take no mutex: the transaction of writeRead and the checks again with errCopyChanged
 	// guard them. Take copyWrite before a transaction, never inside one.
 	copyWrite sync.Mutex

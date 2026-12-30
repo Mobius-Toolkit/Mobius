@@ -111,18 +111,12 @@ func (e *Engine) AccessChecked() bool {
 	for _, pause := range pauses {
 		paused[pause.Harness] = true
 	}
-	var keys []accessKey
 	for _, named := range roles.Bindings() {
-		if !paused[string(named.Binding.Harness)] {
-			keys = append(keys, keyOf(*named.Binding))
+		if paused[string(named.Binding.Harness)] {
+			continue
 		}
-	}
-	states, err := e.accessStates(context.Background(), keys)
-	if err != nil {
-		return false
-	}
-	for _, key := range keys {
-		if _, checked := states[key]; !checked {
+		hold, err := e.accessHold(context.Background(), *named.Binding)
+		if err != nil || strings.HasPrefix(hold.reason, "waits for the access check of ") {
 			return false
 		}
 	}

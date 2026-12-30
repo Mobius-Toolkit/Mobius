@@ -3,8 +3,10 @@ package engine_test
 import (
 	"net/http"
 	"slices"
+	"sync"
 	"testing"
 
+	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit/testserver"
 )
@@ -177,6 +179,38 @@ func TestCloseProjectPostsTheReportAndClosesAProjectWithNoOpenSubIssueAsComplete
 	}
 	if got := countRows(t, server, "SELECT count(*) FROM issues WHERE repository = ? AND number = 41 AND state = 'closed'", shop); got != 1 {
 		t.Errorf("closed rows of #41 = %d", got)
+	}
+}
+
+// Serial: it sets the hook BeforeSendNowLock, a package variable.
+func TestCloseProjectRefusesWhenAnOpenSubIssueAppearsDuringTheCommentPost(t *testing.T) {
+	fake := testkit.NewFakeGitHub(t)
+	var once sync.Once
+	previous := *engine.BeforeSendNowLock
+	t.Cleanup(func() { *engine.BeforeSendNowLock = previous })
+	*engine.BeforeSendNowLock = func(e *engine.Engine, _ int64) {
+		once.Do(func() {
+			fake.AddIssue(shop, 42, "Show the counters")
+			fake.AddSubIssue(shop, 41, 42)
+			e.Poll(t.Context())
+		})
+	}
+	server, _ := connect(t, fake, closeProject(41, "Each item is on main."))
+	fake.AddIssue(shop, 41, "Stats display")
+	fake.AddLabel(shop, 41, "mobius:project", "owner")
+	fake.AddSubIssue(shop, 12, 41)
+	testkit.WaitFor(t, func() bool {
+		return countRows(t, server, "SELECT count(*) FROM issues WHERE repository = ? AND number = 41 AND kind = 'project'", shop) == 1
+	})
+
+	session := run(t, server, leadSpec(t), "Close 41")
+
+	calls := mcpCalls(t, server, session)
+	if len(calls) != 1 || calls[0]["error"] != `owner/shop#41 has open sub-issues: owner/shop#42 "Show the counters".` {
+		t.Fatalf("calls = %+v", calls)
+	}
+	if state, _ := fake.State(shop, 41); state != "open" {
+		t.Errorf("state = %s, want open", state)
 	}
 }
 

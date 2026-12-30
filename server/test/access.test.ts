@@ -108,22 +108,35 @@ const reset = Effect.gen(function* () {
   yield* Ref.set(wakes, 0);
 });
 
-const state = Effect.gen(function* () {
-  const access = yield* Access;
-  return (yield* access.states([key]))[0];
-});
+const hold = (checked = key) =>
+  Effect.gen(function* () {
+    const access = yield* Access;
+    return yield* access.hold(checked);
+  });
+
+const waitReason = (harness: string, model: string) =>
+  `waits for the access check of ${harness} ${model}`;
 
 describe("the access check", () => {
-  it.effect("check a key with no result one time and keep its pass", () =>
+  it.effect("give a wait hold before the check and null after it passes", () =>
     Effect.gen(function* () {
       yield* reset;
       const access = yield* Access;
+
+      assert.deepStrictEqual(yield* hold({ harness: "devin", model: "sonnet", effort: "high" }), {
+        kind: "no_access",
+        reason: waitReason("devin", "sonnet"),
+      });
 
       yield* access.checkAll;
       yield* access.checkAll;
 
       assert.strictEqual(yield* Ref.get(starts), 1);
-      assert.deepStrictEqual(yield* state, { checked: true, passed: true, reason: "" });
+      assert.isNull(yield* hold());
+      assert.deepStrictEqual(yield* hold({ harness: "devin", model: "sonnet", effort: "high" }), {
+        kind: "no_access",
+        reason: waitReason("devin", "sonnet"),
+      });
       assert.deepStrictEqual(yield* Ref.get(added), []);
       assert.isAbove(yield* Ref.get(wakes), 0);
     }).pipe(Effect.provide(services)),
@@ -135,10 +148,9 @@ describe("the access check", () => {
       const access = yield* Access;
       yield* Ref.set(failure, new SessionFailed({ error: "devin: no key" }));
       yield* access.checkAll;
-      assert.deepStrictEqual(yield* state, {
-        checked: true,
-        passed: false,
-        reason: "devin: no key",
+      assert.deepStrictEqual(yield* hold(), {
+        kind: "no_access",
+        reason: "access check failed: devin: no key",
       });
 
       yield* TestClock.adjust(Duration.minutes(59));
@@ -149,7 +161,7 @@ describe("the access check", () => {
       yield* Ref.set(failure, undefined);
       yield* access.checkAll;
       assert.strictEqual(yield* Ref.get(starts), 2);
-      assert.deepStrictEqual(yield* state, { checked: true, passed: true, reason: "" });
+      assert.isNull(yield* hold());
     }).pipe(Effect.provide(services)),
   );
 
@@ -162,7 +174,10 @@ describe("the access check", () => {
       yield* access.checkAll;
 
       assert.strictEqual(yield* Ref.get(starts), 0);
-      assert.deepStrictEqual(yield* state, { checked: false, passed: false, reason: "" });
+      assert.deepStrictEqual(yield* hold(), {
+        kind: "no_access",
+        reason: waitReason("devin", "sonnet"),
+      });
     }).pipe(Effect.provide(services)),
   );
 
@@ -175,7 +190,10 @@ describe("the access check", () => {
       yield* access.checkAll;
 
       assert.deepStrictEqual(yield* Ref.get(pauses), ["devin"]);
-      assert.deepStrictEqual(yield* state, { checked: false, passed: false, reason: "" });
+      assert.deepStrictEqual(yield* hold(), {
+        kind: "no_access",
+        reason: waitReason("devin", "sonnet"),
+      });
     }).pipe(Effect.provide(services)),
   );
 
@@ -191,10 +209,9 @@ describe("the access check", () => {
       yield* access.checkAll;
 
       assert.deepStrictEqual(yield* Ref.get(pauses), ["devin"]);
-      assert.deepStrictEqual(yield* state, {
-        checked: true,
-        passed: false,
-        reason: "devin: no key",
+      assert.deepStrictEqual(yield* hold(), {
+        kind: "no_access",
+        reason: "access check failed: devin: no key",
       });
     }).pipe(Effect.provide(services)),
   );
