@@ -1,20 +1,11 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { logIn as login } from "./login.js";
 
 const desktop = { width: 1280, height: 800 };
 const phone = { width: 390, height: 844 };
 
-const login = async (page: Page) => {
-  await page.goto("/github");
-  await page.getByLabel("Access password").fill("correct horse");
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByLabel("Access password")).toBeHidden();
-};
-
 test("a change of the installations shows with no reload", async ({ page }) => {
-  await page.goto("/github");
-  await page.getByLabel("Access password").fill("correct horse");
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByLabel("Access password")).toBeHidden();
+  await login(page);
   const main = page.getByRole("main");
   const switcher = page.getByRole("button", { name: "owner" }).filter({ visible: true });
   const organization = page.getByRole("menuitemradio", { name: "acme" });
@@ -39,10 +30,7 @@ test("a change of the installations shows with no reload", async ({ page }) => {
 });
 
 test("the App name follows the account until the user edits it", async ({ page }) => {
-  await page.goto("/github");
-  await page.getByLabel("Access password").fill("correct horse");
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByLabel("Access password")).toBeHidden();
+  await login(page);
   const account = page.getByLabel("Account or organization");
   const name = page.getByLabel("App name");
 

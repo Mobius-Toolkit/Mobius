@@ -48,12 +48,10 @@ import { countSamples, fakeMicrophone } from "./microphone.js";
 import { selectionBottom, selectionIsEmpty, selectText } from "./selection.js";
 import { routeInboxItems, longWordQuestionItem, longWordTitle } from "./stops.js";
 import { cancelDrain } from "./upgrade.js";
+import { logIn } from "./login.js";
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/github");
-  await page.getByLabel("Access password").fill("correct horse");
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByLabel("Access password")).toBeHidden();
+  await logIn(page);
   await cancelDrain(page);
 });
 
