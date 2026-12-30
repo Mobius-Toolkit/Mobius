@@ -11,6 +11,7 @@ import (
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/engine"
+	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
@@ -582,6 +583,10 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		if err := e.PostComment(r.Context(), body.Repository, body.Number, body.Text); err != nil {
+			if github.NotFound(err) {
+				writeError(w, http.StatusNotFound, err.Error())
+				return
+			}
 			writeGoSocketError(w, err)
 			return
 		}

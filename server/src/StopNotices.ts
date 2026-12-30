@@ -295,7 +295,9 @@ export class StopNotices extends Context.Service<
           return yield* checked.failure;
         }
         if (notice.text !== "") {
-          yield* go.postComment(repositoryName, notice.issue, comment(notice));
+          yield* go
+            .postComment(repositoryName, notice.issue, comment(notice))
+            .pipe(Effect.catchTag("GoNotFound", () => Effect.void));
         }
       });
 

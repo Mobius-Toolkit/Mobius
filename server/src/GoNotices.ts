@@ -31,7 +31,17 @@ const decodeWithdrawn = HttpClientResponse.schemaBodyJson(Withdrawn);
 const decodeHasMaintenance = HttpClientResponse.schemaBodyJson(HasMaintenance);
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 
+export class GoNotFound extends Schema.TaggedError<GoNotFound>()("GoNotFound", {
+  message: Schema.String,
+}) {}
+
 const failed = <E>(cause: E) => new GoSocketError({ message: String(cause) });
+
+const answerMessage = (response: HttpClientResponse.HttpClientResponse) =>
+  decodeError(response).pipe(
+    Effect.map((body) => body.error),
+    Effect.catch(() => Effect.succeed(`HTTP ${response.status}`)),
+  );
 
 // The Go program keeps the Inbox, the Lead events and the outgoing GitHub changes.
 export class GoNotices extends Context.Service<
@@ -56,12 +66,13 @@ export class GoNotices extends Context.Service<
       readonly kind: string;
       readonly text: string;
     }) => Effect.Effect<void, GoSocketError>;
-    // postComment adds a comment on the issue or the pull request as an outgoing change, and sends it.
+    // postComment adds a comment on the issue or the pull request as an outgoing change, and sends it. It fails with
+    // GoNotFound when GitHub answers 404 or 410.
     readonly postComment: (
       repository: string,
       number: number,
       text: string,
-    ) => Effect.Effect<void, GoSocketError>;
+    ) => Effect.Effect<void, GoSocketError | GoNotFound>;
     readonly hasMaintenance: (organization: string) => Effect.Effect<boolean, GoSocketError>;
     readonly withdrawQuestion: (id: number) => Effect.Effect<void, GoSocketError>;
     // withdrawAction gives false when the action runs or the Owner decided it.
@@ -73,20 +84,35 @@ export class GoNotices extends Context.Service<
       HttpClient.mapRequest(HttpClientRequest.prependUrl("http://go")),
     );
 
-    const post = Effect.fn("GoNotices.post")(function* (path: string, payload: Schema.Json) {
+    const send = Effect.fn("GoNotices.send")(function* (path: string, payload: Schema.Json) {
       const request = yield* HttpClientRequest.post(path).pipe(
         HttpClientRequest.bodyJson(payload),
         Effect.mapError(failed),
       );
-      const response = yield* client.execute(request).pipe(Effect.mapError(failed));
+      return yield* client.execute(request).pipe(Effect.mapError(failed));
+    });
+
+    const post = Effect.fn("GoNotices.post")(function* (path: string, payload: Schema.Json) {
+      const response = yield* send(path, payload);
       if (response.status >= 200 && response.status < 300) {
         return response;
       }
-      const message = yield* decodeError(response).pipe(
-        Effect.map((body) => body.error),
-        Effect.catch(() => Effect.succeed(`HTTP ${response.status}`)),
-      );
-      return yield* new GoSocketError({ message });
+      return yield* new GoSocketError({ message: yield* answerMessage(response) });
+    });
+
+    const postComment = Effect.fn("GoNotices.postComment")(function* (
+      repository: string,
+      number: number,
+      text: string,
+    ) {
+      const response = yield* send("/internal/comments/post", { repository, number, text });
+      if (response.status >= 200 && response.status < 300) {
+        return;
+      }
+      const message = yield* answerMessage(response);
+      return yield* response.status === 404
+        ? new GoNotFound({ message })
+        : new GoSocketError({ message });
     });
 
     return GoNotices.of({
@@ -102,8 +128,7 @@ export class GoNotices extends Context.Service<
           Effect.asVoid,
         ),
       addStopEvent: (event) => post("/internal/lead-events/stop", event).pipe(Effect.asVoid),
-      postComment: (repository, number, text) =>
-        post("/internal/comments/post", { repository, number, text }).pipe(Effect.asVoid),
+      postComment,
       hasMaintenance: (organization) =>
         post("/internal/maintenance", { organization }).pipe(
           Effect.flatMap((response) =>

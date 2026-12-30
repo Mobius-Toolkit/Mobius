@@ -5,7 +5,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Ref } from "effect";
 import { SqlClient } from "effect/sql";
 import { GitHub, type Repository, UnknownRepository } from "../src/GitHub.ts";
-import { GoNotices } from "../src/GoNotices.ts";
+import { GoNotFound, GoNotices } from "../src/GoNotices.ts";
 import { GoSocketError } from "../src/GoSocket.ts";
 import { MissingWorkstreams } from "../src/MissingWorkstreams.ts";
 import { OpenRequests } from "../src/OpenRequests.ts";
@@ -28,7 +28,7 @@ const added = Ref.makeUnsafe<ReadonlyArray<Parameters<GoNotices["Service"]["addI
 );
 const open = Ref.makeUnsafe<ReadonlyArray<{ id: number; organization: string; title: string }>>([]);
 const hasMaintenance = Ref.makeUnsafe(false);
-const commentFails = Ref.makeUnsafe(false);
+const commentFails = Ref.makeUnsafe<"no" | "down" | "gone">("no");
 const actionWithdrawn = Ref.makeUnsafe(true);
 let checkRuns: ReadonlyArray<object> = [];
 
@@ -76,7 +76,13 @@ const go = Layer.mock(GoNotices)({
   postComment: (repo, number, text) =>
     Ref.get(commentFails).pipe(
       Effect.flatMap((fails) =>
-        fails ? Effect.fail(new GoSocketError({ message: "down" })) : Effect.void,
+        fails === "no"
+          ? Effect.void
+          : Effect.fail(
+              fails === "gone"
+                ? new GoNotFound({ message: "gone" })
+                : new GoSocketError({ message: "down" }),
+            ),
       ),
       Effect.andThen(record(`comment ${repo}#${number} ${text}`)),
     ),
@@ -127,7 +133,7 @@ const reset = Effect.gen(function* () {
   yield* Ref.set(added, []);
   yield* Ref.set(open, []);
   yield* Ref.set(hasMaintenance, false);
-  yield* Ref.set(commentFails, false);
+  yield* Ref.set(commentFails, "no");
   yield* Ref.set(actionWithdrawn, true);
   checkRuns = [];
 });
@@ -506,7 +512,7 @@ describe("the stop notices", () => {
         yield* addTask(sql, 1, "needs_human");
         yield* sql.unsafe(noticeColumns(1, "", false));
         const notices = yield* StopNotices;
-        yield* Ref.set(commentFails, true);
+        yield* Ref.set(commentFails, "down");
 
         yield* notices.send(shop, 0);
 
@@ -523,7 +529,7 @@ describe("the stop notices", () => {
         });
         yield* sql`INSERT INTO lead_events (repository, workstream, kind, payload, time, issue_repository, issue)
         VALUES (${shop}, 20, 'stop', 'Task stopped.', '2026-12-01T10:00:06Z', ${shop}, 41)`;
-        yield* Ref.set(commentFails, false);
+        yield* Ref.set(commentFails, "no");
         yield* Ref.set(calls, []);
 
         yield* notices.send(shop, 0);
@@ -533,6 +539,20 @@ describe("the stop notices", () => {
         ]);
         assert.strictEqual(yield* remaining(sql), 0);
       }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("delete the notice when the comment gets a 404", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addTask(sql, 1, "needs_human");
+      yield* sql.unsafe(noticeColumns(1, "", false));
+      yield* Ref.set(commentFails, "gone");
+
+      yield* (yield* StopNotices).send(shop, 0);
+
+      assert.strictEqual(yield* remaining(sql), 0);
+    }).pipe(Effect.provide(services)),
   );
 
   it.effect("dismiss the stopped items of an issue that has an open question", () =>
