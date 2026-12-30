@@ -4,7 +4,7 @@ import { DatabaseError } from "./api/DatabaseError.ts";
 import { RoleNotFound, RoleRefused } from "./api/Roles.ts";
 import type { MergedRole, MoreBinding, Role } from "./api/Roles.ts";
 import { Access } from "./Access.ts";
-import { RoleReads, Setting } from "./RoleReads.ts";
+import { bindingOf, emptyBinding, implementerList, RoleReads, Setting } from "./RoleReads.ts";
 import { Binding, GoRoles, NamedBinding } from "./GoRoles.ts";
 import { type ChatRecord, GoSocket, GoSocketError } from "./GoSocket.ts";
 import { HarnessChoices } from "./HarnessChoices.ts";
@@ -16,8 +16,6 @@ export type OwnerRecord = typeof ChatRecord.Type;
 type RoleBinding = typeof Binding.Type;
 type Named = typeof NamedBinding.Type;
 type More = typeof MoreBinding.Type;
-
-const emptyBinding: RoleBinding = { harness: "", model: "", effort: "", context: 0, max: 0 };
 
 // The Roles whose session leaves a wait for a pause when the Harness of its Role changes.
 const movingRoles = [
@@ -46,14 +44,6 @@ const bindingText = (binding: RoleBinding) =>
 // The key of a binding in the kept sessions and the slot choices. The Go program writes the same form.
 const bindingKey = (binding: RoleBinding) =>
   `{${binding.harness} ${binding.model} ${binding.effort} ${binding.context} ${binding.max}}`;
-
-const bindingOf = ({ harness, model, effort, context, max }: RoleBinding): RoleBinding => ({
-  harness,
-  model,
-  effort,
-  context,
-  max,
-});
 
 const refuse = (text: string) => new RoleRefused({ error: text });
 
@@ -127,7 +117,8 @@ export class Roles extends Context.Service<
     readonly list: Effect.Effect<ReadonlyArray<typeof Role.Type>, DatabaseError>;
     // merged gives the Roles of config.toml with the role_settings rows over them. set tells that a row has a field.
     readonly merged: Effect.Effect<ReadonlyArray<typeof MergedRole.Type>, DatabaseError>;
-    // implementerBindings gives the Implementer bindings after the first binding, in the order of their id.
+    // implementerBindings gives the bindings of the Implementer in the order of the list: the first binding with
+    // the id 0, and then the other bindings.
     readonly implementerBindings: Effect.Effect<ReadonlyArray<More>, DatabaseError>;
     // withWriteLock runs effect while no other write of the Roles runs.
     readonly withWriteLock: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
@@ -227,7 +218,7 @@ export class Roles extends Context.Service<
 
       const readSettings = reads.settings;
 
-      const readMore = reads.implementerBindings;
+      const readMore = reads.moreBindings;
 
       const mergedRoles = reads.merged;
 
@@ -305,8 +296,7 @@ export class Roles extends Context.Service<
         roles: ReadonlyArray<Named>,
         more: ReadonlyArray<More>,
       ) {
-        const implementer = roles.find((named) => named.role === "implementer") ?? emptyBinding;
-        const implementers = [{ id: 0, ...bindingOf(implementer) }, ...more];
+        const implementers = implementerList(roles, more);
         yield* pauses.move(roleHarnesses(roles, implementers));
         yield* kept
           .closeStale(implementers.map(bindingKey))
@@ -562,7 +552,7 @@ export class Roles extends Context.Service<
       return Roles.of({
         list,
         merged,
-        implementerBindings: readMore,
+        implementerBindings: reads.implementerBindings,
         withWriteLock: writes.withPermits(1),
         set,
         reset,

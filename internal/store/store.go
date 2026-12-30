@@ -6,12 +6,13 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"io/fs"
 
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/database"
-
-	_ "modernc.org/sqlite" // registers the database/sql driver "sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // The migration files up to 20261003000000_workstream_copy.sql are copies of the migration
@@ -24,10 +25,11 @@ var migrations embed.FS
 
 // Open opens the database at path and applies the pending migrations.
 // Each transaction starts with BEGIN IMMEDIATE (_txlock=immediate) and takes the write lock at its start.
+// In WAL mode, synchronous(NORMAL) syncs at checkpoints instead of on each commit.
 // A transaction waits up to 5 s (busy_timeout is in milliseconds) for the lock while another connection writes.
 // A deferred transaction that reads first and writes later gets SQLITE_BUSY at once, without a wait.
 func Open(ctx context.Context, path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_txlock=immediate")
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_txlock=immediate")
 	if err != nil {
 		return nil, err
 	}
@@ -36,6 +38,12 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 		return nil, err
 	}
 	return db, nil
+}
+
+// IsBusy reports if err is a SQLite SQLITE_BUSY error.
+func IsBusy(err error) bool {
+	var se *sqlite.Error
+	return errors.As(err, &se) && se.Code()&0xff == sqlite3.SQLITE_BUSY
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {
