@@ -69,7 +69,9 @@ func (a *Agent) exportSkills(ctx context.Context, folder string, worktree bool) 
 	if err := e.fetchRepository(ctx, repository); err != nil {
 		log.Printf("fetch of %s for the session %d failed, use the last fetch: %v", repository.FullName, a.id, err)
 	}
-	e.gitMu.Lock()
+	if err := e.gitMu.LockContext(ctx); err != nil {
+		return nil, err
+	}
 	defer e.gitMu.Unlock()
 	general, err := runner.SkillNames(ctx, e.config.DataDir, repository.FullName, repository.DefaultBranch, "")
 	if err != nil {

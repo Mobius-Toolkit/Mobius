@@ -2,12 +2,8 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
 	"log"
-	"os"
-	"path/filepath"
 	"slices"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
@@ -17,13 +13,10 @@ import (
 // minFreeDisk is the free disk space in bytes that a check on a full disk waits for.
 const minFreeDisk = 20 << 30
 
-// keepHouse prunes the records of the removed worktrees, lets the checks that wait for free disk space run again when
+// keepHouse lets the checks that wait for free disk space run again when
 // the disk has minFreeDisk of free space, deletes the old outgoing changes that ended, deletes the old incoming changes
 // that are done and the old own writes, and checks the missing Workstreams.
 func (e *Engine) keepHouse(ctx context.Context) {
-	if err := e.pruneWorktrees(ctx); err != nil {
-		log.Printf("Housekeeper: %v", err)
-	}
 	if err := e.freeDisk(ctx); err != nil {
 		log.Printf("Housekeeper: %v", err)
 	}
@@ -109,46 +102,4 @@ func (e *Engine) addFullDiskItem(ctx context.Context, task store.Task, title str
 		Link: issue.GetHTMLURL(),
 	})
 	return err
-}
-
-// pruneWorktrees removes the records of the worktrees whose directories are gone from the bare clone of each repository
-// below worktrees.
-func (e *Engine) pruneWorktrees(ctx context.Context) error {
-	worktrees := filepath.Join(e.config.DataDir, "worktrees")
-	owners, err := subdirectories(worktrees)
-	if err != nil {
-		return err
-	}
-	e.gitMu.Lock()
-	defer e.gitMu.Unlock()
-	for _, owner := range owners {
-		repositories, err := subdirectories(filepath.Join(worktrees, owner))
-		if err != nil {
-			return err
-		}
-		for _, repository := range repositories {
-			if err := runner.Prune(ctx, e.config.DataDir, owner+"/"+repository); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// subdirectories gives the names of the directories in dir. A dir that does not exist has none.
-func subdirectories(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, entry := range entries {
-		if entry.IsDir() {
-			names = append(names, entry.Name())
-		}
-	}
-	return names, nil
 }

@@ -143,7 +143,9 @@ func (e *Engine) SkillNamesEver(ctx context.Context, organization string) ([]str
 	if err := e.fetchRepository(ctx, repository); err != nil {
 		log.Printf("fetch of %s for the old skill uses failed, use the last fetch: %v", repository.FullName, err)
 	}
-	e.gitMu.Lock()
+	if err := e.gitMu.LockContext(ctx); err != nil {
+		return nil, err
+	}
 	defer e.gitMu.Unlock()
 	names, err := runner.SkillNamesEver(ctx, e.config.DataDir, repository.FullName, repository.DefaultBranch)
 	if names == nil {
@@ -154,7 +156,9 @@ func (e *Engine) SkillNamesEver(ctx context.Context, organization string) ([]str
 
 // skillTexts gives the skill folders of the default branch of repository, and the text of the SKILL.md of each.
 func (e *Engine) skillTexts(ctx context.Context, repository github.Repository) ([]string, []string, error) {
-	e.gitMu.Lock()
+	if err := e.gitMu.LockContext(ctx); err != nil {
+		return nil, nil, err
+	}
 	defer e.gitMu.Unlock()
 	folders, err := runner.SkillFolders(ctx, e.config.DataDir, repository.FullName, repository.DefaultBranch)
 	if err != nil {
