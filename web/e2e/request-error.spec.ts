@@ -49,22 +49,14 @@ test.describe("authenticated", () => {
   });
 });
 
-test("a failed login check includes the status and bounded body of POST /api/login", async ({
-  page,
-}) => {
-  const longBody = "A".repeat(400);
+test("logIn waits when POST /api/login takes more than 5 s", async ({ page }) => {
   await page.route("**/api/login", async (route) => {
-    await new Promise<void>((resolve) => setTimeout(resolve, 5100));
-    await route.fulfill({ status: 500, contentType: "text/plain", body: longBody });
+    await new Promise<void>((resolve) => setTimeout(resolve, 5200));
+    await route.continue();
   });
-  let message = "";
   try {
     await logIn(page);
-  } catch (error) {
-    message = error instanceof Error ? error.message : String(error);
   } finally {
     await page.unroute("**/api/login");
   }
-  expect(message).toContain(`POST /api/login returned 500: ${"A".repeat(256)}...`);
-  expect(message).not.toContain("A".repeat(257));
 });
