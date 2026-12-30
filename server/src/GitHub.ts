@@ -9,6 +9,7 @@ import {
   Effect,
   Layer,
   Option,
+  Predicate,
   Ref,
   Schema,
   Semaphore,
@@ -384,3 +385,73 @@ export class GitHub extends Context.Service<
     }),
   );
 }
+
+const isGone = (cause: unknown) =>
+  Predicate.hasProperty(cause, "status") && (cause.status === 404 || cause.status === 410);
+
+const listPages = Effect.fn("GitHub.listPages")(function* <A>(
+  read: (page: number) => Effect.Effect<ReadonlyArray<A>, GitHubError>,
+) {
+  const all: Array<A> = [];
+  for (let page = 1; ; page++) {
+    const items = yield* read(page);
+    all.push(...items);
+    if (items.length < pageSize) {
+      return all;
+    }
+  }
+});
+
+// issue gives the issue or the pull request number, or none when the repository has no such issue.
+export const issue = Effect.fn("GitHub.issue")(function* (repository: Repository, number: number) {
+  return yield* attempt(() =>
+    repository.octokit.request("GET /repos/{owner}/{repo}/issues/{issue_number}", {
+      owner: repository.owner,
+      repo: repository.name,
+      issue_number: number,
+    }),
+  ).pipe(
+    Effect.map((response) => Option.some(response.data)),
+    Effect.catchTag("GitHubError", (error) =>
+      isGone(error.cause) ? Effect.succeed(Option.none()) : Effect.fail(error),
+    ),
+  );
+});
+
+// openIssuesWithLabel gives the open issues with the label. It gives no pull request.
+export const openIssuesWithLabel = Effect.fn("GitHub.openIssuesWithLabel")(function* (
+  repository: Repository,
+  label: string,
+) {
+  const issues = yield* listPages((page) =>
+    attempt(() =>
+      repository.octokit.request("GET /repos/{owner}/{repo}/issues", {
+        owner: repository.owner,
+        repo: repository.name,
+        state: "open",
+        labels: label,
+        per_page: pageSize,
+        page,
+      }),
+    ).pipe(Effect.map((response) => response.data)),
+  );
+  return issues.filter((found) => found.pull_request === undefined);
+});
+
+// issueEvents gives the events of the issue number, the oldest first.
+export const issueEvents = Effect.fn("GitHub.issueEvents")(function* (
+  repository: Repository,
+  number: number,
+) {
+  return yield* listPages((page) =>
+    attempt(() =>
+      repository.octokit.request("GET /repos/{owner}/{repo}/issues/{issue_number}/events", {
+        owner: repository.owner,
+        repo: repository.name,
+        issue_number: number,
+        per_page: pageSize,
+        page,
+      }),
+    ).pipe(Effect.map((response) => response.data)),
+  );
+});

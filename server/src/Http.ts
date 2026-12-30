@@ -12,6 +12,7 @@ import { IssueBindingsHandlers, IssueSettingsHandlers } from "./api/IssueSetting
 import { RolesHandlers, RoleReadsHandlers } from "./api/RolesHandlers.ts";
 import { McpHostHandlers } from "./api/McpHostHandlers.ts";
 import { McpServersHandlers, OperatorServersHandlers } from "./api/McpServersHandlers.ts";
+import { IssueStartsHandlers } from "./api/IssueStartsHandlers.ts";
 import { NoticesHandlers } from "./api/NoticesHandlers.ts";
 import { SwitchControlHandlers, SwitchesHandlers } from "./api/SwitchesHandlers.ts";
 import { PauseControlHandlers, PausesHandlers } from "./api/PausesHandlers.ts";
@@ -85,6 +86,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     SwitchesHandlers,
     SwitchControlHandlers,
     NoticesHandlers,
+    IssueStartsHandlers,
   ]),
   Layer.provide([QueryErrorsLayer, RequestLimitsLayer]),
 );

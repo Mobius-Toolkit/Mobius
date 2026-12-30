@@ -289,16 +289,6 @@ func pullRequestLink(repository string, number int64) string {
 	return fmt.Sprintf("https://github.com/%s/pull/%d", repository, number)
 }
 
-// lastEvent gives the last event of kind with label in events, or nil when events has no such event.
-func lastEvent(events []*gh.IssueEvent, kind, label string) *gh.IssueEvent {
-	for _, event := range slices.Backward(events) {
-		if event.GetEvent() == kind && event.GetLabel().GetName() == label {
-			return event
-		}
-	}
-	return nil
-}
-
 // commentEvents acts on the new comments of the issue of a live task: a new comment that is an event resets the
 // counters of the task and goes to the Lead. It also continues a task in needs_human, as the author of the newest such
 // comment, when that comment is newer than the move of the task to needs_human. When the newest such comment is newer

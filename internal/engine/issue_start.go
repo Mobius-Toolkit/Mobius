@@ -2,10 +2,8 @@ package engine
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
-	"strconv"
+	"net/http"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
@@ -19,133 +17,25 @@ type startMetadata struct {
 	Upgrade bool   `json:"upgrade,omitempty"`
 }
 
-// requestStart sets start_requested_at and start_requested_by of the issue number in issues. An issue with no row gets a
-// row with no Workstream. It gives false, and stores nothing, for an issue with no row that GitHub does not give or gives
-// closed.
+// requestStart sets the Start of the issue number in the Bun server program. It gives false when the issue has no row
+// and GitHub does not give it or gives it closed.
 func (e *Engine) requestStart(ctx context.Context, repository github.Repository, number int64, by string) (bool, error) {
-	_, err := e.queries.GetIssueStart(ctx, store.GetIssueStartParams{Repository: repository.FullName, Number: number})
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return false, err
+	var answer struct {
+		Started bool `json:"started"`
 	}
-	var found *gh.Issue
-	var metadata string
-	if err != nil {
-		if found, err = repository.Issue(ctx, number); err != nil || found == nil || found.GetState() != "open" {
-			return false, err
-		}
-		if metadata, err = githubMetadata(found, 0); err != nil {
-			return false, err
-		}
-	}
-	requestedAt := now()
-	err = e.inTx(ctx, func(q *store.Queries) error {
-		if found == nil {
-			return q.SetIssueStart(ctx, store.SetIssueStartParams{
-				StartRequestedAt: sql.NullString{String: requestedAt, Valid: true},
-				StartRequestedBy: by,
-				Repository:       repository.FullName,
-				Number:           number,
-			})
-		}
-		return q.AddStartIssue(ctx, store.AddStartIssueParams{
-			Repository:       repository.FullName,
-			Number:           number,
-			Title:            found.GetTitle(),
-			Body:             found.GetBody(),
-			State:            found.GetState(),
-			Author:           found.GetUser().GetLogin(),
-			Kind:             issueKind(labelNames(found)),
-			StartRequestedAt: sql.NullString{String: requestedAt, Valid: true},
-			StartRequestedBy: by,
-			Github:           metadata,
-		})
-	})
-	if err != nil {
-		return false, err
-	}
-	e.publish(Change{Workstreams: true})
-	return true, nil
+	err := e.bunCall(ctx, http.MethodPost, "/internal/issues/request-start", map[string]any{"repository": repository.FullName, "number": number, "by": by}, &answer)
+	return answer.Started, err
 }
 
-// clearStart clears start_requested_at and start_requested_by of the issue number in issues.
+// clearStart clears the Start of the issue number in the Bun server program.
 func (e *Engine) clearStart(ctx context.Context, repositoryName string, number int64) error {
-	cleared, err := e.queries.ClearIssueStart(ctx, store.ClearIssueStartParams{Repository: repositoryName, Number: number})
-	if err != nil {
-		return err
-	}
-	if cleared > 0 {
-		e.publish(Change{Workstreams: true})
-	}
-	return nil
+	return e.bunCall(ctx, http.MethodPost, "/internal/issues/clear-start", map[string]any{"repository": repositoryName, "number": number}, nil)
 }
 
-// upgradeReadyStarts reads the open issues with mobius:ready one time on the first poll of a repository or after an
-// upgrade, and records each add event as an incoming start change so waiting Starts from before the issues cursor
-// are not lost.
+// upgradeReadyStarts asks the Bun server program to convert the open issues with mobius:ready into incoming start
+// changes, one time on the first poll of a repository or after an upgrade.
 func (e *Engine) upgradeReadyStarts(ctx context.Context, repository github.Repository) error {
-	_, err := e.queries.GetSyncCursor(ctx, store.GetSyncCursorParams{Repository: repository.FullName, Endpoint: readyUpgradeEndpoint})
-	if errors.Is(err, sql.ErrNoRows) {
-		if !e.copied[repository.FullName] {
-			return nil
-		}
-		_, err = e.queries.GetSyncCursor(ctx, store.GetSyncCursorParams{Repository: repository.FullName, Endpoint: issuesEndpoint})
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-	} else if err != nil {
-		return err
-	}
-	issues, err := repository.OpenIssuesWithLabel(ctx, readyLabel)
-	if err != nil {
-		return err
-	}
-	var events []changeEvent
-	for _, issue := range issues {
-		if issue.IsPullRequest() {
-			continue
-		}
-		number := int64(issue.GetNumber())
-		issueEvents, err := repository.IssueEvents(ctx, number)
-		if err != nil {
-			return err
-		}
-		ready := lastEvent(issueEvents, labeledChange, readyLabel)
-		if ready == nil || ready.Actor == nil {
-			continue
-		}
-		events = append(events, changeEvent{number: number, event: ready})
-	}
-	metadata, err := json.Marshal(startMetadata{Label: readyLabel, Upgrade: true})
-	if err != nil {
-		return err
-	}
-	return e.inTx(ctx, func(q *store.Queries) error {
-		for _, item := range events {
-			externalID := strconv.FormatInt(item.event.GetID(), 10)
-			known, err := q.HasIncomingChange(ctx, externalID)
-			if err != nil {
-				return err
-			}
-			if known {
-				continue
-			}
-			err = q.AddIncomingChange(ctx, store.AddIncomingChangeParams{
-				ExternalID: externalID,
-				Repository: repository.FullName,
-				Number:     item.number,
-				Field:      startField,
-				Change:     labeledChange,
-				Actor:      item.event.GetActor().GetLogin(),
-				Metadata:   string(metadata),
-				Status:     "pending",
-				CreatedAt:  now(),
-			})
-			if err != nil {
-				return err
-			}
-		}
-		return q.DeleteSyncCursor(ctx, store.DeleteSyncCursorParams{Repository: repository.FullName, Endpoint: readyUpgradeEndpoint})
-	})
+	return e.bunCall(ctx, http.MethodPost, "/internal/issues/upgrade-ready-starts", map[string]any{"repository": repository.FullName, "copied": e.copied[repository.FullName]}, nil)
 }
 
 func isStartEvent(event *gh.IssueEvent) bool {
