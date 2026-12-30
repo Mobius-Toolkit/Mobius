@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
+	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
 // AccessKeySpec is the JSON form of an accessKey in the routes between the Go host and the Bun server program.
@@ -59,34 +60,41 @@ func (e *Engine) checkChange(ctx context.Context, current, next config.RoleBindi
 	return nil
 }
 
-// AccessKeys gives the access key of each Role binding and of each setting of a task or a Workstream, and the time of
-// the engine that the retry of a failed key counts from.
-func (e *Engine) AccessKeys(ctx context.Context) ([]AccessKeySpec, time.Time, error) {
-	roles, err := e.mergedRoles(ctx)
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-	_, keys, err := e.accessUses(ctx, &roles)
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-	list := make([]AccessKeySpec, 0, len(keys))
-	for _, key := range keys {
-		list = append(list, AccessKeySpec{string(key.harness), key.model, key.effort})
-	}
-	return list, e.timeNow(), nil
+// Now gives the time of the engine that the retry of a failed access key counts from.
+func (e *Engine) Now() time.Time {
+	return e.timeNow()
 }
 
-// SyncAccess gives each failed access key one open Inbox item in each organization, and dismisses each open item whose
-// key passed or that nothing uses.
-func (e *Engine) SyncAccess(ctx context.Context) error {
-	roles, err := e.mergedRoles(ctx)
+// OpenInboxItemSpec is the JSON form of an open Inbox item in the routes between the Go host and the Bun server program.
+type OpenInboxItemSpec struct {
+	ID           int64  `json:"id"`
+	Organization string `json:"organization"`
+	Title        string `json:"title"`
+}
+
+// OpenInboxItems gives the Inbox items of kind that the Owner did not dismiss, the oldest first.
+func (e *Engine) OpenInboxItems(ctx context.Context, kind string) ([]OpenInboxItemSpec, error) {
+	items, err := e.Inbox(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	uses, _, err := e.accessUses(ctx, &roles)
-	if err != nil {
-		return err
+	open := []OpenInboxItemSpec{}
+	for _, item := range items {
+		if item.Kind == kind {
+			open = append(open, OpenInboxItemSpec{item.ID, item.Organization, item.Title})
+		}
 	}
-	return e.syncAccessItems(ctx, uses)
+	return open, nil
+}
+
+// AddAccessInboxItem adds an Inbox item of the access check.
+func (e *Engine) AddAccessInboxItem(ctx context.Context, organization, title, reason, text, link string) error {
+	return e.addInboxItem(ctx, store.AddInboxItemParams{
+		Kind:         accessCheckKind,
+		Organization: organization,
+		Title:        title,
+		Reason:       reason,
+		Text:         text,
+		Link:         link,
+	})
 }

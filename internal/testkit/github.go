@@ -769,13 +769,13 @@ func decode(w http.ResponseWriter, r *http.Request, body any) bool {
 	return true
 }
 
-// credential gives the token of the Authorization header: ghinstallation sends "token", the other clients send "Bearer".
+// credential gives the token of the Authorization header: the scheme is "token" or "Bearer" in any case.
 func credential(r *http.Request) string {
-	header := r.Header.Get("Authorization")
-	if value, ok := strings.CutPrefix(header, "token "); ok {
+	scheme, value, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	if strings.EqualFold(scheme, "token") || strings.EqualFold(scheme, "bearer") {
 		return value
 	}
-	return strings.TrimPrefix(header, "Bearer ")
+	return ""
 }
 
 // validToken gives the installation or user token of r, when GitHub accepts it.

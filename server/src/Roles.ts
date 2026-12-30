@@ -1,9 +1,10 @@
-import { Config, Context, DateTime, Effect, Layer, Schema, Semaphore } from "effect";
+import { Context, DateTime, Effect, Layer, Schema, Semaphore } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
 import { RoleNotFound, RoleRefused } from "./api/Roles.ts";
 import type { MergedRole, MoreBinding, Role } from "./api/Roles.ts";
 import { Access } from "./Access.ts";
+import { RoleReads, Setting } from "./RoleReads.ts";
 import { Binding, GoRoles, NamedBinding } from "./GoRoles.ts";
 import { type ChatRecord, GoSocket, GoSocketError } from "./GoSocket.ts";
 import { HarnessChoices } from "./HarnessChoices.ts";
@@ -83,15 +84,6 @@ const bindingRecord = (text: string) => roleRecord(text, "Implementer binding", 
 const database = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.mapError((cause) => new DatabaseError({ cause })));
 
-const Setting = Schema.Struct({
-  role: Schema.String,
-  harness: Schema.NullOr(Schema.String),
-  model: Schema.NullOr(Schema.String),
-  effort: Schema.NullOr(Schema.String),
-  context: Schema.NullOr(Schema.Int),
-  max: Schema.NullOr(Schema.Int),
-});
-
 const StoredSetting = Schema.Struct({
   role: Schema.String,
   harness: Schema.NullOr(Schema.String),
@@ -102,12 +94,31 @@ const StoredSetting = Schema.Struct({
   updatedAt: Schema.String,
 });
 
-const BindingRow = Schema.Struct({ id: Schema.Int, ...Binding.fields });
 const AddedRow = Schema.Struct({ id: Schema.Int });
 const ChangedRow = Schema.Struct({ id: Schema.Int, ...Binding.fields, updatedAt: Schema.String });
 const BindingId = Schema.Struct({ id: Schema.Int });
 const RoleName = Schema.Struct({ role: Schema.String });
 const NewBinding = Schema.Struct({ ...Binding.fields, updatedAt: Schema.String });
+
+const roleOf = (
+  named: Named,
+  settings: ReadonlyArray<typeof Setting.Type>,
+  more: ReadonlyArray<More>,
+) => {
+  const setting = settings.find((s) => s.role === named.role);
+  return {
+    role: named.role,
+    ...bindingOf(named),
+    ui: {
+      harness: setting?.harness != null,
+      model: setting?.model != null,
+      effort: setting?.effort != null,
+      context: setting?.context != null,
+      max: setting?.max != null,
+    },
+    moreBindings: named.role === "implementer" ? more : [],
+  };
+};
 
 export class Roles extends Context.Service<
   Roles,
@@ -166,29 +177,14 @@ export class Roles extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const go = yield* GoRoles;
       const access = yield* Access;
+      const reads = yield* RoleReads;
+      const { base, withSetting } = reads;
       const goSocket = yield* GoSocket;
       const pauses = yield* Pauses;
       const kept = yield* KeptSessions;
       const slots = yield* Slots;
       const choices = yield* HarnessChoices;
-      const base = yield* Config.schema(
-        Schema.fromJsonString(Schema.Array(NamedBinding)),
-        "MOBIUS_ROLES",
-      );
       const writes = yield* Semaphore.make(1);
-
-      const findSettings = SqlSchema.findAll({
-        Request: Schema.Void,
-        Result: Setting,
-        execute: () => sql`SELECT role, harness, model, effort, context, max FROM role_settings`,
-      });
-
-      const findBindings = SqlSchema.findAll({
-        Request: Schema.Void,
-        Result: BindingRow,
-        execute: () =>
-          sql`SELECT id, harness, model, effort, context, max FROM implementer_bindings ORDER BY id`,
-      });
 
       const upsertSetting = SqlSchema.void({
         Request: StoredSetting,
@@ -229,48 +225,11 @@ export class Roles extends Context.Service<
 
       const baseOf = (role: string) => base.find((named) => named.role === role);
 
-      const withSetting = (named: Named, setting: typeof Setting.Type | undefined): Named => ({
-        role: named.role,
-        harness: setting?.harness ?? named.harness,
-        model: setting?.model ?? named.model,
-        effort: setting?.effort ?? named.effort,
-        context: setting?.context ?? named.context,
-        max: setting?.max ?? named.max,
-      });
+      const readSettings = reads.settings;
 
-      const readSettings = database(findSettings());
+      const readMore = reads.implementerBindings;
 
-      const readMore = database(findBindings());
-
-      const mergedRoles = Effect.gen(function* () {
-        const settings = yield* readSettings;
-        return base.map((named) =>
-          withSetting(
-            named,
-            settings.find((s) => s.role === named.role),
-          ),
-        );
-      });
-
-      const roleOf = (
-        named: Named,
-        settings: ReadonlyArray<typeof Setting.Type>,
-        more: ReadonlyArray<More>,
-      ) => {
-        const setting = settings.find((s) => s.role === named.role);
-        return {
-          role: named.role,
-          ...bindingOf(named),
-          ui: {
-            harness: setting?.harness != null,
-            model: setting?.model != null,
-            effort: setting?.effort != null,
-            context: setting?.context != null,
-            max: setting?.max != null,
-          },
-          moreBindings: named.role === "implementer" ? more : [],
-        };
-      };
+      const mergedRoles = reads.merged;
 
       const roleNamed = Effect.fn("Roles.roleNamed")(function* (role: string) {
         const settings = yield* readSettings;

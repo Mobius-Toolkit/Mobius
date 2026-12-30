@@ -115,6 +115,22 @@ type goRolesCheckRequest struct {
 	Changed []string                 `json:"changed"`
 }
 
+type goInboxOpenRequest struct {
+	Kind string `json:"kind"`
+}
+
+type goInboxAddAccessRequest struct {
+	Organization string `json:"organization"`
+	Title        string `json:"title"`
+	Reason       string `json:"reason"`
+	Text         string `json:"text"`
+	Link         string `json:"link"`
+}
+
+type goInboxDismissRequest struct {
+	ID int64 `json:"id"`
+}
+
 type goRepositoryRequest struct {
 	Repository string `json:"repository"`
 }
@@ -143,8 +159,9 @@ type goSlotTakenRequest struct {
 // skill repository of an organization, POST /internal/skills/names gives the skill names that its history ever had, POST
 // /internal/issue-bindings/binding gives the binding of a session of an issue, POST /internal/issue-bindings/store checks and stores a setting, and POST
 // /internal/repositories/known tells if the Mobius App has access to a repository, POST /internal/roles/check
-// runs the checks of a Role change, POST /internal/access/keys gives the access keys of the Roles, POST /internal/access/sync
-// syncs the Inbox items of the access check, and POST /internal/roles/applied wakes the sessions that wait for a check slot.
+// runs the checks of a Role change, POST /internal/clock gives the time of the engine, POST /internal/inbox/open, /internal/inbox/add-access and /internal/inbox/dismiss
+// read, add and dismiss the Inbox items of the access check, and POST /internal/roles/applied wakes the sessions that
+// wait for a check slot.
 func GoSocketHandler(e *engine.Engine) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /internal/publish", func(w http.ResponseWriter, r *http.Request) {
@@ -445,16 +462,38 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		writeGoSocketJSON(w, map[string]string{"refused": e.CheckRoleSpecs(body.Roles, body.Changed)})
 	})
-	mux.HandleFunc("POST /internal/access/keys", func(w http.ResponseWriter, r *http.Request) {
-		keys, now, err := e.AccessKeys(r.Context())
+	mux.HandleFunc("POST /internal/clock", func(w http.ResponseWriter, _ *http.Request) {
+		writeGoSocketJSON(w, map[string]string{"now": e.Now().UTC().Format(time.RFC3339Nano)})
+	})
+	mux.HandleFunc("POST /internal/inbox/open", func(w http.ResponseWriter, r *http.Request) {
+		var body goInboxOpenRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		items, err := e.OpenInboxItems(r.Context(), body.Kind)
 		if err != nil {
 			writeGoSocketError(w, err)
 			return
 		}
-		writeGoSocketJSON(w, map[string]any{"keys": keys, "now": now.UTC().Format(time.RFC3339Nano)})
+		writeGoSocketJSON(w, map[string]any{"items": items})
 	})
-	mux.HandleFunc("POST /internal/access/sync", func(w http.ResponseWriter, r *http.Request) {
-		if err := e.SyncAccess(r.Context()); err != nil {
+	mux.HandleFunc("POST /internal/inbox/add-access", func(w http.ResponseWriter, r *http.Request) {
+		var body goInboxAddAccessRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.AddAccessInboxItem(r.Context(), body.Organization, body.Title, body.Reason, body.Text, body.Link); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/inbox/dismiss", func(w http.ResponseWriter, r *http.Request) {
+		var body goInboxDismissRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.Dismiss(r.Context(), body.ID); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}

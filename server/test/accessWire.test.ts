@@ -22,10 +22,11 @@ const post = (path: string, body: Schema.Json) =>
     );
   });
 
-const states = Effect.gen(function* () {
-  const response = yield* post("/internal/access/states", { keys: [key] });
-  return (yield* HttpClientResponse.schemaBodyJson(States)(response)).states;
-});
+const states = (checked: typeof key) =>
+  Effect.gen(function* () {
+    const response = yield* post("/internal/access/states", { keys: [checked] });
+    return (yield* HttpClientResponse.schemaBodyJson(States)(response)).states;
+  });
 
 const check = (current: typeof binding, next: typeof binding) =>
   post("/internal/access/check", { current, next }).pipe(
@@ -34,7 +35,7 @@ const check = (current: typeof binding, next: typeof binding) =>
   );
 
 const waitForChecked = Effect.gen(function* () {
-  while (!(yield* states).every((state) => state.checked)) {
+  while (!(yield* states(key)).every((state) => state.checked)) {
     yield* Effect.sleep("100 millis");
   }
 });
@@ -42,24 +43,22 @@ const waitForChecked = Effect.gen(function* () {
 layer(
   Layer.effect(
     TestServer,
-    makeTestServer({ agents: true, env: { MOBIUS_POLL_SECONDS: "1" } }),
+    makeTestServer({
+      agents: true,
+      env: {
+        MOBIUS_POLL_SECONDS: "1",
+        MOBIUS_ROLES: JSON.stringify([{ role: "lead", ...binding }]),
+      },
+    }),
   ).pipe(Layer.provide(BunServices.layer)),
   { excludeTestServices: true },
 )("the access check of the Bun process on the poll interval", (it) => {
-  it.effect(
-    "check each key that the Go program lists, and then tell the Go program to sync the items",
-    () =>
-      Effect.gen(function* () {
-        const server = yield* TestServer;
-        const before = server.go.accessSyncs.count;
-        assert.deepStrictEqual(yield* states, [{ checked: false, passed: false, reason: "" }]);
+  it.effect("check each key of the Roles", () =>
+    Effect.gen(function* () {
+      yield* waitForChecked;
 
-        server.fakeGo.setAccessKeys([key]);
-        yield* waitForChecked;
-
-        assert.deepStrictEqual(yield* states, [{ checked: true, passed: true, reason: "" }]);
-        assert.isAbove(server.go.accessSyncs.count, before);
-      }),
+      assert.deepStrictEqual(yield* states(key), [{ checked: true, passed: true, reason: "" }]);
+    }),
   );
 
   it.effect("run no check for a key that the binding of the change keeps", () =>
@@ -81,7 +80,7 @@ layer(
       const refused = yield* check({ ...binding, harness: "claude-code" }, binding);
 
       assert.strictEqual(refused, 'access check failed: devin: Internal error "no API key"');
-      assert.deepStrictEqual(yield* states, [{ checked: false, passed: false, reason: "" }]);
+      assert.deepStrictEqual(yield* states(key), [{ checked: false, passed: false, reason: "" }]);
     }),
   );
 });
