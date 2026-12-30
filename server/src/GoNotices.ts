@@ -23,10 +23,12 @@ const OpenItems = Schema.Struct({
   ),
 });
 const Withdrawn = Schema.Struct({ withdrawn: Schema.Boolean });
+const AddedQuestion = Schema.Struct({ id: Schema.Int });
 const HasMaintenance = Schema.Struct({ has: Schema.Boolean });
 const ErrorBody = Schema.Struct({ error: Schema.String });
 
 const decodeOpenItems = HttpClientResponse.schemaBodyJson(OpenItems);
+const decodeAddedQuestion = HttpClientResponse.schemaBodyJson(AddedQuestion);
 const decodeWithdrawn = HttpClientResponse.schemaBodyJson(Withdrawn);
 const decodeHasMaintenance = HttpClientResponse.schemaBodyJson(HasMaintenance);
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
@@ -74,6 +76,15 @@ export class GoNotices extends Context.Service<
       text: string,
     ) => Effect.Effect<void, GoSocketError | GoNotFound>;
     readonly hasMaintenance: (organization: string) => Effect.Effect<boolean, GoSocketError>;
+    // addQuestion adds the question item of the Coordinator with its chat message, and gives its id. questions is the
+    // stored JSON of the questions, or an empty text.
+    readonly addQuestion: (question: {
+      readonly organization: string;
+      readonly title: string;
+      readonly reason: string;
+      readonly text: string;
+      readonly questions: string;
+    }) => Effect.Effect<number, GoSocketError>;
     readonly withdrawQuestion: (id: number) => Effect.Effect<void, GoSocketError>;
     // withdrawAction gives false when the action runs or the Owner decided it.
     readonly withdrawAction: (id: number) => Effect.Effect<boolean, GoSocketError>;
@@ -135,6 +146,11 @@ export class GoNotices extends Context.Service<
             decodeHasMaintenance(response).pipe(Effect.mapError(failed)),
           ),
           Effect.map((answer) => answer.has),
+        ),
+      addQuestion: (question) =>
+        post("/internal/inbox/add-question", question).pipe(
+          Effect.flatMap((response) => decodeAddedQuestion(response).pipe(Effect.mapError(failed))),
+          Effect.map((answer) => answer.id),
         ),
       withdrawQuestion: (id) =>
         post("/internal/inbox/withdraw-question", { id }).pipe(Effect.asVoid),

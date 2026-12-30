@@ -1,5 +1,6 @@
 import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
+import { CoordinatorAsk } from "../CoordinatorAsk.ts";
 import { MissingWorkstreams } from "../MissingWorkstreams.ts";
 import { OpenRequests } from "../OpenRequests.ts";
 import { StopNotices } from "../StopNotices.ts";
@@ -14,6 +15,7 @@ export const NoticesHandlers = HttpApiBuilder.group(
     const missing = yield* MissingWorkstreams;
     const openRequests = yield* OpenRequests;
     const withdraw = yield* Withdraw;
+    const coordinatorAsk = yield* CoordinatorAsk;
 
     return handlers
       .handle("sendStopNotices", ({ payload }) =>
@@ -32,6 +34,9 @@ export const NoticesHandlers = HttpApiBuilder.group(
       )
       .handle("withdraw", ({ payload }) =>
         withdraw.withdraw(payload, payload.id).pipe(Effect.catchTag("GoSocketError", Effect.die)),
+      )
+      .handle("coordinatorAsk", ({ payload }) =>
+        coordinatorAsk.ask(payload).pipe(Effect.catchTag("GoSocketError", Effect.die)),
       );
   }),
 );

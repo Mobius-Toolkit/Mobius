@@ -44,6 +44,7 @@ import { MissingWorkstreams } from "./MissingWorkstreams.ts";
 import { OpenRequests } from "./OpenRequests.ts";
 import { StopNotices } from "./StopNotices.ts";
 import { Switches } from "./Switches.ts";
+import { CoordinatorAsk } from "./CoordinatorAsk.ts";
 import { Withdraw } from "./Withdraw.ts";
 import { Steps } from "./Steps.ts";
 import { TurnUsage } from "./TurnUsage.ts";
@@ -146,6 +147,7 @@ const Application = Layer.mergeAll(
       OpenRequests.layer,
       IssueStarts.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
       Withdraw.layer.pipe(Layer.provide(GoNotices.layer)),
+      CoordinatorAsk.layer.pipe(Layer.provide(GoNotices.layer)),
     ]),
     Layer.provide(
       Hangs.layer.pipe(
