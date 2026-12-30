@@ -145,7 +145,6 @@ const fakes = Layer.mergeAll(
         slotWait: (session, wait) => push(recorder.waits, `${session} ${wait?.kind ?? "-"}`),
         slotTaken: () => unused,
         publishNode: () => unused,
-        copySkills: () => unused,
         openInputs: () => unused,
         leadEvent: (event) => push(recorder.events, `${event.kind} ${event.text}`),
       });
