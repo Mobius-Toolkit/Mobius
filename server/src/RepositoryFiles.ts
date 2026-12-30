@@ -122,7 +122,6 @@ export class RepositoryFiles extends Context.Service<
               : Effect.fail(new RepositoryFilesFailed({ error: String(cause) })),
           ),
         );
-        const repository = yield* github.repository(request.repository);
         let text = serverSection();
         const files = [
           { heading: "Repository facts", path: "AGENTS.md" },
@@ -130,7 +129,7 @@ export class RepositoryFiles extends Context.Service<
         ];
         const shown = yield* lock.withLock(
           Effect.forEach(files, (file) =>
-            git.show(request.repository, repository.defaultBranch, file.path),
+            git.show(request.repository, request.defaultBranch, file.path),
           ),
         );
         files.forEach((file, index) => {

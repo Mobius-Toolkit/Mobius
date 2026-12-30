@@ -66,7 +66,6 @@ export class GoSession extends Context.Service<
     ) => Effect.Effect<typeof TakenAnswer.Type, GoSocketError>;
     // publishNode tells the clients that the row of the session changed.
     readonly publishNode: (session: number) => Effect.Effect<void, GoSocketError>;
-    readonly copySkills: (session: number) => Effect.Effect<void, GoSocketError>;
     readonly openInputs: (session: number) => Effect.Effect<typeof OpenInputs.Type, GoSocketError>;
     // leadEvent adds a Lead event of the kind to the Workstream.
     readonly leadEvent: (event: {
@@ -141,8 +140,6 @@ export class GoSession extends Context.Service<
       slotTaken: (session, binding) =>
         readTaken(`/internal/sessions/${session}/slot-taken`, { binding }),
       publishNode: (session) => post(`/internal/sessions/${session}/node`, {}).pipe(Effect.asVoid),
-      copySkills: (session) =>
-        post(`/internal/sessions/${session}/copy-skills`, {}).pipe(Effect.asVoid),
       openInputs: (session) => readOpenInputs(`/internal/sessions/${session}/open-inputs`, {}),
       leadEvent: (event) => post("/internal/lead-events", event).pipe(Effect.asVoid),
     });

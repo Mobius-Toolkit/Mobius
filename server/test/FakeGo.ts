@@ -56,7 +56,6 @@ const SessionRoutes = [
   "slot-wait",
   "slot-taken",
   "node",
-  "copy-skills",
   "open-inputs",
 ];
 const noWait = null;

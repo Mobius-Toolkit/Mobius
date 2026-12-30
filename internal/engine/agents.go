@@ -95,8 +95,6 @@ type Agent struct {
 	keep func()
 
 	mu sync.Mutex
-	// copiedSkills are the names of the skills that exportSkills copied into the session.
-	copiedSkills []string
 	// account is the label and the detail of the last account notification that is not the Claude subscription, or ""
 	// after a notification of the Claude subscription.
 	account string
@@ -277,7 +275,6 @@ func (a *Agent) continueSession(ctx context.Context, k *keptSession) error {
 	a.binding = k.binding
 	a.usageCall("/internal/usage/continue", map[string]any{"from": k.row, "to": a.id})
 	a.report = k.Report
-	a.addSessionSkills(ctx, k.CopiedSkills)
 	if err := a.session.Move(ctx, a.id); err != nil {
 		return err
 	}

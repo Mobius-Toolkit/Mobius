@@ -40,6 +40,7 @@ import { SkillUsage } from "./SkillUsage.ts";
 import { Slots } from "./Slots.ts";
 import { Drain } from "./Drain.ts";
 import { SessionHolds } from "./SessionHolds.ts";
+import { SkillCopy } from "./SkillCopy.ts";
 import { MissingWorkstreams } from "./MissingWorkstreams.ts";
 import { OpenRequests } from "./OpenRequests.ts";
 import { StopNotices } from "./StopNotices.ts";
@@ -53,6 +54,13 @@ import { Usage } from "./Usage.ts";
 import { Voice } from "./Voice.ts";
 
 const Holds = SessionHolds.layer.pipe(Layer.provide([Drain.layer, GoSession.layer]));
+
+const FilesLive = RepositoryFiles.layer.pipe(
+  Layer.provide([Git.layer, GitLock.layer, GitHub.layer, GoSocket.layer]),
+);
+const SkillCopyLive = SkillCopy.layer.pipe(
+  Layer.provide([Git.layer, GitLock.layer, GitHub.layer, FilesLive]),
+);
 
 const PausesLive = Pauses.layer.pipe(Layer.provide([Slots.layer, RoleReads.layer]));
 const KeptLive = KeptSessions.layer.pipe(
@@ -105,6 +113,7 @@ const Application = Layer.mergeAll(
           Steps.layer,
           GoSession.layer,
           Holds,
+          SkillCopyLive,
         ]),
       ),
       HarnessLive,
@@ -137,13 +146,12 @@ const Application = Layer.mergeAll(
           Load.layer,
         ]),
       ),
-      RepositoryFiles.layer.pipe(
-        Layer.provide([Git.layer, GitLock.layer, GitHub.layer, GoSocket.layer]),
-      ),
+      FilesLive,
       Drain.layer,
       SessionEnd.layer.pipe(Layer.provide([Slots.layer, TurnUsage.layer, Drain.layer, Holds])),
       PausesLive,
       KeptLive,
+      SkillCopyLive,
       Switches.layer.pipe(Layer.provide([GoSocket.layer, Slots.layer])),
       StopNotices.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer])),
       MissingWorkstreams.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer])),
