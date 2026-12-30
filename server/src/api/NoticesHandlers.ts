@@ -21,7 +21,7 @@ export const NoticesHandlers = HttpApiBuilder.group(
       )
       .handle("syncMissingWorkstreams", ({ payload }) =>
         missing
-          .sync(payload.onlyChanged)
+          .sync(payload.organizations, payload.onlyChanged)
           .pipe(Effect.catchTag("GoSocketError", Effect.die), Effect.as({})),
       )
       .handle("dismissMissingWorkstream", ({ payload }) =>

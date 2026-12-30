@@ -1,7 +1,6 @@
 import { Context, Effect, Layer, Ref, Schema, Semaphore } from "effect";
 import { SqlClient, type SqlError, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
-import { GitHub } from "./GitHub.ts";
 import { GoNotices } from "./GoNotices.ts";
 import type { GoSocketError } from "./GoSocket.ts";
 
@@ -31,7 +30,10 @@ export class MissingWorkstreams extends Context.Service<
     // Skills Workstreams. It dismisses each open item whose Workstream exists, and adds no item for a kind that the
     // Owner dismissed. With onlyChanged, it checks only the organizations whose open Workstreams or their settings
     // changed since their last check.
-    readonly sync: (onlyChanged: boolean) => Effect.Effect<void, DatabaseError | GoSocketError>;
+    readonly sync: (
+      organizations: ReadonlyArray<string>,
+      onlyChanged: boolean,
+    ) => Effect.Effect<void, DatabaseError | GoSocketError>;
     // dismissed stores that the Owner dismissed the kind for the organization. It takes the lock of sync, so a check
     // cannot add an item after the Owner dismissed it.
     readonly dismissed: (organization: string, kind: string) => Effect.Effect<void, DatabaseError>;
@@ -41,7 +43,6 @@ export class MissingWorkstreams extends Context.Service<
     MissingWorkstreams,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const github = yield* GitHub;
       const go = yield* GoNotices;
       const lock = yield* Semaphore.make(1);
       const checked = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
@@ -130,11 +131,7 @@ export class MissingWorkstreams extends Context.Service<
       });
 
       const sync = Effect.fn("MissingWorkstreams.sync")(
-        function* (onlyChanged: boolean) {
-          const repositories = yield* github.repositories();
-          const organizations = [
-            ...new Set(repositories.map((repository) => repository.owner)),
-          ].toSorted();
+        function* (organizations: ReadonlyArray<string>, onlyChanged: boolean) {
           for (const organization of organizations) {
             const workstreams = yield* listOpen(organization);
             const text = JSON.stringify(workstreams);

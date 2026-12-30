@@ -7,7 +7,10 @@ const done = Schema.Struct({});
 // task is 0 for each stop notice of the repository.
 export const StopNoticesRequest = Schema.Struct({ repository: Schema.String, task: Schema.Int });
 
-export const MissingWorkstreamsRequest = Schema.Struct({ onlyChanged: Schema.Boolean });
+export const MissingWorkstreamsRequest = Schema.Struct({
+  organizations: Schema.Array(Schema.String),
+  onlyChanged: Schema.Boolean,
+});
 
 export const MissingWorkstreamDismissal = Schema.Struct({
   organization: Schema.String,

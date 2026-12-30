@@ -18,7 +18,7 @@ func missingWorkstreamKind(kind string) bool {
 // syncMissingWorkstreams asks the Bun server program to check the missing Maintenance and Skills Workstreams. With
 // onlyChanged, it checks only the organizations whose open Workstreams or their settings changed since their last check.
 func (e *Engine) syncMissingWorkstreams(ctx context.Context, onlyChanged bool) error {
-	return e.bunCall(ctx, http.MethodPost, "/internal/missing-workstreams/sync", map[string]any{"onlyChanged": onlyChanged}, nil)
+	return e.bunCall(ctx, http.MethodPost, "/internal/missing-workstreams/sync", map[string]any{"organizations": e.github.Organizations(), "onlyChanged": onlyChanged}, nil)
 }
 
 // dismissMissingWorkstream stores that the Owner dismissed the kind for the organization, so the check adds no new item.

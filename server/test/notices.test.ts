@@ -362,7 +362,7 @@ describe("the missing Workstreams", () => {
         const sql = yield* SqlClient.SqlClient;
         yield* addWorkstream(sql, 1, "autopilot");
 
-        yield* (yield* MissingWorkstreams).sync(false);
+        yield* (yield* MissingWorkstreams).sync(["acme", "beta"], false);
 
         assert.deepStrictEqual(yield* Ref.get(calls), [
           "add missing maintenance",
@@ -379,7 +379,7 @@ describe("the missing Workstreams", () => {
     Effect.gen(function* () {
       yield* reset;
 
-      yield* (yield* MissingWorkstreams).sync(false);
+      yield* (yield* MissingWorkstreams).sync(["acme", "beta"], false);
 
       assert.deepStrictEqual(yield* Ref.get(calls), []);
     }).pipe(Effect.provide(services)),
@@ -395,7 +395,7 @@ describe("the missing Workstreams", () => {
         yield* Ref.set(hasMaintenance, false);
         yield* Ref.set(open, [openItem("x")]);
 
-        yield* (yield* MissingWorkstreams).sync(false);
+        yield* (yield* MissingWorkstreams).sync(["acme", "beta"], false);
 
         assert.deepStrictEqual(yield* Ref.get(calls), ["dismiss 1"]);
       }).pipe(Effect.provide(services)),
@@ -409,7 +409,7 @@ describe("the missing Workstreams", () => {
       const missing = yield* MissingWorkstreams;
       yield* missing.dismissed("acme", "missing maintenance");
 
-      yield* missing.sync(false);
+      yield* missing.sync(["acme", "beta"], false);
 
       assert.deepStrictEqual(yield* Ref.get(calls), ["add missing skills"]);
     }).pipe(Effect.provide(services)),
@@ -422,13 +422,13 @@ describe("the missing Workstreams", () => {
       yield* addWorkstream(sql, 1, "autopilot");
       const missing = yield* MissingWorkstreams;
 
-      yield* missing.sync(true);
+      yield* missing.sync(["acme", "beta"], true);
       yield* Ref.set(calls, []);
-      yield* missing.sync(true);
+      yield* missing.sync(["acme", "beta"], true);
       assert.deepStrictEqual(yield* Ref.get(calls), []);
 
       yield* addWorkstream(sql, 2, "autopilot");
-      yield* missing.sync(true);
+      yield* missing.sync(["acme", "beta"], true);
       assert.notDeepEqual(yield* Ref.get(calls), []);
     }).pipe(Effect.provide(services)),
   );
