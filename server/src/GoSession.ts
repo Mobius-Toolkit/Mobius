@@ -4,7 +4,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { PauseSession, RoleHarnesses } from "./api/Pauses.ts";
 import { OpenInputs, SlotInputs, SlotStarted } from "./api/SessionOpen.ts";
 import { SlotWait } from "./api/Slots.ts";
-import { GoSocketError } from "./GoSocket.ts";
+import { type ChatLink, GoSocketError } from "./GoSocket.ts";
 
 const SessionAnswer = Schema.Struct({ session: Schema.NullOr(PauseSession) });
 const MovesAnswer = Schema.Struct({ moves: Schema.Boolean });
@@ -67,6 +67,16 @@ export class GoSession extends Context.Service<
     // publishNode tells the clients that the row of the session changed.
     readonly publishNode: (session: number) => Effect.Effect<void, GoSocketError>;
     readonly openInputs: (session: number) => Effect.Effect<typeof OpenInputs.Type, GoSocketError>;
+    // leadEvent adds a Lead event of the kind to the Workstream.
+    readonly leadEvent: (event: {
+      readonly workstreamRepository: string;
+      readonly workstream: number;
+      readonly repository: string;
+      readonly issue: number;
+      readonly kind: string;
+      readonly text: string;
+      readonly links: ReadonlyArray<typeof ChatLink.Type>;
+    }) => Effect.Effect<void, GoSocketError>;
   }
 >()("mobius/server/GoSession") {
   static readonly make = Effect.gen(function* () {
@@ -131,6 +141,7 @@ export class GoSession extends Context.Service<
         readTaken(`/internal/sessions/${session}/slot-taken`, { binding }),
       publishNode: (session) => post(`/internal/sessions/${session}/node`, {}).pipe(Effect.asVoid),
       openInputs: (session) => readOpenInputs(`/internal/sessions/${session}/open-inputs`, {}),
+      leadEvent: (event) => post("/internal/lead-events", event).pipe(Effect.asVoid),
     });
   });
 

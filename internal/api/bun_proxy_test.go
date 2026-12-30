@@ -225,14 +225,14 @@ func TestTheClientDocumentOfMcpOAuthGoesToTheBunProgramWithNoDeviceLoginAndWithN
 	}
 }
 
-func TestOnlyTheListAndTheTranscriptReadOfTheAgentsGoToTheBunProgram(t *testing.T) {
+func TestTheListTheTranscriptReadAndTheStartOfTheCheckOfTheAgentsGoToTheBunProgram(t *testing.T) {
 	mux, _, _ := newMuxBun(t, socketPath(t))
 
 	for target, want := range map[string]string{
 		"/api/agents/1/transcript":        "GET /api/agents/{id}/transcript",
 		"/api/agents/1/transcript/events": "/api/",
 		"/api/agents":                     "GET /api/agents",
-		"/api/agents/1/start-check":       "/api/",
+		"/api/agents/1/start-check":       "POST /api/agents/{id}/start-check",
 	} {
 		method := http.MethodGet
 		if strings.HasSuffix(target, "/start-check") {

@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { AccessApiGroup } from "./Access.ts";
 import { AgentsApiGroup } from "./Agents.ts";
+import { ChecksApiGroup, StartCheckApiGroup } from "./Checks.ts";
 import { DatabaseError } from "./DatabaseError.ts";
 import { DevicesApiGroup } from "./Devices.ts";
 import { HarnessesApiGroup, HarnessReadsApiGroup } from "./Harnesses.ts";
@@ -59,6 +60,8 @@ export class Api extends HttpApi.make("mobius")
   .add(PauseControlApiGroup)
   .add(TurnUsageApiGroup)
   .add(StepsApiGroup)
+  .add(ChecksApiGroup)
+  .add(StartCheckApiGroup)
   .add(RepositoryFilesApiGroup)
   .add(DrainApiGroup)
   .add(TranscriptRowsApiGroup)

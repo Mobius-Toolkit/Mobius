@@ -3,6 +3,7 @@ import { Layer } from "effect";
 import { AcpRunner } from "./AcpRunner.ts";
 import { Access } from "./Access.ts";
 import { Agents } from "./Agents.ts";
+import { Checks } from "./Checks.ts";
 import { Database } from "./Database.ts";
 import { Devices } from "./Devices.ts";
 import { Git } from "./Git.ts";
@@ -20,6 +21,7 @@ import { Housekeeper } from "./Housekeeper.ts";
 import { IssueBindings } from "./IssueBindings.ts";
 import { SessionBinding } from "./SessionBinding.ts";
 import { KeptSessions } from "./KeptSessions.ts";
+import { Load } from "./Load.ts";
 import { McpHost } from "./McpHost.ts";
 import { McpOAuth } from "./McpOAuth.ts";
 import { McpServers } from "./McpServers.ts";
@@ -135,6 +137,17 @@ const Application = Layer.mergeAll(
       Slots.layer,
       TurnUsage.layer,
       Steps.layer,
+      Checks.layer.pipe(
+        Layer.provide([
+          Slots.layer,
+          Drain.layer,
+          Holds,
+          Steps.layer,
+          GoSession.layer,
+          McpHost.layer,
+          Load.layer,
+        ]),
+      ),
       FilesLive,
       Drain.layer,
       SessionEnd.layer.pipe(Layer.provide([Slots.layer, TurnUsage.layer, Drain.layer, Holds])),

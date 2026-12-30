@@ -55,8 +55,6 @@ export class GoRoles extends Context.Service<
     }) => Effect.Effect<void, GoSocketError>;
     // dismissInboxItem dismisses the Inbox item with the id.
     readonly dismissInboxItem: (id: number) => Effect.Effect<void, GoSocketError>;
-    // applied wakes the sessions of the Go program that wait for a check slot.
-    readonly applied: Effect.Effect<void, GoSocketError>;
   }
 >()("mobius/server/GoRoles") {
   static readonly make = Effect.gen(function* () {
@@ -97,7 +95,6 @@ export class GoRoles extends Context.Service<
         ),
       addAccessInboxItem: (item) => post("/internal/inbox/add-access", item).pipe(Effect.asVoid),
       dismissInboxItem: (id) => post("/internal/inbox/dismiss", { id }).pipe(Effect.asVoid),
-      applied: post("/internal/roles/applied", {}).pipe(Effect.asVoid),
     });
   });
 

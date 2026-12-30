@@ -33,12 +33,6 @@ func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == "mobius-port" {
 		os.Exit(Port(os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
 	}
-	if filepath.Base(os.Args[0]) == "check" {
-		if os.Getenv("MOBIUS_FAKE_DETACHED") == "1" {
-			os.Exit(waitWithDetached())
-		}
-		os.Exit(printNiceValue())
-	}
 	if dataDir := os.Getenv("MOBIUS_FETCH_HELPER"); dataDir != "" {
 		err := Fetch(context.Background(), dataDir, "acme/shop", sshURL, "")
 		fmt.Fprintln(os.Stderr, err)
@@ -362,55 +356,6 @@ func TestClosingASessionLeavesAProcessThatTheSessionDidNotStart(t *testing.T) {
 	}
 }
 
-func checkWorktree(t *testing.T) string {
-	t.Helper()
-	worktree := t.TempDir()
-	if err := os.Mkdir(filepath.Join(worktree, ".mobius"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(executable, filepath.Join(worktree, ".mobius", "check")); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("MOBIUS_FAKE_DETACHED", "1")
-	killDetached(t, worktree)
-	return worktree
-}
-
-func TestACheckThatEndsByItselfLeavesNoDetachedProcess(t *testing.T) {
-	worktree := checkWorktree(t)
-	t.Setenv("MOBIUS_FAKE_CHECK_EXITS", "1")
-
-	_, passed, err := Check(t.Context(), t.TempDir(), worktree, os.Getenv("PATH"), "", time.Minute)
-
-	if err != nil || !passed {
-		t.Fatalf("Check = %v, %v; want a pass", passed, err)
-	}
-	waitForStop(t, waitForPid(t, filepath.Join(worktree, detachedPidFile)))
-}
-
-func TestTheEndOfACheckAlsoStopsAProcessThatLeadsItsOwnSession(t *testing.T) {
-	worktree := checkWorktree(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	ended := make(chan error, 1)
-	go func() {
-		_, _, err := Check(ctx, t.TempDir(), worktree, os.Getenv("PATH"), "", time.Minute)
-		ended <- err
-	}()
-	pid := waitForPid(t, filepath.Join(worktree, detachedPidFile))
-
-	cancel()
-
-	if err := <-ended; !errors.Is(err, context.Canceled) {
-		t.Fatalf("Check error = %v, want a cancel", err)
-	}
-	waitForStop(t, pid)
-}
-
 func TestAStartThatDoesNotAnswerFailsAfterStartTimeoutAndKillsTheAgent(t *testing.T) {
 	dir := fakeAgentDir(t)
 	t.Setenv("MOBIUS_FAKE_HANG", "1")
@@ -584,24 +529,6 @@ func sleepWithPid() int {
 	if err := os.WriteFile(detachedPidFile+".term", nil, 0o600); err != nil {
 		return 1
 	}
-	return 0
-}
-
-// waitWithDetached is the .mobius/check of the check tests. It starts a detached process, and then waits, or exits when
-// MOBIUS_FAKE_CHECK_EXITS is 1.
-func waitWithDetached() int {
-	if err := startDetached(""); err != nil {
-		return 1
-	}
-	if os.Getenv("MOBIUS_FAKE_CHECK_EXITS") == "1" {
-		for {
-			if _, ok := readPid(detachedPidFile); ok {
-				return 0
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
-	time.Sleep(time.Hour)
 	return 0
 }
 

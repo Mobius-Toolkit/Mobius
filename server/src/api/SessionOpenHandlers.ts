@@ -12,11 +12,6 @@ export const SessionOpenHandlers = HttpApiBuilder.group(
     return handlers
       .handle("addSession", ({ payload }) => sessions.add(payload))
       .handle("waitSlot", ({ params, payload }) => sessions.waitSlot(Number(params.id), payload))
-      .handle("countSession", ({ params, payload }) =>
-        sessions
-          .count(Number(params.id), payload.mode)
-          .pipe(Effect.map((counted) => ({ counted }))),
-      )
       .handle("uncountedSessions", () =>
         sessions.uncounted.pipe(Effect.map((list) => ({ sessions: list }))),
       )

@@ -1817,7 +1817,7 @@ func fixTimes(t *testing.T, server *testserver.Server, github *testkit.FakeGitHu
 }
 
 // keepImplementer starts the task of the issue with mobius:ready, and waits until the Implementer round of the task
-// ends, the engine keeps its Harness session, the task waits for the Lead, and the event ready_for_approval exists. StartCheckNow ends the wait of its check for a low load. The engine
+// ends, the engine keeps its Harness session, the task waits for the Lead, and the event ready_for_approval exists. The engine
 // clock fixes the time of the close of the kept session. The events of the dispatch and the Record of the Start leave
 // the chat of the Workstream, so the chat shows no message. The programs of the agents find the fake git first, so the script of the fake
 // Implementer runs /usr/bin/git.
@@ -1835,9 +1835,6 @@ func keepImplementer(t *testing.T, server *testserver.Server, github *testkit.Fa
 			}
 			if !node.KeptUntil.IsZero() {
 				return true
-			}
-			if node.Session.QueueReason.String == "waits for a low load" {
-				_, _ = server.Engine.StartCheckNow(t.Context(), node.Session.ID)
 			}
 		}
 		return false

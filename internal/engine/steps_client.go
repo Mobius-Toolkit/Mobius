@@ -40,13 +40,23 @@ func (e *Engine) addStepRow(ctx context.Context, row stepRow) error {
 	return e.bunCall(ctx, http.MethodPost, "/internal/steps", row, nil)
 }
 
-// addStep adds the step row of the session of a. The group values are the values of the session.
-func (a *Agent) addStep(ctx context.Context, kind, startedAt, endedAt string, attempt sql.NullInt64, result string) error {
+// stepGroup holds the values of the session for its step rows. They are the values of the session.
+type stepGroup struct {
+	Task         int64  `json:"task"`
+	Issue        *int64 `json:"issue"`
+	Workstream   int64  `json:"workstream"`
+	Organization string `json:"organization"`
+	Repository   string `json:"repository"`
+	Role         string `json:"role"`
+	Harness      string `json:"harness"`
+	Model        string `json:"model"`
+	Effort       string `json:"effort"`
+}
+
+func (a *Agent) stepGroup() stepGroup {
 	spec := a.spec
 	binding := a.binding
-	return a.engine.addStepRow(ctx, stepRow{
-		Kind:         kind,
-		Session:      a.id,
+	return stepGroup{
 		Task:         spec.Task,
 		Issue:        nullable(spec.Issue),
 		Workstream:   spec.Workstream,
@@ -56,6 +66,24 @@ func (a *Agent) addStep(ctx context.Context, kind, startedAt, endedAt string, at
 		Harness:      string(binding.Harness),
 		Model:        binding.Model,
 		Effort:       binding.Effort,
+	}
+}
+
+// addStep adds the step row of the session of a. The group values are the values of the session.
+func (a *Agent) addStep(ctx context.Context, kind, startedAt, endedAt string, attempt sql.NullInt64, result string) error {
+	group := a.stepGroup()
+	return a.engine.addStepRow(ctx, stepRow{
+		Kind:         kind,
+		Session:      a.id,
+		Task:         group.Task,
+		Issue:        group.Issue,
+		Workstream:   group.Workstream,
+		Organization: group.Organization,
+		Repository:   group.Repository,
+		Role:         group.Role,
+		Harness:      group.Harness,
+		Model:        group.Model,
+		Effort:       group.Effort,
 		StartedAt:    startedAt,
 		EndedAt:      endedAt,
 		Attempt:      nullable(attempt),
@@ -66,7 +94,7 @@ func (a *Agent) addStep(ctx context.Context, kind, startedAt, endedAt string, at
 // endStep adds the row of a wait or a step of a that began at startedAt and ends now. Its result is empty after
 // success, stopped when the context of the session ended, and fail in each other case. The row is written after the
 // end of the context.
-func (a *Agent) endStep(ctx context.Context, kind, startedAt string, attempt sql.NullInt64, stepErr error) {
+func (a *Agent) endStep(ctx context.Context, kind, startedAt string, stepErr error) {
 	result := ""
 	switch {
 	case stepErr == nil:
@@ -75,7 +103,7 @@ func (a *Agent) endStep(ctx context.Context, kind, startedAt string, attempt sql
 	default:
 		result = "fail"
 	}
-	if err := a.addStep(context.WithoutCancel(ctx), kind, startedAt, now(), attempt, result); err != nil {
+	if err := a.addStep(context.WithoutCancel(ctx), kind, startedAt, now(), sql.NullInt64{}, result); err != nil {
 		log.Printf("add the %s step of the session %d: %v", kind, a.id, err)
 	}
 }

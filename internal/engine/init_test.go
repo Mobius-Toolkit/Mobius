@@ -12,7 +12,9 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
+	"github.com/Mobius-Toolkit/Mobius/internal/store"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
+	"github.com/Mobius-Toolkit/Mobius/internal/testkit/testserver"
 )
 
 func readText(t *testing.T, file string) string {
@@ -22,6 +24,16 @@ func readText(t *testing.T, file string) string {
 		t.Fatal(err)
 	}
 	return string(text)
+}
+
+// checkTexts gives the texts of the check rows of the session.
+func checkTexts(t *testing.T, server *testserver.Server, session store.Session) []string {
+	t.Helper()
+	var texts []string
+	for _, row := range rows(t, server, session.ID, "check") {
+		texts = append(texts, row["text"].(string))
+	}
+	return texts
 }
 
 func TestTheInitScriptRunsBeforeTheFirstPromptOfAnImplementerInANewWorktree(t *testing.T) {
@@ -242,4 +254,13 @@ func TestAWorktreeDirectoryWithNoGitEntryGetsANewWorktreeOnTheBranchOfTheTask(t 
 	if got := gitHead(t, dataDir, worktree); got != pushed {
 		t.Errorf("head = %s, the pushed commit = %s", got, pushed)
 	}
+}
+
+func gitHead(t *testing.T, dataDir, worktree string) string {
+	t.Helper()
+	head, err := runner.RevParse(t.Context(), dataDir, worktree, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return head
 }
