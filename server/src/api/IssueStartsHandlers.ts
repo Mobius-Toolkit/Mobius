@@ -11,21 +11,15 @@ export const IssueStartsHandlers = HttpApiBuilder.group(
 
     return handlers
       .handle("requestStart", ({ payload }) =>
-        starts.requestStart(payload.repository, payload.number, payload.by).pipe(
-          Effect.catchTags({ GitHubError: Effect.die, UnknownRepository: Effect.die }),
-          Effect.map((started) => ({ started })),
-        ),
+        starts
+          .requestStart(payload.repository, payload.number, payload.by)
+          .pipe(Effect.map((started) => ({ started }))),
       )
       .handle("clearStart", ({ payload }) =>
         starts.clearStart(payload.repository, payload.number).pipe(Effect.as({})),
       )
       .handle("upgradeReadyStarts", ({ payload }) =>
-        starts
-          .upgradeReadyStarts(payload.repository, payload.copied)
-          .pipe(
-            Effect.catchTags({ GitHubError: Effect.die, UnknownRepository: Effect.die }),
-            Effect.as({}),
-          ),
+        starts.upgradeReadyStarts(payload.repository, payload.copied).pipe(Effect.as({})),
       );
   }),
 );

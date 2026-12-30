@@ -16,15 +16,9 @@ import {
 } from "effect";
 import { SqlClient, type SqlError, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
+import { GitHubError, UnknownRepository } from "./api/GitHubErrors.ts";
 
-export class GitHubError extends Schema.TaggedError<GitHubError>()("GitHubError", {
-  cause: Schema.Defect(),
-}) {}
-
-export class UnknownRepository extends Schema.TaggedError<UnknownRepository>()(
-  "UnknownRepository",
-  { fullName: Schema.String },
-) {}
+export { GitHubError, UnknownRepository };
 
 export interface Repository {
   // The name is "owner/name".

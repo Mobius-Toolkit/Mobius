@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { DatabaseError } from "./DatabaseError.ts";
+import { GitHubError, UnknownRepository } from "./GitHubErrors.ts";
 
 const done = Schema.Struct({});
 
@@ -22,7 +23,7 @@ export class IssueStartsApiGroup extends HttpApiGroup.make("issueStarts").add(
   HttpApiEndpoint.post("requestStart", "/internal/issues/request-start", {
     payload: RequestStart,
     success: Schema.Struct({ started: Schema.Boolean }),
-    error: DatabaseError,
+    error: [GitHubError, UnknownRepository, DatabaseError],
   }),
   HttpApiEndpoint.post("clearStart", "/internal/issues/clear-start", {
     payload: ClearStart,
@@ -32,6 +33,6 @@ export class IssueStartsApiGroup extends HttpApiGroup.make("issueStarts").add(
   HttpApiEndpoint.post("upgradeReadyStarts", "/internal/issues/upgrade-ready-starts", {
     payload: UpgradeReadyStarts,
     success: done,
-    error: DatabaseError,
+    error: [GitHubError, UnknownRepository, DatabaseError],
   }),
 ) {}
