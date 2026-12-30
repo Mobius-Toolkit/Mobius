@@ -1,0 +1,99 @@
+package engine
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"github.com/Mobius-Toolkit/Mobius/internal/store"
+)
+
+// InboxItemSpec is the JSON form of a new Inbox item in the route between the Go host and the Bun server program.
+type InboxItemSpec struct {
+	Kind                 string `json:"kind"`
+	Organization         string `json:"organization"`
+	Repository           string `json:"repository"`
+	WorkstreamRepository string `json:"workstreamRepository"`
+	Workstream           int64  `json:"workstream"`
+	Issue                int64  `json:"issue"`
+	PullRequest          int64  `json:"pullRequest"`
+	Title                string `json:"title"`
+	Reason               string `json:"reason"`
+	Text                 string `json:"text"`
+	Link                 string `json:"link"`
+}
+
+// AddInboxItem adds an Inbox item for the Bun server program.
+func (e *Engine) AddInboxItem(ctx context.Context, spec InboxItemSpec) error {
+	return e.addInboxItem(ctx, store.AddInboxItemParams{
+		Kind:                 spec.Kind,
+		Organization:         spec.Organization,
+		Repository:           spec.Repository,
+		WorkstreamRepository: spec.WorkstreamRepository,
+		Workstream:           spec.Workstream,
+		Issue:                spec.Issue,
+		PullRequest:          spec.PullRequest,
+		Title:                spec.Title,
+		Reason:               spec.Reason,
+		Text:                 spec.Text,
+		Link:                 spec.Link,
+	})
+}
+
+// DismissIssueItems dismisses each open Inbox item of the kind on the issue of the repository.
+func (e *Engine) DismissIssueItems(ctx context.Context, repository string, issue int64, kind string) error {
+	return e.dismissIssueItems(ctx, repository, issue, kind)
+}
+
+// AddStopEvent adds the Lead event of a stop notice of the task, with the links of the names that text has.
+func (e *Engine) AddStopEvent(ctx context.Context, taskID int64, title, kind, text string) error {
+	task, err := e.queries.GetTask(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	return e.addLeadEvent(ctx, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, kind, text, stopLinks(task, title, text)...)
+}
+
+// PostComment adds a comment on the issue or the pull request number of the repository, and sends it at once.
+func (e *Engine) PostComment(ctx context.Context, repository string, number int64, text string) error {
+	found, err := e.repository(repository)
+	if err != nil {
+		return err
+	}
+	return e.postComment(ctx, found, number, text)
+}
+
+// HasMaintenance tells if the organization has an open Maintenance Workstream. An organization with no issue repository
+// has none.
+func (e *Engine) HasMaintenance(ctx context.Context, organization string) (bool, error) {
+	maintenance, err := e.organizationMaintenance(ctx, organization)
+	if err != nil && !Refused(err) {
+		return false, err
+	}
+	return err == nil && maintenance.number != 0, nil
+}
+
+// WithdrawQuestion marks the Inbox item id as withdrawn and dismisses it.
+func (e *Engine) WithdrawQuestion(ctx context.Context, id int64) error {
+	if err := e.queries.SetInboxItemWithdrawn(ctx, id); err != nil {
+		return err
+	}
+	return e.Dismiss(ctx, id)
+}
+
+// WithdrawAction withdraws the pending action id and dismisses its Inbox item. It gives false when the action runs or the
+// Owner decided it.
+func (e *Engine) WithdrawAction(ctx context.Context, id int64) (bool, error) {
+	action, err := e.queries.WithdrawPendingAction(ctx, store.WithdrawPendingActionParams{DecidedAt: sql.NullString{String: now(), Valid: true}, ID: id})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if _, err := e.dismissAction(ctx, action); err != nil {
+		return false, err
+	}
+	e.publish(Change{Action: &action})
+	return true, nil
+}

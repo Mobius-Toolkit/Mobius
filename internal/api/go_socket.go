@@ -11,6 +11,7 @@ import (
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/engine"
+	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
@@ -160,6 +161,25 @@ type goLeadEvent struct {
 	Links                []engine.ChatLink `json:"links"`
 }
 
+type goDismissIssueItemsRequest struct {
+	Repository string `json:"repository"`
+	Issue      int64  `json:"issue"`
+	Kind       string `json:"kind"`
+}
+
+type goStopEventRequest struct {
+	Task  int64  `json:"task"`
+	Title string `json:"title"`
+	Kind  string `json:"kind"`
+	Text  string `json:"text"`
+}
+
+type goPostCommentRequest struct {
+	Repository string `json:"repository"`
+	Number     int64  `json:"number"`
+	Text       string `json:"text"`
+}
+
 type goRepositoryRequest struct {
 	Repository string `json:"repository"`
 }
@@ -189,7 +209,10 @@ type goSlotTakenRequest struct {
 // /internal/issue-bindings/store checks and stores a setting, and POST
 // /internal/repositories/known tells if the Mobius App has access to a repository, POST /internal/roles/check
 // runs the checks of a Role change, POST /internal/clock gives the time of the engine, POST /internal/inbox/open, /internal/inbox/add-access and /internal/inbox/dismiss
-// read, add and dismiss the Inbox items of the access check, and POST /internal/lead-events adds a Lead event.
+// read, add and dismiss the Inbox items of the access check, POST /internal/lead-events adds a Lead event, and POST
+// /internal/inbox/add, /internal/inbox/dismiss-issue-items, /internal/inbox/withdraw-question,
+// /internal/actions/withdraw, /internal/lead-events/stop, /internal/comments/post and /internal/maintenance give the stop
+// notices, the missing Workstream check and the withdraw of the Bun server program their writes and reads.
 func GoSocketHandler(e *engine.Engine) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /internal/publish", func(w http.ResponseWriter, r *http.Request) {
@@ -529,6 +552,89 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/inbox/add", func(w http.ResponseWriter, r *http.Request) {
+		var body engine.InboxItemSpec
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.AddInboxItem(r.Context(), body); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/inbox/dismiss-issue-items", func(w http.ResponseWriter, r *http.Request) {
+		var body goDismissIssueItemsRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.DismissIssueItems(r.Context(), body.Repository, body.Issue, body.Kind); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/inbox/withdraw-question", func(w http.ResponseWriter, r *http.Request) {
+		var body goInboxDismissRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.WithdrawQuestion(r.Context(), body.ID); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/actions/withdraw", func(w http.ResponseWriter, r *http.Request) {
+		var body goInboxDismissRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		withdrawn, err := e.WithdrawAction(r.Context(), body.ID)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]bool{"withdrawn": withdrawn})
+	})
+	mux.HandleFunc("POST /internal/lead-events/stop", func(w http.ResponseWriter, r *http.Request) {
+		var body goStopEventRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.AddStopEvent(r.Context(), body.Task, body.Title, body.Kind, body.Text); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/comments/post", func(w http.ResponseWriter, r *http.Request) {
+		var body goPostCommentRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.PostComment(r.Context(), body.Repository, body.Number, body.Text); err != nil {
+			if github.NotFound(err) {
+				writeError(w, http.StatusNotFound, err.Error())
+				return
+			}
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/maintenance", func(w http.ResponseWriter, r *http.Request) {
+		var body goOrganizationRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		has, err := e.HasMaintenance(r.Context(), body.Organization)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]bool{"has": has})
 	})
 	mux.HandleFunc("POST /internal/repositories/known", func(w http.ResponseWriter, r *http.Request) {
 		var body goRepositoryRequest

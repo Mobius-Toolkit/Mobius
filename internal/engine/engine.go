@@ -82,11 +82,6 @@ type Engine struct {
 	// endRefusedCreate take turns. Else a poll can post the second Approval message of a created Workstream before the
 	// result that the number comes later.
 	approvedResultMu sync.Mutex
-	// missingWorkstreamsMu makes syncMissingWorkstreams and the dismissal of a missing Workstream item by the Owner take
-	// turns, so a check cannot add an item after the Owner dismissed it. It also guards checkedWorkstreams, which holds
-	// the open Workstreams of each organization at its last check.
-	missingWorkstreamsMu sync.Mutex
-	checkedWorkstreams   map[string]string
 	// outgoingItems holds one mutex for each item with outgoing changes, by "repository#number". It makes the sends of the
 	// item take turns, so a send of the poll and an immediate send cannot both post the same comment. The poll skips an
 	// item that another send holds, so one slow send does not stop the poll of the other items.
@@ -169,8 +164,6 @@ type Engine struct {
 	// gitMu makes the git commands of the bare clones run one after the other, also with the git commands of the Bun
 	// server program. Two git commands that write the refs of a clone at the same time can fail on a ref lock.
 	gitMu gitLock
-	// stopNoticeMu makes the delivery of the stop notices run one after the other.
-	stopNoticeMu sync.Mutex
 	// diskFreed wakes the checks that wait for free disk space.
 	diskFreed signal
 
@@ -293,46 +286,45 @@ func (e *Engine) BunRelease() (string, bool) {
 // New gives the Engine of the database db and of the GitHub Apps of gh with the settings of cfg.
 func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engine {
 	return &Engine{
-		gitMu:              gitLock{path: filepath.Join(cfg.DataDir, "git.lock")},
-		db:                 db,
-		upgradeState:       UpgradeState{Step: UpgradeIdle},
-		queries:            store.New(db),
-		github:             gh,
-		config:             cfg,
-		agents:             agents,
-		labelsFixed:        map[string]bool{},
-		recovered:          map[string]bool{},
-		handedChats:        map[ChatKey]bool{},
-		sealedApprovals:    map[ChatKey][]item{},
-		copied:             map[string]bool{},
-		checkedWorkstreams: map[string]string{},
-		labelChanges:       map[string]int{},
-		labelChangedAt:     map[issueRef]int{},
-		blockerChanges:     map[string]int{},
-		blockerChangedAt:   map[issueRef]int{},
-		quiet:              map[int64]quietItem{},
-		pulls:              map[pullKey]*pullState{},
-		pushed:             map[pullKey]bool{},
-		pollWake:           make(chan struct{}, 1),
-		dispatchWake:       make(chan struct{}, 1),
-		closing:            map[pullKey]bool{},
-		ciWait:             map[int64]ciWait{},
-		refusedRuns:        map[int64]refusedRun{},
-		newest:             map[string]newestVersion{},
-		upgrades:           map[string]bool{},
-		chats:              map[ChatKey]*chat{},
-		triages:            map[triageKey]triage{},
-		triagerStarts:      map[triageKey]*sync.Mutex{},
-		stops:              map[any]stopper{},
-		live:               map[any]int{},
-		implementers:       map[int64]*Agent{},
-		keptReaders:        map[int64]*bunSession{},
-		researchers:        map[int64]*Agent{},
-		operators:          map[int64]*Agent{},
-		curators:           map[string]bool{},
-		diagnosers:         map[string]bool{},
-		listeners:          map[chan Change]bool{},
-		liveAgents:         map[int64]*Agent{},
+		gitMu:            gitLock{path: filepath.Join(cfg.DataDir, "git.lock")},
+		db:               db,
+		upgradeState:     UpgradeState{Step: UpgradeIdle},
+		queries:          store.New(db),
+		github:           gh,
+		config:           cfg,
+		agents:           agents,
+		labelsFixed:      map[string]bool{},
+		recovered:        map[string]bool{},
+		handedChats:      map[ChatKey]bool{},
+		sealedApprovals:  map[ChatKey][]item{},
+		copied:           map[string]bool{},
+		labelChanges:     map[string]int{},
+		labelChangedAt:   map[issueRef]int{},
+		blockerChanges:   map[string]int{},
+		blockerChangedAt: map[issueRef]int{},
+		quiet:            map[int64]quietItem{},
+		pulls:            map[pullKey]*pullState{},
+		pushed:           map[pullKey]bool{},
+		pollWake:         make(chan struct{}, 1),
+		dispatchWake:     make(chan struct{}, 1),
+		closing:          map[pullKey]bool{},
+		ciWait:           map[int64]ciWait{},
+		refusedRuns:      map[int64]refusedRun{},
+		newest:           map[string]newestVersion{},
+		upgrades:         map[string]bool{},
+		chats:            map[ChatKey]*chat{},
+		triages:          map[triageKey]triage{},
+		triagerStarts:    map[triageKey]*sync.Mutex{},
+		stops:            map[any]stopper{},
+		live:             map[any]int{},
+		implementers:     map[int64]*Agent{},
+		keptReaders:      map[int64]*bunSession{},
+		researchers:      map[int64]*Agent{},
+		operators:        map[int64]*Agent{},
+		curators:         map[string]bool{},
+		diagnosers:       map[string]bool{},
+		listeners:        map[chan Change]bool{},
+		liveAgents:       map[int64]*Agent{},
 	}
 }
 

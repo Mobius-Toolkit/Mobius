@@ -628,10 +628,7 @@ func (e *Engine) DismissByOwner(ctx context.Context, id int64) (Record, error) {
 		return Record{}, refuse("Mark the action as done. The task waits for it.")
 	}
 	if err == nil && missingWorkstreamKind(found.Kind) {
-		e.missingWorkstreamsMu.Lock()
-		defer e.missingWorkstreamsMu.Unlock()
-		err := e.queries.AddMissingWorkstreamDismissal(ctx, store.AddMissingWorkstreamDismissalParams{Organization: found.Organization, Kind: found.Kind})
-		if err != nil {
+		if err := e.dismissMissingWorkstream(ctx, found.Organization, found.Kind); err != nil {
 			return Record{}, err
 		}
 	}

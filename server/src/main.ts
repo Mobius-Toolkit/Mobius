@@ -10,6 +10,7 @@ import { Git } from "./Git.ts";
 import { GitHub } from "./GitHub.ts";
 import { GitLock } from "./GitLock.ts";
 import { GoSession } from "./GoSession.ts";
+import { GoNotices } from "./GoNotices.ts";
 import { GoSocket } from "./GoSocket.ts";
 import { GoIssueBindings } from "./GoIssueBindings.ts";
 import { GoRoles } from "./GoRoles.ts";
@@ -39,7 +40,11 @@ import { SkillUsage } from "./SkillUsage.ts";
 import { Slots } from "./Slots.ts";
 import { Drain } from "./Drain.ts";
 import { SessionHolds } from "./SessionHolds.ts";
+import { MissingWorkstreams } from "./MissingWorkstreams.ts";
+import { OpenRequests } from "./OpenRequests.ts";
+import { StopNotices } from "./StopNotices.ts";
 import { Switches } from "./Switches.ts";
+import { Withdraw } from "./Withdraw.ts";
 import { Steps } from "./Steps.ts";
 import { TurnUsage } from "./TurnUsage.ts";
 import { Transcript } from "./Transcript.ts";
@@ -140,6 +145,10 @@ const Application = Layer.mergeAll(
       PausesLive,
       KeptLive,
       Switches.layer.pipe(Layer.provide([GoSocket.layer, Slots.layer])),
+      StopNotices.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer])),
+      MissingWorkstreams.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer])),
+      OpenRequests.layer,
+      Withdraw.layer.pipe(Layer.provide(GoNotices.layer)),
     ]),
     Layer.provide(
       Hangs.layer.pipe(
