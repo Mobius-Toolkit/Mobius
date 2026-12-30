@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -77,5 +78,33 @@ func TestTwoConcurrentWritersOfTheSameRowGiveOneOfTheirValues(t *testing.T) {
 	}
 	if len(cursor.Etag.String) != 1 || cursor.Etag.String[0] < '0' || cursor.Etag.String[0] > '7' {
 		t.Errorf("etag = %q", cursor.Etag.String)
+	}
+}
+
+func TestTwoConcurrentBlockerRemovalsOfTheSameIssueBothSucceed(t *testing.T) {
+	t.Parallel()
+	e := copyWriteEngine(t)
+	var root int64
+	err := e.inTx(t.Context(), func(q *store.Queries) error {
+		var err error
+		root, err = q.AddCopiedBlockerIssue(t.Context(), store.AddCopiedBlockerIssueParams{Repository: "owner/shop", Number: 1, Title: "t", State: "open", Kind: "task", Github: "{}"})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, 8)
+	for i := range errs {
+		wg.Go(func() { errs[i] = e.detachIssueSubtree(t.Context(), root) })
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.queries.GetTreeIssue(t.Context(), store.GetTreeIssueParams{Repository: "owner/shop", Number: 1}); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("unused issue stays: %v", err)
 	}
 }
