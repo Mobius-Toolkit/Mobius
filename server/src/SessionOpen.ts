@@ -20,6 +20,7 @@ import { GoSocket } from "./GoSocket.ts";
 import { McpHost } from "./McpHost.ts";
 import { type CountMode, SessionHolds } from "./SessionHolds.ts";
 import { SessionTurns } from "./SessionTurns.ts";
+import { SkillCopy } from "./SkillCopy.ts";
 import { Slots } from "./Slots.ts";
 import { Steps } from "./Steps.ts";
 import { TranscriptWriter } from "./TranscriptWriter.ts";
@@ -80,6 +81,7 @@ export class SessionOpen extends Context.Service<
       const transcript = yield* TranscriptWriter;
       const go = yield* GoSession;
       const goSocket = yield* GoSocket;
+      const skillCopy = yield* SkillCopy;
 
       const insertRow = SqlSchema.findAll({
         Request: Schema.Struct({
@@ -302,7 +304,15 @@ export class SessionOpen extends Context.Service<
         });
         const clearWait = viaGo(go.slotWait(row, null, false));
         return yield* Effect.gen(function* () {
-          yield* viaGo(go.copySkills(row));
+          yield* skillCopy
+            .copy(row, {
+              organization: spec.organization,
+              repository: spec.repository,
+              role: spec.role,
+              dir: spec.dir,
+              harness: binding.harness,
+            })
+            .pipe(Effect.mapError((error) => new SessionFailed({ error: String(error) })));
           for (let restart = 0; ; restart++) {
             const inputs = yield* viaGo(go.openInputs(row));
             const opened = yield* mcpHost

@@ -572,11 +572,11 @@ func TestAWorktreeLeavesNoExcludePatternAndNoChangeForASkillThatTheRoleFilterRem
 	if got := testkit.Git(t, worktree, "status", "--porcelain"); got != "" {
 		t.Errorf("status = %q", got)
 	}
-	excluded, err := runner.Excluded(context.Background(), dataDir, worktree)
+	excluded, err := os.ReadFile(filepath.Join(testkit.Git(t, worktree, "rev-parse", "--absolute-git-dir"), "mobius-copies"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(excluded) != 1 || excluded[0] != "/.agents/skills/probe/" {
+	if string(excluded) != "/.agents/skills/probe/\n" {
 		t.Errorf("exclude patterns = %q", excluded)
 	}
 }

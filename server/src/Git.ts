@@ -4,6 +4,7 @@ import {
   Effect,
   FileSystem,
   Layer,
+  Option,
   Path,
   type PlatformError,
   Schema,
@@ -36,7 +37,7 @@ const configEntries = (token: string, lowSpeedLimit: number, lowSpeedTime: numbe
   return entries;
 };
 
-const filesystem = <A>(effect: Effect.Effect<A, PlatformError.PlatformError>) =>
+const filesystem = <A, R>(effect: Effect.Effect<A, PlatformError.PlatformError, R>) =>
   effect.pipe(Effect.mapError((cause) => new GitError({ message: String(cause) })));
 
 const read = (stream: Stream.Stream<Uint8Array, unknown>) =>
@@ -58,6 +59,35 @@ export class Git extends Context.Service<
       branch: string,
       path: string,
     ) => Effect.Effect<string | undefined, GitError>;
+    // skillNames gives the names of the folders directly below folder on origin/branch that have a SKILL.md file. An
+    // empty folder is the root.
+    readonly skillNames: (
+      repository: string,
+      branch: string,
+      folder: string,
+    ) => Effect.Effect<ReadonlyArray<string>, GitError>;
+    // exportPaths writes the paths below folder of origin/branch into the directory dir, with no .git and no folder
+    // prefix. An empty folder is the root.
+    readonly exportPaths: (
+      repository: string,
+      branch: string,
+      folder: string,
+      dir: string,
+      paths: ReadonlyArray<string>,
+    ) => Effect.Effect<void, GitError>;
+    // tracked tells if the worktree tracks a file in folder.
+    readonly tracked: (worktree: string, folder: string) => Effect.Effect<boolean, GitError>;
+    // cleanUntracked removes the untracked and the ignored files in folder of the worktree.
+    readonly cleanUntracked: (worktree: string, folder: string) => Effect.Effect<void, GitError>;
+    // copies gives the exclude patterns that excludeFromStatus wrote for the worktree.
+    readonly copies: (worktree: string) => Effect.Effect<ReadonlyArray<string>, GitError>;
+    // excludeFromStatus makes git status and git add -A of the worktree ignore the patterns, which are in the format of a
+    // .gitignore file. core.excludesFile of the worktree replaces the default user ignore file of git, so the file also
+    // has the lines of that file.
+    readonly excludeFromStatus: (
+      worktree: string,
+      patterns: ReadonlyArray<string>,
+    ) => Effect.Effect<void, GitError>;
     // prune removes the records of the worktrees whose directories are gone from the bare clone of the repository.
     readonly prune: (repository: string) => Effect.Effect<void, GitError>;
   }
@@ -81,7 +111,8 @@ export class Git extends Context.Service<
 
       // The token goes to git only in the environment of the process, so no file and no process list shows it. No hook
       // runs, so no code of the repository gets that environment.
-      const run = Effect.fn("Git.run")(function* (
+      const runProgram = Effect.fn("Git.runProgram")(function* (
+        program: string,
         cwd: string,
         token: string,
         args: ReadonlyArray<string>,
@@ -98,7 +129,7 @@ export class Git extends Context.Service<
           settings[`GIT_CONFIG_KEY_${index}`] = key;
           settings[`GIT_CONFIG_VALUE_${index}`] = value;
         });
-        const command = ChildProcess.make("git", ["-c", "core.hooksPath=/dev/null", ...args], {
+        const command = ChildProcess.make(program, args, {
           cwd,
           env: settings,
           extendEnv: true,
@@ -116,11 +147,18 @@ export class Git extends Context.Service<
         ).pipe(Effect.mapError((cause) => new GitError({ message: String(cause) })));
         if (code !== 0) {
           return yield* new GitError({
-            message: `git ${args.join(" ")}: exit status ${code}: ${err.trim()}`,
+            message: `${program} ${args.join(" ")}: exit status ${code}: ${err.trim()}`,
           });
         }
         return out.trim();
       });
+
+      const run = (
+        cwd: string,
+        token: string,
+        args: ReadonlyArray<string>,
+        env: Record<string, string> = {},
+      ) => runProgram("git", cwd, token, ["-c", "core.hooksPath=/dev/null", ...args], env);
 
       // core.bare moves from the shared config of the bare clone to the config of the clone itself. With
       // extensions.worktreeConfig, a worktree of the clone then does not read core.bare.
@@ -248,7 +286,128 @@ export class Git extends Context.Service<
         }
       });
 
-      return Git.of({ fetch, show, prune });
+      const skillNames = Effect.fn("Git.skillNames")(function* (
+        repository: string,
+        branch: string,
+        folder: string,
+      ) {
+        const files = yield* run(bareDirectory(repository), "", [
+          "ls-tree",
+          "-r",
+          "--name-only",
+          `origin/${branch}`,
+        ]);
+        const names: Array<string> = [];
+        for (const file of files.split("\n")) {
+          const below =
+            folder === ""
+              ? file
+              : file.startsWith(`${folder}/`)
+                ? file.slice(folder.length + 1)
+                : "";
+          if (below.endsWith("/SKILL.md")) {
+            const name = below.slice(0, -"/SKILL.md".length);
+            if (name !== "" && !name.includes("/")) {
+              names.push(name);
+            }
+          }
+        }
+        return names;
+      });
+
+      const exportPaths = Effect.fn("Git.exportPaths")(function* (
+        repository: string,
+        branch: string,
+        folder: string,
+        dir: string,
+        paths: ReadonlyArray<string>,
+      ) {
+        yield* filesystem(fs.makeDirectory(dir, { recursive: true, mode: 0o750 }));
+        const tree = folder === "" ? `origin/${branch}` : `origin/${branch}:${folder}`;
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const temporary = yield* filesystem(fs.makeTempDirectoryScoped());
+            const tarball = path.join(temporary, "skills.tar");
+            yield* run(bareDirectory(repository), "", [
+              "archive",
+              "--format=tar",
+              `--output=${tarball}`,
+              tree,
+              "--",
+              ...paths,
+            ]);
+            yield* runProgram("tar", dir, "", ["-x", "-f", tarball]);
+          }),
+        );
+      });
+
+      const gitDirFile = Effect.fn("Git.gitDirFile")(function* (worktree: string, name: string) {
+        const gitDirectory = yield* run(worktree, "", ["rev-parse", "--absolute-git-dir"]);
+        return path.join(gitDirectory, name);
+      });
+
+      const tracked = Effect.fn("Git.tracked")(function* (worktree: string, folder: string) {
+        return (yield* run(worktree, "", ["ls-files", "--", folder])) !== "";
+      });
+
+      const cleanUntracked = Effect.fn("Git.cleanUntracked")(function* (
+        worktree: string,
+        folder: string,
+      ) {
+        yield* run(worktree, "", ["clean", "-fdx", "--", folder]);
+      });
+
+      const copies = Effect.fn("Git.copies")(function* (worktree: string) {
+        const file = yield* gitDirFile(worktree, "mobius-copies");
+        if (!(yield* filesystem(fs.exists(file)))) {
+          return [];
+        }
+        const content = yield* filesystem(fs.readFileString(file));
+        return content.split("\n").filter((line) => line !== "");
+      });
+
+      const userIgnoreLines = Effect.fn("Git.userIgnoreLines")(function* () {
+        const configHome = yield* Config.String("XDG_CONFIG_HOME").pipe(Config.option);
+        const home = yield* Config.String("HOME").pipe(Config.withDefault(""));
+        const file = Option.isSome(configHome)
+          ? path.join(configHome.value, "git", "ignore")
+          : path.join(home, ".config", "git", "ignore");
+        if (!(yield* filesystem(fs.exists(file)))) {
+          return "";
+        }
+        return yield* filesystem(fs.readFileString(file));
+      });
+
+      const excludeFromStatus = Effect.fn("Git.excludeFromStatus")(function* (
+        worktree: string,
+        patterns: ReadonlyArray<string>,
+      ) {
+        const user = yield* userIgnoreLines().pipe(
+          Effect.mapError((cause) => new GitError({ message: String(cause) })),
+        );
+        const list = `${patterns.join("\n")}\n`;
+        const copiesFile = yield* gitDirFile(worktree, "mobius-copies");
+        yield* filesystem(fs.writeFileString(copiesFile, list, { mode: 0o600 }));
+        const excludeFile = yield* gitDirFile(worktree, "mobius-exclude");
+        yield* filesystem(
+          fs.writeFileString(excludeFile, `${user.replace(/\n+$/, "")}\n${list}`, {
+            mode: 0o600,
+          }),
+        );
+        yield* run(worktree, "", ["config", "--worktree", "core.excludesFile", excludeFile]);
+      });
+
+      return Git.of({
+        fetch,
+        show,
+        skillNames,
+        exportPaths,
+        tracked,
+        cleanUntracked,
+        copies,
+        excludeFromStatus,
+        prune,
+      });
     }),
   );
 }
