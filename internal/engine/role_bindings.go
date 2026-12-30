@@ -81,7 +81,8 @@ func (e *Engine) mergedRoles(ctx context.Context) (config.Roles, error) {
 	return roles, err
 }
 
-// implementerBindings gives the Implementer bindings after the first binding, in the order of their id.
+// implementerBindings gives the bindings of the Implementer in the order of the list: the first binding with the id 0, and
+// then the other bindings.
 func (e *Engine) implementerBindings(ctx context.Context) ([]ImplementerBinding, error) {
 	ctx, cancel := context.WithTimeout(ctx, rolesTimeout)
 	defer cancel()
@@ -94,30 +95,11 @@ func (e *Engine) implementerBindings(ctx context.Context) ([]ImplementerBinding,
 	if err := e.bunCall(ctx, http.MethodPost, "/internal/roles/implementer-bindings", map[string]any{}, &answer); err != nil {
 		return nil, err
 	}
-	more := make([]ImplementerBinding, 0, len(answer.Bindings))
+	bindings := make([]ImplementerBinding, 0, len(answer.Bindings))
 	for _, b := range answer.Bindings {
-		more = append(more, ImplementerBinding{ID: b.ID, Binding: b.binding()})
+		bindings = append(bindings, ImplementerBinding{ID: b.ID, Binding: b.binding()})
 	}
-	return more, nil
-}
-
-// bindingList gives first with the id 0, and then more.
-func bindingList(first config.RoleBinding, more []ImplementerBinding) []ImplementerBinding {
-	return append([]ImplementerBinding{{Binding: first}}, more...)
-}
-
-// implementerList gives the bindings of the Implementer in the order of the list: the first binding with the id 0, and
-// then the other bindings.
-func (e *Engine) implementerList(ctx context.Context) ([]ImplementerBinding, error) {
-	roles, err := e.mergedRoles(ctx)
-	if err != nil {
-		return nil, err
-	}
-	more, err := e.implementerBindings(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return bindingList(roles.Implementer, more), nil
+	return bindings, nil
 }
 
 // implementerMax gives the sum of the max of the Implementer bindings that have no hold.
@@ -144,11 +126,14 @@ func (e *Engine) checkStoredRoles(ctx context.Context) error {
 	if err := e.checkRoles(&merged, changed...); err != nil {
 		return fmt.Errorf("role settings of the UI: %w", err)
 	}
-	more, err := e.implementerBindings(ctx)
+	bindings, err := e.implementerBindings(ctx)
 	if err != nil {
 		return err
 	}
-	for _, b := range more {
+	for _, b := range bindings {
+		if b.ID == 0 {
+			continue
+		}
 		roles := e.config.Roles
 		roles.Implementer = b.Binding
 		if err := e.checkRoles(&roles, "implementer"); err != nil {

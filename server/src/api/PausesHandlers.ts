@@ -1,6 +1,5 @@
 import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
-import { PauseFailed } from "./Pauses.ts";
 import { Pauses } from "../Pauses.ts";
 import { Api } from "./Api.ts";
 
@@ -11,14 +10,7 @@ export const PausesHandlers = HttpApiBuilder.group(
     const pauses = yield* Pauses;
 
     return handlers
-      .handle("listPauses", () =>
-        pauses.list.pipe(
-          Effect.catchTag("GoSocketError", (error) =>
-            Effect.fail(new PauseFailed({ error: error.message })),
-          ),
-          Effect.map((data) => ({ data })),
-        ),
-      )
+      .handle("listPauses", () => pauses.list.pipe(Effect.map((data) => ({ data }))))
       .handle("resumePause", ({ params }) =>
         pauses.resume(params.harness).pipe(Effect.map((record) => ({ record }))),
       );

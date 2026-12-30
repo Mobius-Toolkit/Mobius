@@ -96,7 +96,12 @@ layer(services)("RepositoryFiles", (it) => {
   it.effect("the sections hold the facts, the role file and the memory files", () =>
     Effect.gen(function* () {
       const files = yield* RepositoryFiles;
-      const lead = yield* files.sections({ repository: shop, role: "lead", fetchTimeoutMillis: 0 });
+      const lead = yield* files.sections({
+        repository: shop,
+        role: "lead",
+        fetchTimeoutMillis: 0,
+        defaultBranch: "main",
+      });
       assert.isTrue(lead.fetched);
       assert.include(lead.text, "# Server\n\n");
       assert.include(lead.text, "# Repository facts\n\nthe facts\n\n");
@@ -107,6 +112,7 @@ layer(services)("RepositoryFiles", (it) => {
         repository: shop,
         role: "reviewer",
         fetchTimeoutMillis: 0,
+        defaultBranch: "main",
       });
       assert.notInclude(reviewer.text, "# Role instructions");
       assert.notInclude(reviewer.text, "# Memory of the role");
@@ -120,6 +126,7 @@ layer(services)("RepositoryFiles", (it) => {
         repository: shop,
         role: "curator",
         fetchTimeoutMillis: 0,
+        defaultBranch: "main",
       });
       assert.include(
         curator.text,
@@ -137,6 +144,7 @@ layer(services)("RepositoryFiles", (it) => {
         repository: shop,
         role: "judge",
         fetchTimeoutMillis: 0,
+        defaultBranch: "main",
       });
       assert.include(judge.text, "# Memory of the role\n\nthe judge lesson\n\n");
       assert.notInclude(judge.text, "the lead lesson");
@@ -144,6 +152,7 @@ layer(services)("RepositoryFiles", (it) => {
         repository: shop,
         role: "implementer",
         fetchTimeoutMillis: 0,
+        defaultBranch: "main",
       });
       assert.notInclude(curatorOnly.text, "# Memory of the role");
       assert.include(curatorOnly.text, "# Memory\n\nthe shared lesson");
@@ -157,11 +166,21 @@ layer(services)("RepositoryFiles", (it) => {
       const files = yield* RepositoryFiles;
       yield* files.fetch(shop);
       yield* fs.remove(directory.remote, { recursive: true });
-      const lead = yield* files.sections({ repository: shop, role: "lead", fetchTimeoutMillis: 0 });
+      const lead = yield* files.sections({
+        repository: shop,
+        role: "lead",
+        fetchTimeoutMillis: 0,
+        defaultBranch: "main",
+      });
       assert.isFalse(lead.fetched);
       assert.include(lead.text, "# Repository facts\n\nthe facts\n\n");
       const failure = yield* files
-        .sections({ repository: shop, role: "reviewer", fetchTimeoutMillis: 0 })
+        .sections({
+          repository: shop,
+          role: "reviewer",
+          fetchTimeoutMillis: 0,
+          defaultBranch: "main",
+        })
         .pipe(Effect.flip);
       assert.strictEqual(failure._tag, "RepositoryFilesFailed");
     }),

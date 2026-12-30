@@ -23,6 +23,7 @@ import { DrainApiGroup } from "./Drain.ts";
 import { StepsApiGroup } from "./Steps.ts";
 import { TranscriptRowsApiGroup } from "./TranscriptRows.ts";
 import { TurnUsageApiGroup } from "./TurnUsage.ts";
+import { NoticesApiGroup } from "./Notices.ts";
 import { SwitchControlApiGroup, SwitchesApiGroup } from "./Switches.ts";
 import { UsageApiGroup } from "./Usage.ts";
 import { VoiceApiGroup } from "./Voice.ts";
@@ -70,4 +71,5 @@ export class Api extends HttpApi.make("mobius")
   .add(RoleReadsApiGroup)
   .add(AccessApiGroup)
   .add(SwitchesApiGroup)
-  .add(SwitchControlApiGroup) {}
+  .add(SwitchControlApiGroup)
+  .add(NoticesApiGroup) {}

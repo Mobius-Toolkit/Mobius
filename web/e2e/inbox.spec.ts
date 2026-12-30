@@ -2,12 +2,10 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { buttonNames } from "./buttons.js";
 import { attachToPanel, planItem, quotedPart } from "./drafts.js";
 import { formFields } from "./forms.js";
+import { logIn } from "./login.js";
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/github");
-  await page.getByLabel("Access password").fill("correct horse");
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByLabel("Access password")).toBeHidden();
+  await logIn(page);
 });
 
 const link = "https://github.com/owner/shop";

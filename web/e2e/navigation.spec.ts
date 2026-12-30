@@ -1,12 +1,10 @@
 import { expect, type Page, type Route, test } from "@playwright/test";
 import { waitForEvergreen } from "./evergreen.js";
+import { logIn } from "./login.js";
 import { retryFailure, retryUpgrade, routeUpgrade, upgradeRoute } from "./upgrade.js";
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/github");
-  await page.getByLabel("Access password").fill("correct horse");
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByLabel("Access password")).toBeHidden();
+  await logIn(page);
 });
 
 test("back and forward move between the pages", async ({ page }) => {
