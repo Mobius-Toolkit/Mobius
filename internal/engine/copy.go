@@ -128,6 +128,10 @@ func clearCopyRepair(ctx context.Context, q *store.Queries, repository string) e
 	return q.DeleteSyncCursor(ctx, store.DeleteSyncCursorParams{Repository: repository, Endpoint: copyRepairEndpoint})
 }
 
+// errCopyChanged tells that another writer changed the copy of a repository after syncCopy read it. The next poll reads
+// it again.
+var errCopyChanged = errors.New("the copy changed during the read")
+
 // syncCopy copies the trees of the open Workstreams of repository. On the first poll of repository, when
 // sync_cursors has no issues row, it also adds a row in workstreams for each open Workstream issue on GitHub.
 // When the database already holds tree issues for repository and breakCopy recorded no failed update, it reads and
@@ -135,8 +139,6 @@ func clearCopyRepair(ctx context.Context, q *store.Queries, repository string) e
 // author and GitHub metadata of the tree issues, and keeps the title, body, state, kind, parent, Workstream and
 // blockers of each existing row unchanged.
 func (e *Engine) syncCopy(ctx context.Context, repository github.Repository) error {
-	e.copyWrite.Lock()
-	defer e.copyWrite.Unlock()
 	_, err := e.queries.GetSyncCursor(ctx, store.GetSyncCursorParams{Repository: repository.FullName, Endpoint: issuesEndpoint})
 	firstPoll := errors.Is(err, sql.ErrNoRows)
 	if err != nil && !firstPoll {
@@ -161,6 +163,12 @@ func (e *Engine) syncCopy(ctx context.Context, repository github.Repository) err
 			trees[i] = workstream.tree
 		}
 		err = e.writeRead(ctx, before, trees, func(q *store.Queries) error {
+			if _, err := q.GetSyncCursor(ctx, store.GetSyncCursorParams{Repository: repository.FullName, Endpoint: issuesEndpoint}); !errors.Is(err, sql.ErrNoRows) {
+				if err != nil {
+					return err
+				}
+				return errCopyChanged
+			}
 			if err := detachTrees(ctx, q, repository.FullName); err != nil {
 				return err
 			}
@@ -177,6 +185,9 @@ func (e *Engine) syncCopy(ctx context.Context, repository github.Repository) err
 			}
 			return clearCopyRepair(ctx, q, repository.FullName)
 		})
+		if errors.Is(err, errCopyChanged) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -206,13 +217,33 @@ func (e *Engine) syncCopy(ctx context.Context, repository github.Repository) err
 			return err
 		}
 	}
+	unchanged := func(q *store.Queries) error {
+		has, err := q.HasRepositoryTreeIssues(ctx, repository.FullName)
+		if err != nil {
+			return err
+		}
+		_, err = q.GetSyncCursor(ctx, store.GetSyncCursorParams{Repository: repository.FullName, Endpoint: copyRepairEndpoint})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if has != hasTree || (err == nil) != broken {
+			return errCopyChanged
+		}
+		return nil
+	}
 	if hasTree {
 		err = e.writeRead(ctx, before, trees, func(q *store.Queries) error {
+			if err := unchanged(q); err != nil {
+				return err
+			}
 			if err := refreshCopiedTrees(ctx, q, repository.FullName, numbers, trees); err != nil {
 				return err
 			}
 			return clearCopyRepair(ctx, q, repository.FullName)
 		})
+		if errors.Is(err, errCopyChanged) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -220,6 +251,9 @@ func (e *Engine) syncCopy(ctx context.Context, repository github.Repository) err
 		return nil
 	}
 	err = e.writeRead(ctx, before, trees, func(q *store.Queries) error {
+		if err := unchanged(q); err != nil {
+			return err
+		}
 		if err := detachTrees(ctx, q, repository.FullName); err != nil {
 			return err
 		}
@@ -233,6 +267,9 @@ func (e *Engine) syncCopy(ctx context.Context, repository github.Repository) err
 		}
 		return clearCopyRepair(ctx, q, repository.FullName)
 	})
+	if errors.Is(err, errCopyChanged) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -1377,8 +1414,6 @@ func (e *Engine) copyTree(ctx context.Context, repository github.Repository, wor
 	if err != nil {
 		return err
 	}
-	e.copyWrite.Lock()
-	defer e.copyWrite.Unlock()
 	return e.writeRead(ctx, before, []copiedTree{tree}, func(q *store.Queries) error {
 		return addCreatedTreeIssues(ctx, q, repository.FullName, workstream, tree, appAdded)
 	})
@@ -1814,8 +1849,6 @@ func (e *Engine) copySubtreeIntoWorkstream(ctx context.Context, workstream issue
 			inSubtree[ref] = true
 		}
 	}
-	e.copyWrite.Lock()
-	defer e.copyWrite.Unlock()
 	return e.writeRead(ctx, before, []copiedTree{tree}, func(q *store.Queries) error {
 		wsID, err := q.GetWorkstreamID(ctx, store.GetWorkstreamIDParams{Repository: repository.FullName, Number: workstream.number})
 		if err != nil {

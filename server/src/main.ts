@@ -16,6 +16,7 @@ import { HarnessChoices } from "./HarnessChoices.ts";
 import { Hangs } from "./Hangs.ts";
 import { Housekeeper } from "./Housekeeper.ts";
 import { IssueBindings } from "./IssueBindings.ts";
+import { SessionBinding } from "./SessionBinding.ts";
 import { KeptSessions } from "./KeptSessions.ts";
 import { McpHost } from "./McpHost.ts";
 import { McpOAuth } from "./McpOAuth.ts";
@@ -74,6 +75,8 @@ const RolesLive = Roles.layer.pipe(
   ]),
 );
 
+const SessionBindingLive = SessionBinding.layer.pipe(Layer.provide(RolesLive));
+
 const Application = Layer.mergeAll(
   HttpServerLayer.pipe(
     Layer.provide([
@@ -100,8 +103,15 @@ const Application = Layer.mergeAll(
       HarnessLive,
       SkillUsage.layer.pipe(Layer.provide(GoSocket.layer)),
       IssueBindings.layer.pipe(
-        Layer.provide([GoIssueBindings.layer, GoSocket.layer, Slots.layer, RolesLive]),
+        Layer.provide([
+          GoIssueBindings.layer,
+          GoSocket.layer,
+          Slots.layer,
+          RolesLive,
+          SessionBindingLive,
+        ]),
       ),
+      SessionBindingLive,
       RolesLive,
       AccessLive,
       Access.schedule.pipe(Layer.provide(AccessLive)),

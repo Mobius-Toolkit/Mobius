@@ -277,7 +277,7 @@ func (e *Engine) reviewer(ctx context.Context, j *reviewJob) error {
 	case errors.Is(err, errMoved):
 		reason = "The Reviewer moved."
 		if roles, rolesErr := e.mergedRoles(ctx); rolesErr == nil {
-			binding, _ := roleBinding(&roles, ReviewerRole)
+			binding := roleBinding(&roles, ReviewerRole)
 			reason = fmt.Sprintf("The Reviewer moved to %s.", binding.Harness)
 		}
 	case err != nil:

@@ -62,8 +62,9 @@ type Engine struct {
 	sealedApprovals map[ChatKey][]item
 	// copied holds the full names of the repositories whose copy is complete. Only the poll uses it.
 	copied map[string]bool
-	// copyWrite makes syncCopy, which reads all Workstreams and then replaces the copy, and the writes of single issues
-	// of the copy take turns.
+	// copyWrite makes the sections of the files other than copy.go and incoming_changes.go that write single issues of the copy take turns.
+	// The sections of copy.go take no mutex: the transaction of writeRead and the checks again with errCopyChanged
+	// guard them. Take copyWrite before a transaction, never inside one.
 	copyWrite sync.Mutex
 	// labelChanges and blockerChanges count the local changes of each repository. The *ChangedAt maps
 	// hold, for each changed issue, the count of its repository after its newest change. labelChangeMu makes a change
