@@ -47,10 +47,6 @@ type toolDef struct {
 	Run func(ctx context.Context, arguments json.RawMessage) (string, error)
 }
 
-func portURL(addr, key string) string {
-	return "http://" + addr + "/ports/" + key
-}
-
 func (e *Engine) addLiveAgent(a *Agent) {
 	e.liveAgentsMu.Lock()
 	defer e.liveAgentsMu.Unlock()
@@ -257,24 +253,6 @@ func (e *Engine) bunCall(ctx context.Context, method, path string, request, answ
 	return json.NewDecoder(response.Body).Decode(answer)
 }
 
-func (e *Engine) openPorts(ctx context.Context) (string, error) {
-	var answer struct {
-		Key string `json:"key"`
-	}
-	if err := e.bunCall(ctx, http.MethodPost, "/internal/ports", map[string]any{}, &answer); err != nil {
-		return "", err
-	}
-	return answer.Key, nil
-}
-
-func (e *Engine) closePorts(key string) {
-	if key == "" {
-		return
-	}
-	closeCtx, cancel := context.WithTimeout(context.Background(), bunCloseTimeout)
-	defer cancel()
-	_ = e.bunCall(closeCtx, http.MethodDelete, "/internal/ports/"+url.PathEscape(key), nil, nil)
-}
 func (e *Engine) setMCPCaller(ctx context.Context, key string, session int64, role string, hasGHToken bool) error {
 	return e.bunCall(ctx, http.MethodPost, "/internal/mcp/keys/"+url.PathEscape(key)+"/caller", map[string]any{
 		"session":    strconv.FormatInt(session, 10),

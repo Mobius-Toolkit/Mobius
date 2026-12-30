@@ -26,6 +26,7 @@ export const fakeGoSession = Layer.effect(
       slotTaken: () => unused,
       publishNode: () => unused,
       openInputs: () => unused,
+      leadEvent: () => unused,
     });
   }),
 ).pipe(Layer.provideMerge(DrainChanges.layer));

@@ -14,7 +14,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 type testPortServer struct {
@@ -221,28 +220,4 @@ func TestACommandWithAPortURLHasTheURLAndNoInheritedURL(t *testing.T) {
 	if !slices.Contains(with.Env, "MOBIUS_PORT_URL=http://127.0.0.1:6363/ports/key") || slices.Contains(with.Env, "MOBIUS_PORT_URL=http://127.0.0.1:1/ports/parent") {
 		t.Errorf("env = %v", with.Env)
 	}
-}
-
-func TestACheckScriptGetsFreePortsFromMobiusPort(t *testing.T) {
-	dataDir := prepare(t)
-	server := portServer(t)
-	key := server.openPorts()
-	worktree := t.TempDir()
-	if err := os.Mkdir(filepath.Join(worktree, ".mobius"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(worktree, ".mobius", "check")
-	if err := os.WriteFile(file, []byte("#!/bin/sh\nset -- $(mobius-port 3)\necho \"$1\"\necho \"$2\"\necho \"$3\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(file, scriptMode); err != nil {
-		t.Fatal(err)
-	}
-
-	got, passed, err := Check(context.Background(), dataDir, worktree, os.Getenv("PATH"), server.portURL(key), time.Minute)
-
-	if err != nil || !passed {
-		t.Fatalf("Check = %q, %v, %v", got, passed, err)
-	}
-	requireFreePorts(t, got, 3)
 }

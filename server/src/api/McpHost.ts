@@ -40,13 +40,6 @@ export class McpHostApiGroup extends HttpApiGroup.make("mcpHost").add(
   HttpApiEndpoint.options("mcpOptions", "/mcp/:key", { params: keyParam, success: rawResponse }),
   HttpApiEndpoint.get("ghToken", "/gh-token/:key", { params: keyParam, success: rawResponse }),
   HttpApiEndpoint.post("ports", "/ports/:key", { params: keyParam, success: rawResponse }),
-  HttpApiEndpoint.post("openPorts", "/internal/ports", {
-    success: KeyResponse,
-  }),
-  HttpApiEndpoint.delete("closePorts", "/internal/ports/:key", {
-    params: keyParam,
-    success: empty,
-  }),
   HttpApiEndpoint.post("openMcpKey", "/internal/mcp/keys", {
     payload: McpCaller,
     success: KeyResponse,

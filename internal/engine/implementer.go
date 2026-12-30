@@ -1376,7 +1376,7 @@ func (e *Engine) implement(ctx context.Context, a *Agent, j *job) (result, error
 	worktree := a.dir
 	prepareStartedAt := now()
 	added, err := e.prepareWorktree(ctx, j, worktree)
-	a.endStep(ctx, "prepare", prepareStartedAt, sql.NullInt64{}, err)
+	a.endStep(ctx, "prepare", prepareStartedAt, err)
 	if errors.Is(err, runner.ErrMergeConflict) {
 		return result{outcome: mergeConflict, text: err.Error()}, nil
 	} else if err != nil {
@@ -1482,50 +1482,25 @@ func (e *Engine) initWorktree(ctx context.Context, a *Agent, j *job) (string, er
 	if _, err := os.Stat(filepath.Join(a.dir, ".mobius", "init")); errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}
-	if err := a.checkPhase(ctx, initRunsWait, ".mobius/init started."); err != nil {
-		return "", err
-	}
-	started := time.Now()
-	startedAt := now()
-	portKey, err := e.openPorts(ctx)
+	answer, err := a.runScript(ctx, "init", j, sql.NullInt64{})
 	if err != nil {
-		a.endStep(ctx, "init", startedAt, sql.NullInt64{}, err)
 		return "", err
 	}
-	output, passed, err := runner.Init(ctx, e.config.DataDir, a.dir, e.agents.Path, portURL(e.agents.Addr, portKey), e.config.CheckTimeout)
-	e.closePorts(portKey)
-	if err != nil {
-		a.endStep(ctx, "init", startedAt, sql.NullInt64{}, err)
-		return "", err
-	}
-	endedAt := now()
-	elapsed := time.Since(started).Round(time.Millisecond)
-	timedOut := !passed && elapsed >= e.config.CheckTimeout
-	text, result, reason := fmt.Sprintf(".mobius/init failed in %s.", elapsed), "fail", "failed"
-	switch {
-	case passed:
-		text, result = fmt.Sprintf(".mobius/init passed in %s.", elapsed), "pass"
-	case timedOut:
-		reason = fmt.Sprintf("did not end in %s", e.config.CheckTimeout)
-		text, result = fmt.Sprintf(".mobius/init %s.", reason), "timeout"
-	}
-	if err := a.addStep(ctx, "init", startedAt, endedAt, sql.NullInt64{}, result); err != nil {
-		log.Printf("add the init step of the session %d: %v", a.id, err)
-	}
-	if err := a.checkPhase(ctx, queueWait{}, text); err != nil {
-		return "", err
-	}
-	if passed {
+	if answer.Passed {
 		return "", nil
 	}
-	if err := e.recordInitFailure(ctx, a, j, result, output); err != nil {
+	reason, result := "failed", "fail"
+	if answer.TimedOut {
+		reason, result = fmt.Sprintf("did not end in %s", e.config.CheckTimeout), "timeout"
+	}
+	if err := e.recordInitFailure(ctx, a, j, result, answer.Output); err != nil {
 		log.Printf("store the failure of the init script of the session %d: %v", a.id, err)
 	}
-	path, err := e.writeCheckOutput(j.task.ID, "init", 1, output)
+	path, err := e.writeCheckOutput(j.task.ID, "init", 1, answer.Output)
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("# Setup failed\n\nThe setup script `.mobius/init` of the new worktree %s. Do the setup yourself before you run tests or lint. The full output is in `%s`. Read it for the first error. The output ends with these lines:\n\n```\n%s\n```\n\n", reason, path, lastLines(output, checkOutputLines)), nil
+	return fmt.Sprintf("# Setup failed\n\nThe setup script `.mobius/init` of the new worktree %s. Do the setup yourself before you run tests or lint. The full output is in `%s`. Read it for the first error. The output ends with these lines:\n\n```\n%s\n```\n\n", reason, path, lastLines(answer.Output, checkOutputLines)), nil
 }
 
 // checkOutputDir gives the directory that holds the failed check and init output files of task.
@@ -1732,122 +1707,26 @@ func (e *Engine) sendDetails(ctx context.Context, c caller, repository github.Re
 	return fmt.Sprintf("Sent the details to the Implementer of #%d.", input.N), nil
 }
 
-// check runs the local check of the worktree of a in a check slot, and gives its output, true when it passes, and true
-// when it did not end in check_timeout. A timeout adds a record for the maintenance issue. A
-// check on a full disk waits for free space and runs again, with no new attempt (Mobius-rust#231). The session shows
-// each phase of the check in its queue reason and in its Transcript (Mobius-rust#401).
+// check runs the local check of the worktree of a, and gives its output, true when it passes, and true when it did not
+// end in check_timeout. A timeout adds a record for the maintenance issue. A check on a full disk waits for free space
+// and runs again, with no new attempt (Mobius-rust#231). The Bun server program waits for a check slot and for a low
+// load, and it shows each phase of the check in the queue reason and in the Transcript of the session (Mobius-rust#401).
 func (e *Engine) check(ctx context.Context, a *Agent, j *job, attempt sql.NullInt64) (string, bool, bool, error) {
 	for {
-		select {
-		case e.checks <- struct{}{}:
-		default:
-			slotWaitedAt := now()
-			err := a.checkPhase(ctx, queueWait{waitCheckSlot, "waits for a check slot"}, "The session waits for a check slot.")
-			if err == nil {
-				err = a.waitForCheckSlot(ctx)
-			}
-			a.endStep(ctx, "check_slot", slotWaitedAt, sql.NullInt64{}, err)
-			if err != nil {
-				return "", false, false, err
-			}
-		}
-		err := e.waitForLowLoad(ctx, a, j)
-		started := time.Now()
-		if err == nil {
-			err = a.checkPhase(ctx, checkRunsWait, ".mobius/check started.")
-		}
-		var output string
-		var passed bool
-		var startedAt, endedAt string
-		if err == nil {
-			startedAt = now()
-			var portKey string
-			portKey, err = e.openPorts(ctx)
-			if err == nil {
-				output, passed, err = runner.Check(ctx, e.config.DataDir, a.dir, e.agents.Path, portURL(e.agents.Addr, portKey), e.config.CheckTimeout)
-				e.closePorts(portKey)
-			}
-			if err != nil {
-				a.endStep(ctx, "check", startedAt, attempt, err)
-			}
-		}
-		endedAt = now()
-		<-e.checks
+		answer, err := a.runScript(ctx, "check", j, attempt)
 		if err != nil {
 			return "", false, false, err
 		}
-		elapsed := time.Since(started).Round(time.Millisecond)
-		timedOut := false
-		text, result := fmt.Sprintf(".mobius/check failed in %s.", elapsed), "fail"
-		switch {
-		case passed:
-			text, result = fmt.Sprintf(".mobius/check passed in %s.", elapsed), "pass"
-		case elapsed >= e.config.CheckTimeout:
-			text, result = fmt.Sprintf(".mobius/check did not end in %s.", e.config.CheckTimeout), "timeout"
-			timedOut = true
-		}
-		if err := a.addStep(ctx, "check", startedAt, endedAt, attempt, result); err != nil {
-			log.Printf("add the check run of the session %d: %v", a.id, err)
-		}
-		if err := a.checkPhase(ctx, queueWait{}, text); err != nil {
-			return "", false, false, err
-		}
-		if passed || !strings.Contains(output, diskFull) {
-			if timedOut {
-				if err := e.recordCheckTimeout(ctx, a, j, output); err != nil {
+		if answer.Passed || !strings.Contains(answer.Output, diskFull) {
+			if answer.TimedOut {
+				if err := e.recordCheckTimeout(ctx, a, j, answer.Output); err != nil {
 					log.Printf("store the timeout of the check of the session %d: %v", a.id, err)
 				}
 			}
-			return output, passed, timedOut, nil
+			return answer.Output, answer.Passed, answer.TimedOut, nil
 		}
 		if err := e.waitForDisk(ctx, j.task, j.title); err != nil {
 			return "", false, false, err
-		}
-	}
-}
-
-// checkPhase shows the phase of the check of the session in its queue reason and its wait kind, or no wait for the
-// zero phase, and adds a check row with text to its Transcript.
-func (a *Agent) checkPhase(ctx context.Context, phase queueWait, text string) error {
-	e := a.engine
-	session, err := e.setQueueWait(ctx, a.id, phase)
-	if err != nil {
-		return err
-	}
-	e.publish(Change{Node: new(e.node(session))})
-	row, err := compact(map[string]string{"text": text})
-	if err != nil {
-		return err
-	}
-	return e.addRow(ctx, a.id, "check", row)
-}
-
-// waitForCheckSlot takes a check slot. While the drain is on, the drain does not count the session, and the session
-// takes no slot. After the end of the drain, the session counts again before it takes a slot. After seal, it takes no
-// slot: it waits until abortDrain or the restart ends it.
-func (a *Agent) waitForCheckSlot(ctx context.Context) error {
-	e := a.engine
-	for {
-		changed := e.pausesChanged.wait()
-		draining := e.draining()
-		mode := countAgain
-		if draining {
-			mode = countNever
-		}
-		if !a.countSession(mode) || draining {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-changed:
-				continue
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case e.checks <- struct{}{}:
-			return nil
-		case <-changed:
 		}
 	}
 }
@@ -1904,7 +1783,7 @@ func (e *Engine) push(ctx context.Context, a *Agent, j *job, failed checkFailure
 			e.gitMu.Unlock()
 		}
 	}
-	a.endStep(ctx, "pull", pullStartedAt, sql.NullInt64{}, err)
+	a.endStep(ctx, "pull", pullStartedAt, err)
 	if errors.Is(err, runner.ErrMergeConflict) {
 		return result{outcome: mergeConflict, text: err.Error()}, nil
 	}
@@ -1951,7 +1830,7 @@ func (e *Engine) push(ctx context.Context, a *Agent, j *job, failed checkFailure
 		head, err = runner.Push(ctx, dataDir, worktree, token, j.branch)
 		e.gitMu.Unlock()
 	}
-	a.endStep(ctx, "push", pushStartedAt, sql.NullInt64{}, err)
+	a.endStep(ctx, "push", pushStartedAt, err)
 	if err != nil && strings.Contains(err.Error(), "[remote rejected]") && !strings.Contains(err.Error(), "(Internal Server Error)") {
 		return result{outcome: pushRejected, text: err.Error()}, nil
 	}
