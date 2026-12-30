@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
+import { submitLogin } from "./login.js";
 import {
   ask,
   askDraft,
@@ -356,9 +357,7 @@ test("screenshots", async ({ page }) => {
   await page.addInitScript(countSamples);
 
   await screenshot(page, "login", "/github", () => page.getByLabel("Access password"));
-  await page.getByLabel("Access password").fill("correct horse");
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByLabel("Access password")).toBeHidden();
+  await submitLogin(page);
   await screenshot(page, "github-connect", "/github", () => page.getByLabel("App name"));
 
   const createApp = async (account: string, slug: string) => {

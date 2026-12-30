@@ -116,7 +116,8 @@ export const MergedRole = Schema.Struct({
   set: Schema.Boolean,
 });
 
-// The Go roles call these routes. The proxy of the host sends no public request to them.
+// The Go roles call these routes. The proxy of the host sends no public request to them. implementerBindings gives the
+// first binding of the Implementer with the id 0, and then the rows of implementer_bindings in the order of their id.
 export class RoleReadsApiGroup extends HttpApiGroup.make("roleReads").add(
   HttpApiEndpoint.post("mergedRoles", "/internal/roles/merged", {
     success: Schema.Struct({ roles: Schema.Array(MergedRole) }),

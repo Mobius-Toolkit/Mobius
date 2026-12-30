@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { logIn } from "./login.js";
 import { addMcpServer, deleteMcpServers } from "./mcp-servers.js";
 
 const organization = "plants";
@@ -6,10 +7,7 @@ const workstream = "/workstreams/plants/garden/18";
 const putPath = "/api/workstreams/plants/garden/18/mcp-servers";
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/github");
-  await page.getByLabel("Access password").fill("correct horse");
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByLabel("Access password")).toBeHidden();
+  await logIn(page);
 });
 
 let ids: number[] = [];

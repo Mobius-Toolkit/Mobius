@@ -287,9 +287,13 @@ layer(AgentServer.pipe(Layer.provide(BunServices.layer)), { excludeTestServices:
           (yield* HttpClientResponse.schemaBodyJson(Bindings)(bindings)).bindings.map((b) => [
             b.id,
             b.harness,
+            b.model,
             b.max,
           ]),
-          [[id, "devin", 1]],
+          [
+            [0, "claude-code", "default", 2],
+            [id, "devin", "sonnet", 1],
+          ],
         );
 
         const changed = yield* send("PUT", `/api/roles/implementer/bindings/${id}`, {
@@ -312,6 +316,47 @@ layer(AgentServer.pipe(Layer.provide(BunServices.layer)), { excludeTestServices:
         );
         assert.deepStrictEqual(yield* bindingRows, []);
       }),
+    );
+
+    it.effect(
+      "give the Role override at id 0 and the extra bindings in order on implementer-bindings",
+      () =>
+        Effect.gen(function* () {
+          yield* clearRows;
+          yield* send("PUT", "/api/roles/implementer", {
+            harness: "devin",
+            model: "default",
+            effort: "",
+            context: 0,
+            max: 5,
+          });
+          const first = yield* send("POST", "/api/roles/implementer/bindings", {
+            harness: "claude-code",
+            model: "default",
+            effort: "high",
+            context: 0,
+            max: 1,
+          });
+          const second = yield* send("POST", "/api/roles/implementer/bindings", devin);
+          const firstId =
+            (yield* HttpClientResponse.schemaBodyJson(Changed)(first)).data.moreBindings[0]?.id ??
+            0;
+          const secondId =
+            (yield* HttpClientResponse.schemaBodyJson(Changed)(second)).data.moreBindings[1]?.id ??
+            0;
+
+          const response = yield* send("POST", "/internal/roles/implementer-bindings", {});
+          assert.strictEqual(response.status, 200);
+          const body = yield* HttpClientResponse.schemaBodyJson(Bindings)(response);
+          assert.deepStrictEqual(
+            body.bindings.map((b) => [b.id, b.harness, b.model, b.max]),
+            [
+              [0, "devin", "default", 5],
+              [firstId, "claude-code", "default", 1],
+              [secondId, "devin", "sonnet", 3],
+            ],
+          );
+        }),
     );
 
     it.effect("give 404 for a change or a removal of an unknown binding", () =>

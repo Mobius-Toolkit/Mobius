@@ -200,7 +200,7 @@ func (e *Engine) PauseHarnesses(ctx context.Context) ([]PauseRoleHarnesses, erro
 	if err != nil {
 		return nil, err
 	}
-	list, err := e.implementerList(ctx)
+	list, err := e.implementerBindings(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -290,7 +290,7 @@ func (e *Engine) hasFreeImplementerBinding(ctx context.Context, harness config.H
 		Harness string `json:"harness"`
 		Held    bool   `json:"held"`
 	}
-	list, err := e.implementerList(ctx)
+	list, err := e.implementerBindings(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -353,43 +353,6 @@ func pauseEnd(pause store.HarnessPause) (*time.Time, error) {
 		return nil, err
 	}
 	return &until, nil
-}
-
-// PauseBinding is a binding of a Role with the Harness of its pause.
-type PauseBinding struct {
-	Harness string `json:"harness"`
-	Model   string `json:"model"`
-}
-
-// PauseRoleBindings are the bindings of a Role: one binding, or each binding of the Implementer.
-type PauseRoleBindings struct {
-	Role     string         `json:"role"`
-	Bindings []PauseBinding `json:"bindings"`
-}
-
-// PauseRoleBindings gives the Role bindings that the list of pauses shows as users of a paused Harness.
-func (e *Engine) PauseRoleBindings(ctx context.Context) ([]PauseRoleBindings, error) {
-	roles, err := e.mergedRoles(ctx)
-	if err != nil {
-		return nil, err
-	}
-	more, err := e.implementerBindings(ctx)
-	if err != nil {
-		return nil, err
-	}
-	implementer := bindingList(roles.Implementer, more)
-	var list []PauseRoleBindings
-	for _, named := range roles.Bindings() {
-		bindings := []PauseBinding{{string(named.Binding.Harness), named.Binding.Model}}
-		if named.Role == ImplementerRole {
-			bindings = bindings[:0]
-			for _, b := range implementer {
-				bindings = append(bindings, PauseBinding{string(b.Binding.Harness), b.Binding.Model})
-			}
-		}
-		list = append(list, PauseRoleBindings{named.Role, bindings})
-	}
-	return list, nil
 }
 
 // AddPauseMessage adds text to the chat key as a message of Mobius.

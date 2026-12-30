@@ -17,6 +17,7 @@ import {
 } from "./stops.js";
 import { showBrief } from "./selection.js";
 import { cancelDrain } from "./upgrade.js";
+import { logIn as loginPage } from "./login.js";
 
 const phone = { width: 390, height: 844 };
 const shop = "/workstreams/owner/shop/12";
@@ -32,10 +33,7 @@ async function undoDispatch(page: Page, issue: number, label = "") {
 }
 
 async function logIn(page: Page) {
-  await page.goto("/github");
-  await page.getByLabel("Access password").fill("correct horse");
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByLabel("Access password")).toBeHidden();
+  await loginPage(page);
   await cancelDrain(page);
 }
 

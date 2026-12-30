@@ -22,7 +22,7 @@ import {
   type RoleHarnesses,
   type WaitForPause,
 } from "./api/Pauses.ts";
-import { GoSocket, type GoSocketError } from "./GoSocket.ts";
+import { GoSocket } from "./GoSocket.ts";
 import {
   detect,
   noTimeWait,
@@ -31,6 +31,7 @@ import {
   resetIn,
   type PauseCause,
 } from "./pauses/Limits.ts";
+import { implementerList, RoleReads } from "./RoleReads.ts";
 import { Slots } from "./Slots.ts";
 
 type User = typeof PauseUser.Type;
@@ -121,7 +122,7 @@ const blank = {
 export class Pauses extends Context.Service<
   Pauses,
   {
-    readonly list: Effect.Effect<ReadonlyArray<typeof Pause.Type>, DatabaseError | GoSocketError>;
+    readonly list: Effect.Effect<ReadonlyArray<typeof Pause.Type>, DatabaseError>;
     readonly resume: (harness: string) => Effect.Effect<string, DatabaseError>;
     readonly pause: (
       request: typeof PauseRequest.Type,
@@ -145,6 +146,7 @@ export class Pauses extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const goSocket = yield* GoSocket;
+      const roleReads = yield* RoleReads;
       const slots = yield* Slots;
       const lock = yield* Semaphore.make(1);
 
@@ -464,21 +466,25 @@ export class Pauses extends Context.Service<
         if (pauses.length === 0) {
           return [];
         }
-        const roles = yield* goSocket.roleBindings;
+        const roles = yield* roleReads.merged;
+        const implementers = implementerList(roles, yield* roleReads.moreBindings);
         const workstreams = yield* database(listWorkstreamUsers());
         const tasks = yield* database(listTaskUsers());
         const waiting = yield* database(listWaiting());
         return pauses.map((row): typeof Pause.Type => {
           const users: Array<User> = [];
-          for (const named of roles.roles) {
-            const matching = named.bindings.filter((binding) => binding.harness === row.harness);
-            for (const binding of matching) {
+          for (const named of roles) {
+            const bindings = named.role === "implementer" ? implementers : [named];
+            for (const binding of bindings) {
+              if (binding.harness !== row.harness) {
+                continue;
+              }
               users.push({
                 ...blank,
                 kind: "role",
                 role: named.role,
                 binding:
-                  named.role === "implementer" && named.bindings.length > 1
+                  named.role === "implementer" && bindings.length > 1
                     ? `${binding.harness} · ${binding.model}`
                     : "",
               });

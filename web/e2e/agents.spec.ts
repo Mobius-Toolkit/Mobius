@@ -1,12 +1,10 @@
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { routeLongNameOfPaused } from "./agents.js";
+import { logIn } from "./login.js";
 import { cancelDrain } from "./upgrade.js";
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/github");
-  await page.getByLabel("Access password").fill("correct horse");
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByLabel("Access password")).toBeHidden();
+  await logIn(page);
   await cancelDrain(page);
 });
 

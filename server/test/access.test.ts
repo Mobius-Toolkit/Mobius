@@ -67,7 +67,7 @@ const services = Access.layer.pipe(
       base: [],
       withSetting: (named) => named,
       merged: Effect.succeed([{ role: "lead", ...key, context: 0, max: 1 }]),
-      implementerBindings: Effect.succeed([]),
+      moreBindings: Effect.succeed([]),
     }),
     Layer.mock(GitHub)({
       repositories: () =>
