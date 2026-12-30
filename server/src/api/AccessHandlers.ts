@@ -10,8 +10,8 @@ export const AccessHandlers = HttpApiBuilder.group(
     const access = yield* Access;
 
     return handlers
-      .handle("accessStates", ({ payload }) =>
-        access.states(payload.keys).pipe(Effect.map((states) => ({ states }))),
+      .handle("accessHold", ({ payload }) =>
+        access.hold(payload).pipe(Effect.map((hold) => ({ hold }))),
       )
       .handle("accessCheck", ({ payload }) =>
         access.check(payload.current, payload.next).pipe(Effect.map((refused) => ({ refused }))),

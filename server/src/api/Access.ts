@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
+import { SlotWait } from "./Slots.ts";
 
 export const AccessKey = Schema.Struct({
   harness: Schema.String,
@@ -7,16 +8,8 @@ export const AccessKey = Schema.Struct({
   effort: Schema.String,
 });
 
-export const AccessStatesRequest = Schema.Struct({ keys: Schema.Array(AccessKey) });
-
-// checked is false when the key has no result. reason is the error text of the Harness when the check failed.
-export const AccessState = Schema.Struct({
-  checked: Schema.Boolean,
-  passed: Schema.Boolean,
-  reason: Schema.String,
-});
-
-export const AccessStates = Schema.Struct({ states: Schema.Array(AccessState) });
+// hold is null when the access check of the key passed.
+export const AccessHold = Schema.Struct({ hold: Schema.NullOr(SlotWait) });
 
 export const AccessBinding = Schema.Struct({
   harness: Schema.String,
@@ -32,9 +25,9 @@ export const AccessCheckRequest = Schema.Struct({ current: AccessBinding, next: 
 export const AccessChecked = Schema.Struct({ refused: Schema.String });
 
 export class AccessApiGroup extends HttpApiGroup.make("access").add(
-  HttpApiEndpoint.post("accessStates", "/internal/access/states", {
-    payload: AccessStatesRequest,
-    success: AccessStates,
+  HttpApiEndpoint.post("accessHold", "/internal/access/hold", {
+    payload: AccessKey,
+    success: AccessHold,
   }),
   HttpApiEndpoint.post("accessCheck", "/internal/access/check", {
     payload: AccessCheckRequest,

@@ -5,6 +5,7 @@ import { Effect, Layer, Schema } from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { Role } from "../src/api/Roles.ts";
+import { SlotWait } from "../src/api/Slots.ts";
 import { baseRoles, makeTestServer, TestServer } from "./testServer.ts";
 
 const ErrorBody = Schema.Struct({ error: Schema.String });
@@ -46,18 +47,16 @@ const send = (method: "GET" | "PUT" | "DELETE" | "POST", path: string, body?: Sc
     );
   });
 
-const AccessStates = Schema.Struct({
-  states: Schema.Array(
-    Schema.Struct({ checked: Schema.Boolean, passed: Schema.Boolean, reason: Schema.String }),
-  ),
-});
+const AccessHold = Schema.Struct({ hold: Schema.NullOr(SlotWait) });
 
-const accessStates = (key: { harness: string; model: string; effort: string }) =>
-  send("POST", "/internal/access/states", {
-    keys: [{ harness: key.harness, model: key.model, effort: key.effort }],
+const accessHold = (key: { harness: string; model: string; effort: string }) =>
+  send("POST", "/internal/access/hold", {
+    harness: key.harness,
+    model: key.model,
+    effort: key.effort,
   }).pipe(
-    Effect.flatMap(HttpClientResponse.schemaBodyJson(AccessStates)),
-    Effect.map((answer) => answer.states),
+    Effect.flatMap(HttpClientResponse.schemaBodyJson(AccessHold)),
+    Effect.map((answer) => answer.hold),
   );
 
 const inDatabase = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
@@ -171,9 +170,7 @@ layer(AgentServer.pipe(Layer.provide(BunServices.layer)), { excludeTestServices:
           server.go.roleChecks.at(-1)?.roles.find((role) => role.role === "judge"),
           { role: "judge", ...devin },
         );
-        assert.deepStrictEqual(yield* accessStates(devin), [
-          { checked: true, passed: true, reason: "" },
-        ]);
+        assert.isNull(yield* accessHold(devin));
         assert.isAbove(server.go.roleApplied.count, applied);
         assert.isTrue(server.go.publishes.some((publish) => publish.pauses));
         assert.deepStrictEqual(server.go.records.slice(records), [
@@ -244,9 +241,10 @@ layer(AgentServer.pipe(Layer.provide(BunServices.layer)), { excludeTestServices:
             (yield* HttpClientResponse.schemaBodyJson(ErrorBody)(access)).error,
             'access check failed: devin refuses model "nope", it has: default, sonnet',
           );
-          assert.deepStrictEqual(yield* accessStates({ ...devin, model: "nope" }), [
-            { checked: false, passed: false, reason: "" },
-          ]);
+          assert.deepStrictEqual(yield* accessHold({ ...devin, model: "nope" }), {
+            kind: "no_access",
+            reason: "waits for the access check of devin nope",
+          });
           assert.deepStrictEqual(yield* settingRows, []);
         }),
     );
@@ -275,9 +273,7 @@ layer(AgentServer.pipe(Layer.provide(BunServices.layer)), { excludeTestServices:
         );
         const id = addedBody.data.moreBindings[0]?.id ?? 0;
         assert.isAbove(id, 0);
-        assert.deepStrictEqual(yield* accessStates(second), [
-          { checked: true, passed: true, reason: "" },
-        ]);
+        assert.isNull(yield* accessHold(second));
         assert.deepStrictEqual(server.go.records.at(-1)?.links, [
           {
             text: "Implementer binding",
