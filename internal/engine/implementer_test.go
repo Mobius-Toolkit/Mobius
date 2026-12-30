@@ -514,18 +514,20 @@ func TestAFailedCheckGoesBackToTheSameImplementerWithTheOutput(t *testing.T) {
 func TestAfterMaxCheckAttemptsMobiusPushesFailsTheCheckRunAndStopsTheTask(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
-	server, _ := connectTask(t, fake, leadStarts, commits, noChange)
+	server, dataDir := connectTask(t, fake, leadStarts, commits, noChange)
 	fake.SetCheck(shop, "echo 'tests failed'\nexit 1")
 
 	fake.AddLabel(shop, 41, "mobius:ready", "owner")
 
 	waitForLeadPrompt(t, server, " stop of #41 \"Add plan model\": .mobius/check failed 3 times.")
 	waitForLeadPrompt(t, server, "```\ntests failed")
+	task := liveTask(t, server, 41)
+	path := filepath.Join(dataDir, "check-output", fmt.Sprintf("%d", task.ID), "check-3.log")
 	runs := fake.CheckRuns(shop)
 	if len(runs) != 1 || runs[0].HeadSHA != head(t, fake, "mobius/41") || runs[0].Status != "completed" || runs[0].Conclusion != "failure" {
 		t.Fatalf("check runs = %+v", runs)
 	}
-	if runs[0].Output.Title != "Local check failed" || !strings.Contains(runs[0].Output.Summary, "tests failed") {
+	if runs[0].Output.Title != "Local check failed" || !strings.Contains(runs[0].Output.Summary, path) || !strings.Contains(runs[0].Output.Summary, "tests failed") {
 		t.Errorf("output = %+v", runs[0].Output)
 	}
 	if len(fake.PullRequests(shop)) != 1 {
@@ -537,7 +539,7 @@ func TestAfterMaxCheckAttemptsMobiusPushesFailsTheCheckRunAndStopsTheTask(t *tes
 	if !pullRequestHasNeedsHuman(fake) {
 		t.Errorf("labels of the pull request = %v", fake.Labels(shop, pullRequestNumber))
 	}
-	wantStopNotice(t, server, fake, "Local check failed", "The local check .mobius/check failed 3 times. Mobius pushed the work. The last output ends with these lines:\n\n```\ntests failed\n\n```",
+	wantStopNotice(t, server, fake, "Local check failed", fmt.Sprintf("The local check .mobius/check failed 3 times. Mobius pushed the work. The full output is in `%s`. The last output ends with these lines:\n\n```\ntests failed\n```", path),
 		"Read the output of the check. Fix the cause, then Resume.")
 	if state := taskState(t, server); state != "needs_human" {
 		t.Errorf("state = %s", state)

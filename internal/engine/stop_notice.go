@@ -19,7 +19,8 @@ type stopNotice struct {
 	// reason is the short reason of the Inbox item.
 	reason string
 	// text is the reason text. The comment and the Inbox item both hold it, so the repository can be public: it has no
-	// local path. Put in it only output that the repository already shows, such as the output of the local check.
+	// local path, except the file path of a failed local check when the check run also has it. Put in it only output that
+	// the repository already shows, such as the output of the local check.
 	text string
 	// output is the extra text, such as the error output and the local path. Only the Inbox item holds it.
 	output string
