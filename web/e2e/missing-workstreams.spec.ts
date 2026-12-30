@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { logIn } from "./login.js";
 import {
   missingMaintenanceItem,
   missingSkillsItem,
@@ -9,10 +10,7 @@ import {
 } from "./missing-workstreams.js";
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/github");
-  await page.getByLabel("Access password").fill("correct horse");
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByLabel("Access password")).toBeHidden();
+  await logIn(page);
 });
 
 const routeInbox = (page: Page, list: () => object[]) =>
