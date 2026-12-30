@@ -5,6 +5,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Ref } from "effect";
 import { SqlClient } from "effect/sql";
 import { GitHub, type Repository, UnknownRepository } from "../src/GitHub.ts";
+import { CoordinatorAsk } from "../src/CoordinatorAsk.ts";
 import { GoNotFound, GoNotices } from "../src/GoNotices.ts";
 import { GoSocketError } from "../src/GoSocket.ts";
 import { MissingWorkstreams } from "../src/MissingWorkstreams.ts";
@@ -27,6 +28,9 @@ const added = Ref.makeUnsafe<ReadonlyArray<Parameters<GoNotices["Service"]["addI
   [],
 );
 const open = Ref.makeUnsafe<ReadonlyArray<{ id: number; organization: string; title: string }>>([]);
+const questions = Ref.makeUnsafe<ReadonlyArray<Parameters<GoNotices["Service"]["addQuestion"]>[0]>>(
+  [],
+);
 const hasMaintenance = Ref.makeUnsafe(false);
 const commentFails = Ref.makeUnsafe<"no" | "down" | "gone">("no");
 const actionWithdrawn = Ref.makeUnsafe(true);
@@ -87,6 +91,11 @@ const go = Layer.mock(GoNotices)({
       Effect.andThen(record(`comment ${repo}#${number} ${text}`)),
     ),
   hasMaintenance: () => Ref.get(hasMaintenance),
+  addQuestion: (question) =>
+    Ref.update(questions, (all) => [...all, question]).pipe(
+      Effect.andThen(record(`add question ${question.title}`)),
+      Effect.as(42),
+    ),
   withdrawQuestion: (id) => record(`withdraw question ${id}`),
   withdrawAction: (id) =>
     record(`withdraw action ${id}`).pipe(Effect.andThen(Ref.get(actionWithdrawn))),
@@ -105,6 +114,7 @@ const services = Layer.mergeAll(
   MissingWorkstreams.layer,
   OpenRequests.layer,
   Withdraw.layer,
+  CoordinatorAsk.layer,
 ).pipe(
   Layer.provide([go, github]),
   Layer.provideMerge(
@@ -131,6 +141,7 @@ const reset = Effect.gen(function* () {
   yield* Ref.set(calls, []);
   sent.length = 0;
   yield* Ref.set(added, []);
+  yield* Ref.set(questions, []);
   yield* Ref.set(open, []);
   yield* Ref.set(hasMaintenance, false);
   yield* Ref.set(commentFails, "no");
@@ -648,6 +659,100 @@ describe("the stop notices", () => {
 
       assert.deepStrictEqual(yield* Ref.get(calls), []);
       assert.strictEqual(yield* remaining(sql), 1);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("the ask of the Coordinator", () => {
+  const yesNo = [
+    { title: "Yes", details: "" },
+    { title: "No", details: "Stop." },
+  ];
+
+  it.effect("replaces the open question of the organization and names the new one", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, { id: 1, kind: "question" });
+      yield* addItem(sql, { id: 2, kind: "question", dismissed: true });
+      yield* addItem(sql, { id: 3, kind: "question", organization: "beta" });
+      yield* addItem(sql, { id: 4, kind: "question", repository: shop, issue: 12 });
+      yield* addItem(sql, { id: 5, kind: "approval" });
+
+      const answer = yield* (yield* CoordinatorAsk).ask({
+        organization: "acme",
+        text: "Two choices.",
+        questions: [{ text: "Go on?\nReally?", multiple: true, options: yesNo }],
+      });
+
+      assert.deepStrictEqual(answer, {
+        text: 'The question waits for the Owner. Its tray row is "Go on?". In the chat, name the question by these words. Its ID is 42, only for withdraw. The answer arrives later as a chat message.',
+        refused: "",
+      });
+      assert.deepStrictEqual(yield* Ref.get(calls), ["dismiss 1", "add question Go on?"]);
+      assert.deepStrictEqual(yield* Ref.get(questions), [
+        {
+          organization: "acme",
+          title: "Go on?",
+          reason: "The Coordinator asks a question",
+          text: "Two choices.",
+          questions:
+            '[{"text":"Go on?\\nReally?","multiple":true,"options":[{"title":"Yes","details":""},{"title":"No","details":"Stop."}]}]',
+        },
+      ]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("takes the first line of the text for a question with no questions", () =>
+    Effect.gen(function* () {
+      yield* reset;
+
+      yield* (yield* CoordinatorAsk).ask({
+        organization: "acme",
+        text: "  First line.\nMore text.",
+        questions: [],
+      });
+
+      const [question] = yield* Ref.get(questions);
+      assert.strictEqual(question?.title, "First line.");
+      assert.strictEqual(question?.questions, "");
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses an empty text, an empty question, one option and an empty option title", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const coordinator = yield* CoordinatorAsk;
+      const ask = (text: string, question: { text: string; options: typeof yesNo }) =>
+        coordinator.ask({
+          organization: "acme",
+          text,
+          questions: [{ ...question, multiple: false }],
+        });
+
+      assert.strictEqual(
+        (yield* coordinator.ask({ organization: "acme", text: " ", questions: [] })).refused,
+        "text must not be empty.",
+      );
+      assert.strictEqual(
+        (yield* ask("Text.", { text: " ", options: yesNo })).refused,
+        "The text of a question must not be empty.",
+      );
+      assert.strictEqual(
+        (yield* ask("Text.", { text: "Q?", options: [{ title: "Yes", details: "" }] })).refused,
+        "A question needs 2 options or more.",
+      );
+      assert.strictEqual(
+        (yield* ask("Text.", {
+          text: "Q?",
+          options: [
+            { title: "Yes", details: "" },
+            { title: " ", details: "" },
+          ],
+        })).refused,
+        "The title of an option must not be empty.",
+      );
+      assert.deepStrictEqual(yield* Ref.get(calls), []);
     }).pipe(Effect.provide(services)),
   );
 });

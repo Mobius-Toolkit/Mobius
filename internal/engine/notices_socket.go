@@ -40,6 +40,29 @@ func (e *Engine) AddInboxItem(ctx context.Context, spec InboxItemSpec) error {
 	})
 }
 
+// QuestionSpec is the JSON form of a new question item of the Coordinator in the route between the Go host and the Bun
+// server program. Questions is the stored JSON of the questions, or an empty text.
+type QuestionSpec struct {
+	Organization string `json:"organization"`
+	Title        string `json:"title"`
+	Reason       string `json:"reason"`
+	Text         string `json:"text"`
+	Questions    string `json:"questions"`
+}
+
+// AddQuestion adds a question item with its chat message for the Bun server program, and gives its id.
+func (e *Engine) AddQuestion(ctx context.Context, spec QuestionSpec) (int64, error) {
+	item, err := e.addQuestion(ctx, store.AddInboxItemParams{
+		Kind:         questionKind,
+		Organization: spec.Organization,
+		Title:        spec.Title,
+		Reason:       spec.Reason,
+		Text:         spec.Text,
+		Questions:    spec.Questions,
+	})
+	return item.ID, err
+}
+
 // DismissIssueItems dismisses each open Inbox item of the kind on the issue of the repository.
 func (e *Engine) DismissIssueItems(ctx context.Context, repository string, issue int64, kind string) error {
 	return e.dismissIssueItems(ctx, repository, issue, kind)
