@@ -128,9 +128,14 @@ export class RepositoryFiles extends Context.Service<
           { heading: "Role instructions", path: `.mobius/roles/${request.role}.md` },
         ];
         const shown = yield* lock.withLock(
-          Effect.forEach(files, (file) =>
-            git.show(request.repository, request.defaultBranch, file.path),
-          ),
+          Effect.gen(function* () {
+            if (!fetched && !(yield* git.hasBranch(request.repository, request.defaultBranch))) {
+              return files.map(() => undefined);
+            }
+            return yield* Effect.forEach(files, (file) =>
+              git.show(request.repository, request.defaultBranch, file.path),
+            );
+          }),
         );
         files.forEach((file, index) => {
           const shownText = shown[index];

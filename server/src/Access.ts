@@ -307,6 +307,9 @@ export class Access extends Context.Service<
               : [];
           })
           .toSorted((a, b) => keyTitle(a.entry.key).localeCompare(keyTitle(b.entry.key)));
+        if (failed.length === 0) {
+          return;
+        }
         const organizations = [
           ...new Set((yield* github.repositories()).map((repository) => repository.owner)),
         ].toSorted();

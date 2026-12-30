@@ -15,12 +15,13 @@ import {
 import { TestClock } from "effect/testing";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { Git } from "../src/Git.ts";
-import { GitHub } from "../src/GitHub.ts";
+import { GitHub, UnknownRepository } from "../src/GitHub.ts";
 import { GitLock } from "../src/GitLock.ts";
 import { GoSocket } from "../src/GoSocket.ts";
 import { RepositoryFiles } from "../src/RepositoryFiles.ts";
 
 const shop = "acme/shop";
+const missing = "acme/missing";
 
 const makeDirectory = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -59,6 +60,7 @@ const memory = new Map<string, string>([
   [`${shop}/lead`, "the lead lesson\n"],
   [`${shop}/judge`, "the judge lesson\n"],
   [`${shop}/curator`, "  \n"],
+  [`${missing}/shared`, "the missing lesson\n"],
 ]);
 
 const repository = (cloneUrl: string) => ({
@@ -81,7 +83,10 @@ const services = Layer.unwrap(
       Layer.provideMerge(Layer.mergeAll(Git.layer, GitLock.layer)),
       Layer.provide([
         Layer.mock(GitHub)({
-          repository: () => Effect.succeed(repository(directory.remote)),
+          repository: (fullName) =>
+            fullName === shop
+              ? Effect.succeed(repository(directory.remote))
+              : Effect.fail(new UnknownRepository({ fullName })),
         }),
         Layer.mock(GoSocket)({
           readMemory: (name, file) => Effect.succeed(memory.get(`${name}/${file}`) ?? ""),
@@ -184,6 +189,24 @@ layer(services)("RepositoryFiles", (it) => {
         .pipe(Effect.flip);
       assert.strictEqual(failure._tag, "RepositoryFilesFailed");
     }),
+  );
+
+  it.effect(
+    "a Lead gets the server and memory sections when the fetch fails with no bare clone",
+    () =>
+      Effect.gen(function* () {
+        const files = yield* RepositoryFiles;
+        const lead = yield* files.sections({
+          repository: missing,
+          role: "lead",
+          fetchTimeoutMillis: 0,
+          defaultBranch: "main",
+        });
+        assert.isFalse(lead.fetched);
+        assert.include(lead.text, "# Server\n\n");
+        assert.include(lead.text, "# Memory\n\nthe missing lesson\n\n");
+        assert.notInclude(lead.text, "# Repository facts");
+      }),
   );
 });
 

@@ -53,6 +53,8 @@ export class Git extends Context.Service<
       repository: Repository,
       token: string,
     ) => Effect.Effect<void, GitError | GitHubError>;
+    // hasBranch tells if the bare clone of the repository exists and has origin/branch.
+    readonly hasBranch: (repository: string, branch: string) => Effect.Effect<boolean, GitError>;
     // show gives the text of path on origin/branch as the last fetch got it, and none when the file does not exist.
     readonly show: (
       repository: string,
@@ -264,6 +266,19 @@ export class Git extends Context.Service<
         yield* startBranch(repository, token, login, email);
       });
 
+      const hasBranch = Effect.fn("Git.hasBranch")(function* (repository: string, branch: string) {
+        if (branch === "") {
+          return false;
+        }
+        const bare = bareDirectory(repository);
+        if (!(yield* filesystem(fs.exists(bare)))) {
+          return false;
+        }
+        const ref = `refs/remotes/origin/${branch}`;
+        const refs = yield* run(bare, "", ["for-each-ref", "--format=%(refname)", ref]);
+        return refs.split("\n").includes(ref);
+      });
+
       const show = Effect.fn("Git.show")(function* (
         repository: string,
         branch: string,
@@ -399,6 +414,7 @@ export class Git extends Context.Service<
 
       return Git.of({
         fetch,
+        hasBranch,
         show,
         skillNames,
         exportPaths,
