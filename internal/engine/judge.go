@@ -440,16 +440,12 @@ func (e *Engine) judgeTurn(ctx context.Context, a *Agent, j judgeJob) error {
 	if err != nil {
 		return err
 	}
-	token, err := repository.Token(ctx)
-	if err != nil {
-		return err
-	}
-	e.gitMu.Lock()
-	err = e.fetch(ctx, repository, token)
+	err = e.fetchRepository(ctx, repository)
 	if err == nil {
+		e.gitMu.Lock()
 		err = runner.AddDetachedWorktree(ctx, e.config.DataDir, repository.FullName, a.dir, j.pullRequest.GetHead().GetSHA())
+		e.gitMu.Unlock()
 	}
-	e.gitMu.Unlock()
 	if err != nil {
 		return err
 	}

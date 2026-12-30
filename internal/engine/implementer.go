@@ -1424,10 +1424,6 @@ func (e *Engine) prepareWorktree(ctx context.Context, j *job, worktree string) (
 	if err != nil {
 		return false, err
 	}
-	token, err := repository.Token(ctx)
-	if err != nil {
-		return false, err
-	}
 	_, statErr := os.Stat(filepath.Join(worktree, ".git"))
 	missing := errors.Is(statErr, fs.ErrNotExist)
 	login := appLogin(repository.AppSlug)
@@ -1440,11 +1436,11 @@ func (e *Engine) prepareWorktree(ctx context.Context, j *job, worktree string) (
 		email = fmt.Sprintf("%d+%s@users.noreply.github.com", id, login)
 	}
 	dataDir, name := e.config.DataDir, repository.FullName
-	e.gitMu.Lock()
-	defer e.gitMu.Unlock()
-	if err := e.fetch(ctx, repository, token); err != nil {
+	if err := e.fetchRepository(ctx, repository); err != nil {
 		return false, err
 	}
+	e.gitMu.Lock()
+	defer e.gitMu.Unlock()
 	if _, err := os.Stat(worktree); missing && err == nil {
 		if err := runner.RemoveWorktree(ctx, dataDir, name, worktree); err != nil {
 			return false, err
@@ -1846,14 +1842,16 @@ func (e *Engine) push(ctx context.Context, a *Agent, j *job, failedLog string, m
 	if err != nil {
 		return result{}, err
 	}
-	e.gitMu.Lock()
 	pullStartedAt := now()
-	err = e.fetch(ctx, repository, token)
+	err = e.fetchRepository(ctx, repository)
 	if err == nil {
-		err = runner.Pull(ctx, dataDir, worktree, j.branch)
+		err = e.gitMu.LockContext(ctx)
+		if err == nil {
+			err = runner.Pull(ctx, dataDir, worktree, j.branch)
+			e.gitMu.Unlock()
+		}
 	}
 	a.endStep(ctx, "pull", pullStartedAt, sql.NullInt64{}, err)
-	e.gitMu.Unlock()
 	if errors.Is(err, runner.ErrMergeConflict) {
 		return result{outcome: mergeConflict, text: err.Error()}, nil
 	}

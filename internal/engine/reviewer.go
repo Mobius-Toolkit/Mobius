@@ -339,21 +339,17 @@ func (e *Engine) reviewRound(ctx context.Context, a *Agent, j *reviewJob, task s
 	if err := e.sendNow(ctx, repository, started); err != nil {
 		return err
 	}
-	token, err := repository.Token(ctx)
-	if err != nil {
-		return err
-	}
 	dataDir, name := e.config.DataDir, repository.FullName
 	var base string
-	e.gitMu.Lock()
-	err = e.fetch(ctx, repository, token)
+	err = e.fetchRepository(ctx, repository)
 	if err == nil {
+		e.gitMu.Lock()
 		err = runner.AddDetachedWorktree(ctx, dataDir, name, a.dir, j.head)
+		if err == nil {
+			base, err = runner.MergeBase(ctx, dataDir, name, "origin/"+repository.DefaultBranch, j.head)
+		}
+		e.gitMu.Unlock()
 	}
-	if err == nil {
-		base, err = runner.MergeBase(ctx, dataDir, name, "origin/"+repository.DefaultBranch, j.head)
-	}
-	e.gitMu.Unlock()
 	if err != nil {
 		return err
 	}

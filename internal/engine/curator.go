@@ -470,7 +470,7 @@ func (e *Engine) memorySizesSection(repository string) (string, error) {
 	var section strings.Builder
 	section.WriteString("# Memory file sizes\n\n")
 	for _, file := range memoryFileNames {
-		text, err := e.readMemory(repository, file)
+		text, err := e.ReadMemory(repository, file)
 		if err != nil {
 			return "", err
 		}
@@ -494,7 +494,7 @@ func (e *Engine) editMemory(ctx context.Context, c caller, _ github.Repository, 
 	}
 	e.memoryMu.Lock()
 	defer e.memoryMu.Unlock()
-	text, err := e.readMemory(c.repository, input.File)
+	text, err := e.ReadMemory(c.repository, input.File)
 	if err != nil {
 		return "", err
 	}

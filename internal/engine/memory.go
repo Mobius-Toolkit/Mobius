@@ -64,7 +64,7 @@ type MemoryFileInfo struct {
 func (e *Engine) MemoryFiles(repository string) ([]MemoryFileInfo, error) {
 	files := make([]MemoryFileInfo, 0, len(memoryFileNames))
 	for _, file := range memoryFileNames {
-		text, err := e.readMemory(repository, file)
+		text, err := e.ReadMemory(repository, file)
 		if err != nil {
 			return nil, err
 		}
@@ -90,9 +90,9 @@ func (e *Engine) memoryPath(repository, file string) string {
 	return filepath.Join(e.config.DataDir, "memory", repository, file+".md")
 }
 
-// readMemory gives the text of the memory file of the repository with the name file, and the empty text when the file
+// ReadMemory gives the text of the memory file of the repository with the name file, and the empty text when the file
 // does not exist.
-func (e *Engine) readMemory(repository, file string) (string, error) {
+func (e *Engine) ReadMemory(repository, file string) (string, error) {
 	data, err := os.ReadFile(filepath.Clean(e.memoryPath(repository, file)))
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
@@ -115,7 +115,7 @@ func (e *Engine) saveMemory(ctx context.Context, repository, file, author, reaso
 	if lines := countLines(text); lines > maxMemoryLines {
 		return false, fmt.Errorf("%w: the memory file %s has %d lines and the maximum is %d", ErrMemoryTooLong, file, lines, maxMemoryLines)
 	}
-	current, err := e.readMemory(repository, file)
+	current, err := e.ReadMemory(repository, file)
 	if err != nil || current == text {
 		return false, err
 	}
@@ -206,7 +206,7 @@ func (e *Engine) revertedMemory(ctx context.Context, repository, file string, id
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
-	current, err := e.readMemory(repository, file)
+	current, err := e.ReadMemory(repository, file)
 	if err != nil {
 		return "", err
 	}

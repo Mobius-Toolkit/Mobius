@@ -320,15 +320,11 @@ func (e *Engine) triagingOrUnknown(ctx context.Context, repository github.Reposi
 
 // addCopy adds the worktree dir of repository, detached at the default branch.
 func (e *Engine) addCopy(ctx context.Context, repository github.Repository, dir string) error {
-	token, err := repository.Token(ctx)
-	if err != nil {
+	if err := e.fetchRepository(ctx, repository); err != nil {
 		return err
 	}
 	e.gitMu.Lock()
 	defer e.gitMu.Unlock()
-	if err := e.fetch(ctx, repository, token); err != nil {
-		return err
-	}
 	return runner.AddDetachedWorktree(ctx, e.config.DataDir, repository.FullName, dir, "origin/"+repository.DefaultBranch)
 }
 
