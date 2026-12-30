@@ -22,6 +22,8 @@ const go = Layer.succeed(
     skillNamesEver: () => Effect.die("unused"),
     publishWorkstreams: Effect.void,
     publishPauses: Effect.void,
+    publishSwitches: Effect.void,
+    wakePoll: Effect.void,
     publishTranscriptRow: () => Effect.void,
     record: () => Effect.void,
     chatMessage: () => Effect.void,

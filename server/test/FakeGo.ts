@@ -7,6 +7,7 @@ import { Row } from "../src/transcript/Line.ts";
 const Publish = Schema.Struct({
   workstreams: Schema.Boolean,
   pauses: Schema.optional(Schema.Boolean),
+  switches: Schema.optional(Schema.Boolean),
   transcriptRow: Schema.optional(Row),
 });
 const ToolsListRequest = Schema.Struct({ session: Schema.String, role: Schema.String });
@@ -87,6 +88,7 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     readonly ghTokens: Array<typeof GhTokenRequest.Type>;
     readonly issueBindings: Array<typeof IssueSettingRequest.Type>;
     readonly roleChecks: Array<typeof RolesCheckRequest.Type>;
+    readonly pollWakes: { count: number };
     readonly roleApplied: { count: number };
     readonly sessionCalls: Array<{
       readonly session: string;
@@ -101,6 +103,7 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     ghTokens: [],
     issueBindings: [],
     roleChecks: [],
+    pollWakes: { count: 0 },
     roleApplied: { count: 0 },
     sessionCalls: [],
   };
@@ -202,6 +205,9 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
           return yield* HttpServerResponse.json({ items: [] });
         case "POST /internal/inbox/add-access":
         case "POST /internal/inbox/dismiss":
+          return HttpServerResponse.empty({ status: 204 });
+        case "POST /internal/poll/wake":
+          calls.pollWakes.count += 1;
           return HttpServerResponse.empty({ status: 204 });
         case "POST /internal/roles/applied":
           calls.roleApplied.count += 1;

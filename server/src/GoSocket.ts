@@ -104,6 +104,9 @@ export class GoSocket extends Context.Service<
   {
     readonly publishWorkstreams: Effect.Effect<void>;
     readonly publishPauses: Effect.Effect<void>;
+    readonly publishSwitches: Effect.Effect<void>;
+    // wakePoll makes the poll of Go start before the end of its interval.
+    readonly wakePoll: Effect.Effect<void>;
     // folded tells that the row is the first prompt of its session.
     readonly publishTranscriptRow: (row: typeof Row.Type, folded: boolean) => Effect.Effect<void>;
     readonly record: (record: typeof ChatRecord.Type) => Effect.Effect<void>;
@@ -315,6 +318,13 @@ export class GoSocket extends Context.Service<
           HttpClientRequest.bodyJsonUnsafe({ workstreams: false, pauses: true }),
         ),
       ),
+      publishSwitches: send(
+        "/internal/publish",
+        HttpClientRequest.post("/internal/publish").pipe(
+          HttpClientRequest.bodyJsonUnsafe({ workstreams: false, switches: true }),
+        ),
+      ),
+      wakePoll: send("/internal/poll/wake", HttpClientRequest.post("/internal/poll/wake")),
       publishTranscriptRow: (row, folded) =>
         HttpClientRequest.post("/internal/publish").pipe(
           HttpClientRequest.bodyJson({ workstreams: false, transcriptRow: row, folded }),

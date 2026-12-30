@@ -3011,122 +3011,6 @@
         ]
       }
     },
-    "/api/switches": {
-      "get": {
-        "description": "GetSwitches returns the state of the global switches and the work that the off switches hold.",
-        "operationId": "GetSwitches",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_Switches"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          }
-        },
-        "security": [
-          {
-            "mobius_session": []
-          }
-        ],
-        "tags": [
-          "switches"
-        ]
-      }
-    },
-    "/api/switches/{kind}": {
-      "put": {
-        "description": "SetSwitch turns a global switch on or off. Turning a switch on ends the hold of its work.",
-        "operationId": "SetSwitch",
-        "parameters": [
-          {
-            "description": "Kind is the switch",
-            "in": "path",
-            "name": "kind",
-            "required": true,
-            "schema": {
-              "enum": [
-                "start",
-                "merge",
-                "repairs"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetSwitchBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecordBody"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          }
-        },
-        "security": [
-          {
-            "mobius_session": []
-          }
-        ],
-        "tags": [
-          "switches"
-        ]
-      }
-    },
     "/api/tasks": {
       "get": {
         "description": "ListBoardTasks returns the tasks of all Workstreams that have not ended, and the tasks that ended in the last 24 hours, newest state change first, from the local copy of GitHub.",
@@ -6417,20 +6301,6 @@
         ],
         "description": "Envelope is the body of each success response."
       },
-      "Envelope_Switches": {
-        "type": "object",
-        "title": "Envelope_Switches",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/Switches",
-            "description": "Data is the payload of the response"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "description": "Envelope is the body of each success response."
-      },
       "Envelope_TaskDetail": {
         "type": "object",
         "title": "Envelope_TaskDetail",
@@ -8208,16 +8078,6 @@
           "paused": {
             "type": "boolean",
             "description": "Paused is true to pause the task and false to resume it"
-          }
-        }
-      },
-      "SetSwitchBody": {
-        "type": "object",
-        "title": "SetSwitchBody",
-        "properties": {
-          "on": {
-            "type": "boolean",
-            "description": "On turns the switch on when true, and off when false"
           }
         }
       },

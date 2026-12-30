@@ -280,6 +280,19 @@ func (e *Engine) PublishPauses() {
 	e.publish(Change{Pauses: true})
 }
 
+// PublishSwitches tells the clients that the global switches changed.
+func (e *Engine) PublishSwitches() {
+	e.publish(Change{Switches: true})
+}
+
+// WakePoll makes the poll start before the end of poll_interval.
+func (e *Engine) WakePoll() {
+	select {
+	case e.pollWake <- struct{}{}:
+	default:
+	}
+}
+
 // BunRelease gives the release tag reported by the Bun server program, and tells whether it has been read.
 func (e *Engine) BunRelease() (string, bool) {
 	if e.bun == nil {

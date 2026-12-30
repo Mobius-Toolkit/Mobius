@@ -33,6 +33,7 @@ import { SkillUsage } from "./SkillUsage.ts";
 import { Slots } from "./Slots.ts";
 import { Drain } from "./Drain.ts";
 import { SessionHolds } from "./SessionHolds.ts";
+import { Switches } from "./Switches.ts";
 import { Steps } from "./Steps.ts";
 import { TurnUsage } from "./TurnUsage.ts";
 import { Transcript } from "./Transcript.ts";
@@ -109,6 +110,7 @@ const Application = Layer.mergeAll(
       SessionEnd.layer.pipe(Layer.provide([Slots.layer, TurnUsage.layer, Drain.layer, Holds])),
       PausesLive,
       KeptLive,
+      Switches.layer.pipe(Layer.provide([GoSocket.layer, Slots.layer])),
     ]),
     Layer.provide(
       Hangs.layer.pipe(
