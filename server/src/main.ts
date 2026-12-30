@@ -55,8 +55,7 @@ const SkillCopyLive = SkillCopy.layer.pipe(
   Layer.provide([Git.layer, GitLock.layer, GitHub.layer, FilesLive]),
 );
 
-const PausesLive = Pauses.layer.pipe(Layer.provide(Slots.layer));
-const KeptLive = KeptSessions.layer.pipe(
+>>>>>>> origin/main
   Layer.provide([AcpRunner.layer, McpHost.layer, TurnUsage.layer, GoSession.layer]),
 );
 const HarnessLive = HarnessChoices.layer.pipe(Layer.provide(AcpRunner.layer));

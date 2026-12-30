@@ -172,7 +172,7 @@ type goSlotTakenRequest struct {
 // the Record, POST /internal/tools/list and POST /internal/tools/call serve the tools of the Go roles, POST
 // /internal/chat-message adds a message of Mobius to a chat, POST /internal/reply-messages/add and /append add the
 // reply text of a session to a chat, POST /internal/messages/{id}/deliver gives a chat message its delivery
-// time, POST /internal/sessions/{id}/ended finishes the end of a session, POST /internal/role-bindings gives the Role bindings, POST
+// time, POST /internal/sessions/{id}/ended finishes the end of a session, POST
 // /internal/agents/memory gives the state of the active agent list that only the memory of Go holds, POST
 // /internal/gh-token gives the installation token of a session, POST /internal/skills/read gives the skill folders of the
 // skill repository of an organization, POST /internal/skills/names gives the skill names that its history ever had, POST /internal/memory/read gives a memory file, POST
@@ -398,14 +398,6 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("POST /internal/role-bindings", func(w http.ResponseWriter, r *http.Request) {
-		roles, err := e.PauseRoleBindings(r.Context())
-		if err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
-		writeGoSocketJSON(w, map[string]any{"roles": roles})
 	})
 	mux.HandleFunc("POST /internal/agents/memory", func(w http.ResponseWriter, r *http.Request) {
 		memory, err := e.AgentsMemory(r.Context())

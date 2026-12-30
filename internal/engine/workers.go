@@ -300,7 +300,7 @@ type implementerSlots struct {
 // implementerSlots gives the bindings of the Implementer with their holds, for the session of spec. A session that
 // cannot continue the kept session of its task has no kept binding.
 func (e *Engine) implementerSlots(ctx context.Context, spec OpenRequest) (*implementerSlots, error) {
-	list, err := e.implementerList(ctx)
+	list, err := e.implementerBindings(ctx)
 	if err != nil {
 		return nil, err
 	}

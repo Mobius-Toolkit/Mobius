@@ -265,7 +265,7 @@ export class Access extends Context.Service<
         for (const named of yield* reads.merged) {
           use(keyOf(named), named.role);
         }
-        for (const binding of yield* reads.implementerBindings) {
+        for (const binding of yield* reads.moreBindings) {
           use(keyOf(binding), "implementer");
         }
         const settings = yield* Effect.mapError(

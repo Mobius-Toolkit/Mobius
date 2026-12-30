@@ -2028,3 +2028,20 @@ func TestTheEditWorkstreamMigrationRenamesTheToolOfAWaitingAction(t *testing.T) 
 		t.Errorf("tool = %q, %v", tool, err)
 	}
 }
+
+func TestOpenSetsSynchronousNormalInWALMode(t *testing.T) {
+	db, err := Open(t.Context(), filepath.Join(t.TempDir(), "mobius.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+
+	var mode string
+	if err := db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
+		t.Errorf("journal_mode = %q, %v; want wal", mode, err)
+	}
+	var sync int
+	if err := db.QueryRow("PRAGMA synchronous").Scan(&sync); err != nil || sync != 1 {
+		t.Errorf("synchronous = %d, %v; want 1 (NORMAL)", sync, err)
+	}
+}
