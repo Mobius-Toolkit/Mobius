@@ -252,11 +252,6 @@ type McpServer struct {
 	UpdatedAt    string
 }
 
-type MissingWorkstreamDismissal struct {
-	Organization string
-	Kind         string
-}
-
 type OutgoingChange struct {
 	ID          int64
 	Integration string
@@ -351,22 +346,6 @@ type Session struct {
 	ContextUsed          sql.NullInt64
 	ContextSize          sql.NullInt64
 	QueueWait            sql.NullString
-}
-
-type StopNotice struct {
-	ID           int64
-	Task         int64
-	Title        string
-	Reason       string
-	Text         string
-	Output       string
-	Next         string
-	LeadText     string
-	CheckTitle   string
-	CheckSummary string
-	CheckCreate  bool
-	CreatedAt    string
-	LeadKind     string
 }
 
 type Task struct {
