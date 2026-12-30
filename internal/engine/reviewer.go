@@ -288,11 +288,14 @@ func (e *Engine) reviewer(ctx context.Context, j *reviewJob) error {
 			log.Printf("update the review comment of %s#%d: %v", task.Repository, task.Issue, abandonErr)
 		}
 	}
-	e.gitMu.Lock()
-	if _, statErr := os.Stat(a.dir); !errors.Is(statErr, fs.ErrNotExist) {
-		err = errors.Join(err, runner.RemoveWorktree(ended, e.config.DataDir, task.Repository, a.dir))
+	if lockErr := e.gitMu.LockContext(ended); lockErr != nil {
+		err = errors.Join(err, lockErr)
+	} else {
+		if _, statErr := os.Stat(a.dir); !errors.Is(statErr, fs.ErrNotExist) {
+			err = errors.Join(err, runner.RemoveWorktree(ended, e.config.DataDir, task.Repository, a.dir))
+		}
+		e.gitMu.Unlock()
 	}
-	e.gitMu.Unlock()
 	switch {
 	case ctx.Err() != nil:
 		return a.End(ended, "stopped")
@@ -343,12 +346,13 @@ func (e *Engine) reviewRound(ctx context.Context, a *Agent, j *reviewJob, task s
 	var base string
 	err = e.fetchRepository(ctx, repository)
 	if err == nil {
-		e.gitMu.Lock()
-		err = runner.AddDetachedWorktree(ctx, dataDir, name, a.dir, j.head)
-		if err == nil {
-			base, err = runner.MergeBase(ctx, dataDir, name, "origin/"+repository.DefaultBranch, j.head)
+		if err = e.gitMu.LockContext(ctx); err == nil {
+			err = runner.AddDetachedWorktree(ctx, dataDir, name, a.dir, j.head)
+			if err == nil {
+				base, err = runner.MergeBase(ctx, dataDir, name, "origin/"+repository.DefaultBranch, j.head)
+			}
+			e.gitMu.Unlock()
 		}
-		e.gitMu.Unlock()
 	}
 	if err != nil {
 		return err
@@ -410,9 +414,10 @@ func (e *Engine) reviewRound(ctx context.Context, a *Agent, j *reviewJob, task s
 		return err
 	}
 	a.closeHarness()
-	e.gitMu.Lock()
-	err = runner.RemoveWorktree(ctx, dataDir, name, a.dir)
-	e.gitMu.Unlock()
+	if err = e.gitMu.LockContext(ctx); err == nil {
+		err = runner.RemoveWorktree(ctx, dataDir, name, a.dir)
+		e.gitMu.Unlock()
+	}
 	if err != nil {
 		return err
 	}

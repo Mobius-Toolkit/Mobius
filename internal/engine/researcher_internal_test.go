@@ -164,7 +164,9 @@ func TestAReportBeforeTheStopRefusesTheStop(t *testing.T) {
 	e.researchers[a.id] = a
 	queue := &chat{wake: make(chan struct{}, 1)}
 	e.chats[leadChat("owner/shop", 12)] = queue
-	e.gitMu.Lock()
+	if err := e.gitMu.LockContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	finished := make(chan error, 1)
 	go func() { finished <- e.research(t.Context(), leadCaller, shopRepository, a, a.id, "Where?") }()
 	testkit.WaitFor(t, func() bool {

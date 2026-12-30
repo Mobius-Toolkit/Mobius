@@ -1439,7 +1439,9 @@ func (e *Engine) prepareWorktree(ctx context.Context, j *job, worktree string) (
 	if err := e.fetchRepository(ctx, repository); err != nil {
 		return false, err
 	}
-	e.gitMu.Lock()
+	if err := e.gitMu.LockContext(ctx); err != nil {
+		return false, err
+	}
 	defer e.gitMu.Unlock()
 	if _, err := os.Stat(worktree); missing && err == nil {
 		if err := runner.RemoveWorktree(ctx, dataDir, name, worktree); err != nil {
@@ -1887,11 +1889,14 @@ func (e *Engine) push(ctx context.Context, a *Agent, j *job, failedLog string, m
 			return result{}, err
 		}
 	}
-	e.gitMu.Lock()
 	pushStartedAt := now()
-	head, err := runner.Push(ctx, dataDir, worktree, token, j.branch)
+	var head string
+	err = e.gitMu.LockContext(ctx)
+	if err == nil {
+		head, err = runner.Push(ctx, dataDir, worktree, token, j.branch)
+		e.gitMu.Unlock()
+	}
 	a.endStep(ctx, "push", pushStartedAt, sql.NullInt64{}, err)
-	e.gitMu.Unlock()
 	if err != nil && strings.Contains(err.Error(), "[remote rejected]") && !strings.Contains(err.Error(), "(Internal Server Error)") {
 		return result{outcome: pushRejected, text: err.Error()}, nil
 	}

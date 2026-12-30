@@ -1,9 +1,10 @@
-import { Context, Duration, Effect, Layer } from "effect";
+import { type Cause, Context, Duration, Effect, Layer } from "effect";
 import { RepositoryFilesFailed, type SectionsRequest } from "./api/RepositoryFiles.ts";
-import { Git } from "./Git.ts";
-import { GitLock } from "./GitLock.ts";
-import { GitHub } from "./GitHub.ts";
-import { GoSocket } from "./GoSocket.ts";
+import type { DatabaseError } from "./api/DatabaseError.ts";
+import { Git, type GitError } from "./Git.ts";
+import { GitLock, type GitLockError } from "./GitLock.ts";
+import { GitHub, type GitHubError, type UnknownRepository } from "./GitHub.ts";
+import { GoSocket, type GoSocketError } from "./GoSocket.ts";
 
 const memorySharedFile = "shared";
 const memoryRoleFiles = [
@@ -29,8 +30,18 @@ const serverSection = () => {
   return `# Server\n\n${text}\n\n`;
 };
 
+type Failure =
+  | GitError
+  | GitLockError
+  | GitHubError
+  | UnknownRepository
+  | DatabaseError
+  | GoSocketError
+  | Cause.TimeoutError
+  | RepositoryFilesFailed;
+
 const failed = Effect.mapError(
-  (cause: unknown) => new RepositoryFilesFailed({ error: String(cause) }),
+  (cause: Failure) => new RepositoryFilesFailed({ error: String(cause) }),
 );
 
 export class RepositoryFiles extends Context.Service<

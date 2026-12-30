@@ -323,14 +323,18 @@ func (e *Engine) addCopy(ctx context.Context, repository github.Repository, dir 
 	if err := e.fetchRepository(ctx, repository); err != nil {
 		return err
 	}
-	e.gitMu.Lock()
+	if err := e.gitMu.LockContext(ctx); err != nil {
+		return err
+	}
 	defer e.gitMu.Unlock()
 	return runner.AddDetachedWorktree(ctx, e.config.DataDir, repository.FullName, dir, "origin/"+repository.DefaultBranch)
 }
 
 // removeCopy removes the worktree dir of repository, when it exists.
 func (e *Engine) removeCopy(ctx context.Context, repository, dir string) error {
-	e.gitMu.Lock()
+	if err := e.gitMu.LockContext(ctx); err != nil {
+		return err
+	}
 	defer e.gitMu.Unlock()
 	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
 		return nil

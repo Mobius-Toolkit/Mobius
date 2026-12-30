@@ -82,7 +82,11 @@ var (
 )
 
 // LockGit locks gitMu of e, for the tests.
-func (e *Engine) LockGit() { e.gitMu.Lock() }
+func (e *Engine) LockGit() {
+	if err := e.gitMu.LockContext(context.Background()); err != nil {
+		panic(err)
+	}
+}
 
 // UnlockGit unlocks gitMu of e, for the tests.
 func (e *Engine) UnlockGit() { e.gitMu.Unlock() }

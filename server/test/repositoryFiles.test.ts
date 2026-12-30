@@ -57,6 +57,8 @@ class TestDirectory extends Context.Service<TestDirectory, Effect.Success<typeof
 const memory = new Map<string, string>([
   [`${shop}/shared`, "the shared lesson\n"],
   [`${shop}/lead`, "the lead lesson\n"],
+  [`${shop}/judge`, "the judge lesson\n"],
+  [`${shop}/curator`, "  \n"],
 ]);
 
 const repository = (cloneUrl: string) => ({
@@ -108,6 +110,43 @@ layer(services)("RepositoryFiles", (it) => {
       });
       assert.notInclude(reviewer.text, "# Role instructions");
       assert.notInclude(reviewer.text, "# Memory of the role");
+    }),
+  );
+
+  it.effect("the Curator gets each role file, and an empty file gives no section", () =>
+    Effect.gen(function* () {
+      const files = yield* RepositoryFiles;
+      const curator = yield* files.sections({
+        repository: shop,
+        role: "curator",
+        fetchTimeoutMillis: 0,
+      });
+      assert.include(
+        curator.text,
+        "# Memory of the roles\n\n## lead\n\nthe lead lesson\n\n## judge\n\nthe judge lesson\n\n",
+      );
+      assert.notInclude(curator.text, "## curator");
+      assert.notInclude(curator.text, "# Memory of the role\n");
+    }),
+  );
+
+  it.effect("a role gets only its own memory file", () =>
+    Effect.gen(function* () {
+      const files = yield* RepositoryFiles;
+      const judge = yield* files.sections({
+        repository: shop,
+        role: "judge",
+        fetchTimeoutMillis: 0,
+      });
+      assert.include(judge.text, "# Memory of the role\n\nthe judge lesson\n\n");
+      assert.notInclude(judge.text, "the lead lesson");
+      const curatorOnly = yield* files.sections({
+        repository: shop,
+        role: "implementer",
+        fetchTimeoutMillis: 0,
+      });
+      assert.notInclude(curatorOnly.text, "# Memory of the role");
+      assert.include(curatorOnly.text, "# Memory\n\nthe shared lesson");
     }),
   );
 

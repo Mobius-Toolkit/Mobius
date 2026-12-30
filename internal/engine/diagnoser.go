@@ -225,9 +225,10 @@ func (e *Engine) diagnoseTurn(ctx context.Context, a *Agent, row store.CiDiagnos
 	}
 	err = e.fetchRepository(ctx, repository)
 	if err == nil {
-		e.gitMu.Lock()
-		err = runner.AddDetachedWorktree(ctx, e.config.DataDir, row.Repository, a.dir, row.Head)
-		e.gitMu.Unlock()
+		if err = e.gitMu.LockContext(ctx); err == nil {
+			err = runner.AddDetachedWorktree(ctx, e.config.DataDir, row.Repository, a.dir, row.Head)
+			e.gitMu.Unlock()
+		}
 	}
 	if err != nil {
 		return err

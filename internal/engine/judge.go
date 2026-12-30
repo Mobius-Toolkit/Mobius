@@ -392,11 +392,14 @@ func (e *Engine) judgeSession(ctx context.Context, j judgeJob) error {
 	a.items = j.items
 	err = e.judgeTurn(ctx, a, j)
 	a.closeHarness()
-	e.gitMu.Lock()
-	if _, statErr := os.Stat(a.dir); !errors.Is(statErr, fs.ErrNotExist) {
-		err = errors.Join(err, runner.RemoveWorktree(ended, e.config.DataDir, j.task.Repository, a.dir))
+	if lockErr := e.gitMu.LockContext(ended); lockErr != nil {
+		err = errors.Join(err, lockErr)
+	} else {
+		if _, statErr := os.Stat(a.dir); !errors.Is(statErr, fs.ErrNotExist) {
+			err = errors.Join(err, runner.RemoveWorktree(ended, e.config.DataDir, j.task.Repository, a.dir))
+		}
+		e.gitMu.Unlock()
 	}
-	e.gitMu.Unlock()
 	switch {
 	case ctx.Err() != nil:
 		return a.End(ended, "stopped")
@@ -442,9 +445,10 @@ func (e *Engine) judgeTurn(ctx context.Context, a *Agent, j judgeJob) error {
 	}
 	err = e.fetchRepository(ctx, repository)
 	if err == nil {
-		e.gitMu.Lock()
-		err = runner.AddDetachedWorktree(ctx, e.config.DataDir, repository.FullName, a.dir, j.pullRequest.GetHead().GetSHA())
-		e.gitMu.Unlock()
+		if err = e.gitMu.LockContext(ctx); err == nil {
+			err = runner.AddDetachedWorktree(ctx, e.config.DataDir, repository.FullName, a.dir, j.pullRequest.GetHead().GetSHA())
+			e.gitMu.Unlock()
+		}
 	}
 	if err != nil {
 		return err

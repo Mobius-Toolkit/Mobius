@@ -19,12 +19,6 @@ type gitLock struct {
 	file *os.File
 }
 
-func (l *gitLock) Lock() {
-	if err := l.LockContext(context.Background()); err != nil {
-		panic(err)
-	}
-}
-
 func (l *gitLock) LockContext(ctx context.Context) error {
 	file, err := os.OpenFile(l.path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
