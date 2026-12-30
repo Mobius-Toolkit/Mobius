@@ -3,13 +3,11 @@ package engine
 import (
 	"context"
 	"fmt"
-	"log"
+	"net/http"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
-	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 )
 
 // leadFetchTimeout bounds the fetch of a Lead session before it uses the last fetch.
@@ -27,116 +25,33 @@ func serverSection() string {
 	return fmt.Sprintf("# Server\n\n%s\n\n", text)
 }
 
-// repositorySections gives the server section, the facts file, the instruction file of role and the memory files as
-// prompt sections. The facts file and the instruction file come from the default branch, so a pull request cannot change
-// them for its own agents. The memory files come from the data directory.
+type sectionsRequest struct {
+	Repository         string `json:"repository"`
+	Role               string `json:"role"`
+	FetchTimeoutMillis int64  `json:"fetchTimeoutMillis"`
+}
+
+type sectionsAnswer struct {
+	Text    string `json:"text"`
+	Fetched bool   `json:"fetched"`
+}
+
+// repositorySections gives the prompt sections of the Bun server program for role: the server section, the facts file,
+// the instruction file of role and the memory files. Fetched is false when the fetch of a Lead failed and the sections
+// come from the last fetch.
 func (e *Engine) repositorySections(ctx context.Context, repository github.Repository, role string) (string, bool, error) {
-	fetched := true
-	fetchCtx := ctx
+	request := sectionsRequest{Repository: repository.FullName, Role: role}
 	if role == "lead" {
-		var stopFetch context.CancelFunc
-		fetchCtx, stopFetch = context.WithTimeout(ctx, leadFetchTimeout)
-		defer stopFetch()
+		request.FetchTimeoutMillis = leadFetchTimeout.Milliseconds()
 	}
-	if err := e.fetchRepository(fetchCtx, repository); err != nil {
-		if role != "lead" || ctx.Err() != nil {
-			return "", false, err
-		}
-		fetched = false
-		log.Printf("fetch of %s for the Lead failed, use the last fetch: %v", repository.FullName, err)
-	}
-	dataDir := e.config.DataDir
-	if err := e.gitMu.LockContext(ctx); err != nil {
+	var answer sectionsAnswer
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/repository-sections", request, &answer); err != nil {
 		return "", false, err
 	}
-	defer e.gitMu.Unlock()
-	sections := serverSection()
-	for _, file := range []struct{ heading, path string }{
-		{"Repository facts", "AGENTS.md"},
-		{"Role instructions", ".mobius/roles/" + role + ".md"},
-	} {
-		text, ok, err := runner.Show(ctx, dataDir, repository.FullName, repository.DefaultBranch, file.path)
-		if err != nil {
-			return "", false, err
-		}
-		if ok {
-			sections += fmt.Sprintf("# %s\n\n%s\n\n", file.heading, text)
-		}
-	}
-	memory, err := e.memorySections(repository.FullName, role)
-	if err != nil {
-		return "", false, err
-	}
-	return sections + memory, fetched, nil
+	return answer.Text, answer.Fetched, nil
 }
 
-// memorySections gives the shared memory file and the memory files of the role as prompt sections. The Curator gets each
-// role file in the section "Memory of the roles". Each other role gets only its own file in the section "Memory of the
-// role". An empty file gives no section.
-func (e *Engine) memorySections(repository, role string) (string, error) {
-	shared, err := e.readMemory(repository, MemoryFileShared)
-	if err != nil {
-		return "", err
-	}
-	var sections strings.Builder
-	if shared = strings.TrimSpace(shared); shared != "" {
-		fmt.Fprintf(&sections, "# Memory\n\n%s\n\n", shared)
-	}
-	if role == CuratorRole {
-		var roles strings.Builder
-		for _, file := range memoryRoleFiles {
-			text, err := e.readMemory(repository, file)
-			if err != nil {
-				return "", err
-			}
-			if text = strings.TrimSpace(text); text == "" {
-				continue
-			}
-			fmt.Fprintf(&roles, "## %s\n\n%s\n\n", file, text)
-		}
-		if roles.Len() > 0 {
-			fmt.Fprintf(&sections, "# Memory of the roles\n\n%s", roles.String())
-		}
-		return sections.String(), nil
-	}
-	text, err := e.readMemory(repository, role)
-	if err != nil {
-		return "", err
-	}
-	if text = strings.TrimSpace(text); text != "" {
-		fmt.Fprintf(&sections, "# Memory of the role\n\n%s\n\n", text)
-	}
-	return sections.String(), nil
-}
-
+// fetchRepository fetches the bare clone of repository in the Bun server program.
 func (e *Engine) fetchRepository(ctx context.Context, repository github.Repository) error {
-	token, err := repository.Token(ctx)
-	if err != nil {
-		return err
-	}
-	if err := e.gitMu.LockContext(ctx); err != nil {
-		return err
-	}
-	defer e.gitMu.Unlock()
-	return e.fetch(ctx, repository, token)
-}
-
-// fetch fetches the bare clone of repository. When the repository has no branch at all, it pushes the first commit to
-// the default branch as the bot of the App. The caller holds e.gitMu.
-func (e *Engine) fetch(ctx context.Context, repository github.Repository, token string) error {
-	dataDir, name := e.config.DataDir, repository.FullName
-	if err := runner.Fetch(ctx, dataDir, name, repository.CloneURL, token); err != nil {
-		return err
-	}
-	found, err := runner.HasRemoteBranches(ctx, dataDir, name)
-	if err != nil || found {
-		return err
-	}
-	login := appLogin(repository.AppSlug)
-	id, err := repository.UserID(ctx, login)
-	if err != nil {
-		return err
-	}
-	email := fmt.Sprintf("%d+%s@users.noreply.github.com", id, login)
-	return runner.StartBranch(ctx, dataDir, name, repository.CloneURL, token, repository.DefaultBranch, login, email)
+	return e.bunCall(ctx, http.MethodPost, "/internal/fetch", map[string]string{"repository": repository.FullName}, nil)
 }

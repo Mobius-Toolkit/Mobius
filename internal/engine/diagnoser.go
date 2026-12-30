@@ -223,16 +223,13 @@ func (e *Engine) diagnoseTurn(ctx context.Context, a *Agent, row store.CiDiagnos
 	if err != nil {
 		return err
 	}
-	token, err := repository.Token(ctx)
-	if err != nil {
-		return err
-	}
-	e.gitMu.Lock()
-	err = e.fetch(ctx, repository, token)
+	err = e.fetchRepository(ctx, repository)
 	if err == nil {
-		err = runner.AddDetachedWorktree(ctx, e.config.DataDir, row.Repository, a.dir, row.Head)
+		if err = e.gitMu.LockContext(ctx); err == nil {
+			err = runner.AddDetachedWorktree(ctx, e.config.DataDir, row.Repository, a.dir, row.Head)
+			e.gitMu.Unlock()
+		}
 	}
-	e.gitMu.Unlock()
 	if err != nil {
 		return err
 	}

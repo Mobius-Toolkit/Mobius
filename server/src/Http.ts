@@ -20,6 +20,7 @@ import { SessionLimitsHandlers } from "./api/SessionLimitsHandlers.ts";
 import { SessionOpenHandlers } from "./api/SessionOpenHandlers.ts";
 import { SessionRepliesHandlers } from "./api/SessionRepliesHandlers.ts";
 import { SessionsHandlers } from "./api/SessionsHandlers.ts";
+import { RepositoryFilesHandlers } from "./api/RepositoryFilesHandlers.ts";
 import { SkillUsageHandlers } from "./api/SkillUsageHandlers.ts";
 import { SlotsHandlers } from "./api/SlotsHandlers.ts";
 import { DrainHandlers } from "./api/DrainHandlers.ts";
@@ -69,6 +70,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     PauseControlHandlers,
     TurnUsageHandlers,
     StepsHandlers,
+    RepositoryFilesHandlers,
     DrainHandlers,
     TranscriptRowsHandlers,
     KeptHandlers,

@@ -72,6 +72,8 @@ export const SkillRepository = Schema.Struct({
   folders: Schema.Array(SkillFolder),
 });
 
+const MemoryBody = Schema.Struct({ text: Schema.String });
+
 const SkillNamesBody = Schema.Struct({ names: Schema.Array(Schema.String) });
 
 const ReplyMessageBody = Schema.Struct({ id: Schema.Int });
@@ -87,6 +89,7 @@ const decodeRoleBindings = HttpClientResponse.schemaBodyJson(RoleBindings);
 const decodeReplyMessage = HttpClientResponse.schemaBodyJson(ReplyMessageBody);
 const decodeToken = HttpClientResponse.schemaBodyJson(TokenBody);
 const decodeSkillRepository = HttpClientResponse.schemaBodyJson(SkillRepository);
+const decodeMemory = HttpClientResponse.schemaBodyJson(MemoryBody);
 const decodeSkillNames = HttpClientResponse.schemaBodyJson(SkillNamesBody);
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 
@@ -158,6 +161,8 @@ export class GoSocket extends Context.Service<
     readonly skillNamesEver: (
       organization: string,
     ) => Effect.Effect<ReadonlyArray<string>, GoSocketError>;
+    // readMemory gives the text of a memory file of the repository. A file that does not exist gives an empty text.
+    readonly readMemory: (repository: string, file: string) => Effect.Effect<string, GoSocketError>;
   }
 >()("mobius/server/GoSocket") {
   static readonly make = Effect.gen(function* () {
@@ -305,6 +310,17 @@ export class GoSocket extends Context.Service<
       return body.names;
     });
 
+    const readMemory = Effect.fn("GoSocket.readMemory")(function* (
+      repository: string,
+      file: string,
+    ) {
+      const response = yield* postRaw("/internal/memory/read", { repository, file });
+      const body = yield* decodeMemory(response).pipe(
+        Effect.mapError((cause) => new GoSocketError({ message: String(cause) })),
+      );
+      return body.text;
+    });
+
     return GoSocket.of({
       publishWorkstreams: send(
         "/internal/publish",
@@ -357,6 +373,7 @@ export class GoSocket extends Context.Service<
       ghToken,
       skillRepository,
       skillNamesEver,
+      readMemory,
     });
   });
 
