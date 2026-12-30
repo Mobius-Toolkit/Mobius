@@ -20,11 +20,11 @@ func taskIDOf(t *testing.T, server *testserver.Server, issue int64) int64 {
 	return id
 }
 
-func numberedLines(first string, count int, prefix string) string {
+func numberedLines(first, prefix string) string {
 	var b strings.Builder
 	b.WriteString(first)
 	b.WriteByte('\n')
-	for i := 1; i <= count; i++ {
+	for i := 1; i <= 35; i++ {
 		fmt.Fprintf(&b, "%s %d\n", prefix, i)
 	}
 	return b.String()
@@ -69,7 +69,7 @@ func TestAFailedCheckWithMoreThan30LinesGivesThePathAndLast30LinesInFixPromptAnd
 	}
 	assertLast30Lines(t, prompts[1], "FIRST ERROR: build failed", "later line 5\n", "later line")
 	full := readText(t, path)
-	if want := numberedLines("FIRST ERROR: build failed", 35, "later line"); full != want {
+	if want := numberedLines("FIRST ERROR: build failed", "later line"); full != want {
 		t.Errorf("file content = %q, want %q", full, want)
 	}
 }
@@ -114,7 +114,7 @@ func TestAfterMaxCheckAttemptsWithLongOutputStopNoticeLeadEventAndCheckRunHavePa
 	assertLast30Lines(t, runs[0].Output.Summary, "FIRST ERROR: check failed", "later line 5\n", "later line")
 
 	full := readText(t, path)
-	if want := numberedLines("FIRST ERROR: check failed", 35, "later line"); full != want {
+	if want := numberedLines("FIRST ERROR: check failed", "later line"); full != want {
 		t.Errorf("file content = %q, want %q", full, want)
 	}
 }
@@ -144,7 +144,7 @@ func TestAFailedInitScriptWithMoreThan30LinesGivesThePathAndLast30LinesInSetupFa
 	}
 	assertLast30Lines(t, prompts[0], "FIRST INIT ERROR", "init line 5\n", "init line")
 	full := readText(t, path)
-	if want := numberedLines("FIRST INIT ERROR", 35, "init line"); full != want {
+	if want := numberedLines("FIRST INIT ERROR", "init line"); full != want {
 		t.Errorf("file content = %q, want %q", full, want)
 	}
 }
@@ -204,7 +204,7 @@ func TestAFailedCheckAfterPullWritesTheOutputFileAndGivesThePath(t *testing.T) {
 	task := liveTask(t, server, 41)
 	path := filepath.Join(dataDir, "check-output", fmt.Sprintf("%d", task.ID), "check-0.log")
 	full := readText(t, path)
-	if want := numberedLines("FIRST PULL ERROR", 35, "pull line"); full != want {
+	if want := numberedLines("FIRST PULL ERROR", "pull line"); full != want {
 		t.Errorf("file content = %q, want %q", full, want)
 	}
 
