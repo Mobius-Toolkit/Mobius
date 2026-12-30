@@ -28,6 +28,8 @@ const fakeGoSocket = Layer.effect(
       skillNamesEver: () => Effect.die("unused"),
       publishWorkstreams: Effect.void,
       publishPauses: Effect.void,
+      publishSwitches: Effect.void,
+      wakePoll: Effect.void,
       publishTranscriptRow: (row, folded) =>
         Ref.update(published, (all) => [...all, { id: row.id, folded }]),
       record: () => Effect.void,

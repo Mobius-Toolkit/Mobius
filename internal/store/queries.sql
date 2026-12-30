@@ -1970,17 +1970,6 @@ UPDATE check_timeouts SET issue_row = NULL WHERE issue_row = ?;
 -- name: ClearInitFailureIssueRow :exec
 UPDATE init_failures SET issue_row = NULL WHERE issue_row = ?;
 
--- name: IsRepairIssue :one
-SELECT EXISTS (
-  SELECT 1 FROM ci_breaks WHERE ci_breaks.repository = ?1 AND ci_breaks.issue = ?2
-  UNION ALL
-  SELECT 1 FROM check_timeouts WHERE check_timeouts.repository = ?1 AND check_timeouts.issue = ?2
-  UNION ALL
-  SELECT 1 FROM init_failures WHERE init_failures.repository = ?1 AND init_failures.issue = ?2
-  UNION ALL
-  SELECT 1 FROM ci_failures WHERE ci_failures.repository = ?1 AND ci_failures.issue = ?2
-);
-
 -- name: HasOpenPullRequestFailureWithIssue :one
 SELECT EXISTS (
   SELECT 1 FROM ci_failures JOIN ci_failure_places ON ci_failure_places.failure = ci_failures.id
@@ -2141,33 +2130,6 @@ WHERE w.repository = sqlc.arg(repository) AND w.number = CAST(sqlc.arg(workstrea
   AND json_extract(b.value, '$.state') = 'open' AND json_extract(b.value, '$.number') IS NOT NULL
   AND coalesce(json_extract(b.value, '$.pending'), 0) = 0
 ORDER BY json_extract(b.value, '$.number') DESC;
-
--- name: ListGlobalPauses :many
-SELECT * FROM global_pauses ORDER BY kind;
-
--- name: AddGlobalPause :exec
-INSERT INTO global_pauses (kind, paused_at) VALUES (?, ?)
-ON CONFLICT (kind) DO NOTHING;
-
--- name: DeleteGlobalPause :exec
-DELETE FROM global_pauses WHERE kind = ?;
-
--- name: AddHeldWork :execrows
-INSERT INTO held_work (kind, repository, issue, held_at)
-SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM global_pauses WHERE kind = ?1)
-ON CONFLICT (kind, repository, issue) DO NOTHING;
-
--- name: DeleteHeldWork :exec
-DELETE FROM held_work WHERE kind = ?;
-
--- name: ListHeldWork :many
-SELECT h.kind, h.repository, h.issue, h.held_at, i.title, w.repository AS workstream_repository, CAST(w.number AS INTEGER) AS workstream,
-       w.title AS workstream_title
-FROM held_work h
-JOIN global_pauses p ON p.kind = h.kind
-JOIN issues i ON i.number = h.issue AND i.state = 'open' AND i.repository = h.repository
-JOIN workstreams w ON w.id = i.workstream AND w.state = 'open'
-ORDER BY julianday(h.held_at), h.kind, h.repository, h.issue;
 
 -- name: GetIssueBinding :one
 SELECT * FROM issue_bindings WHERE repository = ? AND issue = ? AND role = ?;

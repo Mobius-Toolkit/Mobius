@@ -1638,62 +1638,6 @@ export interface EnvelopeRelease {
 }
 
 /**
- * Kind is the switch that holds the work
- */
-export type HeldWorkKind = typeof HeldWorkKind[keyof typeof HeldWorkKind];
-
-
-export const HeldWorkKind = {
-  start: 'start',
-  merge: 'merge',
-  repairs: 'repairs',
-} as const;
-
-/**
- * HeldWork is an open issue with work that an off switch holds.
- */
-export interface HeldWork {
-  /** HeldAt is the time of the first hold */
-  heldAt: string;
-  /** Issue is the number of the issue */
-  issue: number;
-  /** Kind is the switch that holds the work */
-  kind: HeldWorkKind;
-  /** Repository is the repository of the issue as "owner/name" */
-  repository: string;
-  /** Title is the title of the issue */
-  title: string;
-  /** Workstream is the number of the Workstream issue */
-  workstream: number;
-  /** WorkstreamRepository is the repository of the Workstream issue as "owner/name" */
-  workstreamRepository: string;
-  /** WorkstreamTitle is the title of the Workstream issue */
-  workstreamTitle: string;
-}
-
-/**
- * Switches is the state of the global switches. true means on.
- */
-export interface Switches {
-  /** Held is the open issues with work that an off switch holds, the oldest first */
-  held: HeldWork[];
-  /** Merge is true when Mobius merges automatically */
-  merge: boolean;
-  /** Repairs is true when Mobius starts the tasks of its own repair issues */
-  repairs: boolean;
-  /** Start is true when Mobius starts tasks and sessions of tasks */
-  start: boolean;
-}
-
-/**
- * Envelope is the body of each success response.
- */
-export interface EnvelopeSwitches {
-  /** Data is the payload of the response */
-  data: Switches;
-}
-
-/**
  * TaskDetail is the detail of a task of a Workstream.
  */
 export interface TaskDetail {
@@ -1812,6 +1756,40 @@ export interface FixLabelsBody {
 }
 
 /**
+ * Kind is the switch that holds the work
+ */
+export type HeldWorkKind = typeof HeldWorkKind[keyof typeof HeldWorkKind];
+
+
+export const HeldWorkKind = {
+  start: 'start',
+  merge: 'merge',
+  repairs: 'repairs',
+} as const;
+
+/**
+ * HeldWork is an open issue with work that an off switch holds.
+ */
+export interface HeldWork {
+  /** HeldAt is the time of the first hold */
+  heldAt: string;
+  /** Issue is the number of the issue */
+  issue: number;
+  /** Kind is the switch that holds the work */
+  kind: HeldWorkKind;
+  /** Repository is the repository of the issue as "owner/name" */
+  repository: string;
+  /** Title is the title of the issue */
+  title: string;
+  /** Workstream is the number of the Workstream issue */
+  workstream: number;
+  /** WorkstreamRepository is the repository of the Workstream issue as "owner/name" */
+  workstreamRepository: string;
+  /** WorkstreamTitle is the title of the Workstream issue */
+  workstreamTitle: string;
+}
+
+/**
  * Kind is role for a Role binding, workstream for a setting of a Workstream, task for a setting of a task, and session for an open session that waits for the pause
  */
 export type PauseUserKind = typeof PauseUserKind[keyof typeof PauseUserKind];
@@ -1860,6 +1838,20 @@ export interface Pause {
   reason: string;
   /** Users are the Role bindings, the settings and the open sessions that use the Harness. The list is empty when nothing uses the Harness */
   users: PauseUser[];
+}
+
+/**
+ * Switches is the state of the global switches. true means on.
+ */
+export interface Switches {
+  /** Held is the open issues with work that an off switch holds, the oldest first */
+  held: HeldWork[];
+  /** Merge is true when Mobius merges automatically */
+  merge: boolean;
+  /** Repairs is true when Mobius starts the tasks of its own repair issues */
+  repairs: boolean;
+  /** Start is true when Mobius starts tasks and sessions of tasks */
+  start: boolean;
 }
 
 /**
@@ -2059,11 +2051,6 @@ export interface SetIssueRepositoryBody {
 export interface SetRecurringTaskPausedBody {
   /** Paused is true to pause the task and false to resume it */
   paused?: boolean;
-}
-
-export interface SetSwitchBody {
-  /** On turns the switch on when true, and off when false */
-  on?: boolean;
 }
 
 export interface SetToolAutoUpgradeBody {
@@ -5101,123 +5088,6 @@ export const revertMemory = async (owner: string,
     method: 'POST'
 
 
-  }
-);}
-
-
-
-export type getSwitchesResponse200 = {
-  data: EnvelopeSwitches
-  status: 200
-}
-
-export type getSwitchesResponse400 = {
-  data: BadRequestResponse
-  status: 400
-}
-
-export type getSwitchesResponse401 = {
-  data: ErrorResponse
-  status: 401
-}
-
-export type getSwitchesResponse422 = {
-  data: UnprocessableEntityResponse
-  status: 422
-}
-
-export type getSwitchesResponse500 = {
-  data: InternalServerErrorResponse
-  status: 500
-}
-
-export type getSwitchesResponseSuccess = (getSwitchesResponse200) & {
-  headers: Headers;
-};
-export type getSwitchesResponseError = (getSwitchesResponse400 | getSwitchesResponse401 | getSwitchesResponse422 | getSwitchesResponse500) & {
-  headers: Headers;
-};
-
-export type getSwitchesResponse = (getSwitchesResponseSuccess | getSwitchesResponseError)
-
-export const getGetSwitchesUrl = () => {
-
-
-
-
-  return `/api/switches`
-}
-
-/**
- * GetSwitches returns the state of the global switches and the work that the off switches hold.
- */
-export const getSwitches = async ( ): Promise<getSwitchesResponse> => {
-
-  return customFetch<getSwitchesResponse>(getGetSwitchesUrl(),
-  {
-
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-export type setSwitchResponse200 = {
-  data: RecordBody
-  status: 200
-}
-
-export type setSwitchResponse400 = {
-  data: BadRequestResponse
-  status: 400
-}
-
-export type setSwitchResponse401 = {
-  data: ErrorResponse
-  status: 401
-}
-
-export type setSwitchResponse422 = {
-  data: UnprocessableEntityResponse
-  status: 422
-}
-
-export type setSwitchResponse500 = {
-  data: InternalServerErrorResponse
-  status: 500
-}
-
-export type setSwitchResponseSuccess = (setSwitchResponse200) & {
-  headers: Headers;
-};
-export type setSwitchResponseError = (setSwitchResponse400 | setSwitchResponse401 | setSwitchResponse422 | setSwitchResponse500) & {
-  headers: Headers;
-};
-
-export type setSwitchResponse = (setSwitchResponseSuccess | setSwitchResponseError)
-
-export const getSetSwitchUrl = (kind: 'start' | 'merge' | 'repairs',) => {
-
-
-
-
-  return `/api/switches/${kind}`
-}
-
-/**
- * SetSwitch turns a global switch on or off. Turning a switch on ends the hold of its work.
- */
-export const setSwitch = async (kind: 'start' | 'merge' | 'repairs',
-    setSwitchBody: SetSwitchBody, ): Promise<setSwitchResponse> => {
-
-  return customFetch<setSwitchResponse>(getSetSwitchUrl(kind),
-  {
-
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(setSwitchBody)
   }
 );}
 

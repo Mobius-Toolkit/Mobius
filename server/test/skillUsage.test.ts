@@ -41,6 +41,8 @@ const fakeGoSocket = (found: boolean) =>
           : Effect.succeed(names[organization]),
       publishWorkstreams: Effect.void,
       publishPauses: Effect.void,
+      publishSwitches: Effect.void,
+      wakePoll: Effect.void,
       publishTranscriptRow: () => Effect.void,
       record: () => Effect.void,
       chatMessage: () => Effect.void,

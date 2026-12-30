@@ -60,6 +60,7 @@ type goTranscriptRow struct {
 type goPublish struct {
 	Workstreams   bool             `json:"workstreams"`
 	Pauses        bool             `json:"pauses"`
+	Switches      bool             `json:"switches"`
 	TranscriptRow *goTranscriptRow `json:"transcriptRow"`
 	Folded        bool             `json:"folded"`
 }
@@ -132,7 +133,7 @@ type goSlotTakenRequest struct {
 }
 
 // GoSocketHandler serves the internal API of the Go host for the Bun server program: POST /internal/publish tells the
-// clients that the Workstreams or a Transcript row changed, POST /internal/records adds a Record line to the chats of
+// clients that the Workstreams, the pauses, the switches or a Transcript row changed, POST /internal/poll/wake starts the poll at once, POST /internal/records adds a Record line to the chats of
 // the Record, POST /internal/tools/list and POST /internal/tools/call serve the tools of the Go roles, POST
 // /internal/chat-message adds a message of Mobius to a chat, POST /internal/reply-messages/add and /append add the
 // reply text of a session to a chat, POST /internal/messages/{id}/deliver gives a chat message its delivery
@@ -157,6 +158,9 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		if body.Pauses {
 			e.PublishPauses()
 		}
+		if body.Switches {
+			e.PublishSwitches()
+		}
 		if body.TranscriptRow != nil {
 			if err := e.PublishTranscriptRow(store.Transcript{
 				ID:      body.TranscriptRow.ID,
@@ -169,6 +173,10 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 				return
 			}
 		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/poll/wake", func(w http.ResponseWriter, _ *http.Request) {
+		e.WakePoll()
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /internal/records", func(w http.ResponseWriter, r *http.Request) {

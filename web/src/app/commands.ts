@@ -12,7 +12,6 @@ import {
   getDrain,
   getNetwork,
   getRelease,
-  getSwitches,
   getUpgrade,
   listCIStops,
   listGitHubApps,
@@ -20,7 +19,6 @@ import {
   listReleaseChanges,
   login,
   setAutopilot,
-  setSwitch,
   startUpgrade,
 } from "@/api/api.gen";
 import { startLimit } from "@/lib/events";
@@ -165,22 +163,17 @@ export const FetchCIStops = Command.define("FetchCIStops", {
 
 export const FetchSwitches = Command.define("FetchSwitches", {
   messages: [Message.SwitchesChanged],
-  execute: request(() => getSwitches()).pipe(
-    Effect.map((res) => {
-      if (res.status === 200) {
-        return Message.SwitchesChanged({ switches: res.data.data });
-      }
-      return Message.SwitchesChanged({
-        switches: { start: true, merge: true, repairs: true, held: [] },
-      });
-    }),
-    Effect.catchTag("RequestFailed", () =>
+  execute: HttpApiClient.make(Api).pipe(
+    Effect.flatMap((client) => client.switches.getSwitches()),
+    Effect.map((res) => Message.SwitchesChanged({ switches: res.data })),
+    Effect.catch(() =>
       Effect.succeed(
         Message.SwitchesChanged({
           switches: { start: true, merge: true, repairs: true, held: [] },
         }),
       ),
     ),
+    Effect.provide(FetchHttpClient.layer),
   ),
 });
 
@@ -222,20 +215,31 @@ export const ToggleSwitch = Command.define("ToggleSwitch", {
   args: { kind: SwitchKind, on: Schema.Boolean },
   messages: [Message.ToggleSwitchSucceeded, Message.ToggleSwitchFailed, Message.ShowLogin],
   execute: ({ kind, on }) =>
-    request(() => setSwitch(kind, { on })).pipe(
+    HttpApiClient.make(Api).pipe(
+      Effect.flatMap((client) => client.switches.setSwitch({ params: { kind }, payload: { on } })),
       Effect.map((res) => {
-        if (res.status === 200) {
-          showRecord(res.data.record);
-          return Message.ToggleSwitchSucceeded({ kind, on });
-        }
-        if (res.status === 401) {
-          return Message.ShowLogin();
-        }
-        return Message.ToggleSwitchFailed({ kind, on, error: res.data.error });
+        showRecord(res.record);
+        return Message.ToggleSwitchSucceeded({ kind, on });
       }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(Message.ToggleSwitchFailed({ kind, on, error: error.message })),
-      ),
+      Effect.catchTags({
+        BadRequest: (error) =>
+          Effect.succeed(Message.ToggleSwitchFailed({ kind, on, error: error.error })),
+        DatabaseError: () =>
+          Effect.succeed(
+            Message.ToggleSwitchFailed({ kind, on, error: "The server cannot set the switch." }),
+          ),
+        HttpClientError: (error) =>
+          failureOf(error).pipe(
+            Effect.map(({ status, error: text }) =>
+              status === 401
+                ? Message.ShowLogin()
+                : Message.ToggleSwitchFailed({ kind, on, error: text || unavailable(status) }),
+            ),
+          ),
+        SchemaError: () =>
+          Effect.succeed(Message.ToggleSwitchFailed({ kind, on, error: unreadable })),
+      }),
+      Effect.provide(FetchHttpClient.layer),
     ),
 });
 
