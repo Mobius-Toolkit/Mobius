@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -62,7 +63,7 @@ func TestTwoConcurrentWritersOfTheSameRowGiveOneOfTheirValues(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, 8)
 	for i := range errs {
-		wg.Go(func() { errs[i] = setEtag(e, string(rune('a'+i))) })
+		wg.Go(func() { errs[i] = setEtag(e, strconv.Itoa(i)) })
 	}
 	wg.Wait()
 	for _, err := range errs {
@@ -74,7 +75,7 @@ func TestTwoConcurrentWritersOfTheSameRowGiveOneOfTheirValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cursor.Etag.String) != 1 || cursor.Etag.String[0] < 'a' || cursor.Etag.String[0] > 'h' {
+	if len(cursor.Etag.String) != 1 || cursor.Etag.String[0] < '0' || cursor.Etag.String[0] > '7' {
 		t.Errorf("etag = %q", cursor.Etag.String)
 	}
 }
