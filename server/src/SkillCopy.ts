@@ -107,10 +107,10 @@ export class SkillCopy extends Context.Service<
       });
 
       const carrySkills = SqlSchema.void({
-        Request: Schema.Struct({ from: Schema.Int, to: Schema.Int }),
+        Request: Schema.Struct({ from: Schema.Int, to: Schema.Int, copiedAt: Schema.String }),
         execute: (row) => sql`
           INSERT INTO session_skills (session, organization, repository, role, harness, skill, copied_at)
-          SELECT ${row.to}, organization, repository, role, harness, skill, copied_at
+          SELECT ${row.to}, organization, repository, role, harness, skill, ${row.copiedAt}
           FROM session_skills WHERE session = ${row.from}`,
       });
 
@@ -252,7 +252,11 @@ export class SkillCopy extends Context.Service<
       });
 
       const carry = Effect.fn("SkillCopy.carry")((from: number, to: number) =>
-        database(carrySkills({ from, to })),
+        DateTime.now.pipe(
+          Effect.flatMap((time) =>
+            database(carrySkills({ from, to, copiedAt: DateTime.formatIso(time) })),
+          ),
+        ),
       );
 
       return SkillCopy.of({ copy, carry });

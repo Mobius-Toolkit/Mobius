@@ -63,10 +63,6 @@ INSERT INTO sessions (role, harness, model, effort, organization, repository, wo
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
--- name: AddSessionSkill :exec
-INSERT INTO session_skills (session, organization, repository, role, harness, skill, copied_at)
-VALUES (?, ?, ?, ?, ?, ?, ?);
-
 -- name: SetACPSessionID :exec
 UPDATE sessions SET acp_session_id = ? WHERE id = ?;
 
