@@ -328,10 +328,6 @@ layer(agentServer(), { excludeTestServices: true })("the open routes of the Bun 
           { wait: null, pauses: false },
         ],
       );
-      assert.lengthOf(
-        (yield* calls("copy-skills")).filter((call) => call.session === "1"),
-        1,
-      );
       yield* (yield* TestServer).client.del(`/internal/sessions/${opened.id}`);
     }),
   );

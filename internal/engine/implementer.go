@@ -1247,7 +1247,6 @@ func (e *Engine) keepImplementer(ctx context.Context, a *Agent, task store.Task,
 	k := &keptSession{row: a.id, binding: a.binding, level: a.level, keptState: keptState{Brief: j.brief, Project: j.project, Issue: j.issueBody, Comments: j.comments}}
 	err := a.end(ctx, string(done), func() {
 		a.mu.Lock()
-		k.CopiedSkills = a.copiedSkills
 		k.Report = a.report
 		a.mu.Unlock()
 		k.session, k.key = a.session, a.key

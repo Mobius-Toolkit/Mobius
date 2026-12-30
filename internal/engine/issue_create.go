@@ -77,7 +77,6 @@ func (e *Engine) addIssueToCreate(ctx context.Context, repository github.Reposit
 		startBy = "record"
 	}
 	var issueID, createID int64
-	e.copyWrite.Lock()
 	err = e.inTx(ctx, func(q *store.Queries) error {
 		workstreamID, err := q.GetWorkstreamID(ctx, store.GetWorkstreamIDParams{Repository: workstream.repository, Number: workstream.number})
 		if err != nil {
@@ -165,7 +164,6 @@ func (e *Engine) addIssueToCreate(ctx context.Context, repository github.Reposit
 		_, err = addNewIssueChange(ctx, q, repository.FullName, issueID, blockersField, "")
 		return err
 	})
-	e.copyWrite.Unlock()
 	if err == nil {
 		e.publish(Change{Workstreams: true})
 	}

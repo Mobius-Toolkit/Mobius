@@ -1597,7 +1597,6 @@ func (e *Engine) setProject(ctx context.Context, c caller, repository github.Rep
 		return "", err
 	}
 	var changeID int64
-	e.copyWrite.Lock()
 	err = e.inTx(ctx, func(q *store.Queries) error {
 		if err := q.SetIssueParentAndWorkstream(ctx, store.SetIssueParentAndWorkstreamParams{Workstream: sql.NullInt64{Int64: workstream, Valid: true}, Parent: parent, ID: task.ID}); err != nil {
 			return err
@@ -1608,7 +1607,6 @@ func (e *Engine) setProject(ctx context.Context, c caller, repository github.Rep
 		changeID, err = addIssueChange(ctx, q, repository.FullName, input.N, task.ID, parentField)
 		return err
 	})
-	e.copyWrite.Unlock()
 	if err != nil {
 		return "", err
 	}
@@ -1714,7 +1712,6 @@ type textChange struct {
 // the stored body, with the lines of images in its section "## Images". It adds an outgoing change for each part that
 // input sets, in one transaction, then sends each at once.
 func (e *Engine) setIssueText(ctx context.Context, repository github.Repository, id int64, input editIssueBodyInput, images []imageLine) ([]textChange, error) {
-	e.copyWrite.Lock()
 	var changes []textChange
 	err := e.inTx(ctx, func(q *store.Queries) error {
 		row, err := q.GetIssueByID(ctx, id)
@@ -1766,7 +1763,6 @@ func (e *Engine) setIssueText(ctx context.Context, repository github.Repository,
 		}
 		return nil
 	})
-	e.copyWrite.Unlock()
 	if err != nil {
 		return nil, err
 	}
@@ -1889,7 +1885,6 @@ func (e *Engine) resolveBlockers(ctx context.Context, blockers []issueAt) ([]res
 // setIssueBlockers replaces the open blockers of issueID in blockers with resolved, adds an outgoing blockers change,
 // and sends it at once.
 func (e *Engine) setIssueBlockers(ctx context.Context, repository github.Repository, issueID, number int64, blockers []resolvedBlocker) (int64, string, error) {
-	e.copyWrite.Lock()
 	e.labelChangeMu.Lock()
 	var changeID int64
 	var added, removed []string
@@ -1974,7 +1969,6 @@ func (e *Engine) setIssueBlockers(ctx context.Context, repository github.Reposit
 		e.blockerChangedAt[lowerRef(repository.FullName, number)] = e.blockerChanges[repo]
 	}
 	e.labelChangeMu.Unlock()
-	e.copyWrite.Unlock()
 	if err != nil {
 		return 0, "", err
 	}
@@ -2585,7 +2579,6 @@ func (e *Engine) moveIssue(ctx context.Context, c caller, workstreams github.Rep
 }
 
 func (e *Engine) moveTreeNodeToWorkstream(ctx context.Context, issueRepo string, issueNum int64, wsRepo string, wsNum int64, issue *gh.Issue) error {
-	e.copyWrite.Lock()
 	err := e.inTx(ctx, func(q *store.Queries) error {
 		ws, err := q.GetOpenWorkstreamByNumber(ctx, store.GetOpenWorkstreamByNumberParams{Repository: wsRepo, Number: wsNum})
 		if errors.Is(err, sql.ErrNoRows) {
@@ -2638,7 +2631,6 @@ func (e *Engine) moveTreeNodeToWorkstream(ctx context.Context, issueRepo string,
 		}
 		return nil
 	})
-	e.copyWrite.Unlock()
 	if err == nil {
 		e.publish(Change{Workstreams: true})
 	}
