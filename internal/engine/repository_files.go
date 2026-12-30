@@ -28,6 +28,7 @@ func serverSection() string {
 type sectionsRequest struct {
 	Repository         string `json:"repository"`
 	Role               string `json:"role"`
+	DefaultBranch      string `json:"defaultBranch"`
 	FetchTimeoutMillis int64  `json:"fetchTimeoutMillis"`
 }
 
@@ -40,7 +41,7 @@ type sectionsAnswer struct {
 // the instruction file of role and the memory files. Fetched is false when the fetch of a Lead failed and the sections
 // come from the last fetch.
 func (e *Engine) repositorySections(ctx context.Context, repository github.Repository, role string) (string, bool, error) {
-	request := sectionsRequest{Repository: repository.FullName, Role: role}
+	request := sectionsRequest{Repository: repository.FullName, Role: role, DefaultBranch: repository.DefaultBranch}
 	if role == "lead" {
 		request.FetchTimeoutMillis = leadFetchTimeout.Milliseconds()
 	}
