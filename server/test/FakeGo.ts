@@ -18,6 +18,13 @@ const ToolsCallRequest = Schema.Struct({
   arguments: Schema.Record(Schema.String, Schema.Json),
 });
 const GhTokenRequest = Schema.Struct({ session: Schema.String });
+const StoredBinding = Schema.Struct({
+  harness: Schema.String,
+  model: Schema.String,
+  effort: Schema.String,
+  context: Schema.Int,
+  max: Schema.Int,
+});
 const IssueSettingRequest = Schema.Struct({
   role: Schema.String,
   repository: Schema.String,
@@ -27,6 +34,8 @@ const IssueSettingRequest = Schema.Struct({
   harness: Schema.optional(Schema.String),
   model: Schema.optional(Schema.String),
   effort: Schema.optional(Schema.String),
+  current: Schema.optional(StoredBinding),
+  next: Schema.optional(StoredBinding),
 });
 const RoleBinding = Schema.Struct({
   harness: Schema.String,
@@ -110,7 +119,6 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
   let issueBindingRefusal = "";
   let roleCheckRefusal = "";
   let roleCheckGate: Effect.Effect<void> = Effect.void;
-  let sessionBinding = { harness: "claude-code", model: "opus", effort: "high", level: "role" };
   const knownRepositories = new Set(["owner/shop"]);
   const sessionAnswers = new Map<string, Schema.Json>(Object.entries(defaultSessionAnswers));
 
@@ -173,14 +181,6 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
           );
           calls.toolCalls.push(body);
           return yield* HttpServerResponse.json(toolsCallHandler(body));
-        }
-        case "POST /internal/issue-bindings/binding": {
-          calls.issueBindings.push(
-            yield* Schema.decodeEffect(Schema.fromJsonString(IssueSettingRequest))(
-              yield* request.text,
-            ),
-          );
-          return yield* HttpServerResponse.json(sessionBinding);
         }
         case "POST /internal/issue-bindings/store": {
           calls.issueBindings.push(
@@ -257,9 +257,6 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     // gate holds each check of config.toml for a Role change until it completes.
     setRoleCheckGate(gate: Effect.Effect<void>) {
       roleCheckGate = gate;
-    },
-    setSessionBinding(binding: typeof sessionBinding) {
-      sessionBinding = binding;
     },
     setGhTokenHandler(handler: typeof ghTokenHandler) {
       ghTokenHandler = handler;

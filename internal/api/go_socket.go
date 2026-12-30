@@ -105,6 +105,20 @@ type goOrganizationRequest struct {
 
 type goIssueSettingRequest struct {
 	engine.IssueSettingSpec
+	Current struct {
+		Harness string `json:"harness"`
+		Model   string `json:"model"`
+		Effort  string `json:"effort"`
+		Context int    `json:"context"`
+		Max     int    `json:"max"`
+	} `json:"current"`
+	Next struct {
+		Harness string `json:"harness"`
+		Model   string `json:"model"`
+		Effort  string `json:"effort"`
+		Context int    `json:"context"`
+		Max     int    `json:"max"`
+	} `json:"next"`
 	Harness string `json:"harness"`
 	Model   string `json:"model"`
 	Effort  string `json:"effort"`
@@ -157,7 +171,7 @@ type goSlotTakenRequest struct {
 // /internal/agents/memory gives the state of the active agent list that only the memory of Go holds, POST
 // /internal/gh-token gives the installation token of a session, POST /internal/skills/read gives the skill folders of the
 // skill repository of an organization, POST /internal/skills/names gives the skill names that its history ever had, POST
-// /internal/issue-bindings/binding gives the binding of a session of an issue, POST /internal/issue-bindings/store checks and stores a setting, and POST
+// /internal/issue-bindings/store checks and stores a setting, and POST
 // /internal/repositories/known tells if the Mobius App has access to a repository, POST /internal/roles/check
 // runs the checks of a Role change, POST /internal/clock gives the time of the engine, POST /internal/inbox/open, /internal/inbox/add-access and /internal/inbox/dismiss
 // read, add and dismiss the Inbox items of the access check, and POST /internal/roles/applied wakes the sessions that
@@ -427,24 +441,12 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		writeGoSocketJSON(w, map[string]any{"names": names})
 	})
-	mux.HandleFunc("POST /internal/issue-bindings/binding", func(w http.ResponseWriter, r *http.Request) {
-		var body goIssueSettingRequest
-		if !readGoSocketBody(w, r, &body) {
-			return
-		}
-		binding, level, err := e.IssueSettingBinding(r.Context(), body.IssueSettingSpec)
-		if err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
-		writeGoSocketJSON(w, map[string]string{"harness": string(binding.Harness), "model": binding.Model, "effort": binding.Effort, "level": level})
-	})
 	mux.HandleFunc("POST /internal/issue-bindings/store", func(w http.ResponseWriter, r *http.Request) {
 		var body goIssueSettingRequest
 		if !readGoSocketBody(w, r, &body) {
 			return
 		}
-		err := e.StoreIssueSetting(r.Context(), body.IssueSettingSpec, config.Harness(body.Harness), body.Model, body.Effort)
+		err := e.StoreIssueSetting(r.Context(), body.IssueSettingSpec, config.RoleBinding{Harness: config.Harness(body.Current.Harness), Model: body.Current.Model, Effort: body.Current.Effort, Context: body.Current.Context, Max: body.Current.Max}, config.RoleBinding{Harness: config.Harness(body.Next.Harness), Model: body.Next.Model, Effort: body.Next.Effort, Context: body.Next.Context, Max: body.Next.Max}, config.Harness(body.Harness), body.Model, body.Effort)
 		if engine.Refused(err) {
 			writeGoSocketJSON(w, map[string]string{"refused": err.Error()})
 			return
