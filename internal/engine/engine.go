@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"log"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -61,7 +62,7 @@ type Engine struct {
 	sealedApprovals map[ChatKey][]item
 	// copied holds the full names of the repositories whose copy is complete. Only the poll uses it.
 	copied map[string]bool
-	// copyWrite makes the sections of the files other than copy.go and incoming_changes.go that write single issues of the copy take turns.
+	// copyWrite makes the sections of issue_create.go, issue_start.go, issue_triage.go and tools.go that write single issues of the copy take turns.
 	// The sections of copy.go take no mutex: the transaction of writeRead and the checks again with errCopyChanged
 	// guard them. Take copyWrite before a transaction, never inside one.
 	copyWrite sync.Mutex
@@ -167,9 +168,9 @@ type Engine struct {
 	triagerStarts map[triageKey]*sync.Mutex
 	// memoryMu makes the read and the write of the memory files, and the checks before a write, run one after the other.
 	memoryMu sync.Mutex
-	// gitMu makes the git commands of the bare clones run one after the other. Two git commands that write the refs of
-	// a clone at the same time can fail on a ref lock.
-	gitMu ctxMutex
+	// gitMu makes the git commands of the bare clones run one after the other, also with the git commands of the Bun
+	// server program. Two git commands that write the refs of a clone at the same time can fail on a ref lock.
+	gitMu gitLock
 	// stopNoticeMu makes the delivery of the stop notices run one after the other.
 	stopNoticeMu sync.Mutex
 	// checks holds one value for each local check that runs, at most max_checks.
@@ -305,6 +306,7 @@ func (e *Engine) BunRelease() (string, bool) {
 // New gives the Engine of the database db and of the GitHub Apps of gh with the settings of cfg.
 func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engine {
 	return &Engine{
+		gitMu:              gitLock{path: filepath.Join(cfg.DataDir, "git.lock")},
 		db:                 db,
 		upgradeState:       UpgradeState{Step: UpgradeIdle},
 		queries:            store.New(db),
@@ -564,40 +566,5 @@ func (s *signal) notify() {
 	if s.ch != nil {
 		close(s.ch)
 		s.ch = nil
-	}
-}
-
-// ctxMutex is a mutual exclusion lock whose wait stops when a context ends.
-type ctxMutex struct {
-	once sync.Once
-	ch   chan struct{}
-}
-
-func (m *ctxMutex) slot() chan struct{} {
-	m.once.Do(func() { m.ch = make(chan struct{}, 1) })
-	return m.ch
-}
-
-func (m *ctxMutex) Lock() {
-	m.slot() <- struct{}{}
-}
-
-func (m *ctxMutex) LockContext(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	select {
-	case m.slot() <- struct{}{}:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-func (m *ctxMutex) Unlock() {
-	select {
-	case <-m.slot():
-	default:
-		panic("sync: unlock of unlocked mutex")
 	}
 }

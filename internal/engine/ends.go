@@ -522,8 +522,12 @@ func (e *Engine) endBlockedDispatch(ctx context.Context, repository github.Repos
 	if err != nil || !blocked {
 		return false, err
 	}
-	e.copyWrite.Lock()
 	moved, _, change, err := e.changeTask(ctx, task.ID, func(q *store.Queries) (int64, error) {
+		var err error
+		blocked, err = q.IsIssueBlocked(ctx, store.IsIssueBlockedParams{Repository: task.Repository, Number: task.Issue})
+		if err != nil || !blocked {
+			return 0, err
+		}
 		moved, err := q.EndDispatchedTask(ctx, task.ID)
 		if err != nil || moved == 0 {
 			return 0, err
@@ -535,9 +539,11 @@ func (e *Engine) endBlockedDispatch(ctx context.Context, repository github.Repos
 			Number:           task.Issue,
 		})
 	})
-	e.copyWrite.Unlock()
-	if err != nil || moved == 0 {
-		return true, err
+	if err != nil || !blocked {
+		return false, err
+	}
+	if moved == 0 {
+		return true, nil
 	}
 	return true, e.finishEnd(ctx, task, change)
 }
@@ -570,7 +576,9 @@ func (e *Engine) stopWorkersOf(ctx context.Context, task store.Task) error {
 	e.stop(task.ID)
 	e.WakeQueue()
 	worktree := runner.TaskDir(e.config.DataDir, task.Repository, task.Issue)
-	e.gitMu.Lock()
+	if err := e.gitMu.LockContext(ctx); err != nil {
+		return err
+	}
 	defer e.gitMu.Unlock()
 	if _, err := os.Stat(worktree); errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -633,6 +641,51 @@ func (e *Engine) closeOpenPullRequest(ctx context.Context, repository github.Rep
 	return repository.ClosePullRequest(ctx, number)
 }
 
+func checkCloseProject(ctx context.Context, q *store.Queries, c caller, repository github.Repository, number int64) (store.ListCopiedTreeRow, error) {
+	tree, err := q.ListCopiedTree(ctx, store.ListCopiedTreeParams{Repository: c.repository, Number: c.workstream})
+	if err != nil {
+		return store.ListCopiedTreeRow{}, err
+	}
+	at := slices.IndexFunc(tree, func(row store.ListCopiedTreeRow) bool {
+		return row.Number == number && strings.EqualFold(row.IssueRepository, repository.FullName)
+	})
+	if at < 0 || tree[at].Kind != projectKind {
+		return store.ListCopiedTreeRow{}, refuse("%s#%d is not a Project of this Workstream.", repository.FullName, number)
+	}
+	project := tree[at]
+	if project.State == "closed" {
+		return store.ListCopiedTreeRow{}, refuse("%s#%d is already closed.", repository.FullName, number)
+	}
+	if project.Evergreen {
+		return store.ListCopiedTreeRow{}, refuse("%s#%d is an evergreen Project. It has no end.", repository.FullName, number)
+	}
+	var open []string
+	for _, row := range tree {
+		if row.Parent.Valid && row.Parent.Int64 == project.ID && row.State == "open" {
+			open = append(open, fmt.Sprintf("%s#%d %q", row.IssueRepository, row.Number, row.Title))
+		}
+	}
+	if len(open) > 0 {
+		return store.ListCopiedTreeRow{}, refuse("%s#%d has open sub-issues: %s.", repository.FullName, number, strings.Join(open, ", "))
+	}
+	recurring, err := q.ListProjectRecurringTasks(ctx, store.ListProjectRecurringTasksParams{
+		Repository: c.repository,
+		Workstream: c.workstream,
+		Project:    sql.NullInt64{Int64: number, Valid: true},
+	})
+	if err != nil {
+		return store.ListCopiedTreeRow{}, err
+	}
+	if len(recurring) > 0 {
+		tasks := make([]string, len(recurring))
+		for i, task := range recurring {
+			tasks[i] = fmt.Sprintf("%d %q", task.ID, task.Text)
+		}
+		return store.ListCopiedTreeRow{}, refuse("%s#%d has recurring tasks: %s.", repository.FullName, number, strings.Join(tasks, ", "))
+	}
+	return project, nil
+}
+
 // closeProject posts the report on the Project input.N of the Workstream of c and closes it as completed. It refuses an
 // issue that is not a Project of the Workstream, a Project with an open sub-issue, a Project with a recurring task, and
 // an evergreen Project.
@@ -643,46 +696,11 @@ func (e *Engine) closeProject(ctx context.Context, c caller, repository github.R
 	if empty(input.Report) {
 		return "", refuse("report must not be empty.")
 	}
-	tree, err := e.queries.ListCopiedTree(ctx, store.ListCopiedTreeParams{Repository: c.repository, Number: c.workstream})
-	if err != nil {
+	if err := e.readTx(ctx, func(q *store.Queries) error {
+		_, err := checkCloseProject(ctx, q, c, repository, input.N)
+		return err
+	}); err != nil {
 		return "", err
-	}
-	at := slices.IndexFunc(tree, func(row store.ListCopiedTreeRow) bool {
-		return row.Number == input.N && strings.EqualFold(row.IssueRepository, repository.FullName)
-	})
-	if at < 0 || tree[at].Kind != projectKind {
-		return "", refuse("%s#%d is not a Project of this Workstream.", repository.FullName, input.N)
-	}
-	project := tree[at]
-	if project.State == "closed" {
-		return "", refuse("%s#%d is already closed.", repository.FullName, input.N)
-	}
-	if project.Evergreen {
-		return "", refuse("%s#%d is an evergreen Project. It has no end.", repository.FullName, input.N)
-	}
-	var open []string
-	for _, row := range tree {
-		if row.Parent.Valid && row.Parent.Int64 == project.ID && row.State == "open" {
-			open = append(open, fmt.Sprintf("%s#%d %q", row.IssueRepository, row.Number, row.Title))
-		}
-	}
-	if len(open) > 0 {
-		return "", refuse("%s#%d has open sub-issues: %s.", repository.FullName, input.N, strings.Join(open, ", "))
-	}
-	recurring, err := e.queries.ListProjectRecurringTasks(ctx, store.ListProjectRecurringTasksParams{
-		Repository: c.repository,
-		Workstream: c.workstream,
-		Project:    sql.NullInt64{Int64: input.N, Valid: true},
-	})
-	if err != nil {
-		return "", err
-	}
-	if len(recurring) > 0 {
-		tasks := make([]string, len(recurring))
-		for i, task := range recurring {
-			tasks[i] = fmt.Sprintf("%d %q", task.ID, task.Text)
-		}
-		return "", refuse("%s#%d has recurring tasks: %s.", repository.FullName, input.N, strings.Join(tasks, ", "))
 	}
 	report, err := e.withMark(ctx, c, repository.FullName, input.Report)
 	if err != nil {
@@ -692,15 +710,17 @@ func (e *Engine) closeProject(ctx context.Context, c caller, repository github.R
 		return "", err
 	}
 	var changeID int64
-	e.copyWrite.Lock()
 	err = e.inTx(ctx, func(q *store.Queries) error {
+		project, err := checkCloseProject(ctx, q, c, repository, input.N)
+		if err != nil {
+			return err
+		}
 		if _, err := q.SetIssueState(ctx, store.SetIssueStateParams{State: "closed", ID: project.ID}); err != nil {
 			return err
 		}
 		changeID, err = addIssueChange(ctx, q, repository.FullName, input.N, project.ID, stateField)
 		return err
 	})
-	e.copyWrite.Unlock()
 	if err != nil {
 		return "", err
 	}

@@ -15,7 +15,9 @@ import {
 } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { Git } from "../src/Git.ts";
 import { GitHub } from "../src/GitHub.ts";
+import { GitLock } from "../src/GitLock.ts";
 import { Housekeeper } from "../src/Housekeeper.ts";
 import { branchKey, type FakeFailure, FakeGitHub } from "./FakeGitHub.ts";
 import { testDatabase } from "./testDatabase.ts";
@@ -49,6 +51,7 @@ const configuration = Layer.unwrap(
 );
 
 const housekeeper = Housekeeper.layer.pipe(
+  Layer.provideMerge(Layer.mergeAll(Git.layer, GitLock.layer)),
   Layer.provideMerge(GitHub.layer),
   Layer.provideMerge(configuration),
   Layer.provideMerge(FakeGitHub.layer),
@@ -431,6 +434,7 @@ layer(Layer.empty)("Housekeeper schedule", (it) => {
         Housekeeper,
         Housekeeper.of({
           removeDirectories: Effect.void,
+          pruneWorktrees: Effect.void,
           deleteMergedBranches: Effect.void,
           run: Ref.update(runs, (count) => count + 1),
         }),

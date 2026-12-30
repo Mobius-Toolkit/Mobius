@@ -54,6 +54,7 @@ const fakeGoSocket = (found: boolean) =>
       toolsList: () => Effect.succeed([]),
       toolsCall: () => Effect.succeed({ content: "", isError: false }),
       ghToken: () => Effect.succeed(""),
+      readMemory: () => Effect.die("unused"),
     }),
   );
 

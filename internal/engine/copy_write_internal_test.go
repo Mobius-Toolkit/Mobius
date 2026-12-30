@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
+	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
@@ -106,5 +107,50 @@ func TestTwoConcurrentBlockerRemovalsOfTheSameIssueBothSucceed(t *testing.T) {
 	}
 	if _, err := e.queries.GetTreeIssue(t.Context(), store.GetTreeIssueParams{Repository: "owner/shop", Number: 1}); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("unused issue stays: %v", err)
+	}
+}
+
+func TestTheDispatchEndsAndAgentsSectionsDoNotWaitForCopyWrite(t *testing.T) {
+	t.Parallel()
+	e := copyWriteEngine(t)
+	err := e.inTx(t.Context(), func(q *store.Queries) error {
+		issueID, err := q.AddCopiedBlockerIssue(t.Context(), store.AddCopiedBlockerIssueParams{Repository: "owner/shop", Number: 1, Title: "t", State: "open", Kind: "task", Github: "{}"})
+		if err != nil {
+			return err
+		}
+		blockerID, err := q.AddCopiedBlockerIssue(t.Context(), store.AddCopiedBlockerIssueParams{Repository: "owner/shop", Number: 2, Title: "b", State: "open", Kind: "task", Github: "{}"})
+		if err != nil {
+			return err
+		}
+		return q.AddCopiedBlocker(t.Context(), store.AddCopiedBlockerParams{Issue: issueID, Blocker: blockerID})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.copyWrite.Lock()
+	defer e.copyWrite.Unlock()
+	done := make(chan error, 1)
+	go func() {
+		if err := e.restoreIssueStart(t.Context(), "owner/shop", 1, store.GetIssueStartRow{
+			StartRequestedAt: sql.NullString{String: "2026-01-01T00:00:00Z", Valid: true},
+			StartRequestedBy: "owner",
+		}, true); err != nil {
+			done <- err
+			return
+		}
+		if _, err := e.setTaskStateClearStart(t.Context(), store.SetTaskStateParams{State: "working", ID: 999, FromState: "dispatched"}, "owner/shop", 1); err != nil {
+			done <- err
+			return
+		}
+		_, err := e.endBlockedDispatch(t.Context(), github.Repository{}, store.Task{ID: 999, Repository: "owner/shop", Issue: 1, State: "dispatched"})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("blocked on copyWrite")
 	}
 }
