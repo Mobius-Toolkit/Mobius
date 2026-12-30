@@ -106,7 +106,7 @@ func pauseRoles(roles *config.Roles, implementers []ImplementerBinding) []PauseR
 				harnesses = append(harnesses, string(b.Binding.Harness))
 			}
 		} else {
-			binding, _ := roleBinding(roles, role)
+			binding := roleBinding(roles, role)
 			harnesses = append(harnesses, string(binding.Harness))
 		}
 		list = append(list, PauseRoleHarnesses{role, harnesses})

@@ -3,6 +3,7 @@ import { HttpApiBuilder } from "effect/http-api";
 import { GoSocket } from "../GoSocket.ts";
 import { IssueBindings } from "../IssueBindings.ts";
 import type { OwnerRecord } from "../IssueBindings.ts";
+import { SessionBinding } from "../SessionBinding.ts";
 import { Api } from "./Api.ts";
 import type { IssueSetting, IssueSettingRefused } from "./IssueSettings.ts";
 
@@ -11,6 +12,8 @@ interface Path {
   readonly name: string;
   readonly number: number;
 }
+
+const emptyBinding = { harness: "", model: "", effort: "", context: 0, max: 0 };
 
 export const IssueSettingsHandlers = HttpApiBuilder.group(
   Api,
@@ -68,22 +71,40 @@ export const IssueBindingsHandlers = HttpApiBuilder.group(
   "issueBindings",
   Effect.fn(function* (handlers) {
     const bindings = yield* IssueBindings;
+    const sessions = yield* SessionBinding;
 
     return handlers
+      .handle("sessionBinding", ({ payload }) =>
+        Effect.gen(function* () {
+          const current = yield* sessions.binding(payload);
+          const next =
+            payload.setting === undefined
+              ? emptyBinding
+              : yield* sessions.next(payload, payload.setting);
+          return { refused: "", ...current, next };
+        }).pipe(
+          Effect.catchTag("IssueSettingRefused", (error) =>
+            Effect.succeed({
+              refused: error.error,
+              ...emptyBinding,
+              level: "",
+              next: emptyBinding,
+            }),
+          ),
+        ),
+      )
       .handle("nextBinding", ({ payload }) =>
         bindings.next(payload.role, payload.repository, payload.issue).pipe(
           Effect.map((binding) => ({ refused: "", ...binding })),
-          Effect.catchTags({
-            IssueSettingRefused: (error) =>
-              Effect.succeed({
-                refused: error.error,
-                harness: "",
-                model: "",
-                effort: "",
-                level: "",
-              }),
-            GoSocketError: Effect.die,
-          }),
+          Effect.catchTag("IssueSettingRefused", (error) =>
+            Effect.succeed({
+              refused: error.error,
+              harness: "",
+              model: "",
+              effort: "",
+              level: "",
+            }),
+          ),
         ),
       )
       .handle("setBinding", ({ payload }) =>
