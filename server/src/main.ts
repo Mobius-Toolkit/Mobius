@@ -5,7 +5,9 @@ import { Access } from "./Access.ts";
 import { Agents } from "./Agents.ts";
 import { Database } from "./Database.ts";
 import { Devices } from "./Devices.ts";
+import { Git } from "./Git.ts";
 import { GitHub } from "./GitHub.ts";
+import { GitLock } from "./GitLock.ts";
 import { GoSession } from "./GoSession.ts";
 import { GoNotices } from "./GoNotices.ts";
 import { GoSocket } from "./GoSocket.ts";
@@ -20,6 +22,7 @@ import { KeptSessions } from "./KeptSessions.ts";
 import { McpHost } from "./McpHost.ts";
 import { McpOAuth } from "./McpOAuth.ts";
 import { McpServers } from "./McpServers.ts";
+import { RepositoryFiles } from "./RepositoryFiles.ts";
 import { RoleReads } from "./RoleReads.ts";
 import { Roles } from "./Roles.ts";
 import { Session } from "./Session.ts";
@@ -121,6 +124,9 @@ const Application = Layer.mergeAll(
       Slots.layer,
       TurnUsage.layer,
       Steps.layer,
+      RepositoryFiles.layer.pipe(
+        Layer.provide([Git.layer, GitLock.layer, GitHub.layer, GoSocket.layer]),
+      ),
       Drain.layer,
       SessionEnd.layer.pipe(Layer.provide([Slots.layer, TurnUsage.layer, Drain.layer, Holds])),
       PausesLive,
@@ -144,7 +150,10 @@ const Application = Layer.mergeAll(
       ),
     ),
   ),
-  Housekeeper.schedule.pipe(Layer.provide(Housekeeper.layer), Layer.provide(GitHub.layer)),
+  Housekeeper.schedule.pipe(
+    Layer.provide(Housekeeper.layer),
+    Layer.provide([GitHub.layer, Git.layer, GitLock.layer]),
+  ),
 ).pipe(Layer.provide(Database.layer), Layer.provide([BunServices.layer, BunHttpClient.layer]));
 
 Layer.launch(Application).pipe(BunRuntime.runMain);

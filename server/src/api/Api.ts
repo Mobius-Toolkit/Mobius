@@ -11,6 +11,7 @@ import { RoleReadsApiGroup, RolesApiGroup } from "./Roles.ts";
 import { McpHostApiGroup } from "./McpHost.ts";
 import { McpServersApiGroup, OperatorServersApiGroup } from "./McpServers.ts";
 import { PauseControlApiGroup, PausesApiGroup } from "./Pauses.ts";
+import { RepositoryFilesApiGroup } from "./RepositoryFiles.ts";
 import { SessionEndApiGroup } from "./SessionEnd.ts";
 import { SessionLimitsApiGroup } from "./SessionLimits.ts";
 import { SessionOpenApiGroup } from "./SessionOpen.ts";
@@ -57,6 +58,7 @@ export class Api extends HttpApi.make("mobius")
   .add(PauseControlApiGroup)
   .add(TurnUsageApiGroup)
   .add(StepsApiGroup)
+  .add(RepositoryFilesApiGroup)
   .add(DrainApiGroup)
   .add(TranscriptRowsApiGroup)
   .add(KeptApiGroup)

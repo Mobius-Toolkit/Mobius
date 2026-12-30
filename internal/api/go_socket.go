@@ -104,6 +104,11 @@ type goOrganizationRequest struct {
 	Organization string `json:"organization"`
 }
 
+type goMemoryRequest struct {
+	Repository string `json:"repository"`
+	File       string `json:"file"`
+}
+
 type goIssueSettingRequest struct {
 	engine.IssueSettingSpec
 	Current struct {
@@ -190,7 +195,7 @@ type goSlotTakenRequest struct {
 // time, POST /internal/sessions/{id}/ended finishes the end of a session, POST /internal/role-bindings gives the Role bindings, POST
 // /internal/agents/memory gives the state of the active agent list that only the memory of Go holds, POST
 // /internal/gh-token gives the installation token of a session, POST /internal/skills/read gives the skill folders of the
-// skill repository of an organization, POST /internal/skills/names gives the skill names that its history ever had, POST
+// skill repository of an organization, POST /internal/skills/names gives the skill names that its history ever had, POST /internal/memory/read gives a memory file, POST
 // /internal/issue-bindings/store checks and stores a setting, and POST
 // /internal/repositories/known tells if the Mobius App has access to a repository, POST /internal/roles/check
 // runs the checks of a Role change, POST /internal/clock gives the time of the engine, POST /internal/inbox/open, /internal/inbox/add-access and /internal/inbox/dismiss
@@ -450,6 +455,18 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		writeGoSocketJSON(w, read)
+	})
+	mux.HandleFunc("POST /internal/memory/read", func(w http.ResponseWriter, r *http.Request) {
+		var body goMemoryRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		text, err := e.ReadMemory(body.Repository, body.File)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]string{"text": text})
 	})
 	mux.HandleFunc("POST /internal/skills/names", func(w http.ResponseWriter, r *http.Request) {
 		var body goOrganizationRequest

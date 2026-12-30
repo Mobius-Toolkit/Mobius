@@ -13,6 +13,8 @@ import {
 } from "effect";
 import { SqlClient, type SqlError, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
+import { Git, type GitError } from "./Git.ts";
+import { GitLock, type GitLockError } from "./GitLock.ts";
 import { attempt, GitHub, type GitHubError, type Repository } from "./GitHub.ts";
 
 // All calls share the rate limit of GitHub.
@@ -67,7 +69,7 @@ const databaseError = (cause: SqlError.SqlError | Schema.SchemaError) =>
   Effect.fail(new DatabaseError({ cause }));
 
 const logFailure = (job: string) =>
-  Effect.catch((error: PlatformError.PlatformError | DatabaseError) =>
+  Effect.catch((error: PlatformError.PlatformError | DatabaseError | GitError | GitLockError) =>
     Effect.logWarning("A job of the Housekeeper failed.").pipe(
       Effect.annotateLogs({ job, error: String(error) }),
     ),
@@ -77,6 +79,10 @@ export class Housekeeper extends Context.Service<
   Housekeeper,
   {
     readonly removeDirectories: Effect.Effect<void, PlatformError.PlatformError | DatabaseError>;
+    readonly pruneWorktrees: Effect.Effect<
+      void,
+      PlatformError.PlatformError | GitError | GitLockError
+    >;
     readonly deleteMergedBranches: Effect.Effect<void, DatabaseError>;
     readonly run: Effect.Effect<void>;
   }
@@ -88,6 +94,8 @@ export class Housekeeper extends Context.Service<
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const github = yield* GitHub;
+      const git = yield* Git;
+      const lock = yield* GitLock;
       const database = yield* Config.String("MOBIUS_DB");
       // The data directory is the directory of the database.
       const dataDirectory = path.dirname(database);
@@ -189,6 +197,16 @@ export class Housekeeper extends Context.Service<
         }
       }).pipe(Effect.withSpan("Housekeeper.removeDirectories"));
 
+      const pruneWorktrees = Effect.gen(function* () {
+        const repositories: string[] = [];
+        for (const owner of yield* subdirectories(worktrees)) {
+          for (const repository of yield* subdirectories(path.join(worktrees, owner))) {
+            repositories.push(`${owner}/${repository}`);
+          }
+        }
+        yield* lock.withLock(Effect.forEach(repositories, git.prune, { discard: true }));
+      }).pipe(Effect.withSpan("Housekeeper.pruneWorktrees"));
+
       // The branch of the pull request of an ended task goes away when the pull request merged and the branch has its
       // head. It tells if the row needs no more work.
       const deleteMergedBranch = Effect.fn("Housekeeper.deleteMergedBranch")(function* (
@@ -278,11 +296,12 @@ export class Housekeeper extends Context.Service<
       }).pipe(Effect.withSpan("Housekeeper.deleteMergedBranches"));
 
       const run = Effect.gen(function* () {
+        yield* pruneWorktrees.pipe(logFailure("pruneWorktrees"));
         yield* removeDirectories.pipe(logFailure("removeDirectories"));
         yield* deleteMergedBranches.pipe(logFailure("deleteMergedBranches"));
       });
 
-      return Housekeeper.of({ removeDirectories, deleteMergedBranches, run });
+      return Housekeeper.of({ removeDirectories, pruneWorktrees, deleteMergedBranches, run });
     }),
   );
 

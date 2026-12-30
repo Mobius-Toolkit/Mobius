@@ -36,7 +36,9 @@ func researchEngine(t *testing.T) *Engine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := New(db, gh, limits(t), Agents{})
+	cfg := limits(t)
+	cfg.DataDir = t.TempDir()
+	e := New(db, gh, cfg, Agents{})
 	e.SetBunSocket(fakeSlots(t, queries))
 	return e
 }
@@ -164,7 +166,9 @@ func TestAReportBeforeTheStopRefusesTheStop(t *testing.T) {
 	e.researchers[a.id] = a
 	queue := &chat{wake: make(chan struct{}, 1)}
 	e.chats[leadChat("owner/shop", 12)] = queue
-	e.gitMu.Lock()
+	if err := e.gitMu.LockContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	finished := make(chan error, 1)
 	go func() { finished <- e.research(t.Context(), leadCaller, shopRepository, a, a.id, "Where?") }()
 	testkit.WaitFor(t, func() bool {

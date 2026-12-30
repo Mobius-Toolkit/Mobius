@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"log"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -162,9 +163,9 @@ type Engine struct {
 	triagerStarts map[triageKey]*sync.Mutex
 	// memoryMu makes the read and the write of the memory files, and the checks before a write, run one after the other.
 	memoryMu sync.Mutex
-	// gitMu makes the git commands of the bare clones run one after the other. Two git commands that write the refs of
-	// a clone at the same time can fail on a ref lock.
-	gitMu ctxMutex
+	// gitMu makes the git commands of the bare clones run one after the other, also with the git commands of the Bun
+	// server program. Two git commands that write the refs of a clone at the same time can fail on a ref lock.
+	gitMu gitLock
 	// checks holds one value for each local check that runs, at most max_checks.
 	checks chan struct{}
 	// checkStartMu guards checkStart.
@@ -298,46 +299,47 @@ func (e *Engine) BunRelease() (string, bool) {
 // New gives the Engine of the database db and of the GitHub Apps of gh with the settings of cfg.
 func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engine {
 	return &Engine{
-		db:               db,
-		upgradeState:     UpgradeState{Step: UpgradeIdle},
-		queries:          store.New(db),
-		github:           gh,
-		config:           cfg,
-		agents:           agents,
-		labelsFixed:      map[string]bool{},
-		recovered:        map[string]bool{},
-		handedChats:      map[ChatKey]bool{},
-		sealedApprovals:  map[ChatKey][]item{},
-		copied:           map[string]bool{},
-		labelChanges:     map[string]int{},
-		labelChangedAt:   map[issueRef]int{},
-		blockerChanges:   map[string]int{},
-		blockerChangedAt: map[issueRef]int{},
-		quiet:            map[int64]quietItem{},
-		pulls:            map[pullKey]*pullState{},
-		pushed:           map[pullKey]bool{},
-		pollWake:         make(chan struct{}, 1),
-		dispatchWake:     make(chan struct{}, 1),
-		closing:          map[pullKey]bool{},
-		ciWait:           map[int64]ciWait{},
-		refusedRuns:      map[int64]refusedRun{},
-		newest:           map[string]newestVersion{},
-		upgrades:         map[string]bool{},
-		chats:            map[ChatKey]*chat{},
-		triages:          map[triageKey]triage{},
-		triagerStarts:    map[triageKey]*sync.Mutex{},
-		checks:           make(chan struct{}, cfg.MaxChecks),
-		stops:            map[any]stopper{},
-		live:             map[any]int{},
-		implementers:     map[int64]*Agent{},
-		keptReaders:      map[int64]*bunSession{},
-		loadWaits:        map[int64]loadWait{},
-		researchers:      map[int64]*Agent{},
-		operators:        map[int64]*Agent{},
-		curators:         map[string]bool{},
-		diagnosers:       map[string]bool{},
-		listeners:        map[chan Change]bool{},
-		liveAgents:       map[int64]*Agent{},
+		gitMu:              gitLock{path: filepath.Join(cfg.DataDir, "git.lock")},
+		db:                 db,
+		upgradeState:       UpgradeState{Step: UpgradeIdle},
+		queries:            store.New(db),
+		github:             gh,
+		config:             cfg,
+		agents:             agents,
+		labelsFixed:        map[string]bool{},
+		recovered:          map[string]bool{},
+		handedChats:        map[ChatKey]bool{},
+		sealedApprovals:    map[ChatKey][]item{},
+		copied:             map[string]bool{},
+		labelChanges:       map[string]int{},
+		labelChangedAt:     map[issueRef]int{},
+		blockerChanges:     map[string]int{},
+		blockerChangedAt:   map[issueRef]int{},
+		quiet:              map[int64]quietItem{},
+		pulls:              map[pullKey]*pullState{},
+		pushed:             map[pullKey]bool{},
+		pollWake:           make(chan struct{}, 1),
+		dispatchWake:       make(chan struct{}, 1),
+		closing:            map[pullKey]bool{},
+		ciWait:             map[int64]ciWait{},
+		refusedRuns:        map[int64]refusedRun{},
+		newest:             map[string]newestVersion{},
+		upgrades:           map[string]bool{},
+		chats:              map[ChatKey]*chat{},
+		triages:            map[triageKey]triage{},
+		triagerStarts:      map[triageKey]*sync.Mutex{},
+		checks:             make(chan struct{}, cfg.MaxChecks),
+		stops:              map[any]stopper{},
+		live:               map[any]int{},
+		implementers:       map[int64]*Agent{},
+		keptReaders:        map[int64]*bunSession{},
+		loadWaits:          map[int64]loadWait{},
+		researchers:        map[int64]*Agent{},
+		operators:          map[int64]*Agent{},
+		curators:           map[string]bool{},
+		diagnosers:         map[string]bool{},
+		listeners:          map[chan Change]bool{},
+		liveAgents:         map[int64]*Agent{},
 	}
 }
 
@@ -556,40 +558,5 @@ func (s *signal) notify() {
 	if s.ch != nil {
 		close(s.ch)
 		s.ch = nil
-	}
-}
-
-// ctxMutex is a mutual exclusion lock whose wait stops when a context ends.
-type ctxMutex struct {
-	once sync.Once
-	ch   chan struct{}
-}
-
-func (m *ctxMutex) slot() chan struct{} {
-	m.once.Do(func() { m.ch = make(chan struct{}, 1) })
-	return m.ch
-}
-
-func (m *ctxMutex) Lock() {
-	m.slot() <- struct{}{}
-}
-
-func (m *ctxMutex) LockContext(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	select {
-	case m.slot() <- struct{}{}:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-func (m *ctxMutex) Unlock() {
-	select {
-	case <-m.slot():
-	default:
-		panic("sync: unlock of unlocked mutex")
 	}
 }

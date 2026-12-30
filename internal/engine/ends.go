@@ -576,7 +576,9 @@ func (e *Engine) stopWorkersOf(ctx context.Context, task store.Task) error {
 	e.stop(task.ID)
 	e.WakeQueue()
 	worktree := runner.TaskDir(e.config.DataDir, task.Repository, task.Issue)
-	e.gitMu.Lock()
+	if err := e.gitMu.LockContext(ctx); err != nil {
+		return err
+	}
 	defer e.gitMu.Unlock()
 	if _, err := os.Stat(worktree); errors.Is(err, fs.ErrNotExist) {
 		return nil
