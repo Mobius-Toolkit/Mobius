@@ -5,6 +5,38 @@ import type { MoreBinding } from "./api/Roles.ts";
 import { Binding, NamedBinding } from "./GoRoles.ts";
 
 type Named = typeof NamedBinding.Type;
+type More = typeof MoreBinding.Type;
+
+export const emptyBinding: typeof Binding.Type = {
+  harness: "",
+  model: "",
+  effort: "",
+  context: 0,
+  max: 0,
+};
+
+export const bindingOf = ({
+  harness,
+  model,
+  effort,
+  context,
+  max,
+}: typeof Binding.Type): typeof Binding.Type => ({
+  harness,
+  model,
+  effort,
+  context,
+  max,
+});
+
+// implementerList gives the first binding of the Implementer with the id 0, and then more.
+export const implementerList = (
+  roles: ReadonlyArray<Named>,
+  more: ReadonlyArray<More>,
+): ReadonlyArray<More> => {
+  const first = roles.find((named) => named.role === "implementer") ?? emptyBinding;
+  return [{ id: 0, ...bindingOf(first) }, ...more];
+};
 
 export const Setting = Schema.Struct({
   role: Schema.String,
@@ -31,11 +63,11 @@ export class RoleReads extends Context.Service<
     readonly withSetting: (named: Named, setting: typeof Setting.Type | undefined) => Named;
     // merged gives the Roles of config.toml with the role_settings rows over them.
     readonly merged: Effect.Effect<ReadonlyArray<Named>, DatabaseError>;
-    // implementerBindings gives the Implementer bindings after the first binding, in the order of their id.
-    readonly implementerBindings: Effect.Effect<
-      ReadonlyArray<typeof MoreBinding.Type>,
-      DatabaseError
-    >;
+    // moreBindings gives the Implementer bindings after the first binding, in the order of their id.
+    readonly moreBindings: Effect.Effect<ReadonlyArray<More>, DatabaseError>;
+    // implementerBindings gives the bindings of the Implementer in the order of the list: the first binding with
+    // the id 0, and then the other bindings.
+    readonly implementerBindings: Effect.Effect<ReadonlyArray<More>, DatabaseError>;
   }
 >()("mobius/server/RoleReads") {
   static readonly layer = Layer.effect(
@@ -70,6 +102,7 @@ export class RoleReads extends Context.Service<
       });
 
       const settings = database(findSettings());
+      const moreBindings = database(findBindings());
 
       const merged = Effect.gen(function* () {
         const rows = yield* settings;
@@ -81,12 +114,19 @@ export class RoleReads extends Context.Service<
         );
       });
 
+      const implementerBindings = Effect.gen(function* () {
+        const roles = yield* merged;
+        const more = yield* moreBindings;
+        return implementerList(roles, more);
+      });
+
       return RoleReads.of({
         base,
         settings,
         withSetting,
         merged,
-        implementerBindings: database(findBindings()),
+        moreBindings,
+        implementerBindings,
       });
     }),
   );

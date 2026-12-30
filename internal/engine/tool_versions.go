@@ -106,14 +106,14 @@ func (e *Engine) Tools(ctx context.Context) []ToolCheck {
 	if rolesErr != nil {
 		roles = e.config.Roles
 	}
-	more, moreErr := e.implementerBindings(ctx)
-	if err := errors.Join(rolesErr, moreErr); err != nil {
+	bindings, bindingsErr := e.implementerBindings(ctx)
+	if err := errors.Join(rolesErr, bindingsErr); err != nil {
 		log.Printf("read the Roles for the tools: %v", err)
 	}
 	for _, b := range roles.Bindings() {
 		used[b.Binding.Harness] = true
 	}
-	for _, b := range more {
+	for _, b := range bindings {
 		used[b.Binding.Harness] = true
 	}
 	auto := e.autoUpgradePackages(ctx)

@@ -105,7 +105,6 @@ const fakeGoSocket = Layer.effect(
               : Ref.update(calls.ended, (all) => [...all, request]),
           ),
         ),
-      roleBindings: Effect.succeed({ roles: [] }),
       agentsMemory: Effect.succeed({ maxes: {}, writing: [] }),
       toolsList: () => Effect.succeed([]),
       toolsCall: () => Effect.succeed({ content: "", isError: false }),
