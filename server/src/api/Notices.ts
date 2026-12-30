@@ -1,6 +1,5 @@
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
-import { Caller, Withdrawn } from "../Withdraw.ts";
 import { DatabaseError } from "./DatabaseError.ts";
 
 const done = Schema.Struct({});
@@ -20,6 +19,16 @@ export const OpenRequestsRequest = Schema.Struct({
   repository: Schema.String,
   workstream: Schema.Int,
 });
+
+export const Caller = Schema.Struct({
+  lead: Schema.Boolean,
+  organization: Schema.String,
+  repository: Schema.String,
+  workstream: Schema.Int,
+});
+
+// text is the answer of the tool. refused is the refusal text, or an empty text.
+export const Withdrawn = Schema.Struct({ text: Schema.String, refused: Schema.String });
 
 export const WithdrawRequest = Schema.Struct({ ...Caller.fields, id: Schema.Int });
 

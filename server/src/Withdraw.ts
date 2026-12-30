@@ -1,6 +1,7 @@
 import { Context, Effect, Layer, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
+import { Caller, Withdrawn } from "./api/Notices.ts";
 import { GoNotices } from "./GoNotices.ts";
 import type { GoSocketError } from "./GoSocket.ts";
 
@@ -21,16 +22,6 @@ const Action = Schema.Struct({
   repository: Schema.String,
   workstream: Schema.Int,
 });
-
-export const Caller = Schema.Struct({
-  lead: Schema.Boolean,
-  organization: Schema.String,
-  repository: Schema.String,
-  workstream: Schema.Int,
-});
-
-// text is the answer of the tool. refused is the refusal text, or an empty text.
-export const Withdrawn = Schema.Struct({ text: Schema.String, refused: Schema.String });
 
 const refused = (text: string) => ({ text: "", refused: text });
 const done = { text: "The request is withdrawn.", refused: "" };
