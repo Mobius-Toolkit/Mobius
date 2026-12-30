@@ -1389,11 +1389,11 @@ func (a *Agent) clearLeadIssue(key leadIssueKey, issue *leadIssue) {
 // checkNewTaskBinding checks the Implementer setting of a task that does not exist yet. spec is the spec of an Implementer
 // session of the task, with no issue.
 func (e *Engine) checkNewTaskBinding(ctx context.Context, spec OpenRequest, setting implementerSettingInput) error {
-	current, _, err := e.sessionBinding(ctx, spec)
+	current, next, err := e.sessionChange(ctx, spec, config.Harness(setting.Harness), setting.Model, setting.Effort)
 	if err != nil {
 		return err
 	}
-	return e.checkIssueBinding(ctx, issueBindingRole(spec.Role), current, config.Harness(setting.Harness), setting.Model, setting.Effort)
+	return e.checkIssueBinding(ctx, issueBindingRole(spec.Role), current, next)
 }
 
 func settingText(harness, model, effort string) string {

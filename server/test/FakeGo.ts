@@ -18,6 +18,13 @@ const ToolsCallRequest = Schema.Struct({
   arguments: Schema.Record(Schema.String, Schema.Json),
 });
 const GhTokenRequest = Schema.Struct({ session: Schema.String });
+const StoredBinding = Schema.Struct({
+  harness: Schema.String,
+  model: Schema.String,
+  effort: Schema.String,
+  context: Schema.Int,
+  max: Schema.Int,
+});
 const IssueSettingRequest = Schema.Struct({
   role: Schema.String,
   repository: Schema.String,
@@ -27,15 +34,8 @@ const IssueSettingRequest = Schema.Struct({
   harness: Schema.optional(Schema.String),
   model: Schema.optional(Schema.String),
   effort: Schema.optional(Schema.String),
-  current: Schema.optional(
-    Schema.Struct({
-      harness: Schema.String,
-      model: Schema.String,
-      effort: Schema.String,
-      context: Schema.Int,
-      max: Schema.Int,
-    }),
-  ),
+  current: Schema.optional(StoredBinding),
+  next: Schema.optional(StoredBinding),
 });
 const RoleBinding = Schema.Struct({
   harness: Schema.String,

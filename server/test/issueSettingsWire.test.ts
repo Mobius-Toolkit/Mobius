@@ -101,6 +101,7 @@ layer(Seeded, { excludeTestServices: true })(
             issue: 41,
             ...setting,
             current: { harness: "claude-code", model: "opus", effort: "high", context: 0, max: 2 },
+            next: { harness: "claude-code", model: "sonnet", effort: "low", context: 0, max: 2 },
           });
           assert.deepStrictEqual(server.go.records.at(-1), {
             text: "The Owner set the Implementer of #41 Add plan model to claude-code · sonnet · low.",

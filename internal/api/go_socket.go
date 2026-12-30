@@ -112,6 +112,13 @@ type goIssueSettingRequest struct {
 		Context int    `json:"context"`
 		Max     int    `json:"max"`
 	} `json:"current"`
+	Next struct {
+		Harness string `json:"harness"`
+		Model   string `json:"model"`
+		Effort  string `json:"effort"`
+		Context int    `json:"context"`
+		Max     int    `json:"max"`
+	} `json:"next"`
 	Harness string `json:"harness"`
 	Model   string `json:"model"`
 	Effort  string `json:"effort"`
@@ -439,7 +446,7 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		if !readGoSocketBody(w, r, &body) {
 			return
 		}
-		err := e.StoreIssueSetting(r.Context(), body.IssueSettingSpec, config.RoleBinding{Harness: config.Harness(body.Current.Harness), Model: body.Current.Model, Effort: body.Current.Effort, Context: body.Current.Context, Max: body.Current.Max}, config.Harness(body.Harness), body.Model, body.Effort)
+		err := e.StoreIssueSetting(r.Context(), body.IssueSettingSpec, config.RoleBinding{Harness: config.Harness(body.Current.Harness), Model: body.Current.Model, Effort: body.Current.Effort, Context: body.Current.Context, Max: body.Current.Max}, config.RoleBinding{Harness: config.Harness(body.Next.Harness), Model: body.Next.Model, Effort: body.Next.Effort, Context: body.Next.Context, Max: body.Next.Max}, config.Harness(body.Harness), body.Model, body.Effort)
 		if engine.Refused(err) {
 			writeGoSocketJSON(w, map[string]string{"refused": err.Error()})
 			return

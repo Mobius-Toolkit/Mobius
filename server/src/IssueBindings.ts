@@ -238,9 +238,10 @@ export class IssueBindings extends Context.Service<
       ) {
         const spec = yield* specOf(role, repository, issue);
         const refused = yield* roles.withWriteLock(
-          sessions
-            .binding({ ...spec, role: sessionRoleOf(role) })
-            .pipe(Effect.flatMap((current) => go.store(spec, setting, current))),
+          sessions.binding({ ...spec, role: sessionRoleOf(role) }).pipe(
+            Effect.zip(sessions.next({ ...spec, role: sessionRoleOf(role) }, setting)),
+            Effect.flatMap(([current, changed]) => go.store(spec, setting, current, changed)),
+          ),
         );
         if (refused !== "") {
           return yield* refuse(refused);

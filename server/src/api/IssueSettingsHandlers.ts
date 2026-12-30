@@ -13,6 +13,8 @@ interface Path {
   readonly number: number;
 }
 
+const emptyBinding = { harness: "", model: "", effort: "", context: 0, max: 0 };
+
 export const IssueSettingsHandlers = HttpApiBuilder.group(
   Api,
   "issueSettings",
@@ -73,17 +75,20 @@ export const IssueBindingsHandlers = HttpApiBuilder.group(
 
     return handlers
       .handle("sessionBinding", ({ payload }) =>
-        sessions.binding(payload).pipe(
-          Effect.map((binding) => ({ refused: "", ...binding })),
+        Effect.gen(function* () {
+          const current = yield* sessions.binding(payload);
+          const next =
+            payload.setting === undefined
+              ? emptyBinding
+              : yield* sessions.next(payload, payload.setting);
+          return { refused: "", ...current, next };
+        }).pipe(
           Effect.catchTag("IssueSettingRefused", (error) =>
             Effect.succeed({
               refused: error.error,
-              harness: "",
-              model: "",
-              effort: "",
-              context: 0,
-              max: 0,
+              ...emptyBinding,
               level: "",
+              next: emptyBinding,
             }),
           ),
         ),

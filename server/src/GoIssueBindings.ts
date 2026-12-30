@@ -34,6 +34,14 @@ const decodeChecked = HttpClientResponse.schemaBodyJson(Checked);
 const decodeKnown = HttpClientResponse.schemaBodyJson(Known);
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 
+const bindingOf = ({ harness, model, effort, context, max }: CurrentBinding) => ({
+  harness,
+  model,
+  effort,
+  context,
+  max,
+});
+
 const failed = <E>(cause: E) => new GoSocketError({ message: String(cause) });
 
 // The Go roles keep the checks of a setting and the list of the repositories of the Mobius App.
@@ -47,6 +55,7 @@ export class GoIssueBindings extends Context.Service<
       spec: BindingSpec,
       setting: BindingSetting,
       current: CurrentBinding,
+      next: CurrentBinding,
     ) => Effect.Effect<string, GoSocketError>;
     // knowsRepository tells if the Mobius App has access to the repository.
     readonly knowsRepository: (repository: string) => Effect.Effect<boolean, GoSocketError>;
@@ -76,17 +85,12 @@ export class GoIssueBindings extends Context.Service<
     });
 
     return GoIssueBindings.of({
-      store: (spec, setting, current) =>
+      store: (spec, setting, current, next) =>
         post("/internal/issue-bindings/store", {
           ...spec,
           ...setting,
-          current: {
-            harness: current.harness,
-            model: current.model,
-            effort: current.effort,
-            context: current.context,
-            max: current.max,
-          },
+          current: bindingOf(current),
+          next: bindingOf(next),
         }).pipe(
           Effect.flatMap((response) => decodeChecked(response).pipe(Effect.mapError(failed))),
           Effect.map((answer) => answer.refused),

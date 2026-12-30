@@ -14,6 +14,13 @@ const Binding = Schema.Struct({
   context: Schema.Int,
   max: Schema.Int,
   level: Schema.String,
+  next: Schema.Struct({
+    harness: Schema.String,
+    model: Schema.String,
+    effort: Schema.String,
+    context: Schema.Int,
+    max: Schema.Int,
+  }),
 });
 
 const Seeded = Layer.effect(
@@ -33,7 +40,7 @@ const Seeded = Layer.effect(
   }),
 ).pipe(Layer.provide(BunServices.layer));
 
-const session = (spec: Partial<Record<string, string | number>>) =>
+const session = (spec: Partial<Record<string, string | number | Record<string, string>>>) =>
   Effect.gen(function* () {
     const server = yield* TestServer;
     const request = HttpClientRequest.bodyJsonUnsafe(
@@ -64,6 +71,7 @@ layer(Seeded, { excludeTestServices: true })("the session binding of the Bun pro
           context: 0,
           max: 2,
           level: "task",
+          next: { harness: "", model: "", effort: "", context: 0, max: 0 },
         });
       }),
   );
@@ -80,6 +88,7 @@ layer(Seeded, { excludeTestServices: true })("the session binding of the Bun pro
           context: 200000,
           max: 2,
           level: "workstream",
+          next: { harness: "", model: "", effort: "", context: 0, max: 0 },
         });
       }),
   );
@@ -110,6 +119,30 @@ layer(Seeded, { excludeTestServices: true })("the session binding of the Bun pro
           ["workstream", "devin", "low"],
         );
         assert.strictEqual(operator.level, "role");
+      }),
+  );
+
+  it.effect(
+    "give the Role binding with a setting over it, and keep the context only for claude-code",
+    () =>
+      Effect.gen(function* () {
+        const kept = yield* session({
+          issue: 41,
+          setting: { harness: "claude-code", model: "sonnet", effort: "low" },
+        });
+        const dropped = yield* session({
+          setting: { harness: "devin", model: "opus", effort: "low" },
+        });
+
+        assert.deepStrictEqual(kept.next, {
+          harness: "claude-code",
+          model: "sonnet",
+          effort: "low",
+          context: 200000,
+          max: 2,
+        });
+        assert.deepStrictEqual(dropped.next.context, 0);
+        assert.strictEqual(dropped.next.harness, "devin");
       }),
   );
 

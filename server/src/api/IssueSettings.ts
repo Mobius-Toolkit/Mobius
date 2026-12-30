@@ -121,16 +121,25 @@ export const SessionBindingRequest = Schema.Struct({
   workstreamRepository: Schema.String,
   workstream: Schema.Int,
   issue: Schema.Int,
+  setting: Schema.optional(
+    Schema.Struct({ harness: Schema.String, model: Schema.String, effort: Schema.String }),
+  ),
 });
 
-export const SessionBindingAnswer = Schema.Struct({
-  refused: Schema.String,
+const bound = {
   harness: Schema.String,
   model: Schema.String,
   effort: Schema.String,
   context: Schema.Int,
   max: Schema.Int,
+};
+
+// next is the Role binding with the setting of the request over it, and it is empty with no setting.
+export const SessionBindingAnswer = Schema.Struct({
+  refused: Schema.String,
+  ...bound,
   level: Schema.String,
+  next: Schema.Struct(bound),
 });
 
 export const BindingRefusal = Schema.Struct({ refused: Schema.String });

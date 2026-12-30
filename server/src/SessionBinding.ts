@@ -14,6 +14,12 @@ export type SessionSpec = {
   readonly issue: number;
 };
 
+export type Setting = {
+  readonly harness: string;
+  readonly model: string;
+  readonly effort: string;
+};
+
 export const BoundBinding = Schema.Struct({
   harness: Schema.String,
   model: Schema.String,
@@ -45,6 +51,12 @@ const settingRoleOf = (role: string) =>
 // Only the Harness that has a context limit keeps the context of the Role.
 const hasContextLimit = (harness: string) => harness === "claude-code";
 
+const withSetting = <A extends { readonly context: number }>(binding: A, setting: Setting) => ({
+  ...binding,
+  ...setting,
+  context: hasContextLimit(setting.harness) ? binding.context : 0,
+});
+
 export class SessionBinding extends Context.Service<
   SessionBinding,
   {
@@ -53,6 +65,14 @@ export class SessionBinding extends Context.Service<
     readonly binding: (
       spec: SessionSpec,
     ) => Effect.Effect<typeof BoundBinding.Type, IssueSettingRefused | DatabaseError>;
+    // next gives the Role binding of the session of spec with the setting over it.
+    readonly next: (
+      spec: SessionSpec,
+      setting: Setting,
+    ) => Effect.Effect<
+      Omit<typeof BoundBinding.Type, "level">,
+      IssueSettingRefused | DatabaseError
+    >;
   }
 >()("mobius/server/SessionBinding") {
   static readonly layer = Layer.effect(
@@ -69,7 +89,9 @@ export class SessionBinding extends Context.Service<
           WHERE repository = ${repository} AND issue = ${issue} AND role = ${role}`,
       });
 
-      const binding = Effect.fn("SessionBinding.binding")(function* (spec: SessionSpec) {
+      const roleBindingOf = Effect.fn("SessionBinding.roleBindingOf")(function* (
+        spec: SessionSpec,
+      ) {
         const merged = yield* roles.merged;
         const named = merged.find((role) => role.role === roleNameOf(spec.role));
         if (named === undefined) {
@@ -77,14 +99,24 @@ export class SessionBinding extends Context.Service<
             error: `The Role ${spec.role} has no Role binding`,
           });
         }
-        const role = {
+        return {
           harness: named.harness,
           model: named.model,
           effort: named.effort,
           context: named.context,
           max: named.max,
-          level: "role",
         };
+      });
+
+      const next = Effect.fn("SessionBinding.next")(function* (
+        spec: SessionSpec,
+        setting: Setting,
+      ) {
+        return withSetting(yield* roleBindingOf(spec), setting);
+      });
+
+      const binding = Effect.fn("SessionBinding.binding")(function* (spec: SessionSpec) {
+        const role = { ...(yield* roleBindingOf(spec)), level: "role" };
         const settingRole = settingRoleOf(spec.role);
         if (settingRole === "") {
           return role;
@@ -106,18 +138,13 @@ export class SessionBinding extends Context.Service<
             role: settingRole,
           }).pipe(Effect.mapError((cause) => new DatabaseError({ cause })));
           if (Option.isSome(found)) {
-            return {
-              ...role,
-              ...found.value,
-              context: hasContextLimit(found.value.harness) ? role.context : 0,
-              level: place.level,
-            };
+            return { ...withSetting(role, found.value), level: place.level };
           }
         }
         return role;
       });
 
-      return SessionBinding.of({ binding });
+      return SessionBinding.of({ binding, next });
     }),
   );
 }
