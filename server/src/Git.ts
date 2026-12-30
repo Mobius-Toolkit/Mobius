@@ -18,13 +18,13 @@ export class GitError extends Schema.TaggedError<GitError>()("GitError", {
 
 // A git transfer stops when its speed stays below 1000 bytes per second for 120 seconds. The time is long, because a
 // server can send no pack data while it counts the objects of a large repository or resolves the deltas of a push.
-const lowSpeedLimit = 1000;
-const lowSpeedTime = 120;
+const defaultLowSpeedLimit = 1000;
+const defaultLowSpeedTime = 120;
 
 // The id of the tree with no entry. Git knows it in each repository.
 const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
-const configEntries = (token: string) => {
+const configEntries = (token: string, lowSpeedLimit: number, lowSpeedTime: number) => {
   const entries: Array<readonly [string, string]> = [
     ["http.lowSpeedLimit", String(lowSpeedLimit)],
     ["http.lowSpeedTime", String(lowSpeedTime)],
@@ -69,6 +69,12 @@ export class Git extends Context.Service<
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const database = yield* Config.String("MOBIUS_DB");
+      const lowSpeedLimit = yield* Config.Int("MOBIUS_GIT_LOW_SPEED_LIMIT").pipe(
+        Config.withDefault(defaultLowSpeedLimit),
+      );
+      const lowSpeedTime = yield* Config.Int("MOBIUS_GIT_LOW_SPEED_TIME").pipe(
+        Config.withDefault(defaultLowSpeedTime),
+      );
       const dataDirectory = path.dirname(database);
       const bareDirectory = (repository: string) =>
         path.join(dataDirectory, "repos", `${repository}.git`);
@@ -81,7 +87,7 @@ export class Git extends Context.Service<
         args: ReadonlyArray<string>,
         env: Record<string, string> = {},
       ) {
-        const entries = configEntries(token);
+        const entries = configEntries(token, lowSpeedLimit, lowSpeedTime);
         const settings: Record<string, string> = {
           GIT_CONFIG_GLOBAL: path.join(dataDirectory, "agent-env", "gitconfig"),
           GIT_TERMINAL_PROMPT: "0",

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -268,7 +269,8 @@ func startBun(t testing.TB, e *engine.Engine, cfg *config.Config, socketDir, git
 	}
 	program, err := bun.Start(path, filepath.Join(dataDir, "mobius.db"), bunSocket(socketDir), githubURL, agentPath,
 		cfg.PollInterval, cfg.HousekeeperInterval, "", "MOBIUS_WHISPER_ADDRESS="+testkit.FreeAddress(t), "MOBIUS_WHISPER_DRAFT_ADDRESS="+testkit.FreeAddress(t),
-		"MOBIUS_GO_SOCKET="+goSocket, "MOBIUS_UI_URL="+cfg.UIURL, rolesEnv)
+		"MOBIUS_GO_SOCKET="+goSocket, "MOBIUS_UI_URL="+cfg.UIURL,
+		"MOBIUS_GIT_LOW_SPEED_LIMIT="+strconv.Itoa(runner.LowSpeedLimit), "MOBIUS_GIT_LOW_SPEED_TIME="+strconv.Itoa(runner.LowSpeedTime), rolesEnv)
 	if err != nil {
 		t.Fatal(err)
 	}

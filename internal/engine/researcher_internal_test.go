@@ -36,7 +36,9 @@ func researchEngine(t *testing.T) *Engine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := New(db, gh, limits(t), Agents{})
+	cfg := limits(t)
+	cfg.DataDir = t.TempDir()
+	e := New(db, gh, cfg, Agents{})
 	e.SetBunSocket(fakeSlots(t, queries))
 	return e
 }
