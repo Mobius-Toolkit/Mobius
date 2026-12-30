@@ -312,7 +312,7 @@ export class Access extends Context.Service<
 
       const checkAll = Effect.gen(function* () {
         const used = yield* uses;
-        const now = yield* DateTime.now;
+        const now = yield* go.now;
         yield* Effect.forEach(used, (entry) => checkKey(entry.key, now), { discard: true });
         yield* sync(used);
       }).pipe(

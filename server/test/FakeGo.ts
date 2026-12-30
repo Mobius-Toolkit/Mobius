@@ -1,5 +1,5 @@
 import { BunHttpServer } from "@effect/platform-bun";
-import { Effect, Schema } from "effect";
+import { DateTime, Effect, Schema } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { AgentsMemory, ChatRecord, GoTool, GoToolResult } from "../src/GoSocket.ts";
 import { Row } from "../src/transcript/Line.ts";
@@ -196,6 +196,8 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
           yield* roleCheckGate;
           return yield* HttpServerResponse.json({ refused: roleCheckRefusal });
         }
+        case "POST /internal/clock":
+          return yield* HttpServerResponse.json({ now: DateTime.formatIso(yield* DateTime.now) });
         case "POST /internal/inbox/open":
           return yield* HttpServerResponse.json({ items: [] });
         case "POST /internal/inbox/add-access":

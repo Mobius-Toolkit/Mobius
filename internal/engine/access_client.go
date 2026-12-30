@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
@@ -57,6 +58,11 @@ func (e *Engine) checkChange(ctx context.Context, current, next config.RoleBindi
 		return refuse("%s", answer.Refused)
 	}
 	return nil
+}
+
+// Now gives the time of the engine that the retry of a failed access key counts from.
+func (e *Engine) Now() time.Time {
+	return e.timeNow()
 }
 
 // OpenInboxItemSpec is the JSON form of an open Inbox item in the routes between the Go host and the Bun server program.

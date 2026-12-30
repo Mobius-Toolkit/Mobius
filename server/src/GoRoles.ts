@@ -1,5 +1,5 @@
 import { BunHttpClient } from "@effect/platform-bun";
-import { Config, Context, Effect, Layer, Schema } from "effect";
+import { Config, Context, type DateTime, Effect, Layer, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { GoSocketError } from "./GoSocket.ts";
 
@@ -21,6 +21,8 @@ const OpenItems = Schema.Struct({
     Schema.Struct({ id: Schema.Int, organization: Schema.String, title: Schema.String }),
   ),
 });
+const Now = Schema.Struct({ now: Schema.DateTimeUtcFromString });
+const decodeNow = HttpClientResponse.schemaBodyJson(Now);
 const decodeOpenItems = HttpClientResponse.schemaBodyJson(OpenItems);
 const decodeChecked = HttpClientResponse.schemaBodyJson(Checked);
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
@@ -37,6 +39,8 @@ export class GoRoles extends Context.Service<
       roles: ReadonlyArray<typeof NamedBinding.Type>,
       changed: ReadonlyArray<string>,
     ) => Effect.Effect<string, GoSocketError>;
+    // now gives the time of the Go program that the retry of a failed access key counts from.
+    readonly now: Effect.Effect<DateTime.Utc, GoSocketError>;
     // openInboxItems gives the Inbox items of kind that the Owner did not dismiss.
     readonly openInboxItems: (
       kind: string,
@@ -82,6 +86,10 @@ export class GoRoles extends Context.Service<
           Effect.flatMap((response) => decodeChecked(response).pipe(Effect.mapError(failed))),
           Effect.map((answer) => answer.refused),
         ),
+      now: post("/internal/clock", {}).pipe(
+        Effect.flatMap((response) => decodeNow(response).pipe(Effect.mapError(failed))),
+        Effect.map((answer) => answer.now),
+      ),
       openInboxItems: (kind) =>
         post("/internal/inbox/open", { kind }).pipe(
           Effect.flatMap((response) => decodeOpenItems(response).pipe(Effect.mapError(failed))),

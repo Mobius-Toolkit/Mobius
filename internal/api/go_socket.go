@@ -158,7 +158,7 @@ type goSlotTakenRequest struct {
 // skill repository of an organization, POST /internal/skills/names gives the skill names that its history ever had, POST
 // /internal/issue-bindings/binding gives the binding of a session of an issue, POST /internal/issue-bindings/store checks and stores a setting, and POST
 // /internal/repositories/known tells if the Mobius App has access to a repository, POST /internal/roles/check
-// runs the checks of a Role change, POST /internal/inbox/open, /internal/inbox/add-access and /internal/inbox/dismiss
+// runs the checks of a Role change, POST /internal/clock gives the time of the engine, POST /internal/inbox/open, /internal/inbox/add-access and /internal/inbox/dismiss
 // read, add and dismiss the Inbox items of the access check, and POST /internal/roles/applied wakes the sessions that
 // wait for a check slot.
 func GoSocketHandler(e *engine.Engine) http.Handler {
@@ -453,6 +453,9 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		writeGoSocketJSON(w, map[string]string{"refused": e.CheckRoleSpecs(body.Roles, body.Changed)})
+	})
+	mux.HandleFunc("POST /internal/clock", func(w http.ResponseWriter, _ *http.Request) {
+		writeGoSocketJSON(w, map[string]string{"now": e.Now().UTC().Format(time.RFC3339Nano)})
 	})
 	mux.HandleFunc("POST /internal/inbox/open", func(w http.ResponseWriter, r *http.Request) {
 		var body goInboxOpenRequest

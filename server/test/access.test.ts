@@ -2,7 +2,7 @@ import { BunServices } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { Octokit } from "@octokit/core";
 import { assert, describe, it } from "@effect/vitest";
-import { Duration, Effect, Layer, Ref } from "effect";
+import { DateTime, Duration, Effect, Layer, Ref } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { Access } from "../src/Access.ts";
@@ -58,6 +58,7 @@ const services = Access.layer.pipe(
         ),
     }),
     Layer.mock(GoRoles)({
+      now: DateTime.now,
       openInboxItems: () => Ref.get(items),
       addAccessInboxItem: (item) => Ref.update(added, (all) => [...all, item]),
       dismissInboxItem: (id) => Ref.update(dismissed, (all) => [...all, id]),
