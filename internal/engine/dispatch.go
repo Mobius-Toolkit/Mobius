@@ -233,9 +233,7 @@ func (e *Engine) dispatchIssue(ctx context.Context, repository github.Repository
 		return nil, false, nil
 	}
 	if issue.GetState() != "open" {
-		e.copyWrite.Lock()
 		changed, err := e.setCopiedIssueState(ctx, repository.FullName, number, issue.GetState())
-		e.copyWrite.Unlock()
 		if err != nil {
 			return nil, false, err
 		}
@@ -256,7 +254,6 @@ func (e *Engine) dispatch(ctx context.Context, repository github.Repository, iss
 	}
 	number := int64(issue.GetNumber())
 	var change int64
-	e.copyWrite.Lock()
 	err = e.inTx(ctx, func(q *store.Queries) error {
 		if _, err := q.AddTask(ctx, store.AddTaskParams{Repository: repository.FullName, Issue: number, WorkstreamRepository: workstreamRepository, Workstream: workstream, DispatchedAt: now()}); err != nil {
 			return err
@@ -268,7 +265,6 @@ func (e *Engine) dispatch(ctx context.Context, repository github.Repository, iss
 		change, err = addStateLabelsChange(ctx, q, repository.FullName, number)
 		return err
 	})
-	e.copyWrite.Unlock()
 	if err != nil {
 		return err
 	}
@@ -1337,13 +1333,13 @@ func (e *Engine) restoreIssueStart(ctx context.Context, repository string, numbe
 	if !hadStart || !start.StartRequestedAt.Valid {
 		return nil
 	}
-	e.copyWrite.Lock()
-	defer e.copyWrite.Unlock()
-	return e.queries.SetIssueStart(ctx, store.SetIssueStartParams{
-		StartRequestedAt: start.StartRequestedAt,
-		StartRequestedBy: start.StartRequestedBy,
-		Repository:       repository,
-		Number:           number,
+	return e.inTx(ctx, func(q *store.Queries) error {
+		return q.SetIssueStart(ctx, store.SetIssueStartParams{
+			StartRequestedAt: start.StartRequestedAt,
+			StartRequestedBy: start.StartRequestedBy,
+			Repository:       repository,
+			Number:           number,
+		})
 	})
 }
 
