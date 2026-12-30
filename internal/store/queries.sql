@@ -285,24 +285,6 @@ WHERE inbox_items.repository = ? AND inbox_items.kind = 'ready for review' AND i
 )
 ORDER BY id;
 
--- name: ListOpenCoordinatorQuestions :many
-SELECT * FROM inbox_items
-WHERE kind = 'question' AND organization = ? AND repository = '' AND issue = 0 AND dismissed_at IS NULL
-ORDER BY id;
-
--- name: ListOpenLeadQuestions :many
-SELECT * FROM inbox_items
-WHERE kind = 'question' AND workstream_repository = ? AND workstream = ? AND issue <> 0 AND dismissed_at IS NULL
-ORDER BY id;
-
--- name: ListOpenActionRequests :many
-SELECT inbox_items.id, pending_actions.tool, inbox_items.title, inbox_items.time
-FROM pending_actions
-JOIN inbox_items ON inbox_items.id = pending_actions.inbox_item
-WHERE pending_actions.role = ? AND pending_actions.organization = ? AND pending_actions.repository = ? AND pending_actions.workstream = ?
-  AND pending_actions.state = 'pending' AND pending_actions.running = 0 AND inbox_items.dismissed_at IS NULL
-ORDER BY inbox_items.id;
-
 -- name: AddChatMessage :one
 INSERT INTO chat_messages (organization, repository, workstream, author, time, text, browser_id, inbox_items, voice, voice_seconds, selections, display_only, links)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -788,19 +770,6 @@ WHERE id = (SELECT t.id FROM tasks t WHERE t.repository = ? AND t.pull_request =
 
 -- name: AddStopNotice :exec
 INSERT INTO stop_notices (task, title, reason, text, output, next, lead_kind, lead_text, check_title, check_summary, check_create, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-
--- name: ListStopNotices :many
-SELECT sqlc.embed(stop_notices), sqlc.embed(tasks) FROM stop_notices
-JOIN tasks ON tasks.id = stop_notices.task
-WHERE tasks.repository = ?
-ORDER BY stop_notices.id;
-
--- name: DeleteStopNotice :exec
-DELETE FROM stop_notices WHERE id = ?;
-
--- name: ListStopEvents :many
-SELECT * FROM lead_events
-WHERE repository = sqlc.arg(workstream_repository) AND issue_repository = sqlc.arg(repository) AND issue = sqlc.arg(issue) AND kind = sqlc.arg(kind) AND payload = sqlc.arg(payload);
 
 -- name: SetJudgedAt :exec
 UPDATE tasks SET judged_at = ? WHERE id = ?;
@@ -2323,18 +2292,6 @@ SELECT EXISTS (SELECT 1 FROM release_changelogs WHERE organization = ? AND tag =
 
 -- name: AddReleaseChangelog :exec
 INSERT INTO release_changelogs (organization, tag, sent_at) VALUES (?, ?, ?);
-
--- name: ListOpenWorkstreamsOfOrganization :many
-SELECT w.repository, CAST(w.number AS INTEGER) AS number, CAST(w.maintenance AS BOOLEAN) AS maintenance, CAST(w.skills AS BOOLEAN) AS skills
-FROM workstreams w
-WHERE w.state = 'open' AND w.number IS NOT NULL AND substr(w.repository, 1, length(sqlc.arg(organization)) + 1) = sqlc.arg(organization) || '/'
-ORDER BY w.repository, w.number;
-
--- name: ListMissingWorkstreamDismissals :many
-SELECT organization, kind FROM missing_workstream_dismissals;
-
--- name: AddMissingWorkstreamDismissal :exec
-INSERT OR IGNORE INTO missing_workstream_dismissals (organization, kind) VALUES (?, ?);
 
 -- name: AddDrainRefusal :exec
 INSERT INTO drain_refusals (organization, repository, workstream, tool, arguments, created_at)

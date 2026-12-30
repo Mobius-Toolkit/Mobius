@@ -766,20 +766,6 @@ func (q *Queries) AddMemoryVersion(ctx context.Context, arg AddMemoryVersionPara
 	return err
 }
 
-const addMissingWorkstreamDismissal = `-- name: AddMissingWorkstreamDismissal :exec
-INSERT OR IGNORE INTO missing_workstream_dismissals (organization, kind) VALUES (?, ?)
-`
-
-type AddMissingWorkstreamDismissalParams struct {
-	Organization string
-	Kind         string
-}
-
-func (q *Queries) AddMissingWorkstreamDismissal(ctx context.Context, arg AddMissingWorkstreamDismissalParams) error {
-	_, err := q.db.ExecContext(ctx, addMissingWorkstreamDismissal, arg.Organization, arg.Kind)
-	return err
-}
-
 const addNetworkPause = `-- name: AddNetworkPause :execrows
 INSERT INTO network_pause (id, lost_at) VALUES (1, ?)
 ON CONFLICT (id) DO NOTHING
@@ -2351,15 +2337,6 @@ DELETE FROM recurring_task_runs WHERE recurring_task = ?
 
 func (q *Queries) DeleteRecurringTaskRuns(ctx context.Context, recurringTask int64) error {
 	_, err := q.db.ExecContext(ctx, deleteRecurringTaskRuns, recurringTask)
-	return err
-}
-
-const deleteStopNotice = `-- name: DeleteStopNotice :exec
-DELETE FROM stop_notices WHERE id = ?
-`
-
-func (q *Queries) DeleteStopNotice(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, deleteStopNotice, id)
 	return err
 }
 
@@ -8432,89 +8409,6 @@ func (q *Queries) ListMergingReadyItems(ctx context.Context, repository string) 
 	return items, nil
 }
 
-const listMissingWorkstreamDismissals = `-- name: ListMissingWorkstreamDismissals :many
-SELECT organization, kind FROM missing_workstream_dismissals
-`
-
-func (q *Queries) ListMissingWorkstreamDismissals(ctx context.Context) ([]MissingWorkstreamDismissal, error) {
-	rows, err := q.db.QueryContext(ctx, listMissingWorkstreamDismissals)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []MissingWorkstreamDismissal
-	for rows.Next() {
-		var i MissingWorkstreamDismissal
-		if err := rows.Scan(&i.Organization, &i.Kind); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listOpenActionRequests = `-- name: ListOpenActionRequests :many
-SELECT inbox_items.id, pending_actions.tool, inbox_items.title, inbox_items.time
-FROM pending_actions
-JOIN inbox_items ON inbox_items.id = pending_actions.inbox_item
-WHERE pending_actions.role = ? AND pending_actions.organization = ? AND pending_actions.repository = ? AND pending_actions.workstream = ?
-  AND pending_actions.state = 'pending' AND pending_actions.running = 0 AND inbox_items.dismissed_at IS NULL
-ORDER BY inbox_items.id
-`
-
-type ListOpenActionRequestsParams struct {
-	Role         string
-	Organization string
-	Repository   string
-	Workstream   int64
-}
-
-type ListOpenActionRequestsRow struct {
-	ID    int64
-	Tool  string
-	Title string
-	Time  string
-}
-
-func (q *Queries) ListOpenActionRequests(ctx context.Context, arg ListOpenActionRequestsParams) ([]ListOpenActionRequestsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listOpenActionRequests,
-		arg.Role,
-		arg.Organization,
-		arg.Repository,
-		arg.Workstream,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListOpenActionRequestsRow
-	for rows.Next() {
-		var i ListOpenActionRequestsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Tool,
-			&i.Title,
-			&i.Time,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listOpenBlockedIssues = `-- name: ListOpenBlockedIssues :many
 SELECT DISTINCT b.issue FROM blockers b
 JOIN issues i ON i.id = b.issue
@@ -8718,59 +8612,6 @@ func (q *Queries) ListOpenCIFailures(ctx context.Context, repository string) ([]
 	return items, nil
 }
 
-const listOpenCoordinatorQuestions = `-- name: ListOpenCoordinatorQuestions :many
-SELECT id, kind, repository, workstream, issue, text, link, time, dismissed_at, organization, title, reason, pull_request, report_link, chat_message, merging, merge_refusal, workstream_repository, questions, answer, withdrawn, metadata, answered_in_chat FROM inbox_items
-WHERE kind = 'question' AND organization = ? AND repository = '' AND issue = 0 AND dismissed_at IS NULL
-ORDER BY id
-`
-
-func (q *Queries) ListOpenCoordinatorQuestions(ctx context.Context, organization string) ([]InboxItem, error) {
-	rows, err := q.db.QueryContext(ctx, listOpenCoordinatorQuestions, organization)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []InboxItem
-	for rows.Next() {
-		var i InboxItem
-		if err := rows.Scan(
-			&i.ID,
-			&i.Kind,
-			&i.Repository,
-			&i.Workstream,
-			&i.Issue,
-			&i.Text,
-			&i.Link,
-			&i.Time,
-			&i.DismissedAt,
-			&i.Organization,
-			&i.Title,
-			&i.Reason,
-			&i.PullRequest,
-			&i.ReportLink,
-			&i.ChatMessage,
-			&i.Merging,
-			&i.MergeRefusal,
-			&i.WorkstreamRepository,
-			&i.Questions,
-			&i.Answer,
-			&i.Withdrawn,
-			&i.Metadata,
-			&i.AnsweredInChat,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listOpenFailedItemsOfMessage = `-- name: ListOpenFailedItemsOfMessage :many
 SELECT id, kind, repository, workstream, issue, text, link, time, dismissed_at, organization, title, reason, pull_request, report_link, chat_message, merging, merge_refusal, workstream_repository, questions, answer, withdrawn, metadata, answered_in_chat FROM inbox_items WHERE kind = 'Lead failed' AND chat_message = ? AND dismissed_at IS NULL
 `
@@ -8871,64 +8712,6 @@ SELECT id, kind, repository, workstream, issue, text, link, time, dismissed_at, 
 
 func (q *Queries) ListOpenInboxItems(ctx context.Context) ([]InboxItem, error) {
 	rows, err := q.db.QueryContext(ctx, listOpenInboxItems)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []InboxItem
-	for rows.Next() {
-		var i InboxItem
-		if err := rows.Scan(
-			&i.ID,
-			&i.Kind,
-			&i.Repository,
-			&i.Workstream,
-			&i.Issue,
-			&i.Text,
-			&i.Link,
-			&i.Time,
-			&i.DismissedAt,
-			&i.Organization,
-			&i.Title,
-			&i.Reason,
-			&i.PullRequest,
-			&i.ReportLink,
-			&i.ChatMessage,
-			&i.Merging,
-			&i.MergeRefusal,
-			&i.WorkstreamRepository,
-			&i.Questions,
-			&i.Answer,
-			&i.Withdrawn,
-			&i.Metadata,
-			&i.AnsweredInChat,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listOpenLeadQuestions = `-- name: ListOpenLeadQuestions :many
-SELECT id, kind, repository, workstream, issue, text, link, time, dismissed_at, organization, title, reason, pull_request, report_link, chat_message, merging, merge_refusal, workstream_repository, questions, answer, withdrawn, metadata, answered_in_chat FROM inbox_items
-WHERE kind = 'question' AND workstream_repository = ? AND workstream = ? AND issue <> 0 AND dismissed_at IS NULL
-ORDER BY id
-`
-
-type ListOpenLeadQuestionsParams struct {
-	WorkstreamRepository string
-	Workstream           int64
-}
-
-func (q *Queries) ListOpenLeadQuestions(ctx context.Context, arg ListOpenLeadQuestionsParams) ([]InboxItem, error) {
-	rows, err := q.db.QueryContext(ctx, listOpenLeadQuestions, arg.WorkstreamRepository, arg.Workstream)
 	if err != nil {
 		return nil, err
 	}
@@ -9111,48 +8894,6 @@ func (q *Queries) ListOpenWorkstreamNumbers(ctx context.Context, repository stri
 			return nil, err
 		}
 		items = append(items, number)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listOpenWorkstreamsOfOrganization = `-- name: ListOpenWorkstreamsOfOrganization :many
-SELECT w.repository, CAST(w.number AS INTEGER) AS number, CAST(w.maintenance AS BOOLEAN) AS maintenance, CAST(w.skills AS BOOLEAN) AS skills
-FROM workstreams w
-WHERE w.state = 'open' AND w.number IS NOT NULL AND substr(w.repository, 1, length(?1) + 1) = ?1 || '/'
-ORDER BY w.repository, w.number
-`
-
-type ListOpenWorkstreamsOfOrganizationRow struct {
-	Repository  string
-	Number      int64
-	Maintenance bool
-	Skills      bool
-}
-
-func (q *Queries) ListOpenWorkstreamsOfOrganization(ctx context.Context, organization interface{}) ([]ListOpenWorkstreamsOfOrganizationRow, error) {
-	rows, err := q.db.QueryContext(ctx, listOpenWorkstreamsOfOrganization, organization)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListOpenWorkstreamsOfOrganizationRow
-	for rows.Next() {
-		var i ListOpenWorkstreamsOfOrganizationRow
-		if err := rows.Scan(
-			&i.Repository,
-			&i.Number,
-			&i.Maintenance,
-			&i.Skills,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -10015,160 +9756,6 @@ func (q *Queries) ListStartIssues(ctx context.Context, repository string) ([]Lis
 			&i.WorkstreamNumber,
 			&i.WorkstreamState,
 			&i.Blocked,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listStopEvents = `-- name: ListStopEvents :many
-SELECT id, repository, workstream, kind, payload, time, delivered_at, chat_message, issue, held, comment, review, held_at, issue_repository FROM lead_events
-WHERE repository = ?1 AND issue_repository = ?2 AND issue = ?3 AND kind = ?4 AND payload = ?5
-`
-
-type ListStopEventsParams struct {
-	WorkstreamRepository string
-	Repository           string
-	Issue                sql.NullInt64
-	Kind                 string
-	Payload              string
-}
-
-func (q *Queries) ListStopEvents(ctx context.Context, arg ListStopEventsParams) ([]LeadEvent, error) {
-	rows, err := q.db.QueryContext(ctx, listStopEvents,
-		arg.WorkstreamRepository,
-		arg.Repository,
-		arg.Issue,
-		arg.Kind,
-		arg.Payload,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []LeadEvent
-	for rows.Next() {
-		var i LeadEvent
-		if err := rows.Scan(
-			&i.ID,
-			&i.Repository,
-			&i.Workstream,
-			&i.Kind,
-			&i.Payload,
-			&i.Time,
-			&i.DeliveredAt,
-			&i.ChatMessage,
-			&i.Issue,
-			&i.Held,
-			&i.Comment,
-			&i.Review,
-			&i.HeldAt,
-			&i.IssueRepository,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listStopNotices = `-- name: ListStopNotices :many
-SELECT stop_notices.id, stop_notices.task, stop_notices.title, stop_notices.reason, stop_notices.text, stop_notices.output, stop_notices.next, stop_notices.lead_text, stop_notices.check_title, stop_notices.check_summary, stop_notices.check_create, stop_notices.created_at, stop_notices.lead_kind, tasks.id, tasks.repository, tasks.issue, tasks.workstream, tasks.state, tasks.dispatched_at, tasks.branch, tasks.queued_at, tasks.fix_rounds, tasks.pull_request, tasks.judged_at, tasks.worker_restarts, tasks.worker, tasks.worker_input, tasks.review_rounds, tasks.review_comment, tasks.check_head, tasks.approved_review, tasks.refused_review, tasks.needs_human_at, tasks.conflict_head, tasks.ci_failed_head, tasks.state_at, tasks.long_wait_at, tasks.check_errors, tasks.lead_findings, tasks.recoveries, tasks.break_wait_head, tasks.rerun_head, tasks.rerun_runs, tasks.workstream_repository, tasks.branch_checked, tasks.auto_merge, tasks.approved_head, tasks.report, tasks.approved_report, tasks.approved_again_head, tasks.approved_again_comment, tasks.approved_report_head, tasks.merge_queued_at, tasks.reviewed_head, tasks.approved_again_change, tasks.merge_head_at, tasks.total_fix_rounds, tasks.total_review_rounds, tasks.review_head, tasks.review_body, tasks.review_report FROM stop_notices
-JOIN tasks ON tasks.id = stop_notices.task
-WHERE tasks.repository = ?
-ORDER BY stop_notices.id
-`
-
-type ListStopNoticesRow struct {
-	StopNotice StopNotice
-	Task       Task
-}
-
-func (q *Queries) ListStopNotices(ctx context.Context, repository string) ([]ListStopNoticesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listStopNotices, repository)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListStopNoticesRow
-	for rows.Next() {
-		var i ListStopNoticesRow
-		if err := rows.Scan(
-			&i.StopNotice.ID,
-			&i.StopNotice.Task,
-			&i.StopNotice.Title,
-			&i.StopNotice.Reason,
-			&i.StopNotice.Text,
-			&i.StopNotice.Output,
-			&i.StopNotice.Next,
-			&i.StopNotice.LeadText,
-			&i.StopNotice.CheckTitle,
-			&i.StopNotice.CheckSummary,
-			&i.StopNotice.CheckCreate,
-			&i.StopNotice.CreatedAt,
-			&i.StopNotice.LeadKind,
-			&i.Task.ID,
-			&i.Task.Repository,
-			&i.Task.Issue,
-			&i.Task.Workstream,
-			&i.Task.State,
-			&i.Task.DispatchedAt,
-			&i.Task.Branch,
-			&i.Task.QueuedAt,
-			&i.Task.FixRounds,
-			&i.Task.PullRequest,
-			&i.Task.JudgedAt,
-			&i.Task.WorkerRestarts,
-			&i.Task.Worker,
-			&i.Task.WorkerInput,
-			&i.Task.ReviewRounds,
-			&i.Task.ReviewComment,
-			&i.Task.CheckHead,
-			&i.Task.ApprovedReview,
-			&i.Task.RefusedReview,
-			&i.Task.NeedsHumanAt,
-			&i.Task.ConflictHead,
-			&i.Task.CiFailedHead,
-			&i.Task.StateAt,
-			&i.Task.LongWaitAt,
-			&i.Task.CheckErrors,
-			&i.Task.LeadFindings,
-			&i.Task.Recoveries,
-			&i.Task.BreakWaitHead,
-			&i.Task.RerunHead,
-			&i.Task.RerunRuns,
-			&i.Task.WorkstreamRepository,
-			&i.Task.BranchChecked,
-			&i.Task.AutoMerge,
-			&i.Task.ApprovedHead,
-			&i.Task.Report,
-			&i.Task.ApprovedReport,
-			&i.Task.ApprovedAgainHead,
-			&i.Task.ApprovedAgainComment,
-			&i.Task.ApprovedReportHead,
-			&i.Task.MergeQueuedAt,
-			&i.Task.ReviewedHead,
-			&i.Task.ApprovedAgainChange,
-			&i.Task.MergeHeadAt,
-			&i.Task.TotalFixRounds,
-			&i.Task.TotalReviewRounds,
-			&i.Task.ReviewHead,
-			&i.Task.ReviewBody,
-			&i.Task.ReviewReport,
 		); err != nil {
 			return nil, err
 		}
