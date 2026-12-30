@@ -270,7 +270,7 @@ func startBun(t testing.TB, e *engine.Engine, cfg *config.Config, socketDir, git
 	program, err := bun.Start(path, filepath.Join(dataDir, "mobius.db"), bunSocket(socketDir), githubURL, agentPath,
 		cfg.PollInterval, cfg.HousekeeperInterval, "", "MOBIUS_WHISPER_ADDRESS="+testkit.FreeAddress(t), "MOBIUS_WHISPER_DRAFT_ADDRESS="+testkit.FreeAddress(t),
 		"MOBIUS_GO_SOCKET="+goSocket, "MOBIUS_UI_URL="+cfg.UIURL,
-		"MOBIUS_GIT_LOW_SPEED_LIMIT="+strconv.Itoa(runner.LowSpeedLimit), "MOBIUS_GIT_LOW_SPEED_TIME="+strconv.Itoa(runner.LowSpeedTime), rolesEnv)
+		"MOBIUS_GIT_LOW_SPEED_LIMIT="+strconv.Itoa(runner.LowSpeedLimit), "MOBIUS_GIT_LOW_SPEED_TIME="+strconv.Itoa(runner.LowSpeedTime), "MOBIUS_LOAD_AVERAGE=0", "MOBIUS_CHECK_GAP_SECONDS=0", rolesEnv)
 	if err != nil {
 		t.Fatal(err)
 	}

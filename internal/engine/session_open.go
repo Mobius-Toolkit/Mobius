@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -100,7 +99,7 @@ func (a *Agent) waitForSlot(ctx context.Context) error {
 	if err == nil {
 		return nil
 	}
-	a.endStep(ctx, "queue", a.queueStart(ctx), sql.NullInt64{}, err)
+	a.endStep(ctx, "queue", a.queueStart(ctx), err)
 	switch {
 	case errors.Is(err, ErrLeftQueue):
 		return errors.Join(err, a.End(ended, "declined"))

@@ -6,6 +6,7 @@ import { Database } from "./Database.ts";
 import { AccessHandlers } from "./api/AccessHandlers.ts";
 import { AgentsHandlers } from "./api/AgentsHandlers.ts";
 import { Api, HealthResponse } from "./api/Api.ts";
+import { ChecksHandlers, StartCheckHandlers } from "./api/ChecksHandlers.ts";
 import { DevicesHandlers } from "./api/DevicesHandlers.ts";
 import { HarnessesHandlers, HarnessReadsHandlers } from "./api/HarnessesHandlers.ts";
 import { IssueBindingsHandlers, IssueSettingsHandlers } from "./api/IssueSettingsHandlers.ts";
@@ -70,6 +71,8 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     PauseControlHandlers,
     TurnUsageHandlers,
     StepsHandlers,
+    ChecksHandlers,
+    StartCheckHandlers,
     RepositoryFilesHandlers,
     DrainHandlers,
     TranscriptRowsHandlers,

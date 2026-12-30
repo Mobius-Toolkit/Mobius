@@ -173,18 +173,6 @@ export const RejectActionResponse = S.Struct({
 
 
 /**
- * StartCheck starts the local check of a session that waits for a low load at once. The check ignores the load for this run. It returns 409 when the session does not wait for a low load.
- */
-export const StartCheckParams = S.Struct({
-  "id": S.Number.annotate({ description: 'ID is the id of the session' })
-})
-
-export const StartCheckResponse = S.Struct({
-  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
-}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
-
-
-/**
  * GetChat returns a page of the messages of the Lead chat of a Workstream, or of the Coordinator chat of an organization.
  */
 export const GetChatQueryParams = S.Struct({

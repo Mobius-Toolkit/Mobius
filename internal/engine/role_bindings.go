@@ -194,8 +194,3 @@ func (e *Engine) CheckRoleSpecs(specs []RoleBindingSpec, changed []string) strin
 	}
 	return ""
 }
-
-// WakeCheckSlots wakes the sessions that wait for a check slot, after a change of the Roles.
-func (e *Engine) WakeCheckSlots() {
-	e.pausesChanged.notify()
-}

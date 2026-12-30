@@ -318,13 +318,6 @@ export class Roles extends Context.Service<
             ),
           );
         yield* goSocket.publishPauses;
-        yield* go.applied.pipe(
-          Effect.catchTag("GoSocketError", (error) =>
-            Effect.logWarning("Mobius cannot wake the check slot waiters of the Go program.").pipe(
-              Effect.annotateLogs({ error: error.message }),
-            ),
-          ),
-        );
         yield* slots.wake;
       });
 

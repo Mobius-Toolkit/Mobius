@@ -91,7 +91,6 @@ func (e *Engine) endDuePauses(ctx context.Context) {
 // notifyPauses wakes the sessions that wait for the end of a pause and the sessions that wait for a check slot, after
 // a change that they read: the drain, the access check of a binding or the Roles.
 func (e *Engine) notifyPauses() {
-	e.pausesChanged.notify()
 	e.pauseCallQuiet("/internal/pauses/notify", map[string]any{})
 }
 

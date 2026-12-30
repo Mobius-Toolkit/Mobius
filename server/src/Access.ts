@@ -111,13 +111,6 @@ export class Access extends Context.Service<
       const results = new Map<string, Result>();
 
       const changed = Effect.gen(function* () {
-        yield* go.applied.pipe(
-          Effect.catchTag("GoSocketError", (error) =>
-            Effect.logWarning("Mobius cannot wake the check slot waiters of the Go program.").pipe(
-              Effect.annotateLogs({ error: error.message }),
-            ),
-          ),
-        );
         yield* pauses.notify;
         yield* slots.wake;
       });

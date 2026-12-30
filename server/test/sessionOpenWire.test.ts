@@ -284,31 +284,6 @@ layer(agentServer(), { excludeTestServices: true })("the open routes of the Bun 
     }),
   );
 
-  it.effect(
-    "the count route changes the count of a session and lists it while it is uncounted",
-    () =>
-      Effect.gen(function* () {
-        const added = yield* add(addBody({ spec: spec({ role: "lead" }), worker: false }));
-        const mode = (value: string) =>
-          post(`/internal/sessions/${added.session}/count`, { mode: value }).pipe(
-            Effect.flatMap(
-              HttpClientResponse.schemaBodyJson(Schema.Struct({ counted: Schema.Boolean })),
-            ),
-          );
-        const listed = post("/internal/sessions/uncounted", {}).pipe(
-          Effect.flatMap(
-            HttpClientResponse.schemaBodyJson(
-              Schema.Struct({ sessions: Schema.Array(Schema.Int) }),
-            ),
-          ),
-        );
-        assert.deepStrictEqual(yield* mode("uncount"), { counted: true });
-        assert.include((yield* listed).sessions, added.session);
-        assert.deepStrictEqual(yield* mode("count"), { counted: true });
-        assert.notInclude((yield* listed).sessions, added.session);
-      }),
-  );
-
   it.effect("open starts the agent, configures it and keeps the id of the agent in the row", () =>
     Effect.gen(function* () {
       const dir = yield* workDirectory;

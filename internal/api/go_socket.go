@@ -150,6 +150,16 @@ type goInboxDismissRequest struct {
 	ID int64 `json:"id"`
 }
 
+type goLeadEvent struct {
+	WorkstreamRepository string            `json:"workstreamRepository"`
+	Workstream           int64             `json:"workstream"`
+	Repository           string            `json:"repository"`
+	Issue                int64             `json:"issue"`
+	Kind                 string            `json:"kind"`
+	Text                 string            `json:"text"`
+	Links                []engine.ChatLink `json:"links"`
+}
+
 type goRepositoryRequest struct {
 	Repository string `json:"repository"`
 }
@@ -179,8 +189,7 @@ type goSlotTakenRequest struct {
 // /internal/issue-bindings/store checks and stores a setting, and POST
 // /internal/repositories/known tells if the Mobius App has access to a repository, POST /internal/roles/check
 // runs the checks of a Role change, POST /internal/clock gives the time of the engine, POST /internal/inbox/open, /internal/inbox/add-access and /internal/inbox/dismiss
-// read, add and dismiss the Inbox items of the access check, and POST /internal/roles/applied wakes the sessions that
-// wait for a check slot.
+// read, add and dismiss the Inbox items of the access check, and POST /internal/lead-events adds a Lead event.
 func GoSocketHandler(e *engine.Engine) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /internal/publish", func(w http.ResponseWriter, r *http.Request) {
@@ -518,8 +527,15 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("POST /internal/roles/applied", func(w http.ResponseWriter, _ *http.Request) {
-		e.WakeCheckSlots()
+	mux.HandleFunc("POST /internal/lead-events", func(w http.ResponseWriter, r *http.Request) {
+		var body goLeadEvent
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.AddLeadEvent(r.Context(), body.WorkstreamRepository, body.Workstream, body.Repository, body.Issue, body.Kind, body.Text, body.Links...); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /internal/repositories/known", func(w http.ResponseWriter, r *http.Request) {

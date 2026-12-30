@@ -108,6 +108,7 @@ const fakeGo = Layer.effect(
       publishNode: (session) => Ref.update(calls.published, (all) => [...all, session]),
       copySkills: () => unused,
       openInputs: () => unused,
+      leadEvent: () => unused,
     });
   }),
 );

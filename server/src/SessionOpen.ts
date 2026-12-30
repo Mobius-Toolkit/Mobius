@@ -50,11 +50,6 @@ export class SessionOpen extends Context.Service<
       row: number,
       request: typeof WaitSlot.Type,
     ) => Effect.Effect<typeof SlotWaited.Type, SessionFailed | DatabaseError>;
-    // count changes the count of the session in the drain. It gives false when the session must count again after seal.
-    readonly count: (
-      row: number,
-      mode: CountMode,
-    ) => Effect.Effect<boolean, SessionFailed | DatabaseError>;
     // uncounted gives the sessions that wait for the end of a pause, so the Go host can close their Harness.
     readonly uncounted: Effect.Effect<ReadonlyArray<number>>;
     // open copies the skills, starts the Harness of the session with its MCP key, and configures it. A Claude Code session
@@ -383,7 +378,7 @@ export class SessionOpen extends Context.Service<
         }).pipe(Effect.onExit((exit) => (Exit.isFailure(exit) ? closeHarness : Effect.void)));
       });
 
-      return SessionOpen.of({ add, waitSlot, count, uncounted: holds.uncounted, open });
+      return SessionOpen.of({ add, waitSlot, uncounted: holds.uncounted, open });
     }),
   );
 }

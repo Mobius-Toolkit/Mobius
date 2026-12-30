@@ -98,7 +98,6 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     readonly issueBindings: Array<typeof IssueSettingRequest.Type>;
     readonly roleChecks: Array<typeof RolesCheckRequest.Type>;
     readonly pollWakes: { count: number };
-    readonly roleApplied: { count: number };
     readonly sessionCalls: Array<{
       readonly session: string;
       readonly route: string;
@@ -113,7 +112,6 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     issueBindings: [],
     roleChecks: [],
     pollWakes: { count: 0 },
-    roleApplied: { count: 0 },
     sessionCalls: [],
   };
   let issueBindingRefusal = "";
@@ -208,9 +206,6 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
           return HttpServerResponse.empty({ status: 204 });
         case "POST /internal/poll/wake":
           calls.pollWakes.count += 1;
-          return HttpServerResponse.empty({ status: 204 });
-        case "POST /internal/roles/applied":
-          calls.roleApplied.count += 1;
           return HttpServerResponse.empty({ status: 204 });
         case "POST /internal/repositories/known": {
           const body = yield* Schema.decodeEffect(Schema.fromJsonString(RepositoryRequest))(

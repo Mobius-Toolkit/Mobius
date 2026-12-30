@@ -308,49 +308,6 @@ func TestAnImplementerSessionHasAPrepareRowAPullRowAndAPushRowWithNoAttemptAndNo
 	}
 }
 
-func TestACheckThatWaitsForALowLoadHasALowLoadRowWithNoResultAfterStartCheckNow(t *testing.T) {
-	installLoad(t, highLoad())
-	fake := testkit.NewFakeGitHub(t)
-	server, _ := connectTask(t, fake, leadStarts, commits, noChange)
-	fake.AddLabel(shop, 41, "mobius:ready", "owner")
-	session := testkit.WaitForValue(t, func() (store.Session, bool) {
-		sessions := roleSessions(t, server, engine.ImplementerRole)
-		if len(sessions) != 1 {
-			return store.Session{}, false
-		}
-		return sessions[0], sessions[0].QueueReason.String == "waits for a low load"
-	})
-
-	if _, err := server.Engine.StartCheckNow(t.Context(), session.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	rows := waitForSteps(t, server, "low_load", 1)
-	stepOf(t, server, rows[0], endedImplementers(t, server, 1)[0])
-	if rows[0].Attempt.Valid || rows[0].Result.Valid {
-		t.Errorf("rows = %+v", rows)
-	}
-}
-
-func TestAWaitForALowLoadThatAStopEndsHasALowLoadRowWithTheResultStopped(t *testing.T) {
-	installLoad(t, highLoad())
-	fake := testkit.NewFakeGitHub(t)
-	server, _ := connectTask(t, fake, leadStarts, commits, noChange)
-	fake.AddLabel(shop, 41, "mobius:ready", "owner")
-	testkit.WaitFor(t, func() bool {
-		sessions := roleSessions(t, server, engine.ImplementerRole)
-		return len(sessions) == 1 && sessions[0].QueueReason.String == "waits for a low load"
-	})
-
-	fake.AddLabel(shop, 41, "mobius:question", testkit.AppSlug+"[bot]")
-	fake.CloseIssue(shop, 41)
-
-	rows := waitForSteps(t, server, "low_load", 1)
-	if !slices.Equal(stepResults(rows), []string{"stopped"}) || len(stepRows(t, server, "check")) != 0 {
-		t.Errorf("rows = %+v", rows)
-	}
-}
-
 func TestASessionThatWaitsForACheckSlotHasACheckSlotRowAndAStopEndsTheWaitWithTheResultStopped(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)

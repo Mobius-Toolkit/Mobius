@@ -150,8 +150,6 @@ type Engine struct {
 	drain drain
 	// fullDiskItem makes one Inbox item of two checks on a full disk.
 	fullDiskItem sync.Mutex
-	// pausesChanged wakes the sessions that wait for a check slot.
-	pausesChanged signal
 	// networkChanged wakes the sessions and the Workers that wait for the end of the network pause.
 	networkChanged signal
 
@@ -173,17 +171,6 @@ type Engine struct {
 	gitMu gitLock
 	// stopNoticeMu makes the delivery of the stop notices run one after the other.
 	stopNoticeMu sync.Mutex
-	// checks holds one value for each local check that runs, at most max_checks.
-	checks chan struct{}
-	// checkStartMu guards checkStart.
-	checkStartMu sync.Mutex
-	// checkStart is the start time of the last local check.
-	checkStart time.Time
-	// loadWaitsMu guards loadWaits.
-	loadWaitsMu sync.Mutex
-	// loadWaits holds each check that waits for a low load, by the id of its session. StartCheckNow sends to the
-	// channel of the wait.
-	loadWaits map[int64]loadWait
 	// diskFreed wakes the checks that wait for free disk space.
 	diskFreed signal
 
@@ -336,12 +323,10 @@ func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engi
 		chats:              map[ChatKey]*chat{},
 		triages:            map[triageKey]triage{},
 		triagerStarts:      map[triageKey]*sync.Mutex{},
-		checks:             make(chan struct{}, cfg.MaxChecks),
 		stops:              map[any]stopper{},
 		live:               map[any]int{},
 		implementers:       map[int64]*Agent{},
 		keptReaders:        map[int64]*bunSession{},
-		loadWaits:          map[int64]loadWait{},
 		researchers:        map[int64]*Agent{},
 		operators:          map[int64]*Agent{},
 		curators:           map[string]bool{},

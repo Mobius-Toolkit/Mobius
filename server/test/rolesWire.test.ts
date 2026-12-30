@@ -147,7 +147,6 @@ layer(AgentServer.pipe(Layer.provide(BunServices.layer)), { excludeTestServices:
         const server = yield* TestServer;
         yield* clearRows;
         const records = server.go.records.length;
-        const applied = server.go.roleApplied.count;
 
         const put = yield* send("PUT", "/api/roles/judge", devin);
 
@@ -171,7 +170,6 @@ layer(AgentServer.pipe(Layer.provide(BunServices.layer)), { excludeTestServices:
           { role: "judge", ...devin },
         );
         assert.isNull(yield* accessHold(devin));
-        assert.isAbove(server.go.roleApplied.count, applied);
         assert.isTrue(server.go.publishes.some((publish) => publish.pauses));
         assert.deepStrictEqual(server.go.records.slice(records), [
           {

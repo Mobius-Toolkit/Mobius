@@ -1,0 +1,81 @@
+package engine
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+
+	"github.com/Mobius-Toolkit/Mobius/internal/store"
+)
+
+type checkEvent struct {
+	WorkstreamRepository string   `json:"workstreamRepository"`
+	Workstream           int64    `json:"workstream"`
+	Repository           string   `json:"repository"`
+	Issue                int64    `json:"issue"`
+	Name                 string   `json:"name"`
+	Link                 ChatLink `json:"link"`
+}
+
+type checkRequest struct {
+	Session       int64      `json:"session"`
+	Kind          string     `json:"kind"`
+	Dir           string     `json:"dir"`
+	Attempt       *int64     `json:"attempt"`
+	Group         stepGroup  `json:"group"`
+	CIFix         bool       `json:"ciFix"`
+	TimeoutMillis int64      `json:"timeoutMillis"`
+	MaxChecks     int        `json:"maxChecks"`
+	DataDir       string     `json:"dataDir"`
+	AgentsAddr    string     `json:"agentsAddr"`
+	Event         checkEvent `json:"event"`
+}
+
+type checkAnswer struct {
+	Passed   bool   `json:"passed"`
+	TimedOut bool   `json:"timedOut"`
+	Output   string `json:"output"`
+}
+
+// AddLeadEvent adds a Lead event of the kind to the Workstream, for the Bun server program.
+func (e *Engine) AddLeadEvent(ctx context.Context, workstreamRepository string, workstream int64, repository string, issue int64, kind, text string, links ...ChatLink) error {
+	return e.addLeadEvent(ctx, workstreamRepository, workstream, repository, sql.NullInt64{Int64: issue, Valid: true}, kind, text, links...)
+}
+
+// runScript asks the Bun server program to run the script of kind ("check" or "init") of the worktree of a. For a check,
+// the Bun server program also waits for a check slot and for a low load.
+func (a *Agent) runScript(ctx context.Context, kind string, j *job, attempt sql.NullInt64) (checkAnswer, error) {
+	e := a.engine
+	ciFix := false
+	if kind == "check" {
+		var err error
+		ciFix, err = e.queries.IsCIFixIssue(ctx, store.IsCIFixIssueParams{Repository: j.task.Repository, Issue: j.task.Issue})
+		if err != nil {
+			return checkAnswer{}, err
+		}
+	}
+	name, link := taskEventName(j.task, j.title)
+	request := checkRequest{
+		Session:       a.id,
+		Kind:          kind,
+		Dir:           a.dir,
+		Attempt:       nullable(attempt),
+		Group:         a.stepGroup(),
+		CIFix:         ciFix,
+		TimeoutMillis: e.config.CheckTimeout.Milliseconds(),
+		MaxChecks:     e.config.MaxChecks,
+		DataDir:       e.config.DataDir,
+		AgentsAddr:    e.agents.Addr,
+		Event: checkEvent{
+			WorkstreamRepository: j.task.WorkstreamRepository,
+			Workstream:           j.task.Workstream,
+			Repository:           j.task.Repository,
+			Issue:                j.task.Issue,
+			Name:                 name,
+			Link:                 link,
+		},
+	}
+	var answer checkAnswer
+	err := e.bunCall(ctx, http.MethodPost, "/internal/check", request, &answer)
+	return answer, err
+}
