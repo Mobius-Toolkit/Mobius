@@ -492,6 +492,7 @@ func (e *Engine) lostAccess(ctx context.Context, repositories []github.Repositor
 			if err := e.stopWorkersOf(ctx, task); err != nil {
 				return err
 			}
+			e.removeCheckOutput(task.ID)
 		}
 	}
 	return nil
@@ -565,6 +566,7 @@ func (e *Engine) finishEnd(ctx context.Context, task store.Task, change int64) e
 	if err := e.stopWorkersOf(ctx, task); err != nil {
 		return errors.Join(pubErr, err)
 	}
+	e.removeCheckOutput(task.ID)
 	if err := e.dismissIssueItems(ctx, task.Repository, task.Issue, questionKind); err != nil {
 		return errors.Join(pubErr, err)
 	}
