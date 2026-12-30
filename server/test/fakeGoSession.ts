@@ -25,7 +25,6 @@ export const fakeGoSession = Layer.effect(
       slotWait: () => unused,
       slotTaken: () => unused,
       publishNode: () => unused,
-      copySkills: () => unused,
       openInputs: () => unused,
     });
   }),

@@ -40,8 +40,6 @@ type keptSession struct {
 
 // keptState is the text that the Bun server program stores with a kept session and gives back at take.
 type keptState struct {
-	// CopiedSkills are the names of the skills that Mobius copied into the Harness process.
-	CopiedSkills []string `json:"copiedSkills"`
 	// Brief, Project, Issue, Comments and Report are the texts that the session got, so a later short prompt sends only a
 	// change. Project is the section "# Project", or "". Report is the report text that the session knows, from its
 	// prompt or from its own submit_report call.
