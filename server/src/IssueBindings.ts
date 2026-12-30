@@ -4,9 +4,10 @@ import { DatabaseError } from "./api/DatabaseError.ts";
 import { IssueSettingConflict, IssueSettingRefused } from "./api/IssueSettings.ts";
 import type { IssueSetting } from "./api/IssueSettings.ts";
 import { GoIssueBindings } from "./GoIssueBindings.ts";
-import type { BindingSpec, SessionBinding } from "./GoIssueBindings.ts";
+import type { BindingSpec } from "./GoIssueBindings.ts";
 import { type ChatRecord, GoSocket, GoSocketError } from "./GoSocket.ts";
 import { Roles } from "./Roles.ts";
+import { SessionBinding, sessionRoleOf } from "./SessionBinding.ts";
 import { Slots } from "./Slots.ts";
 
 export type Setting = typeof IssueSetting.Type;
@@ -77,8 +78,13 @@ export class IssueBindings extends Context.Service<
       repository: string,
       issue: number,
     ) => Effect.Effect<
-      typeof SessionBinding.Type,
-      IssueSettingRefused | DatabaseError | GoSocketError
+      {
+        readonly harness: string;
+        readonly model: string;
+        readonly effort: string;
+        readonly level: string;
+      },
+      IssueSettingRefused | DatabaseError
     >;
     // set sets the Harness, the model and the effort of role for the task issue or the Workstream issue. It refuses a
     // setting that the Roles page would refuse. The next session uses the setting, and a session that runs keeps its
@@ -121,6 +127,7 @@ export class IssueBindings extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const go = yield* GoIssueBindings;
+      const sessions = yield* SessionBinding;
       const goSocket = yield* GoSocket;
       const slots = yield* Slots;
       const roles = yield* Roles;
@@ -215,7 +222,12 @@ export class IssueBindings extends Context.Service<
         repository: string,
         issue: number,
       ) {
-        return yield* go.binding(yield* specOf(role, repository, issue));
+        const spec = yield* specOf(role, repository, issue);
+        const { harness, model, effort, level } = yield* sessions.binding({
+          ...spec,
+          role: sessionRoleOf(role),
+        });
+        return { harness, model, effort, level };
       });
 
       const set = Effect.fn("IssueBindings.set")(function* (
@@ -225,7 +237,11 @@ export class IssueBindings extends Context.Service<
         setting: Setting,
       ) {
         const spec = yield* specOf(role, repository, issue);
-        const refused = yield* roles.withWriteLock(go.store(spec, setting));
+        const refused = yield* roles.withWriteLock(
+          sessions
+            .binding({ ...spec, role: sessionRoleOf(role) })
+            .pipe(Effect.flatMap((current) => go.store(spec, setting, current))),
+        );
         if (refused !== "") {
           return yield* refuse(refused);
         }

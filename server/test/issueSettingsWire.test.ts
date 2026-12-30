@@ -100,6 +100,7 @@ layer(Seeded, { excludeTestServices: true })(
             workstream: 12,
             issue: 41,
             ...setting,
+            current: { harness: "claude-code", model: "opus", effort: "high", context: 0, max: 2 },
           });
           assert.deepStrictEqual(server.go.records.at(-1), {
             text: "The Owner set the Implementer of #41 Add plan model to claude-code · sonnet · low.",
@@ -331,7 +332,6 @@ layer(Seeded, { excludeTestServices: true })(
 
     it.effect("serve the internal routes of the Go roles: set, next binding and clear", () =>
       Effect.gen(function* () {
-        const server = yield* TestServer;
         const target = { role: "implementer", repository: "owner/shop", issue: 41 };
 
         const set = yield* send("POST", "/internal/issue-bindings/set", { ...target, ...setting });
@@ -358,13 +358,6 @@ layer(Seeded, { excludeTestServices: true })(
           model: "opus",
           effort: "high",
           level: "role",
-        });
-        assert.deepStrictEqual(server.go.issueBindings.at(-1), {
-          role: "implementer",
-          repository: "owner/other",
-          workstreamRepository: "owner/shop",
-          workstream: 12,
-          issue: 7,
         });
         assert.strictEqual(
           (yield* HttpClientResponse.schemaBodyJson(Binding)(workstreamOnly)).refused,

@@ -18,37 +18,35 @@ export type BindingSetting = {
   readonly effort: string;
 };
 
-export const SessionBinding = Schema.Struct({
-  harness: Schema.String,
-  model: Schema.String,
-  effort: Schema.String,
-  level: Schema.String,
-});
+export type CurrentBinding = {
+  readonly harness: string;
+  readonly model: string;
+  readonly effort: string;
+  readonly context: number;
+  readonly max: number;
+};
 
 const Checked = Schema.Struct({ refused: Schema.String });
 const Known = Schema.Struct({ known: Schema.Boolean });
 const ErrorBody = Schema.Struct({ error: Schema.String });
 
-const decodeBinding = HttpClientResponse.schemaBodyJson(SessionBinding);
 const decodeChecked = HttpClientResponse.schemaBodyJson(Checked);
 const decodeKnown = HttpClientResponse.schemaBodyJson(Known);
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 
 const failed = <E>(cause: E) => new GoSocketError({ message: String(cause) });
 
-// The Go roles keep the Role bindings, the checks of a setting and the list of the repositories of the Mobius App.
+// The Go roles keep the checks of a setting and the list of the repositories of the Mobius App.
 export class GoIssueBindings extends Context.Service<
   GoIssueBindings,
   {
-    // binding gives the binding of the session of spec and its level.
-    readonly binding: (
-      spec: BindingSpec,
-    ) => Effect.Effect<typeof SessionBinding.Type, GoSocketError>;
-    // store checks the setting for the session of spec and stores it, in one hold of the lock of the Role writes. It gives
-    // the reason that the Roles page would refuse the setting, or an empty text.
+    // store checks the setting for the session of spec and stores it, in one hold of the lock of the Role writes. current
+    // is the binding of the session before the setting. It gives the reason that the Roles page would refuse the
+    // setting, or an empty text.
     readonly store: (
       spec: BindingSpec,
       setting: BindingSetting,
+      current: CurrentBinding,
     ) => Effect.Effect<string, GoSocketError>;
     // knowsRepository tells if the Mobius App has access to the repository.
     readonly knowsRepository: (repository: string) => Effect.Effect<boolean, GoSocketError>;
@@ -78,12 +76,18 @@ export class GoIssueBindings extends Context.Service<
     });
 
     return GoIssueBindings.of({
-      binding: (spec) =>
-        post("/internal/issue-bindings/binding", spec).pipe(
-          Effect.flatMap((response) => decodeBinding(response).pipe(Effect.mapError(failed))),
-        ),
-      store: (spec, setting) =>
-        post("/internal/issue-bindings/store", { ...spec, ...setting }).pipe(
+      store: (spec, setting, current) =>
+        post("/internal/issue-bindings/store", {
+          ...spec,
+          ...setting,
+          current: {
+            harness: current.harness,
+            model: current.model,
+            effort: current.effort,
+            context: current.context,
+            max: current.max,
+          },
+        }).pipe(
           Effect.flatMap((response) => decodeChecked(response).pipe(Effect.mapError(failed))),
           Effect.map((answer) => answer.refused),
         ),

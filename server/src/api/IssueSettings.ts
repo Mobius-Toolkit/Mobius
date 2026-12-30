@@ -115,6 +115,24 @@ export const NextBinding = Schema.Struct({
   level: Schema.String,
 });
 
+export const SessionBindingRequest = Schema.Struct({
+  role: Schema.String,
+  repository: Schema.String,
+  workstreamRepository: Schema.String,
+  workstream: Schema.Int,
+  issue: Schema.Int,
+});
+
+export const SessionBindingAnswer = Schema.Struct({
+  refused: Schema.String,
+  harness: Schema.String,
+  model: Schema.String,
+  effort: Schema.String,
+  context: Schema.Int,
+  max: Schema.Int,
+  level: Schema.String,
+});
+
 export const BindingRefusal = Schema.Struct({ refused: Schema.String });
 
 // The Go roles call these routes. The proxy of the host sends no public request to them.
@@ -122,6 +140,11 @@ export class IssueBindingsApiGroup extends HttpApiGroup.make("issueBindings").ad
   HttpApiEndpoint.post("nextBinding", "/internal/issue-bindings/next", {
     payload: NextBindingRequest,
     success: NextBinding,
+    error: DatabaseError,
+  }),
+  HttpApiEndpoint.post("sessionBinding", "/internal/issue-bindings/session", {
+    payload: SessionBindingRequest,
+    success: SessionBindingAnswer,
     error: DatabaseError,
   }),
   HttpApiEndpoint.post("setBinding", "/internal/issue-bindings/set", {

@@ -3,6 +3,7 @@ import { HttpApiBuilder } from "effect/http-api";
 import { GoSocket } from "../GoSocket.ts";
 import { IssueBindings } from "../IssueBindings.ts";
 import type { OwnerRecord } from "../IssueBindings.ts";
+import { SessionBinding } from "../SessionBinding.ts";
 import { Api } from "./Api.ts";
 import type { IssueSetting, IssueSettingRefused } from "./IssueSettings.ts";
 
@@ -68,22 +69,37 @@ export const IssueBindingsHandlers = HttpApiBuilder.group(
   "issueBindings",
   Effect.fn(function* (handlers) {
     const bindings = yield* IssueBindings;
+    const sessions = yield* SessionBinding;
 
     return handlers
+      .handle("sessionBinding", ({ payload }) =>
+        sessions.binding(payload).pipe(
+          Effect.map((binding) => ({ refused: "", ...binding })),
+          Effect.catchTag("IssueSettingRefused", (error) =>
+            Effect.succeed({
+              refused: error.error,
+              harness: "",
+              model: "",
+              effort: "",
+              context: 0,
+              max: 0,
+              level: "",
+            }),
+          ),
+        ),
+      )
       .handle("nextBinding", ({ payload }) =>
         bindings.next(payload.role, payload.repository, payload.issue).pipe(
           Effect.map((binding) => ({ refused: "", ...binding })),
-          Effect.catchTags({
-            IssueSettingRefused: (error) =>
-              Effect.succeed({
-                refused: error.error,
-                harness: "",
-                model: "",
-                effort: "",
-                level: "",
-              }),
-            GoSocketError: Effect.die,
-          }),
+          Effect.catchTag("IssueSettingRefused", (error) =>
+            Effect.succeed({
+              refused: error.error,
+              harness: "",
+              model: "",
+              effort: "",
+              level: "",
+            }),
+          ),
         ),
       )
       .handle("setBinding", ({ payload }) =>

@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
+	"net/http"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
@@ -31,38 +31,28 @@ func issueBindingRole(role string) string {
 	return ""
 }
 
-// sessionBinding gives the binding of the session of spec, and its level. The first setting of the task, the Workstream
-// or the Role wins. A setting gives the Harness, the model and the effort over the Role binding in roles.
-func (e *Engine) sessionBinding(ctx context.Context, roles *config.Roles, spec OpenRequest) (config.RoleBinding, string, error) {
-	binding, ok := roleBinding(roles, spec.Role)
-	if !ok {
-		return config.RoleBinding{}, "", fmt.Errorf("the Role %s has no Role binding", spec.Role)
+// sessionBinding gives the binding of the session of spec, and its level, from the Bun server program.
+func (e *Engine) sessionBinding(ctx context.Context, spec OpenRequest) (config.RoleBinding, string, error) {
+	var answer struct {
+		bindingAnswer
+		Harness string `json:"harness"`
+		Model   string `json:"model"`
+		Effort  string `json:"effort"`
+		Context int    `json:"context"`
+		Max     int    `json:"max"`
+		Level   string `json:"level"`
 	}
-	role := issueBindingRole(spec.Role)
-	if role == "" {
-		return binding, LevelRole, nil
+	request := map[string]any{
+		"role": spec.Role, "repository": spec.Repository, "workstreamRepository": spec.WorkstreamRepository,
+		"workstream": spec.Workstream, "issue": spec.Issue.Int64,
 	}
-	type place struct {
-		repository string
-		issue      int64
-		level      string
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/issue-bindings/session", request, &answer); err != nil {
+		return config.RoleBinding{}, "", err
 	}
-	var places []place
-	if spec.Role == ImplementerRole && spec.Issue.Valid {
-		places = append(places, place{spec.Repository, spec.Issue.Int64, LevelTask})
+	if err := answer.err(); err != nil {
+		return config.RoleBinding{}, "", err
 	}
-	places = append(places, place{spec.WorkstreamRepository, spec.Workstream, LevelWorkstream})
-	for _, p := range places {
-		row, err := e.queries.GetIssueBinding(ctx, store.GetIssueBindingParams{Repository: p.repository, Issue: p.issue, Role: role})
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return config.RoleBinding{}, "", err
-		}
-		return withSetting(binding, config.Harness(row.Harness), row.Model, row.Effort), p.level, nil
-	}
-	return binding, LevelRole, nil
+	return config.RoleBinding{Harness: config.Harness(answer.Harness), Model: answer.Model, Effort: answer.Effort, Context: answer.Context, Max: answer.Max}, answer.Level, nil
 }
 
 // withSetting gives binding with the Harness, the model and the effort of a setting. The Context of the Role stays when
@@ -85,18 +75,13 @@ func (e *Engine) IssueBinding(ctx context.Context, role, repository string, issu
 	return row, err == nil, err
 }
 
-// checkIssueBinding refuses a setting for the session of spec that the Roles page would refuse, and a setting whose
+// checkIssueBinding refuses a setting for the session of role, whose binding is current, that the Roles page would refuse, and a setting whose
 // access check fails.
-func (e *Engine) checkIssueBinding(ctx context.Context, spec OpenRequest, harness config.Harness, model, effort string) error {
+func (e *Engine) checkIssueBinding(ctx context.Context, role string, current config.RoleBinding, harness config.Harness, model, effort string) error {
 	roles, err := e.mergedRoles(ctx)
 	if err != nil {
 		return err
 	}
-	current, _, err := e.sessionBinding(ctx, &roles, spec)
-	if err != nil {
-		return err
-	}
-	role := issueBindingRole(spec.Role)
 	target := namedBinding(&roles, role)
 	next := withSetting(*target, harness, model, effort)
 	*target = next
@@ -127,44 +112,11 @@ func (s IssueSettingSpec) issueNumber() int64 {
 	return s.Workstream
 }
 
-func (s IssueSettingSpec) request() (OpenRequest, error) {
-	request := OpenRequest{Repository: s.Repository, WorkstreamRepository: s.WorkstreamRepository, Workstream: s.Workstream}
-	switch s.Role {
-	case "implementer":
-		request.Role = ImplementerRole
-	case "lead":
-		request.Role = LeadRole
-	case "operator":
-		request.Role = OperatorRole
-	default:
-		return OpenRequest{}, refuse("The Role %s has no setting for an issue.", s.Role)
-	}
-	request.Issue = sql.NullInt64{Int64: s.Issue, Valid: s.Issue != 0}
-	return request, nil
-}
-
-// IssueSettingBinding gives the binding of the session of spec and its level, for the Bun server program.
-func (e *Engine) IssueSettingBinding(ctx context.Context, spec IssueSettingSpec) (config.RoleBinding, string, error) {
-	request, err := spec.request()
-	if err != nil {
-		return config.RoleBinding{}, "", err
-	}
-	roles, err := e.mergedRoles(ctx)
-	if err != nil {
-		return config.RoleBinding{}, "", err
-	}
-	return e.sessionBinding(ctx, &roles, request)
-}
-
-// StoreIssueSetting refuses a setting for the session of spec that the Roles page would refuse, and a setting whose
-// access check fails. Else it stores the setting. The Bun server program calls it while it holds the lock of the Role
+// StoreIssueSetting refuses a setting for the session of spec, whose binding is current, that the Roles page would
+// refuse, and a setting whose access check fails. Else it stores the setting. The Bun server program calls it while it holds the lock of the Role
 // writes, so a Role change cannot run between the check and the write.
-func (e *Engine) StoreIssueSetting(ctx context.Context, spec IssueSettingSpec, harness config.Harness, model, effort string) error {
-	request, err := spec.request()
-	if err != nil {
-		return err
-	}
-	if err := e.checkIssueBinding(ctx, request, harness, model, effort); err != nil {
+func (e *Engine) StoreIssueSetting(ctx context.Context, spec IssueSettingSpec, current config.RoleBinding, harness config.Harness, model, effort string) error {
+	if err := e.checkIssueBinding(ctx, spec.Role, current, harness, model, effort); err != nil {
 		return err
 	}
 	return e.queries.UpsertIssueBinding(ctx, store.UpsertIssueBindingParams{

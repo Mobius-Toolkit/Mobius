@@ -255,11 +255,7 @@ func slotChoicesOf(slots *implementerSlots) *slotChoicesJSON {
 // Implementer, the binding of the Role is the first binding. A session of the level LevelRole gets the binding of its
 // slot when it takes the slot.
 func (e *Engine) followBinding(ctx context.Context, a *Agent) error {
-	roles, err := e.mergedRoles(ctx)
-	if err != nil {
-		return err
-	}
-	binding, level, err := e.sessionBinding(ctx, &roles, a.spec)
+	binding, level, err := e.sessionBinding(ctx, a.spec)
 	if err != nil {
 		return err
 	}

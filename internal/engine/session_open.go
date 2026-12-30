@@ -35,11 +35,7 @@ func (e *Engine) newAgent(ctx context.Context, spec OpenRequest) (*Agent, error)
 	if spec.WorkstreamRepository == "" {
 		spec.WorkstreamRepository = spec.Repository
 	}
-	roles, err := e.mergedRoles(ctx)
-	if err != nil {
-		return nil, err
-	}
-	binding, level, err := e.sessionBinding(ctx, &roles, spec)
+	binding, level, err := e.sessionBinding(ctx, spec)
 	if err != nil {
 		return nil, err
 	}
