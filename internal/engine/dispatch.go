@@ -151,6 +151,7 @@ func (e *Engine) dispatchReady(ctx context.Context, repository github.Repository
 			if err != nil {
 				return err
 			}
+			e.removeCheckOutput(task.ID)
 			if err := e.sendLabelsNow(ctx, task.Repository, change); err != nil {
 				return err
 			}

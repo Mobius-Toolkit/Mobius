@@ -209,8 +209,9 @@ type goSlotTakenRequest struct {
 // /internal/issue-bindings/store checks and stores a setting, and POST
 // /internal/repositories/known tells if the Mobius App has access to a repository, POST /internal/roles/check
 // runs the checks of a Role change, POST /internal/clock gives the time of the engine, POST /internal/inbox/open, /internal/inbox/add-access and /internal/inbox/dismiss
-// read, add and dismiss the Inbox items of the access check, POST /internal/lead-events adds a Lead event, and POST
-// /internal/inbox/add, /internal/inbox/dismiss-issue-items, /internal/inbox/withdraw-question,
+// read, add and dismiss the Inbox items of the access check, POST /internal/roles/applied wakes the sessions that
+// wait for a check slot, POST /internal/lead-events adds a Lead event, and POST
+// /internal/inbox/add, /internal/inbox/dismiss-issue-items, /internal/inbox/withdraw-question, /internal/inbox/add-question,
 // /internal/actions/withdraw, /internal/lead-events/stop, /internal/comments/post and /internal/maintenance give the stop
 // notices, the missing Workstream check and the withdraw of the Bun server program their writes and reads.
 func GoSocketHandler(e *engine.Engine) http.Handler {
@@ -556,6 +557,18 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/inbox/add-question", func(w http.ResponseWriter, r *http.Request) {
+		var body engine.QuestionSpec
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		id, err := e.AddQuestion(r.Context(), body)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]int64{"id": id})
 	})
 	mux.HandleFunc("POST /internal/inbox/dismiss-issue-items", func(w http.ResponseWriter, r *http.Request) {
 		var body goDismissIssueItemsRequest

@@ -130,7 +130,7 @@ func TestARepositoryWithNoInitScriptGivesNoInitRowAndNoSetupSection(t *testing.T
 func TestAFailedInitScriptGivesTheEndOfItsOutputToTheFirstPromptAndTheAgentStillStarts(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
-	server, _ := connectTask(t, fake, leadStarts, commits, noChange)
+	server, dataDir := connectTask(t, fake, leadStarts, commits, noChange)
 	fake.SetInit(shop, "echo 'bun install failed'\nexit 1")
 
 	fake.AddLabel(shop, 41, "mobius:ready", "owner")
@@ -150,9 +150,14 @@ func TestAFailedInitScriptGivesTheEndOfItsOutputToTheFirstPromptAndTheAgentStill
 	if len(prompts) != 1 {
 		t.Fatalf("prompts = %q", prompts)
 	}
+	var taskID int64
+	if err := server.DB.QueryRow("SELECT id FROM tasks WHERE issue = 41").Scan(&taskID); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dataDir, "check-output", fmt.Sprintf("%d", taskID), "init-1.log")
 	inOrder(t, prompts[0],
 		"# Setup failed\n\nThe setup script `.mobius/init` of the new worktree failed.",
-		"The output ends with these lines:\n\n```\nbun install failed\n\n```\n\n",
+		fmt.Sprintf("The full output is in `%s`. Read it for the first error. The output ends with these lines:\n\n```\nbun install failed\n```\n\n", path),
 		"You are the Implementer of one task.")
 	if !strings.HasPrefix(prompts[0], "# Setup failed") {
 		t.Errorf("prompt = %s", prompts[0])

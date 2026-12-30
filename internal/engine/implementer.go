@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -33,9 +34,11 @@ const (
 	conflictRoundWorker = "conflict_round"
 	// checkRoundWorker is the Worker of a task in a fix round for a failed check run, in the tasks table.
 	checkRoundWorker = "check_round"
-	// logTail is the number of characters of the end of the output of a check in a prompt and in a check run.
-	// GitHub allows at most 65535 characters in the summary of a check run.
+	// logTail is the number of characters of the end of the output of a check or init script in a maintenance issue.
 	logTail = 60_000
+	// checkOutputLines is the number of lines of the end of the output of a failed check or init script in a prompt, a
+	// stop notice, a Lead event and a check run summary.
+	checkOutputLines = 30
 	// diskFull is in the output of a check that failed on a full disk.
 	diskFull = "No space left on device"
 )
@@ -111,11 +114,18 @@ const (
 	mergeConflict outcome = "merge_conflict"
 )
 
+// checkFailure holds the absolute file path of the full output of a failed check and its last lines.
+type checkFailure struct {
+	path string
+	tail string
+}
+
 // result is the outcome of an Implementer session with its text: the reason of cannot_do, the end of the output of
 // the failed check, the error of the rejected push, or the error of the merge with conflicts.
 type result struct {
 	outcome outcome
 	text    string
+	path    string
 	pushed  pushed
 }
 
@@ -1163,9 +1173,9 @@ func (e *Engine) implementer(ctx context.Context, j *job) error {
 		text := fmt.Sprintf("%s cannot_do on %s by the Implementer:\n\n%s", time.Now().UTC().Format(timeFormat), issueName, quote(r.text))
 		return errors.Join(checkErr, e.addLeadEvent(ended, task.WorkstreamRepository, task.Workstream, task.Repository, sql.NullInt64{Int64: task.Issue, Valid: true}, "cannot_do", text, issueLink))
 	case checkFailed:
-		return e.handOver(ended, task, j.title, fmt.Sprintf(".mobius/check failed %d times. Mobius pushed the work, set the Mobius check to failure, and added mobius:needs-human. The last output ends with these lines:\n\n```\n%s\n```", e.config.MaxCheckAttempts, r.text), stopNotice{
+		return e.handOver(ended, task, j.title, fmt.Sprintf(".mobius/check failed %d times. Mobius pushed the work, set the Mobius check to failure, and added mobius:needs-human. The full output is in `%s`. The last output ends with these lines:\n\n```\n%s\n```", e.config.MaxCheckAttempts, r.path, r.text), stopNotice{
 			reason: "Local check failed",
-			text:   fmt.Sprintf("The local check .mobius/check failed %d times. Mobius pushed the work. The last output ends with these lines:\n\n```\n%s\n```", e.config.MaxCheckAttempts, r.text),
+			text:   fmt.Sprintf("The local check .mobius/check failed %d times. Mobius pushed the work. The full output is in `%s`. The last output ends with these lines:\n\n```\n%s\n```", e.config.MaxCheckAttempts, r.path, r.text),
 			next:   "Read the output of the check. Fix the cause, then Resume.",
 		})
 	case notMerged:
@@ -1397,7 +1407,7 @@ func (e *Engine) implement(ctx context.Context, a *Agent, j *job) (result, error
 	e.detailsMu.Lock()
 	e.implementers[j.task.ID] = a
 	e.detailsMu.Unlock()
-	r, failedLog, err := e.turnsAndChecks(ctx, a, j)
+	r, failed, err := e.turnsAndChecks(ctx, a, j)
 	e.detailsMu.Lock()
 	delete(e.implementers, j.task.ID)
 	e.detailsMu.Unlock()
@@ -1413,7 +1423,7 @@ func (e *Engine) implement(ctx context.Context, a *Agent, j *job) (result, error
 			return result{}, err
 		}
 	}
-	return e.deliver(ctx, a, j, failedLog, merged)
+	return e.deliver(ctx, a, j, failed, merged)
 }
 
 // prepareWorktree makes the worktree of the task on a new branch, or on the branch of the task when the worktree is
@@ -1486,20 +1496,58 @@ func (e *Engine) initWorktree(ctx context.Context, a *Agent, j *job) (string, er
 	if err := e.recordInitFailure(ctx, a, j, result, answer.Output); err != nil {
 		log.Printf("store the failure of the init script of the session %d: %v", a.id, err)
 	}
-	return fmt.Sprintf("# Setup failed\n\nThe setup script `.mobius/init` of the new worktree %s. Do the setup yourself before you run tests or lint. The output ends with these lines:\n\n```\n%s\n```\n\n", reason, tail(answer.Output, logTail)), nil
+	path, err := e.writeCheckOutput(j.task.ID, "init", 1, answer.Output)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("# Setup failed\n\nThe setup script `.mobius/init` of the new worktree %s. Do the setup yourself before you run tests or lint. The full output is in `%s`. Read it for the first error. The output ends with these lines:\n\n```\n%s\n```\n\n", reason, path, lastLines(answer.Output, checkOutputLines)), nil
+}
+
+// checkOutputDir gives the directory that holds the failed check and init output files of task.
+func checkOutputDir(dataDir string, task int64) string {
+	if abs, err := filepath.Abs(dataDir); err == nil {
+		dataDir = abs
+	}
+	return filepath.Join(dataDir, "check-output", strconv.FormatInt(task, 10))
+}
+
+// writeCheckOutput writes the full output of a failed check or init run of task to its file and gives its absolute path.
+func (e *Engine) writeCheckOutput(task int64, kind string, attempt int, output string) (string, error) {
+	dir := checkOutputDir(e.config.DataDir, task)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, fmt.Sprintf("%s-%d.log", kind, attempt))
+	if err := os.WriteFile(path, []byte(output), 0o600); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// removeCheckOutput removes the directory of the failed check and init output files of task.
+func (e *Engine) removeCheckOutput(task int64) {
+	if err := os.RemoveAll(checkOutputDir(e.config.DataDir, task)); err != nil {
+		log.Printf("remove the check output of the task %d: %v", task, err)
+	}
+}
+
+// lastLines gives the last count lines of text after trimming trailing newlines.
+func lastLines(text string, count int) string {
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	return strings.Join(lines[max(0, len(lines)-count):], "\n")
 }
 
 // turnsAndChecks runs the turns of the agent until the local check passes. After each prompt, it waits for the
 // background tasks of the agent before the check. It gives a result when the Implementer
-// calls cannot_do, and the end of the output of the last check when the check fails max_check_attempts times. New
+// calls cannot_do, and the failure of the last check when the check fails max_check_attempts times. New
 // details of the Owner go into the turn that runs when the Harness has steering. Else they stop the turn and go to the
 // agent as the next prompt, with no check and no attempt of their own. A check that does not end in check_timeout is
 // no fault of the code, so it counts as an attempt and runs again with no prompt.
-func (e *Engine) turnsAndChecks(ctx context.Context, a *Agent, j *job) (*result, string, error) {
+func (e *Engine) turnsAndChecks(ctx context.Context, a *Agent, j *job) (*result, checkFailure, error) {
 	prompt := j.first
 	images, err := assetImages(j.firstAttachments)
 	if err != nil {
-		return nil, "", err
+		return nil, checkFailure{}, err
 	}
 	attempts := 1
 	timedOut := false
@@ -1511,27 +1559,27 @@ func (e *Engine) turnsAndChecks(ctx context.Context, a *Agent, j *job) (*result,
 				err = a.waitBackground(ctx, implementerBackgroundPrompt)
 			}
 			if errors.Is(err, errMoved) {
-				return nil, "", err
+				return nil, checkFailure{}, err
 			}
 			reason, reasonErr := a.cannotDoReason(ctx)
 			if reasonErr != nil {
-				return nil, "", reasonErr
+				return nil, checkFailure{}, reasonErr
 			}
 			if reason != "" {
-				return &result{outcome: cannotDo, text: reason}, "", nil
+				return &result{outcome: cannotDo, text: reason}, checkFailure{}, nil
 			}
 			if details := e.takeDetails(e.implementers, j.task.ID, a, false); details != "" && ctx.Err() == nil {
 				prompt = detailsPrompt("task", details)
 				continue
 			}
 			if err != nil {
-				return nil, "", err
+				return nil, checkFailure{}, err
 			}
 		}
 		if !timedOut && attempts < e.config.MaxCheckAttempts {
 			uncommitted, err := runner.HasUncommittedChanges(ctx, e.config.DataDir, a.dir)
 			if err != nil {
-				return nil, "", err
+				return nil, checkFailure{}, err
 			}
 			if uncommitted {
 				attempts++
@@ -1544,7 +1592,7 @@ func (e *Engine) turnsAndChecks(ctx context.Context, a *Agent, j *job) (*result,
 		var err error
 		output, passed, timedOut, err = e.check(ctx, a, j, sql.NullInt64{Int64: int64(attempts), Valid: true})
 		if err != nil {
-			return nil, "", err
+			return nil, checkFailure{}, err
 		}
 		last := passed || attempts >= e.config.MaxCheckAttempts
 		if details := e.takeDetails(e.implementers, j.task.ID, a, last); details != "" && ctx.Err() == nil {
@@ -1553,17 +1601,21 @@ func (e *Engine) turnsAndChecks(ctx context.Context, a *Agent, j *job) (*result,
 			continue
 		}
 		if passed {
-			return nil, "", nil
+			return nil, checkFailure{}, nil
 		}
-		output = tail(output, logTail)
+		path, err := e.writeCheckOutput(j.task.ID, "check", attempts, output)
+		if err != nil {
+			return nil, checkFailure{}, err
+		}
+		snippet := lastLines(output, checkOutputLines)
 		if last {
-			return nil, output, nil
+			return nil, checkFailure{path: path, tail: snippet}, nil
 		}
 		attempts++
 		if timedOut {
 			continue
 		}
-		prompt = fmt.Sprintf("The local check `.mobius/check` failed. Fix the code and commit your work. The output ends with these lines:\n\n```\n%s\n```", output)
+		prompt = fmt.Sprintf("The local check `.mobius/check` failed. Fix the code and commit your work. The full output is in `%s`. Read it for the first error. The output ends with these lines:\n\n```\n%s\n```", path, snippet)
 	}
 }
 
@@ -1682,10 +1734,10 @@ func (e *Engine) check(ctx context.Context, a *Agent, j *job, attempt sql.NullIn
 // deliver pushes the work and records it on the pull request. After a passed check, a failed try repeats only these
 // steps, with no new session, after the wait of RestartWorker (Mobius-rust#402). A push that GitHub rejects does not
 // repeat (Mobius-rust#400).
-func (e *Engine) deliver(ctx context.Context, a *Agent, j *job, failedLog string, merged bool) (result, error) {
+func (e *Engine) deliver(ctx context.Context, a *Agent, j *job, failed checkFailure, merged bool) (result, error) {
 	for {
-		r, err := e.push(ctx, a, j, failedLog, merged)
-		if err == nil || failedLog != "" {
+		r, err := e.push(ctx, a, j, failed, merged)
+		if err == nil || failed.path != "" {
 			return r, err
 		}
 		again, restartErr := e.RestartWorker(ctx, j.task, j.title, err)
@@ -1708,7 +1760,7 @@ func hasNoCommits(err error) bool {
 // push merges the commits that others pushed to the branch (Mobius-rust#229), runs the local check again when the merge
 // brought new commits, pushes, opens the draft pull request of a new ticket, posts the held replies, and adds the
 // Mobius check run of the head. Each try uses the installation token of the last poll (Mobius-rust#398).
-func (e *Engine) push(ctx context.Context, a *Agent, j *job, failedLog string, merged bool) (result, error) {
+func (e *Engine) push(ctx context.Context, a *Agent, j *job, failed checkFailure, merged bool) (result, error) {
 	dataDir, worktree := e.config.DataDir, a.dir
 	repository, err := e.repository(j.task.Repository)
 	if err != nil {
@@ -1742,13 +1794,17 @@ func (e *Engine) push(ctx context.Context, a *Agent, j *job, failedLog string, m
 	if err != nil {
 		return result{}, err
 	}
-	if failedLog == "" && after != before {
+	if failed.path == "" && after != before {
 		output, passed, _, err := e.check(ctx, a, j, sql.NullInt64{})
 		if err != nil {
 			return result{}, err
 		}
 		if !passed {
-			failedLog = tail(output, logTail)
+			path, err := e.writeCheckOutput(j.task.ID, "check", 0, output)
+			if err != nil {
+				return result{}, err
+			}
+			failed = checkFailure{path: path, tail: lastLines(output, checkOutputLines)}
 		}
 	}
 	if j.pullRequest != nil && j.oldHead == "" {
@@ -1819,18 +1875,18 @@ func (e *Engine) push(ctx context.Context, a *Agent, j *job, failedLog string, m
 	if err := e.postReplies(ctx, a, repository, int64(j.pullRequest.GetNumber())); err != nil {
 		return result{}, err
 	}
-	if j.conflictRound && (failedLog != "" || !merged) {
+	if j.conflictRound && (failed.path != "" || !merged) {
 		if err := e.queries.SetTaskConflictHead(ctx, store.SetTaskConflictHeadParams{ConflictHead: sql.NullString{String: head, Valid: true}, ID: j.task.ID}); err != nil {
 			return result{}, err
 		}
 	}
-	if failedLog == "" && !merged {
+	if failed.path == "" && !merged {
 		summary := fmt.Sprintf("The Implementer did not merge `origin/%s`.", repository.DefaultBranch)
 		return result{outcome: notMerged}, setCheckRun(ctx, repository, head, "completed", "failure", "Conflict round failed", summary)
 	}
-	if failedLog != "" {
-		summary := fmt.Sprintf("`.mobius/check` failed %d times. The last output ends with these lines:\n\n```\n%s\n```", e.config.MaxCheckAttempts, failedLog)
-		return result{outcome: checkFailed, text: failedLog}, setCheckRun(ctx, repository, head, "completed", "failure", "Local check failed", summary)
+	if failed.path != "" {
+		summary := fmt.Sprintf("`.mobius/check` failed %d times. The full output is in `%s`. The last output ends with these lines:\n\n```\n%s\n```", e.config.MaxCheckAttempts, failed.path, failed.tail)
+		return result{outcome: checkFailed, text: failed.tail, path: failed.path}, setCheckRun(ctx, repository, head, "completed", "failure", "Local check failed", summary)
 	}
 	pushedHead := result{outcome: done, pushed: pushed{j.pullRequest, head}}
 	// The round count of j.task can be old, because the review of a fix round counts its round before the push.

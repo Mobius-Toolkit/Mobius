@@ -38,7 +38,6 @@ func (e *Engine) requestStart(ctx context.Context, repository github.Repository,
 		}
 	}
 	requestedAt := now()
-	e.copyWrite.Lock()
 	err = e.inTx(ctx, func(q *store.Queries) error {
 		if found == nil {
 			return q.SetIssueStart(ctx, store.SetIssueStartParams{
@@ -61,7 +60,6 @@ func (e *Engine) requestStart(ctx context.Context, repository github.Repository,
 			Github:           metadata,
 		})
 	})
-	e.copyWrite.Unlock()
 	if err != nil {
 		return false, err
 	}
@@ -71,9 +69,7 @@ func (e *Engine) requestStart(ctx context.Context, repository github.Repository,
 
 // clearStart clears start_requested_at and start_requested_by of the issue number in issues.
 func (e *Engine) clearStart(ctx context.Context, repositoryName string, number int64) error {
-	e.copyWrite.Lock()
 	cleared, err := e.queries.ClearIssueStart(ctx, store.ClearIssueStartParams{Repository: repositoryName, Number: number})
-	e.copyWrite.Unlock()
 	if err != nil {
 		return err
 	}
