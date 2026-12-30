@@ -550,7 +550,8 @@ describe("the scripts", () => {
         const checks = yield* Checks;
         const dir = yield* worktree("ps -o ni= -p $$");
         const base = (yield* checks.run(request(dir))).output.trim();
-        assert.strictEqual(base, String(Math.min(19, os.getPriority() + 10)));
+        const raised = os.getPriority() + 10;
+        assert.isTrue(Number(base) === raised || (raised > 19 && Number(base) >= 19));
       }).pipe(Effect.scoped),
     );
 
