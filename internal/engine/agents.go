@@ -803,7 +803,7 @@ func (e *Engine) AgentsMemory(ctx context.Context) (AgentsMemory, error) {
 		return AgentsMemory{}, err
 	}
 	for _, g := range groups {
-		binding, _ := roleBinding(&roles, g.role)
+		binding := roleBinding(&roles, g.role)
 		memory.Maxes[g.role] = binding.Max
 	}
 	implementers, err := e.implementerMax(ctx)

@@ -67,30 +67,30 @@ var workerRoles = map[string]bool{ImplementerRole: true, ResearcherRole: true, R
 var ErrLeftQueue = errors.New("the task left the queue")
 
 // roleBinding gives the Role binding of role in roles.
-func roleBinding(roles *config.Roles, role string) (config.RoleBinding, bool) {
+func roleBinding(roles *config.Roles, role string) config.RoleBinding {
 	switch role {
 	case LeadRole:
-		return roles.Lead, true
+		return roles.Lead
 	case CoordinatorRole:
-		return roles.Coordinator, true
+		return roles.Coordinator
 	case TriagerRole:
-		return roles.Triager, true
+		return roles.Triager
 	case ImplementerRole:
-		return roles.Implementer, true
+		return roles.Implementer
 	case ResearcherRole:
-		return roles.Researcher, true
+		return roles.Researcher
 	case ReviewerRole:
-		return roles.Reviewer, true
+		return roles.Reviewer
 	case JudgeRole:
-		return roles.Judge, true
+		return roles.Judge
 	case CuratorRole:
-		return roles.Curator, true
+		return roles.Curator
 	case DiagnoserRole:
-		return roles.Diagnoser, true
+		return roles.Diagnoser
 	case OperatorRole:
-		return roles.Operator, true
+		return roles.Operator
 	}
-	return config.RoleBinding{}, false
+	return config.RoleBinding{}
 }
 
 // Work is a pull request with a fix round for a failed check run or a conflict round.

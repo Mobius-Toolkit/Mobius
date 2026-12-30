@@ -254,7 +254,7 @@ func (e *Engine) SlotInputs(ctx context.Context, session string, ci bool) (SlotI
 	}
 	maxes := map[string]int{}
 	for _, g := range groups {
-		binding, _ := roleBinding(&merged, g.role)
+		binding := roleBinding(&merged, g.role)
 		maxes[g.role] = binding.Max
 	}
 	return SlotInputs{
