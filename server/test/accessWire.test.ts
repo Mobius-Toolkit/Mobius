@@ -2,13 +2,10 @@ import { BunServices } from "@effect/platform-bun";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer, Schema } from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
+import { SlotWait } from "../src/api/Slots.ts";
 import { makeTestServer, TestServer } from "./testServer.ts";
 
-const States = Schema.Struct({
-  states: Schema.Array(
-    Schema.Struct({ checked: Schema.Boolean, passed: Schema.Boolean, reason: Schema.String }),
-  ),
-});
+const Hold = Schema.Struct({ hold: Schema.NullOr(SlotWait) });
 const Checked = Schema.Struct({ refused: Schema.String });
 
 const binding = { harness: "devin", model: "sonnet", effort: "", context: 0, max: 1 };
@@ -22,11 +19,11 @@ const post = (path: string, body: Schema.Json) =>
     );
   });
 
-const states = (checked: typeof key) =>
-  Effect.gen(function* () {
-    const response = yield* post("/internal/access/states", { keys: [checked] });
-    return (yield* HttpClientResponse.schemaBodyJson(States)(response)).states;
-  });
+const hold = (checked: typeof key) =>
+  post("/internal/access/hold", checked).pipe(
+    Effect.flatMap(HttpClientResponse.schemaBodyJson(Hold)),
+    Effect.map((answer) => answer.hold),
+  );
 
 const check = (current: typeof binding, next: typeof binding) =>
   post("/internal/access/check", { current, next }).pipe(
@@ -35,7 +32,7 @@ const check = (current: typeof binding, next: typeof binding) =>
   );
 
 const waitForChecked = Effect.gen(function* () {
-  while (!(yield* states(key)).every((state) => state.checked)) {
+  while ((yield* hold(key))?.reason.startsWith("waits for the access check of ") === true) {
     yield* Effect.sleep("100 millis");
   }
 });
@@ -57,7 +54,11 @@ layer(
     Effect.gen(function* () {
       yield* waitForChecked;
 
-      assert.deepStrictEqual(yield* states(key), [{ checked: true, passed: true, reason: "" }]);
+      assert.isNull(yield* hold(key));
+      assert.deepStrictEqual(yield* hold({ ...key, effort: "high" }), {
+        kind: "no_access",
+        reason: "waits for the access check of devin sonnet",
+      });
     }),
   );
 
@@ -80,7 +81,36 @@ layer(
       const refused = yield* check({ ...binding, harness: "claude-code" }, binding);
 
       assert.strictEqual(refused, 'access check failed: devin: Internal error "no API key"');
-      assert.deepStrictEqual(yield* states(key), [{ checked: false, passed: false, reason: "" }]);
+      assert.deepStrictEqual(yield* hold(key), {
+        kind: "no_access",
+        reason: "waits for the access check of devin sonnet",
+      });
+    }),
+  );
+});
+
+layer(
+  Layer.effect(
+    TestServer,
+    makeTestServer({
+      agents: true,
+      env: {
+        MOBIUS_POLL_SECONDS: "1",
+        MOBIUS_ROLES: JSON.stringify([{ role: "lead", ...binding }]),
+        MOBIUS_FAKE_ERROR_DATA: '"no API key"',
+      },
+    }),
+  ).pipe(Layer.provide(BunServices.layer)),
+  { excludeTestServices: true },
+)("the access hold of a key whose poll check failed", (it) => {
+  it.effect("give a failed no_access hold", () =>
+    Effect.gen(function* () {
+      yield* waitForChecked;
+
+      assert.deepStrictEqual(yield* hold(key), {
+        kind: "no_access",
+        reason: 'access check failed: devin: Internal error "no API key"',
+      });
     }),
   );
 });

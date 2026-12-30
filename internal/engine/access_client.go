@@ -9,39 +9,23 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
-// AccessKeySpec is the JSON form of an accessKey in the routes between the Go host and the Bun server program.
-type AccessKeySpec struct {
-	Harness string `json:"harness"`
-	Model   string `json:"model"`
-	Effort  string `json:"effort"`
-}
-
-// accessStates gives the access check result of each key that has one. The Bun server program holds the results and
-// runs the checks.
-func (e *Engine) accessStates(ctx context.Context, keys []accessKey) (map[accessKey]accessState, error) {
+// accessHold gives the wait of a session with binding, or the zero queueWait when the access check of its key passed.
+func (e *Engine) accessHold(ctx context.Context, binding config.RoleBinding) (queueWait, error) {
 	request := struct {
-		Keys []AccessKeySpec `json:"keys"`
-	}{make([]AccessKeySpec, 0, len(keys))}
-	for _, key := range keys {
-		request.Keys = append(request.Keys, AccessKeySpec{string(key.harness), key.model, key.effort})
-	}
+		Harness string `json:"harness"`
+		Model   string `json:"model"`
+		Effort  string `json:"effort"`
+	}{string(binding.Harness), binding.Model, binding.Effort}
 	var answer struct {
-		States []struct {
-			Checked bool   `json:"checked"`
-			Passed  bool   `json:"passed"`
-			Reason  string `json:"reason"`
-		} `json:"states"`
+		Hold *SlotWait `json:"hold"`
 	}
-	if err := e.bunCall(ctx, http.MethodPost, "/internal/access/states", request, &answer); err != nil {
-		return nil, err
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/access/hold", request, &answer); err != nil {
+		return queueWait{}, err
 	}
-	states := make(map[accessKey]accessState, len(keys))
-	for i, key := range keys {
-		if i < len(answer.States) && answer.States[i].Checked {
-			states[key] = accessState{answer.States[i].Passed, answer.States[i].Reason}
-		}
+	if answer.Hold == nil {
+		return queueWait{}, nil
 	}
-	return states, nil
+	return queueWait{Wait(answer.Hold.Kind), answer.Hold.Reason}, nil
 }
 
 // checkChange runs the access check of next on the Bun server program when its key differs from the key of current. It
