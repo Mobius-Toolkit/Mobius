@@ -19,6 +19,7 @@ export const FetchRequest = Schema.Struct({ repository: Schema.String });
 export const SectionsRequest = Schema.Struct({
   repository: Schema.String,
   role: Schema.String,
+  defaultBranch: Schema.String,
   fetchTimeoutMillis: Schema.Int,
 });
 
