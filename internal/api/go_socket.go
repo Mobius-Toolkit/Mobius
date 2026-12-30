@@ -402,13 +402,6 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("POST /internal/sessions/{id}/copy-skills", func(w http.ResponseWriter, r *http.Request) {
-		if err := e.CopySkills(r.Context(), r.PathValue("id")); err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
 	mux.HandleFunc("POST /internal/sessions/{id}/open-inputs", func(w http.ResponseWriter, r *http.Request) {
 		inputs, err := e.OpenInputs(r.Context(), r.PathValue("id"))
 		if err != nil {

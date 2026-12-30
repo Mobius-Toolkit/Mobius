@@ -1081,34 +1081,6 @@ func (q *Queries) AddSession(ctx context.Context, arg AddSessionParams) (Session
 	return i, err
 }
 
-const addSessionSkill = `-- name: AddSessionSkill :exec
-INSERT INTO session_skills (session, organization, repository, role, harness, skill, copied_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
-`
-
-type AddSessionSkillParams struct {
-	Session      int64
-	Organization string
-	Repository   string
-	Role         string
-	Harness      string
-	Skill        string
-	CopiedAt     string
-}
-
-func (q *Queries) AddSessionSkill(ctx context.Context, arg AddSessionSkillParams) error {
-	_, err := q.db.ExecContext(ctx, addSessionSkill,
-		arg.Session,
-		arg.Organization,
-		arg.Repository,
-		arg.Role,
-		arg.Harness,
-		arg.Skill,
-		arg.CopiedAt,
-	)
-	return err
-}
-
 const addSkillRejection = `-- name: AddSkillRejection :exec
 INSERT INTO skill_rejections (organization, name, reason, rejected_at) VALUES (?, ?, ?, ?)
 ON CONFLICT (organization, name) DO UPDATE SET reason = excluded.reason, rejected_at = excluded.rejected_at

@@ -332,15 +332,6 @@ func (e *Engine) PublishSessionNode(ctx context.Context, session string) error {
 	return nil
 }
 
-// CopySkills copies the skills into the directory of the session.
-func (e *Engine) CopySkills(ctx context.Context, session string) error {
-	a, err := e.livePauseAgent(session)
-	if err != nil {
-		return err
-	}
-	return a.copySkills(ctx)
-}
-
 // OpenInputs is what the start of the Harness of a session reads from the state of the Go roles.
 type OpenInputs struct {
 	GHMark  string          `json:"ghMark"`

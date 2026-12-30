@@ -106,7 +106,6 @@ const fakeGo = Layer.effect(
       slotWait: () => unused,
       slotTaken: () => unused,
       publishNode: (session) => Ref.update(calls.published, (all) => [...all, session]),
-      copySkills: () => unused,
       openInputs: () => unused,
     });
   }),

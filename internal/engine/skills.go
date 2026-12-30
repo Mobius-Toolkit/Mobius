@@ -1,154 +1,16 @@
 package engine
 
 import (
-	"context"
-	"errors"
 	"fmt"
-	"io/fs"
-	"log"
-	"os"
-	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
-	"github.com/Mobius-Toolkit/Mobius/internal/runner"
-	"github.com/Mobius-Toolkit/Mobius/internal/store"
 	"gopkg.in/yaml.v3"
 )
 
-// copySkills writes the skills of the default branch of the skill repository of the organization of a into the skill
-// folder of the Harness in the directory of a. A skill that is only on another branch never reaches the session.
-func (a *Agent) copySkills(ctx context.Context) error {
-	e := a.engine
-	folder := a.binding.Harness.SkillDirectory()
-	_, err := os.Stat(filepath.Join(a.dir, ".git"))
-	worktree := err == nil
-	if !worktree {
-		if err := os.RemoveAll(filepath.Join(a.dir, folder)); err != nil {
-			return err
-		}
-		_, err := a.exportSkills(ctx, folder, false)
-		return err
-	}
-	earlier, err := runner.Excluded(ctx, e.config.DataDir, a.dir)
-	if err != nil {
-		return err
-	}
-	for _, pattern := range earlier {
-		earlierFolder := strings.Trim(pattern, "/")
-		tracked, err := runner.Tracked(ctx, e.config.DataDir, a.dir, earlierFolder)
-		if err != nil {
-			return err
-		}
-		if tracked {
-			err = runner.CleanUntracked(ctx, e.config.DataDir, a.dir, earlierFolder)
-		} else {
-			err = os.RemoveAll(filepath.Join(a.dir, earlierFolder))
-		}
-		if err != nil {
-			return err
-		}
-	}
-	excluded, err := a.exportSkills(ctx, folder, true)
-	if err != nil {
-		return err
-	}
-	return runner.ExcludeFromStatus(ctx, e.config.DataDir, a.dir, excluded)
-}
-
-// exportSkills copies the skills into folder and gives the exclude pattern of each copied skill. In a worktree, it
-// skips a skill whose folder exists.
-func (a *Agent) exportSkills(ctx context.Context, folder string, worktree bool) ([]string, error) {
-	e := a.engine
-	repository, ok := e.github.SkillRepository(a.spec.Organization)
-	if !ok {
-		return nil, nil
-	}
-	if err := e.fetchRepository(ctx, repository); err != nil {
-		log.Printf("fetch of %s for the session %d failed, use the last fetch: %v", repository.FullName, a.id, err)
-	}
-	if err := e.gitMu.LockContext(ctx); err != nil {
-		return nil, err
-	}
-	defer e.gitMu.Unlock()
-	general, err := runner.SkillNames(ctx, e.config.DataDir, repository.FullName, repository.DefaultBranch, "")
-	if err != nil {
-		log.Printf("the skill repository %s has no skills for the session %d: %v", repository.FullName, a.id, err)
-		return nil, nil
-	}
-	var own []string
-	repositoryFolder := ""
-	if _, name, found := strings.Cut(a.spec.Repository, "/"); found {
-		repositoryFolder = path.Join("repos", name)
-		own, err = runner.SkillNames(ctx, e.config.DataDir, repository.FullName, repository.DefaultBranch, repositoryFolder)
-		if err != nil {
-			return nil, err
-		}
-	}
-	var excluded []string
-	for _, group := range []struct {
-		folder string
-		names  []string
-	}{{"", slices.DeleteFunc(general, func(name string) bool { return slices.Contains(own, name) })}, {repositoryFolder, own}} {
-		var copied []string
-		for _, name := range group.names {
-			text, _, err := runner.Show(ctx, e.config.DataDir, repository.FullName, repository.DefaultBranch, path.Join(group.folder, name, "SKILL.md"))
-			if err != nil {
-				return excluded, err
-			}
-			if !parseSkill(text).goesTo(a.roleName()) {
-				continue
-			}
-			_, err = os.Stat(filepath.Join(a.dir, folder, name))
-			if worktree && !errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			copied = append(copied, name)
-			excluded = append(excluded, "/"+path.Join(folder, name)+"/")
-		}
-		if len(copied) == 0 {
-			continue
-		}
-		err := runner.Export(ctx, e.config.DataDir, repository.FullName, repository.DefaultBranch, group.folder, filepath.Join(a.dir, folder), copied...)
-		if err != nil {
-			return excluded, err
-		}
-		a.addSessionSkills(ctx, copied)
-	}
-	return excluded, nil
-}
-
-// addSessionSkills adds a session_skills row for each name and keeps the names for the source of a skill use.
-func (a *Agent) addSessionSkills(ctx context.Context, names []string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, name := range names {
-		a.copiedSkills = append(a.copiedSkills, name)
-		err := a.engine.queries.AddSessionSkill(ctx, store.AddSessionSkillParams{
-			Session:      a.id,
-			Organization: a.spec.Organization,
-			Repository:   a.spec.Repository,
-			Role:         a.spec.Role,
-			Harness:      string(a.binding.Harness),
-			Skill:        name,
-			CopiedAt:     now(),
-		})
-		if err != nil {
-			log.Printf("add the skill %s of the session %d: %v", name, a.id, err)
-		}
-	}
-}
-
 // recordedSkillHarnesses are the Harnesses for which the Bun server program adds a skill_uses row.
 var recordedSkillHarnesses = []config.Harness{config.ClaudeCode, config.Devin, config.DSH, config.Antigravity, config.Codex}
-
-// roleName gives the name of the Role of a in the config.
-func (a *Agent) roleName() string {
-	index := slices.IndexFunc(groups, func(g group) bool { return g.role == a.spec.Role })
-	return groups[index].name
-}
 
 // skillInfo is what Mobius reads from the frontmatter of the text of a SKILL.md. A skill with no valid metadata.roles
 // goes to each Role, and problems tell why.
@@ -227,11 +89,6 @@ func roleNames(node *yaml.Node) ([]string, bool) {
 		return names, true
 	}
 	return nil, false
-}
-
-// goesTo tells whether the skill goes to the Role with the config name role.
-func (s skillInfo) goesTo(role string) bool {
-	return s.allRoles || slices.Contains(s.roles, role)
 }
 
 // rolesText gives the roles of the skill for a person.
