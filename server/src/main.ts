@@ -47,7 +47,7 @@ import { Voice } from "./Voice.ts";
 
 const Holds = SessionHolds.layer.pipe(Layer.provide([Drain.layer, GoSession.layer]));
 
-const PausesLive = Pauses.layer.pipe(Layer.provide(Slots.layer));
+const PausesLive = Pauses.layer.pipe(Layer.provide([Slots.layer, RoleReads.layer]));
 const KeptLive = KeptSessions.layer.pipe(
   Layer.provide([AcpRunner.layer, McpHost.layer, TurnUsage.layer, GoSession.layer]),
 );

@@ -33,6 +33,9 @@ func Start(ctx context.Context, queries *store.Queries, password string) (*Auth,
 	return a, nil
 }
 
+// loginBusyWait is the longest time Login retries AddDeviceLogin after SQLITE_BUSY.
+const loginBusyWait = 15 * time.Second
+
 // Login gives the token of a new device login when password is the access password.
 // A wrong password gives no token after one second.
 func (a *Auth) Login(ctx context.Context, password, userAgent string) (string, bool, error) {
@@ -44,16 +47,29 @@ func (a *Auth) Login(ctx context.Context, password, userAgent string) (string, b
 	_, _ = rand.Read(secret)
 	token := hex.EncodeToString(secret)
 	tokenHash := sha256.Sum256([]byte(token))
-	err := a.queries.AddDeviceLogin(ctx, store.AddDeviceLoginParams{
+	params := store.AddDeviceLoginParams{
 		TokenHash:           tokenHash[:],
 		PasswordFingerprint: a.fingerprint[:],
 		UserAgent:           userAgent,
 		CreatedAt:           time.Now().UTC().Format(time.RFC3339Nano),
-	})
-	if err != nil {
-		return "", false, err
 	}
-	return token, true, nil
+	deadline := time.Now().Add(loginBusyWait)
+	for {
+		err := a.queries.AddDeviceLogin(ctx, params)
+		if err == nil {
+			return token, true, nil
+		}
+		if !store.IsBusy(err) || !time.Now().Before(deadline) || ctx.Err() != nil {
+			return "", false, err
+		}
+		timer := time.NewTimer(10 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return "", false, ctx.Err()
+		case <-timer.C:
+		}
+	}
 }
 
 // accepts tells if password is the access password. The lock covers only this check. The database write of a login

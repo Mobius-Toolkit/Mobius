@@ -25,15 +25,6 @@ export const ChatRecord = Schema.Struct({
   allOrganizations: Schema.optional(Schema.Boolean),
 });
 
-export const RoleBindings = Schema.Struct({
-  roles: Schema.Array(
-    Schema.Struct({
-      role: Schema.String,
-      bindings: Schema.Array(Schema.Struct({ harness: Schema.String, model: Schema.String })),
-    }),
-  ),
-});
-
 // maxes has the max of each Role. writing has the chat of each chat session that has a turn that writes.
 export const AgentsMemory = Schema.Struct({
   maxes: Schema.Record(Schema.String, Schema.Int),
@@ -85,7 +76,6 @@ const ErrorBody = Schema.Struct({ error: Schema.String });
 const decodeAgentsMemory = HttpClientResponse.schemaBodyJson(AgentsMemory);
 const decodeToolsList = HttpClientResponse.schemaBodyJson(ToolsListBody);
 const decodeToolResult = HttpClientResponse.schemaBodyJson(GoToolResult);
-const decodeRoleBindings = HttpClientResponse.schemaBodyJson(RoleBindings);
 const decodeReplyMessage = HttpClientResponse.schemaBodyJson(ReplyMessageBody);
 const decodeToken = HttpClientResponse.schemaBodyJson(TokenBody);
 const decodeSkillRepository = HttpClientResponse.schemaBodyJson(SkillRepository);
@@ -138,7 +128,6 @@ export class GoSocket extends Context.Service<
       readonly session: number;
       readonly waited: boolean;
     }) => Effect.Effect<void, GoSocketError>;
-    readonly roleBindings: Effect.Effect<typeof RoleBindings.Type, GoSocketError>;
     readonly agentsMemory: Effect.Effect<typeof AgentsMemory.Type, GoSocketError>;
     readonly toolsList: (request: {
       readonly session: string;
@@ -245,15 +234,6 @@ export class GoSocket extends Context.Service<
     }) {
       yield* postRaw(`/internal/sessions/${request.session}/ended`, { waited: request.waited });
     });
-
-    const roleBindings = postRaw("/internal/role-bindings", {}).pipe(
-      Effect.flatMap((response) =>
-        decodeRoleBindings(response).pipe(
-          Effect.mapError((cause) => new GoSocketError({ message: String(cause) })),
-        ),
-      ),
-      Effect.withSpan("GoSocket.roleBindings"),
-    );
 
     const agentsMemory = postRaw("/internal/agents/memory", {}).pipe(
       Effect.flatMap((response) =>
@@ -366,7 +346,6 @@ export class GoSocket extends Context.Service<
       appendReplyMessage,
       deliver,
       sessionEnded,
-      roleBindings,
       agentsMemory,
       toolsList,
       toolsCall,

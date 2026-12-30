@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -141,5 +142,62 @@ func TestCheckAcceptsALoginOfTheRustVersion(t *testing.T) {
 
 	if id, ok := check(t, a, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"); !ok || id != 1 {
 		t.Errorf("check = %d, %v; want 1, true", id, ok)
+	}
+}
+
+func TestLoginRetriesWhenTheDatabaseIsBusy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mobius.db")
+	initDB, err := store.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := initDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	dsn := "file:" + path + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(50)&_txlock=immediate"
+	holder, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = holder.Close() })
+	authDB, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = authDB.Close() })
+
+	a, err := Start(context.Background(), store.New(authDB), "correct horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := holder.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	type result struct {
+		token string
+		ok    bool
+		err   error
+	}
+	done := make(chan result, 1)
+	go func() {
+		token, ok, err := a.Login(context.Background(), "correct horse", "Firefox")
+		done <- result{token: token, ok: ok, err: err}
+	}()
+
+	time.Sleep(150 * time.Millisecond)
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+
+	got := <-done
+	if got.err != nil || !got.ok || got.token == "" {
+		t.Fatalf("login = %q, %v, %v", got.token, got.ok, got.err)
+	}
+	if _, ok := check(t, a, got.token); !ok {
+		t.Error("check refuses the token")
 	}
 }
