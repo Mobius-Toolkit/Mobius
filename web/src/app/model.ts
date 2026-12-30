@@ -1,10 +1,10 @@
 import { Option, Schema } from "effect";
 import { Pause as PauseSchema } from "server/api/pauses";
+import { Switches as SwitchesSchema } from "server/api/switches";
 import {
   GetDrainResponse,
   GetUpgradeResponse,
   GetNetworkResponse,
-  GetSwitchesResponse,
   ListCIStopsResponse,
   ListGitHubAppsResponse,
   ListInboxResponse,
@@ -39,7 +39,7 @@ export const Pause = PauseSchema;
 export type Pause = typeof Pause.Type;
 
 export const Network = GetNetworkResponse.fields.data;
-export const Switches = GetSwitchesResponse.fields.data;
+export const Switches = SwitchesSchema;
 export type Switches = typeof Switches.Type;
 
 export const HeldWork = Switches.fields.held.value;

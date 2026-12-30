@@ -13,7 +13,8 @@
     "./api/pauses": "./src/api/Pauses.ts",
     "./api/harnesses": "./src/api/Harnesses.ts",
     "./api/issue-settings": "./src/api/IssueSettings.ts",
-    "./api/roles": "./src/api/Roles.ts"
+    "./api/roles": "./src/api/Roles.ts",
+    "./api/switches": "./src/api/Switches.ts"
   },
   "scripts": {
     "dev": "bun --watch src/main.ts",

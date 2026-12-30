@@ -1178,44 +1178,6 @@ export const RevertMemoryResponse = S.Struct({
 
 
 /**
- * GetSwitches returns the state of the global switches and the work that the off switches hold.
- */
-export const GetSwitchesResponse = S.Struct({
-  "data": S.Struct({
-  "held": S.Array(S.Struct({
-  "heldAt": S.String.check(S.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)).annotate({ description: 'HeldAt is the time of the first hold' }),
-  "issue": S.Number.annotate({ description: 'Issue is the number of the issue' }),
-  "kind": S.Literals(['start', 'merge', 'repairs']).annotate({ description: 'Kind is the switch that holds the work' }),
-  "repository": S.String.annotate({ description: 'Repository is the repository of the issue as \"owner\/name\"' }),
-  "title": S.String.annotate({ description: 'Title is the title of the issue' }),
-  "workstream": S.Number.annotate({ description: 'Workstream is the number of the Workstream issue' }),
-  "workstreamRepository": S.String.annotate({ description: 'WorkstreamRepository is the repository of the Workstream issue as \"owner\/name\"' }),
-  "workstreamTitle": S.String.annotate({ description: 'WorkstreamTitle is the title of the Workstream issue' })
-}).annotate({ description: 'HeldWork is an open issue with work that an off switch holds.' })).annotate({ description: 'Held is the open issues with work that an off switch holds, the oldest first' }),
-  "merge": S.Boolean.annotate({ description: 'Merge is true when Mobius merges automatically' }),
-  "repairs": S.Boolean.annotate({ description: 'Repairs is true when Mobius starts the tasks of its own repair issues' }),
-  "start": S.Boolean.annotate({ description: 'Start is true when Mobius starts tasks and sessions of tasks' })
-}).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
-
-
-/**
- * SetSwitch turns a global switch on or off. Turning a switch on ends the hold of its work.
- */
-export const SetSwitchParams = S.Struct({
-  "kind": S.Literals(['start', 'merge', 'repairs']).annotate({ description: 'Kind is the switch' })
-})
-
-export const SetSwitchBody = S.Struct({
-  "on": S.optional(S.Boolean).annotate({ description: 'On turns the switch on when true, and off when false' })
-})
-
-export const SetSwitchResponse = S.Struct({
-  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
-}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
-
-
-/**
  * ListBoardTasks returns the tasks of all Workstreams that have not ended, and the tasks that ended in the last 24 hours, newest state change first, from the local copy of GitHub.
  */
 export const ListBoardTasksResponse = S.Struct({

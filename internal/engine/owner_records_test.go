@@ -503,21 +503,10 @@ func TestEachSwitchChangeOfTheOwnerAddsOneRecordToTheCoordinatorChatThatIsNotUnr
 	}
 }
 
-func TestAnEngineActionGivesItsRecordAndAddRecordIsTheOnlyWriteOfTheLine(t *testing.T) {
+func TestAddRecordIsTheOnlyWriteOfTheLine(t *testing.T) {
 	t.Parallel()
 	server := startWithTasks(t, testkit.NewFakeGitHub(t))
 
-	record, err := server.Engine.SetSwitch(t.Context(), "start", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if want := (engine.Record{Chats: []engine.ChatKey{coordinatorChat}, Text: "You turned Start off."}); !reflect.DeepEqual(record, want) {
-		t.Errorf("record = %+v, want %+v", record, want)
-	}
-	if got := records(t, server, coordinatorChat); len(got) != 0 {
-		t.Errorf("records before AddRecord = %q", got)
-	}
 	server.Engine.AddRecord(t.Context(), engine.Record{Text: "No chat."})
 	server.Engine.AddRecord(t.Context(), engine.Record{Chats: []engine.ChatKey{coordinatorChat, leadChat}, Text: "Two chats."})
 	if got := records(t, server, coordinatorChat); !reflect.DeepEqual(got, []string{"Two chats."}) {

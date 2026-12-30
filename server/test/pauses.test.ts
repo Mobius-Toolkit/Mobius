@@ -38,6 +38,8 @@ const recordingGoSocket = Layer.effect(
       skillNamesEver: () => Effect.die("unused"),
       publishWorkstreams: Effect.void,
       publishPauses: Ref.update(state.publishes, (count) => count + 1),
+      publishSwitches: Effect.void,
+      wakePoll: Effect.void,
       publishTranscriptRow: () => Effect.void,
       record: (record) => Ref.update(state.records, (all) => [...all, record]),
       chatMessage: (message) =>

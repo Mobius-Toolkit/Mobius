@@ -2406,14 +2406,17 @@ func (e *Engine) leadContext(ctx context.Context, repository github.Repository, 
 	if err != nil {
 		return "", false, false, err
 	}
-	pauses, err := e.queries.ListGlobalPauses(ctx)
+	off, err := e.switchesOff(ctx)
 	if err != nil {
 		return "", false, false, err
 	}
 	autopilotText := levelContexts[level] + "\n\n"
-	for _, kind := range []string{"start", "merge", "repairs"} {
-		if slices.ContainsFunc(pauses, func(pause store.GlobalPause) bool { return pause.Kind == kind }) {
-			autopilotText += switchContexts[kind] + "\n\n"
+	for _, held := range []struct {
+		kind string
+		off  bool
+	}{{"start", off.Start}, {"merge", off.Merge}, {"repairs", off.Repairs}} {
+		if held.off {
+			autopilotText += switchContexts[held.kind] + "\n\n"
 		}
 	}
 	todos, err := e.openTodosSection(ctx, repository.FullName, workstream)

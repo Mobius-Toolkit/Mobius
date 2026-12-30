@@ -346,11 +346,6 @@ func (e *Engine) ChatQueue(key ChatKey) string {
 	return fmt.Sprintf("stoppable %v, closing %v, waiting for the start %v, current: %s, first: %s, queue: [%s]", c.stoppable, c.closing, c.stopWait != nil, current, describe(c.first), strings.Join(queued, ", "))
 }
 
-// HoldWork records that the switch kind holds the work of the issue of repository.
-func (e *Engine) HoldWork(ctx context.Context, kind, repository string, issue int64) error {
-	return e.holdWork(ctx, kind, repository, issue)
-}
-
 // ChatAgent gives the agent of the chat key, or nil.
 func (e *Engine) ChatAgent(key ChatKey) *Agent {
 	e.chatsMu.Lock()

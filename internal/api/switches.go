@@ -2,9 +2,8 @@ package api
 
 import (
 	"context"
+	"net/http"
 	"time"
-
-	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 )
 
 // HeldWork is an open issue with work that an off switch holds.
@@ -39,56 +38,11 @@ type Switches struct {
 	Held []HeldWork `gork:"held"`
 }
 
-// GetSwitchesRequest is the request of GetSwitches.
-type GetSwitchesRequest struct{}
-
-// GetSwitchesResponse is the response of GetSwitches.
-type GetSwitchesResponse struct {
-	Body Envelope[Switches]
-}
-
-// GetSwitches returns the state of the global switches and the work that the off switches hold.
-func (h *handlers) GetSwitches(ctx context.Context, _ GetSwitchesRequest) (*GetSwitchesResponse, error) {
-	switches, err := h.switches(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return &GetSwitchesResponse{Body: Envelope[Switches]{Data: switches}}, nil
-}
-
+// switches reads the state of the global switches from the Bun server program.
 func (h *handlers) switches(ctx context.Context) (Switches, error) {
-	state, err := h.engine.Switches(ctx)
-	if err != nil {
+	var answer Envelope[Switches]
+	if err := h.engine.CallBun(ctx, http.MethodGet, "/api/switches", nil, &answer); err != nil {
 		return Switches{}, err
 	}
-	switches := Switches{Start: state.Start, Merge: state.Merge, Repairs: state.Repairs, Held: make([]HeldWork, 0, len(state.Held))}
-	for _, row := range state.Held {
-		heldAt, err := time.Parse(time.RFC3339Nano, row.HeldAt)
-		if err != nil {
-			return Switches{}, err
-		}
-		switches.Held = append(switches.Held, HeldWork{
-			Kind: row.Kind, Repository: row.Repository, Issue: row.Issue, Title: row.Title,
-			WorkstreamRepository: row.WorkstreamRepository, Workstream: row.Workstream, WorkstreamTitle: row.WorkstreamTitle,
-			HeldAt: heldAt,
-		})
-	}
-	return switches, nil
-}
-
-// SetSwitchRequest is the request of SetSwitch.
-type SetSwitchRequest struct {
-	Path struct {
-		// Kind is the switch
-		Kind string `gork:"kind" validate:"oneof=start merge repairs"`
-	}
-	Body struct {
-		// On turns the switch on when true, and off when false
-		On bool `gork:"on"`
-	}
-}
-
-// SetSwitch turns a global switch on or off. Turning a switch on ends the hold of its work.
-func (h *handlers) SetSwitch(ctx context.Context, req SetSwitchRequest) (engine.Record, error) {
-	return h.engine.SetSwitch(ctx, req.Path.Kind, req.Body.On)
+	return answer.Data, nil
 }
