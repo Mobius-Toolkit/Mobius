@@ -488,10 +488,8 @@ func (e *Engine) applyTreeIssueRowChange(ctx context.Context, repository github.
 		if err := json.Unmarshal([]byte(change.Metadata), &meta); err != nil {
 			return err
 		}
-		e.copyWrite.Lock()
 		var err error
 		changed, err = e.queries.SetIssueTitle(ctx, store.SetIssueTitleParams{Title: meta.Title, ID: row.ID})
-		e.copyWrite.Unlock()
 		if err != nil {
 			return err
 		}
@@ -501,9 +499,7 @@ func (e *Engine) applyTreeIssueRowChange(ctx context.Context, repository github.
 			return err
 		}
 		body := e.WithoutChatLink(row.WorkstreamRepository.String, row.WorkstreamNumber.Int64, withoutWriteMarker(found.GetBody()))
-		e.copyWrite.Lock()
 		changed, err = e.queries.SetIssueBody(ctx, store.SetIssueBodyParams{Body: body, ID: row.ID})
-		e.copyWrite.Unlock()
 		if err != nil {
 			return err
 		}
@@ -512,10 +508,8 @@ func (e *Engine) applyTreeIssueRowChange(ctx context.Context, repository github.
 		if change.Change == closedChange {
 			state = "closed"
 		}
-		e.copyWrite.Lock()
 		var err error
 		changed, err = e.setCopiedIssueState(ctx, change.Repository, change.Number, state)
-		e.copyWrite.Unlock()
 		if err != nil {
 			return err
 		}
@@ -537,15 +531,16 @@ func (e *Engine) applyTreeIssueRowChange(ctx context.Context, repository github.
 			}
 			evergreen = hasLabel(found, evergreenLabel)
 		}
-		e.copyWrite.Lock()
-		var err error
-		changed, err = e.queries.SetIssueKind(ctx, store.SetIssueKindParams{Kind: kind, ID: row.ID})
-		if err == nil && evergreen {
-			var evergreenChanged int64
-			evergreenChanged, err = e.queries.SetIssueEvergreen(ctx, store.SetIssueEvergreenParams{Evergreen: true, ID: row.ID})
-			changed += evergreenChanged
-		}
-		e.copyWrite.Unlock()
+		err := e.inTx(ctx, func(q *store.Queries) error {
+			var err error
+			changed, err = q.SetIssueKind(ctx, store.SetIssueKindParams{Kind: kind, ID: row.ID})
+			if err == nil && evergreen {
+				var evergreenChanged int64
+				evergreenChanged, err = q.SetIssueEvergreen(ctx, store.SetIssueEvergreenParams{Evergreen: true, ID: row.ID})
+				changed += evergreenChanged
+			}
+			return err
+		})
 		if err != nil {
 			return err
 		}
@@ -553,10 +548,8 @@ func (e *Engine) applyTreeIssueRowChange(ctx context.Context, repository github.
 		if row.Kind != projectKind {
 			return nil
 		}
-		e.copyWrite.Lock()
 		var err error
 		changed, err = e.queries.SetIssueEvergreen(ctx, store.SetIssueEvergreenParams{Evergreen: change.Change == labeledChange, ID: row.ID})
-		e.copyWrite.Unlock()
 		if err != nil {
 			return err
 		}
@@ -643,7 +636,6 @@ func (e *Engine) applyParentChange(ctx context.Context, repository github.Reposi
 			return false, err
 		}
 		body := e.WithoutChatLink(wsRepo, wsNum, withoutWriteMarker(found.GetBody()))
-		e.copyWrite.Lock()
 		err = e.inTx(ctx, func(q *store.Queries) error {
 			wsID, wsRepo, wsNum, parentID, ok, err = e.resolveParentTarget(ctx, q, parentRepoName, meta.Parent)
 			if err != nil || !ok {
@@ -663,15 +655,24 @@ func (e *Engine) applyParentChange(ctx context.Context, repository github.Reposi
 			})
 			return err
 		})
-		e.copyWrite.Unlock()
 		if err == nil && ok {
 			e.publish(Change{Workstreams: true})
 			return true, nil
 		}
 		return false, err
 	}
-	e.copyWrite.Lock()
 	err = e.inTx(ctx, func(q *store.Queries) error {
+		node, err := q.GetIssueTreeNode(ctx, store.GetIssueTreeNodeParams{Repository: change.Repository, Number: change.Number})
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		wsID, _, _, parentID, ok, err := e.resolveParentTarget(ctx, q, parentRepoName, meta.Parent)
+		if err != nil || !ok {
+			return err
+		}
 		subtree, err := subtreeIDs(ctx, q, node.ID)
 		if err != nil {
 			return err
@@ -700,7 +701,6 @@ func (e *Engine) applyParentChange(ctx context.Context, repository github.Reposi
 		}
 		return nil
 	})
-	e.copyWrite.Unlock()
 	if err == nil {
 		e.publish(Change{Workstreams: true})
 		return !inTree, nil
@@ -776,7 +776,6 @@ func (e *Engine) applyBlockersChange(ctx context.Context, repository github.Repo
 		blockerRepoName = repo.FullName
 	}
 	if change.Change == removedChange {
-		e.copyWrite.Lock()
 		err := e.inTx(ctx, func(q *store.Queries) error {
 			blockerRow, err := q.GetTreeIssue(ctx, store.GetTreeIssueParams{Repository: blockerRepoName, Number: meta.Blocker})
 			if errors.Is(err, sql.ErrNoRows) {
@@ -790,7 +789,6 @@ func (e *Engine) applyBlockersChange(ctx context.Context, repository github.Repo
 			}
 			return deleteUnusedIssues(ctx, q)
 		})
-		e.copyWrite.Unlock()
 		if err == nil {
 			e.publish(Change{Workstreams: true})
 		}
@@ -806,7 +804,6 @@ func (e *Engine) applyBlockersChange(ctx context.Context, repository github.Repo
 	} else if err != nil {
 		return err
 	}
-	e.copyWrite.Lock()
 	err = e.inTx(ctx, func(q *store.Queries) error {
 		blockerRow, err := q.GetTreeIssue(ctx, store.GetTreeIssueParams{Repository: blockerRepoName, Number: meta.Blocker})
 		var blockerID int64
@@ -839,7 +836,6 @@ func (e *Engine) applyBlockersChange(ctx context.Context, repository github.Repo
 		}
 		return q.AddCopiedBlocker(ctx, store.AddCopiedBlockerParams{Issue: node.ID, Blocker: blockerID})
 	})
-	e.copyWrite.Unlock()
 	if err == nil {
 		e.publish(Change{Workstreams: true})
 	}
@@ -869,14 +865,12 @@ func (e *Engine) readBlockerIssue(ctx context.Context, repository github.Reposit
 }
 
 func (e *Engine) detachIssueSubtree(ctx context.Context, rootID int64) error {
-	e.copyWrite.Lock()
 	err := e.inTx(ctx, func(q *store.Queries) error {
 		if err := detachIssueSubtreeTx(ctx, q, rootID); err != nil {
 			return err
 		}
 		return deleteUnusedIssues(ctx, q)
 	})
-	e.copyWrite.Unlock()
 	if err == nil {
 		e.publish(Change{Workstreams: true})
 	}

@@ -803,7 +803,7 @@ func (e *Engine) AgentsMemory(ctx context.Context) (AgentsMemory, error) {
 		return AgentsMemory{}, err
 	}
 	for _, g := range groups {
-		binding, _ := roleBinding(&roles, g.role)
+		binding := roleBinding(&roles, g.role)
 		memory.Maxes[g.role] = binding.Max
 	}
 	implementers, err := e.implementerMax(ctx)
@@ -873,9 +873,6 @@ func (e *Engine) setTaskStateClearStart(ctx context.Context, params store.SetTas
 func (e *Engine) setTaskStateWithStart(ctx context.Context, params store.SetTaskStateParams, repository string, number int64, clearStart bool) (int64, error) {
 	var moved, clearedQueue, change int64
 	var task store.Task
-	if clearStart {
-		e.copyWrite.Lock()
-	}
 	err := e.inTx(ctx, func(q *store.Queries) error {
 		var err error
 		moved, err = q.SetTaskState(ctx, params)
@@ -897,9 +894,6 @@ func (e *Engine) setTaskStateWithStart(ctx context.Context, params store.SetTask
 		}
 		return nil
 	})
-	if clearStart {
-		e.copyWrite.Unlock()
-	}
 	if err != nil {
 		return 0, err
 	}

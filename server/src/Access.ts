@@ -12,9 +12,10 @@ import {
 import { FileSystem } from "effect/FileSystem";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { AcpRunner } from "./AcpRunner.ts";
-import type { AccessKey, AccessState } from "./api/Access.ts";
+import type { AccessKey } from "./api/Access.ts";
 import { DatabaseError } from "./api/DatabaseError.ts";
 import { Harness, SessionFailed } from "./api/Sessions.ts";
+import type { SlotWait } from "./api/Slots.ts";
 import { GitHub } from "./GitHub.ts";
 import { Binding, GoRoles } from "./GoRoles.ts";
 import type { GoSocketError } from "./GoSocket.ts";
@@ -24,6 +25,8 @@ import { Slots } from "./Slots.ts";
 
 type Key = typeof AccessKey.Type;
 type RoleBinding = typeof Binding.Type;
+
+const noAccess = "no_access";
 
 // retry is the time after which a failed key gets a new check.
 const retry = Duration.hours(1);
@@ -70,10 +73,8 @@ const keyOf = (binding: Key): Key => ({
 export class Access extends Context.Service<
   Access,
   {
-    // states gives the result of the access check of each key, in the order of keys. A key with no result is in the check.
-    readonly states: (
-      keys: ReadonlyArray<Key>,
-    ) => Effect.Effect<ReadonlyArray<typeof AccessState.Type>>;
+    // hold gives the wait of a session with key, or null when the access check of key passed.
+    readonly hold: (key: Key) => Effect.Effect<typeof SlotWait.Type | null>;
     // check runs the access check of next when its key differs from the key of current. It gives the reason of a
     // refusal, or an empty text.
     readonly check: (current: RoleBinding, next: RoleBinding) => Effect.Effect<string>;
@@ -135,17 +136,32 @@ export class Access extends Context.Service<
         yield* changed;
       });
 
-      const states = (keys: ReadonlyArray<Key>) =>
-        Effect.sync(() =>
-          keys.map((key) => {
-            const result = results.get(keyText(key));
+      const stateOf = (key: Key) => {
+        const result = results.get(keyText(key));
+        return {
+          checked: result !== undefined,
+          passed: result?.passed ?? false,
+          reason: result?.reason ?? "",
+        };
+      };
+
+      const hold = (key: Key) =>
+        Effect.sync(() => {
+          const result = results.get(keyText(key));
+          if (result === undefined) {
             return {
-              checked: result !== undefined,
-              passed: result?.passed ?? false,
-              reason: result?.reason ?? "",
+              kind: noAccess,
+              reason: `waits for the access check of ${key.harness} ${key.model}`,
             };
-          }),
-        );
+          }
+          if (!result.passed) {
+            return {
+              kind: noAccess,
+              reason: `access check failed: ${result.reason}`,
+            };
+          }
+          return null;
+        });
 
       // due tells if key has no result, or failed an hour ago or earlier, by the time now of the Go program. A key whose
       // Harness has a pause has no check due.
@@ -271,7 +287,7 @@ export class Access extends Context.Service<
         used: ReadonlyArray<{ readonly key: Key; readonly users: ReadonlyArray<string> }>,
       ) {
         const items = yield* go.openInboxItems("access check");
-        const known = yield* states(used.map((entry) => entry.key));
+        const known = used.map((entry) => stateOf(entry.key));
         const titles = new Map(used.map((entry, index) => [keyTitle(entry.key), index]));
         const open = new Set<string>();
         for (const item of items) {
@@ -324,7 +340,7 @@ export class Access extends Context.Service<
         }),
       );
 
-      return Access.of({ states, check, checkAll });
+      return Access.of({ hold, check, checkAll });
     }),
   );
 
