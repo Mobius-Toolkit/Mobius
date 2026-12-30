@@ -72,6 +72,10 @@ func (e *Engine) announceQuestion(ctx context.Context, item store.InboxItem, mes
 	return e.publishUnread(ctx, ChatKey{item.Organization, item.WorkstreamRepository, item.Workstream})
 }
 
+func isCoordinatorQuestion(item store.InboxItem) bool {
+	return item.Kind == questionKind && item.Repository == "" && item.Issue == 0
+}
+
 // Inbox gives the Inbox items that the Owner did not dismiss, the oldest first.
 func (e *Engine) Inbox(ctx context.Context) ([]store.InboxItem, error) {
 	return e.queries.ListOpenInboxItems(ctx)

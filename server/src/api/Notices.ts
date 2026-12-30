@@ -35,6 +35,18 @@ export const Withdrawn = Schema.Struct({ text: Schema.String, refused: Schema.St
 
 export const WithdrawRequest = Schema.Struct({ ...Caller.fields, id: Schema.Int });
 
+export const AskRequest = Schema.Struct({
+  organization: Schema.String,
+  text: Schema.String,
+  questions: Schema.Array(
+    Schema.Struct({
+      text: Schema.String,
+      multiple: Schema.Boolean,
+      options: Schema.Array(Schema.Struct({ title: Schema.String, details: Schema.String })),
+    }),
+  ),
+});
+
 export class NoticesApiGroup extends HttpApiGroup.make("notices").add(
   HttpApiEndpoint.post("sendStopNotices", "/internal/stop-notices/send", {
     payload: StopNoticesRequest,
@@ -58,6 +70,11 @@ export class NoticesApiGroup extends HttpApiGroup.make("notices").add(
   }),
   HttpApiEndpoint.post("withdraw", "/internal/withdraw", {
     payload: WithdrawRequest,
+    success: Withdrawn,
+    error: DatabaseError,
+  }),
+  HttpApiEndpoint.post("coordinatorAsk", "/internal/coordinator-ask", {
+    payload: AskRequest,
     success: Withdrawn,
     error: DatabaseError,
   }),
