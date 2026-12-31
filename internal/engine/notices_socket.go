@@ -59,7 +59,30 @@ func (e *Engine) PublishReadyItems(ctx context.Context, taskID int64) error {
 	if err != nil {
 		return err
 	}
-	return e.publishReadyItems(ctx, task)
+	items, err := e.openReadyItems(ctx, task)
+	for _, item := range items {
+		e.publish(Change{Inbox: &item})
+	}
+	return err
+}
+
+// SetMergeItems sets merging and the merge refusal reason on each open ready for review Inbox item of the issue.
+func (e *Engine) SetMergeItems(ctx context.Context, repository string, issue, merging int64, reason string) error {
+	e.mergeMu.Lock()
+	defer e.mergeMu.Unlock()
+	return e.setMergeItems(ctx, store.Task{Repository: repository, Issue: issue}, merging, reason)
+}
+
+// ApproveWaitingTask gives autoApprove to the task when it waits for a merge with an open pull request.
+func (e *Engine) ApproveWaitingTask(ctx context.Context, taskID int64) error {
+	task, err := e.queries.GetTask(ctx, taskID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return e.approveWaitingTask(ctx, task)
 }
 
 // QuestionSpec is the JSON form of a new question item of the Coordinator in the route between the Go host and the Bun

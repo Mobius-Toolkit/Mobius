@@ -3186,31 +3186,6 @@ func (q *Queries) GetCreateChange(ctx context.Context, workstream sql.NullInt64)
 	return id, err
 }
 
-const getDeploymentTodo = `-- name: GetDeploymentTodo :one
-SELECT id, task, inbox_item, kind, name, path, line, reason, mandatory, note, done_at, dismissed_at, after_merge FROM deployment_todos WHERE id = ?
-`
-
-func (q *Queries) GetDeploymentTodo(ctx context.Context, id int64) (DeploymentTodo, error) {
-	row := q.db.QueryRowContext(ctx, getDeploymentTodo, id)
-	var i DeploymentTodo
-	err := row.Scan(
-		&i.ID,
-		&i.Task,
-		&i.InboxItem,
-		&i.Kind,
-		&i.Name,
-		&i.Path,
-		&i.Line,
-		&i.Reason,
-		&i.Mandatory,
-		&i.Note,
-		&i.DoneAt,
-		&i.DismissedAt,
-		&i.AfterMerge,
-	)
-	return i, err
-}
-
 const getDeploymentTodoOfItem = `-- name: GetDeploymentTodoOfItem :one
 SELECT id, task, inbox_item, kind, name, path, line, reason, mandatory, note, done_at, dismissed_at, after_merge FROM deployment_todos WHERE inbox_item = ?
 `
@@ -8624,62 +8599,6 @@ func (q *Queries) ListOpenSessionIDs(ctx context.Context) ([]int64, error) {
 	return items, nil
 }
 
-const listOpenTodoItems = `-- name: ListOpenTodoItems :many
-SELECT id, kind, repository, workstream, issue, text, link, time, dismissed_at, organization, title, reason, pull_request, report_link, chat_message, merging, merge_refusal, workstream_repository, questions, answer, withdrawn, metadata, answered_in_chat FROM inbox_items WHERE workstream_repository = ? AND workstream = ? AND kind = 'todo' AND dismissed_at IS NULL ORDER BY id
-`
-
-type ListOpenTodoItemsParams struct {
-	WorkstreamRepository string
-	Workstream           int64
-}
-
-func (q *Queries) ListOpenTodoItems(ctx context.Context, arg ListOpenTodoItemsParams) ([]InboxItem, error) {
-	rows, err := q.db.QueryContext(ctx, listOpenTodoItems, arg.WorkstreamRepository, arg.Workstream)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []InboxItem
-	for rows.Next() {
-		var i InboxItem
-		if err := rows.Scan(
-			&i.ID,
-			&i.Kind,
-			&i.Repository,
-			&i.Workstream,
-			&i.Issue,
-			&i.Text,
-			&i.Link,
-			&i.Time,
-			&i.DismissedAt,
-			&i.Organization,
-			&i.Title,
-			&i.Reason,
-			&i.PullRequest,
-			&i.ReportLink,
-			&i.ChatMessage,
-			&i.Merging,
-			&i.MergeRefusal,
-			&i.WorkstreamRepository,
-			&i.Questions,
-			&i.Answer,
-			&i.Withdrawn,
-			&i.Metadata,
-			&i.AnsweredInChat,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listOpenWorkstreamNumbers = `-- name: ListOpenWorkstreamNumbers :many
 SELECT CAST(number AS INTEGER) AS number FROM workstreams WHERE repository = ? AND state = 'open' AND number IS NOT NULL ORDER BY number
 `
@@ -11076,36 +10995,6 @@ type SetCopiedTreeDataParams struct {
 // The buckets and the nested Workstreams are the direct sub-issues of the Workstream that are no rows of issues.
 func (q *Queries) SetCopiedTreeData(ctx context.Context, arg SetCopiedTreeDataParams) error {
 	_, err := q.db.ExecContext(ctx, setCopiedTreeData, arg.Buckets, arg.Nested, arg.ID)
-	return err
-}
-
-const setDeploymentTodoDismissed = `-- name: SetDeploymentTodoDismissed :exec
-UPDATE deployment_todos SET note = ?, dismissed_at = ? WHERE id = ?
-`
-
-type SetDeploymentTodoDismissedParams struct {
-	Note        string
-	DismissedAt sql.NullString
-	ID          int64
-}
-
-func (q *Queries) SetDeploymentTodoDismissed(ctx context.Context, arg SetDeploymentTodoDismissedParams) error {
-	_, err := q.db.ExecContext(ctx, setDeploymentTodoDismissed, arg.Note, arg.DismissedAt, arg.ID)
-	return err
-}
-
-const setDeploymentTodoDone = `-- name: SetDeploymentTodoDone :exec
-UPDATE deployment_todos SET note = ?, done_at = ? WHERE id = ?
-`
-
-type SetDeploymentTodoDoneParams struct {
-	Note   string
-	DoneAt sql.NullString
-	ID     int64
-}
-
-func (q *Queries) SetDeploymentTodoDone(ctx context.Context, arg SetDeploymentTodoDoneParams) error {
-	_, err := q.db.ExecContext(ctx, setDeploymentTodoDone, arg.Note, arg.DoneAt, arg.ID)
 	return err
 }
 

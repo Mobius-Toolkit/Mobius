@@ -643,6 +643,39 @@ func (e *Engine) DismissByOwner(ctx context.Context, id int64) (Record, error) {
 	return e.dismissRecord(ctx, item), nil
 }
 
+// DoneInboxItem marks the todo or the action of the Owner of the open Inbox item id as done with note, and gives the
+// changed item and a Record for its chat.
+func (e *Engine) DoneInboxItem(ctx context.Context, id int64, note string, attachments Attachments) (store.InboxItem, Record, error) {
+	item, err := e.queries.GetInboxItem(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return store.InboxItem{}, Record{}, ErrNoInboxItem
+	}
+	if err != nil {
+		return store.InboxItem{}, Record{}, err
+	}
+	if item.Kind != todoKind && item.Kind != ownerActionKind || item.DismissedAt.Valid {
+		return store.InboxItem{}, Record{}, refuse("This item is not an open todo or an open action of the Owner.")
+	}
+	if item.Kind == ownerActionKind {
+		return e.doneOwnerAction(ctx, item, note, attachments)
+	}
+	ctx = context.WithoutCancel(ctx)
+	if err := e.doneTodo(ctx, id, note); err != nil {
+		return store.InboxItem{}, Record{}, err
+	}
+	if empty(note) {
+		e.addInboxOwnerNote(ctx, item, note, attachments)
+	} else {
+		e.postInboxOwnerMessage(ctx, item, note, attachments)
+	}
+	done, err := e.queries.GetInboxItem(ctx, id)
+	if err != nil {
+		return store.InboxItem{}, Record{}, err
+	}
+	name, links := e.itemObject(ctx, item)
+	return done, recordIn(fmt.Sprintf("You marked the todo \"%s\" of %s as done.", item.Title, name), inboxChat(item)).withLinks(links...), nil
+}
+
 const failedMessageStartLength = 40
 
 func failedMessageStart(text string) string {

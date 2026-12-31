@@ -460,6 +460,34 @@ export const pullRequestBody = Effect.fn("GitHub.pullRequestBody")(function* (
   return response.data.body ?? "";
 });
 
+// pullRequest gives the pull request number.
+export const pullRequest = Effect.fn("GitHub.pullRequest")(function* (
+  repository: Repository,
+  number: number,
+) {
+  const response = yield* attempt(() =>
+    repository.octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+      owner: repository.owner,
+      repo: repository.name,
+      pull_number: number,
+    }),
+  );
+  return response.data;
+});
+
+// markReadyForReview makes the draft pull request with the GraphQL node id ready for review.
+export const markReadyForReview = Effect.fn("GitHub.markReadyForReview")(function* (
+  repository: Repository,
+  id: string,
+) {
+  yield* attempt(() =>
+    repository.octokit.graphql(
+      "mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { clientMutationId } }",
+      { id },
+    ),
+  );
+});
+
 // setPullRequestBody replaces the description of the pull request number.
 export const setPullRequestBody = Effect.fn("GitHub.setPullRequestBody")(function* (
   repository: Repository,

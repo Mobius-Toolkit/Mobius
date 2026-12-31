@@ -92,6 +92,17 @@ export class GoNotices extends Context.Service<
     readonly withdrawQuestion: (id: number) => Effect.Effect<void, GoSocketError>;
     // withdrawAction gives false when the action runs or the Owner decided it.
     readonly withdrawAction: (id: number) => Effect.Effect<boolean, GoSocketError>;
+    // setMergeItems sets merging and the reason on each open ready for review item of the issue of the repository, and
+    // ends merging on dismissed items.
+    readonly setMergeItems: (
+      repository: string,
+      issue: number,
+      merging: number,
+      reason: string,
+    ) => Effect.Effect<void, GoSocketError>;
+    // approveWaitingTask approves the pull request of the waiting task for the merge when it is ready and its
+    // Workstream has a merge level.
+    readonly approveWaitingTask: (task: number) => Effect.Effect<void, GoSocketError>;
   }
 >()("mobius/server/GoNotices") {
   static readonly make = Effect.gen(function* () {
@@ -166,6 +177,12 @@ export class GoNotices extends Context.Service<
           Effect.flatMap((response) => decodeWithdrawn(response).pipe(Effect.mapError(failed))),
           Effect.map((answer) => answer.withdrawn),
         ),
+      setMergeItems: (repository, issue, merging, reason) =>
+        post("/internal/inbox/merge-items", { repository, issue, merging, reason }).pipe(
+          Effect.asVoid,
+        ),
+      approveWaitingTask: (task) =>
+        post("/internal/tasks/approve-waiting", { task }).pipe(Effect.asVoid),
     });
   });
 

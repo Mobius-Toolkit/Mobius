@@ -270,9 +270,6 @@ SELECT * FROM inbox_items WHERE repository = ? AND issue = ? AND kind = ? ORDER 
 -- name: ListDismissedQuestionItems :many
 SELECT * FROM inbox_items WHERE workstream_repository = ? AND kind = 'question' AND dismissed_at IS NOT NULL ORDER BY id;
 
--- name: ListOpenTodoItems :many
-SELECT * FROM inbox_items WHERE workstream_repository = ? AND workstream = ? AND kind = 'todo' AND dismissed_at IS NULL ORDER BY id;
-
 -- name: ListOpenInboxItems :many
 SELECT * FROM inbox_items WHERE dismissed_at IS NULL ORDER BY id;
 
@@ -1883,15 +1880,6 @@ SELECT * FROM deployment_todos WHERE task = ? ORDER BY id;
 
 -- name: GetDeploymentTodoOfItem :one
 SELECT * FROM deployment_todos WHERE inbox_item = ?;
-
--- name: GetDeploymentTodo :one
-SELECT * FROM deployment_todos WHERE id = ?;
-
--- name: SetDeploymentTodoDone :exec
-UPDATE deployment_todos SET note = ?, done_at = ? WHERE id = ?;
-
--- name: SetDeploymentTodoDismissed :exec
-UPDATE deployment_todos SET note = ?, dismissed_at = ? WHERE id = ?;
 
 -- A Workstream needs buckets when it has more than the maximum of direct sub-issues, or when an open bucket has no
 -- sub-issues or holds a closed issue.
