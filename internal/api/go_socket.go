@@ -227,7 +227,7 @@ type goSlotTakenRequest struct {
 // runs the checks of a Role change, POST /internal/clock gives the time of the engine, POST /internal/inbox/open, /internal/inbox/add-access and /internal/inbox/dismiss
 // read, add and dismiss the Inbox items of the access check, POST /internal/roles/applied wakes the sessions that
 // wait for a check slot, POST /internal/lead-events adds a Lead event, and POST
-// /internal/inbox/add, /internal/inbox/dismiss-issue-items, /internal/inbox/withdraw-question, /internal/inbox/add-question,
+// /internal/inbox/add, /internal/inbox/publish, /internal/inbox/publish-ready, /internal/inbox/dismiss-issue-items, /internal/inbox/withdraw-question, /internal/inbox/add-question,
 // /internal/actions/withdraw, /internal/lead-events/stop, /internal/comments/post and /internal/maintenance give the stop
 // notices, the missing Workstream check and the withdraw of the Bun server program their writes and reads, and POST
 // /internal/triager/stop, /internal/triager/restart, /internal/triager/triaging and /internal/outgoing/send give the
@@ -571,6 +571,32 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		if err := e.AddInboxItem(r.Context(), body); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/inbox/publish", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ID int64 `json:"id"`
+		}
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.PublishInboxItem(r.Context(), body.ID); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/inbox/publish-ready", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Task int64 `json:"task"`
+		}
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.PublishReadyItems(r.Context(), body.Task); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}

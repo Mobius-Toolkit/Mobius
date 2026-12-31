@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
@@ -16,107 +15,18 @@ import (
 
 const openTodosReason = "Mobius merges after you close the open todos."
 
-// addDeploymentTodos adds an Inbox todo item and a deployment_todos row for each stored deployment need of the task that
-// has no todo yet. A todo exists for each (kind, name) of a task, so a later approval adds a todo only for a new need.
-// For a todo with another mandatory value than its need, it sets the value of the need on the row and on the reason of
-// its open Inbox item. A dismissed todo whose need is mandatory opens again with a new Inbox item. A done todo stays
-// done. It gives the names of the new and the opened again todos. After a change, it sends the open ready for review
-// Inbox items of the task to the listeners again.
-func (e *Engine) addDeploymentTodos(ctx context.Context, repository github.Repository, task store.Task, pullRequest int64) (names []string, err error) {
-	changed := false
-	defer func() {
-		if changed {
-			err = errors.Join(err, e.publishReadyItems(context.WithoutCancel(ctx), task))
-		}
-	}()
-	needs, err := e.queries.ListDeploymentNeeds(ctx, task.ID)
-	if err != nil || len(needs) == 0 {
-		return nil, err
+// addDeploymentTodos adds the Inbox todo items and the deployment_todos rows for the stored deployment needs of the
+// task. It gives the names of the new and the opened again todos. The Bun server program adds them.
+func (e *Engine) addDeploymentTodos(ctx context.Context, task store.Task, pullRequest int64) ([]string, error) {
+	var answer struct {
+		Names  []string `json:"names"`
+		Failed string   `json:"failed"`
 	}
-	todos, err := e.queries.ListDeploymentTodos(ctx, task.ID)
-	if err != nil {
-		return nil, err
+	err := e.bunCall(ctx, http.MethodPost, "/internal/deployment-todos/add", map[string]any{"task": task.ID, "pullRequest": pullRequest}, &answer)
+	if err == nil && answer.Failed != "" {
+		err = errors.New(answer.Failed)
 	}
-	workstream, err := e.queries.GetCopiedWorkstream(ctx, store.GetCopiedWorkstreamParams{Repository: task.WorkstreamRepository, Number: task.Workstream})
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
-	for _, need := range needs {
-		i := slices.IndexFunc(todos, func(todo store.DeploymentTodo) bool { return todo.Kind == need.Kind && todo.Name == need.Name })
-		var todo store.DeploymentTodo
-		if i >= 0 {
-			todo = todos[i]
-		}
-		reopen := todo.DismissedAt.Valid && need.Mandatory == 1
-		if i >= 0 && (todo.DoneAt.Valid || !reopen && todo.Mandatory == need.Mandatory) {
-			continue
-		}
-		var item store.InboxItem
-		err := e.inTx(ctx, func(queries *store.Queries) error {
-			var err error
-			switch {
-			case i < 0 || reopen:
-				item, err = queries.AddInboxItem(ctx, store.AddInboxItemParams{
-					Kind:                 todoKind,
-					Organization:         repository.Owner(),
-					Repository:           task.Repository,
-					WorkstreamRepository: task.WorkstreamRepository,
-					Workstream:           task.Workstream,
-					Issue:                task.Issue,
-					Title:                need.Name,
-					Reason:               todoReason(need, workstream.Title),
-					Text:                 fmt.Sprintf("%s: %s\n%s\n%s:%d", need.Kind, need.Name, need.Reason, need.Path, need.Line),
-					Link:                 issueLink(task.Repository, task.Issue),
-					PullRequest:          pullRequest,
-					Time:                 now(),
-				})
-				if err != nil {
-					return err
-				}
-				if i < 0 {
-					return queries.AddDeploymentTodo(ctx, store.AddDeploymentTodoParams{
-						Task: task.ID, InboxItem: item.ID, Kind: need.Kind, Name: need.Name, Path: need.Path,
-						Line: need.Line, Reason: need.Reason, Mandatory: need.Mandatory, AfterMerge: need.AfterMerge,
-					})
-				}
-				return queries.ReopenDeploymentTodo(ctx, store.ReopenDeploymentTodoParams{Mandatory: need.Mandatory, InboxItem: item.ID, ID: todo.ID})
-			default:
-				item, err = queries.GetInboxItem(ctx, todo.InboxItem)
-				if err != nil {
-					return err
-				}
-				if !item.DismissedAt.Valid {
-					item, err = queries.SetInboxItemReason(ctx, store.SetInboxItemReasonParams{Reason: todoReason(need, workstream.Title), ID: item.ID})
-					if err != nil {
-						return err
-					}
-				}
-				return queries.SetDeploymentTodoMandatory(ctx, store.SetDeploymentTodoMandatoryParams{Mandatory: need.Mandatory, ID: todo.ID})
-			}
-		})
-		if err != nil {
-			return names, err
-		}
-		changed = true
-		if !item.DismissedAt.Valid {
-			e.publish(Change{Inbox: &item})
-		}
-		if i < 0 {
-			todos = append(todos, store.DeploymentTodo{Kind: need.Kind, Name: need.Name})
-		}
-		if i < 0 || reopen {
-			names = append(names, need.Name)
-		}
-	}
-	return names, nil
-}
-
-func todoReason(need store.DeploymentNeed, workstream string) string {
-	importance := "optional"
-	if need.Mandatory == 1 {
-		importance = "mandatory"
-	}
-	return importance + " · " + workstream
+	return answer.Names, err
 }
 
 // blockedByTodos tells if a deployment need of the task blocks the merge. The Bun server program reads the todos.
@@ -267,76 +177,15 @@ func (e *Engine) tryAddTodosClosedEvent(ctx context.Context, item store.InboxIte
 	return e.addLeadEvent(ctx, item.WorkstreamRepository, item.Workstream, "", sql.NullInt64{}, "todos_closed", "The Owner closed the last open todo of the Workstream. All tasks of the Workstream are closed.")
 }
 
-// todoLine gives the checklist line of the todo with the marks of its need.
-func todoLine(todo store.DeploymentTodo, need store.DeploymentNeed) string {
-	marks := todoMarksText(need.Mandatory == 1, need.AfterMerge == 1)
-	switch {
-	case todo.DoneAt.Valid:
-		return fmt.Sprintf("- [x] %s (%s, done)", todo.Name, marks)
-	case todo.DismissedAt.Valid:
-		return fmt.Sprintf("- [x] %s (%s, dismissed)", todo.Name, marks)
-	}
-	return fmt.Sprintf("- [ ] %s (%s, open)", todo.Name, marks)
-}
-
-// withTodos gives body with section in place of the todos section of body. Without a todos section, it puts section
-// before the screenshots section, or at the end of body. With an empty section, it removes the todos section.
-func withTodos(body, section string) string {
-	if section != "" {
-		return withSection(body, todosStart, todosEnd, section, screenshotsStart)
-	}
-	start, end, found := sectionBounds(body, todosStart, todosEnd)
-	if !found {
-		return body
-	}
-	head := strings.TrimRight(body[:start], "\n")
-	tail := strings.TrimLeft(body[end:], "\n")
-	if head == "" || tail == "" {
-		return head + tail
-	}
-	return head + "\n\n" + tail
-}
-
-// writeTodos writes the todos section of the task in the description of the pull request number. The section has a line
-// for each todo whose need is in the current need list of the task. It does nothing when the task has no todo, and
-// writes nothing when the description does not change.
-func (e *Engine) writeTodos(ctx context.Context, repository github.Repository, taskID, pullRequest int64) error {
-	todos, err := e.queries.ListDeploymentTodos(ctx, taskID)
-	if err != nil || len(todos) == 0 {
-		return err
-	}
-	needs, err := e.queries.ListDeploymentNeeds(ctx, taskID)
-	if err != nil {
-		return err
-	}
-	var lines []string
-	for _, todo := range todos {
-		if i := slices.IndexFunc(needs, func(need store.DeploymentNeed) bool { return need.Kind == todo.Kind && need.Name == todo.Name }); i >= 0 {
-			lines = append(lines, todoLine(todo, needs[i]))
-		}
-	}
-	section := ""
-	if len(lines) > 0 {
-		section = todosStart + "\n### Deployment todos\n\n" + strings.Join(lines, "\n") + "\n" + todosEnd
-	}
-	current, err := repository.PullRequest(ctx, pullRequest)
-	if err != nil {
-		return err
-	}
-	body := withTodos(current.GetBody(), section)
-	if body == current.GetBody() {
-		return nil
-	}
-	return repository.SetPullRequestBody(ctx, pullRequest, body)
+// writeTodos writes the todos section of the task in the description of the pull request number. The Bun server program
+// writes it.
+func (e *Engine) writeTodos(ctx context.Context, repository string, taskID, pullRequest int64) error {
+	return e.bunCall(ctx, http.MethodPost, "/internal/deployment-todos/write", map[string]any{"task": taskID, "repository": repository, "pullRequest": pullRequest}, nil)
 }
 
 // writeTodosOfItem writes the todos section of the task of todo in the pull request of the Inbox item.
 func (e *Engine) writeTodosOfItem(ctx context.Context, item store.InboxItem, todo store.DeploymentTodo) error {
-	repository, err := e.repository(item.Repository)
-	if err != nil {
-		return err
-	}
-	return e.writeTodos(ctx, repository, todo.Task, item.PullRequest)
+	return e.writeTodos(ctx, item.Repository, todo.Task, item.PullRequest)
 }
 
 // dismissTodo stores the time on the todo of the open todo Inbox item, runs closeTodoStep, sends the open ready for
@@ -517,15 +366,4 @@ func (e *Engine) closeTodoStep(ctx context.Context, item store.InboxItem, todo s
 		return err
 	}
 	return e.approveWaitingTask(ctx, task)
-}
-
-func todoMarksText(mandatory, afterMerge bool) string {
-	marks := "optional"
-	if mandatory {
-		marks = "mandatory"
-	}
-	if afterMerge {
-		marks += ", after merge"
-	}
-	return marks
 }
