@@ -120,17 +120,6 @@ func addIssueChange(ctx context.Context, q *store.Queries, repository string, nu
 	})
 }
 
-// addNewIssueChange adds a pending outgoing change with optional text for the unnumbered tree issue row issue.
-func addNewIssueChange(ctx context.Context, q *store.Queries, repository string, issue int64, field, text string) (int64, error) {
-	return q.AddOutgoingChange(ctx, store.AddOutgoingChangeParams{
-		Repository: repository,
-		Issue:      sql.NullInt64{Int64: issue, Valid: true},
-		Field:      field,
-		Text:       sql.NullString{String: text, Valid: text != ""},
-		CreatedAt:  now(),
-	})
-}
-
 // addCreateChange adds a pending outgoing change that creates the issue of the row workstream of workstreams.
 func addCreateChange(ctx context.Context, q *store.Queries, repository string, workstream int64) (int64, error) {
 	return q.AddOutgoingChange(ctx, store.AddOutgoingChangeParams{Repository: repository, Workstream: sql.NullInt64{Int64: workstream, Valid: true}, Field: createField, CreatedAt: now()})
