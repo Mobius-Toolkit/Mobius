@@ -54,6 +54,8 @@ export class Inbox extends Context.Service<
     readonly get: (
       id: number,
     ) => Effect.Effect<Option.Option<typeof InboxItem.Type>, DatabaseError>;
+    // open gives the items that the Owner did not dismiss, the oldest first.
+    readonly open: Effect.Effect<ReadonlyArray<typeof InboxItem.Type>, DatabaseError>;
     // openOfKind gives the items of kind that the Owner did not dismiss, the oldest first.
     readonly openOfKind: (
       kind: string,
@@ -537,6 +539,7 @@ export class Inbox extends Context.Service<
         addQuestion,
         ask,
         get: (id) => database(getItem(id)),
+        open: database(openItems()),
         openOfKind: (kind) =>
           database(
             openItems().pipe(Effect.map((items) => items.filter((item) => item.kind === kind))),

@@ -49,6 +49,7 @@ const RolesCheckRequest = Schema.Struct({
   roles: Schema.Array(Schema.Struct({ role: Schema.String, ...RoleBinding.fields })),
   changed: Schema.Array(Schema.String),
 });
+const ItemRequest = Schema.Struct({ id: Schema.Int });
 const RepositoryRequest = Schema.Struct({ repository: Schema.String });
 
 const SessionRoutes = [
@@ -116,6 +117,7 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     researchers: [],
     sessionCalls: [],
   };
+  const mergeQueues = new Map<number, { place: number | null; size: number }>();
   let issueBindingRefusal = "";
   let roleCheckRefusal = "";
   let roleCheckGate: Effect.Effect<void> = Effect.void;
@@ -215,6 +217,16 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
           yield* roleCheckGate;
           return yield* HttpServerResponse.json({ refused: roleCheckRefusal });
         }
+        case "POST /internal/inbox/merge-queue-place": {
+          const body = yield* Schema.decodeEffect(Schema.fromJsonString(ItemRequest))(
+            yield* request.text,
+          );
+          return yield* HttpServerResponse.json(
+            mergeQueues.get(body.id) ?? { place: null, size: 0 },
+          );
+        }
+        case "POST /internal/inbox/action":
+          return yield* HttpServerResponse.json({ action: null });
         case "POST /internal/clock":
           return yield* HttpServerResponse.json({ now: DateTime.formatIso(yield* DateTime.now) });
         case "POST /internal/poll/wake":
@@ -255,6 +267,9 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     },
     setToolsCallHandler(handler: typeof toolsCallHandler) {
       toolsCallHandler = handler;
+    },
+    setMergeQueue(item: number, queue: { place: number | null; size: number }) {
+      mergeQueues.set(item, queue);
     },
     setIssueBindingRefusal(refusal: string) {
       issueBindingRefusal = refusal;

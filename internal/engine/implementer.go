@@ -862,6 +862,9 @@ func makeDraft(ctx context.Context, repository github.Repository, pullRequest *g
 	return nil
 }
 
+// beforeConflictQueue runs in conflictRound before queueTask, for tests.
+var beforeConflictQueue func()
+
 // conflictRound starts a conflict round of the Implementer on the pull request of the task in task.State, which is
 // ready_for_review, checks, approval, working or needs_human. It stores the head of the pull request in conflict_head, so that
 // the poll starts no automatic round of a task in needs_human on the same head again. A round that fails stores the
@@ -904,6 +907,9 @@ func (e *Engine) conflictRound(ctx context.Context, repository github.Repository
 	}
 	if err := e.setFixRoundStep(ctx, repository, pullRequest.GetHead().GetSHA(), conflictCause, 0); err != nil {
 		return err
+	}
+	if beforeConflictQueue != nil {
+		beforeConflictQueue()
 	}
 	queued, err := e.queueTask(ctx, store.QueueTaskParams{QueuedAt: sql.NullString{String: now(), Valid: true}, ID: task.ID, FromState: task.State})
 	if err != nil || queued == 0 {

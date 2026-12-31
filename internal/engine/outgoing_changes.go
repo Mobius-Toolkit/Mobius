@@ -571,7 +571,7 @@ func (e *Engine) sendLabel(ctx context.Context, repository github.Repository, ch
 // sendWrite adds the own write of the change for the event of kind that write makes, calls write, and marks the change
 // sent. A failed write deletes the own write, because GitHub made no event.
 func (e *Engine) sendWrite(ctx context.Context, repository github.Repository, change store.OutgoingChange, label, kind string, write func() error) (bool, error) {
-	ownWrite, err := addOwnWrite(ctx, e.queries, change.Repository, change.Number.Int64, change.Field, label, kind)
+	ownWrite, err := e.addOwnWrite(ctx, change.Repository, change.Number.Int64, change.Field, label, kind)
 	if err != nil {
 		return false, err
 	}
@@ -765,7 +765,7 @@ func (e *Engine) sendParentRemoval(ctx context.Context, repository github.Reposi
 			return false, e.markSent(ctx, change)
 		}
 	}
-	ownWrite, err := addParentOwnWrite(ctx, e.queries, change.Repository, change.Number.Int64, parentRepo.FullName, meta.Parent, removedChange)
+	ownWrite, err := e.addParentOwnWrite(ctx, change.Repository, change.Number.Int64, parentRepo.FullName, meta.Parent, removedChange)
 	if err != nil {
 		return false, err
 	}
@@ -834,7 +834,7 @@ func (e *Engine) sendIssueBlockers(ctx context.Context, repository github.Reposi
 		if currentIDs[item.id] {
 			continue
 		}
-		ownWrite, err := addBlockerOwnWrite(ctx, e.queries, change.Repository, number, item.repository, item.number, addedChange)
+		ownWrite, err := e.addBlockerOwnWrite(ctx, change.Repository, number, item.repository, item.number, addedChange)
 		if err != nil {
 			return false, err
 		}
@@ -850,7 +850,7 @@ func (e *Engine) sendIssueBlockers(ctx context.Context, repository github.Reposi
 			continue
 		}
 		blockerRepo := blockerRepository(found, repository.FullName)
-		ownWrite, err := addBlockerOwnWrite(ctx, e.queries, change.Repository, number, blockerRepo, int64(found.GetNumber()), removedChange)
+		ownWrite, err := e.addBlockerOwnWrite(ctx, change.Repository, number, blockerRepo, int64(found.GetNumber()), removedChange)
 		if err != nil {
 			return false, err
 		}

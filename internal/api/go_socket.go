@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/gork-labs/gork/pkg/gorkson"
+
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
@@ -150,6 +152,10 @@ type goInboxDismissRequest struct {
 	ID int64 `json:"id"`
 }
 
+type goItemAction struct {
+	Action *PendingAction `gork:"action"`
+}
+
 type goLeadEvent struct {
 	WorkstreamRepository string            `json:"workstreamRepository"`
 	Workstream           int64             `json:"workstream"`
@@ -274,7 +280,9 @@ type goApproveWaitingTaskRequest struct {
 // /internal/repositories/known tells if the Mobius App has access to a repository, POST /internal/roles/check
 // runs the checks of a Role change, POST /internal/clock gives the time of the engine, POST /internal/roles/applied
 // wakes the sessions that wait for a check slot, POST /internal/lead-events adds a Lead event, and POST
-// /internal/inbox/with-merge-lock sets the merge state of the ready for review items while Go holds its merge lock. POST
+// /internal/inbox/with-merge-lock sets the merge state of the ready for review items while Go holds its merge lock, and POST
+// /internal/inbox/merge-queue-place and /internal/inbox/action give the Inbox format of Bun the merge queue place of a
+// ready for review item and the action of an approval item. POST
 // /internal/outgoing/send-labels sends the change of the state labels of an issue, and POST /internal/publish also sends an
 // Inbox item, a chat message or an unread count to the clients. POST
 // /internal/actions/withdraw, /internal/tasks/approve-waiting, /internal/lead-events/stop, /internal/comments/post and /internal/maintenance give the stop
@@ -666,6 +674,47 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/inbox/merge-queue-place", func(w http.ResponseWriter, r *http.Request) {
+		var body goInboxDismissRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		item, err := e.Queries().GetInboxItem(r.Context(), body.ID)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		place, size, err := e.MergeQueuePlaceOfItem(r.Context(), item)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]any{"place": place, "size": size})
+	})
+	mux.HandleFunc("POST /internal/inbox/action", func(w http.ResponseWriter, r *http.Request) {
+		var body goInboxDismissRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		item, err := e.Queries().GetInboxItem(r.Context(), body.ID)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		h := &handlers{queries: e.Queries(), engine: e}
+		action, err := h.actionOfItem(r.Context(), item)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		data, err := (&gorkson.Marshaler{}).MarshalToJSON(goItemAction{Action: action})
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(data)
 	})
 	mux.HandleFunc("POST /internal/outgoing/send-labels", func(w http.ResponseWriter, r *http.Request) {
 		var body goSendOutgoingRequest

@@ -77,8 +77,24 @@ var (
 	BeforeFirstPrompt        = &beforeFirstPrompt
 	LeadFetchTimeout         = &leadFetchTimeout
 	AfterContinue            = &afterContinue
+	BeforeConflictQueue      = &beforeConflictQueue
 	FailedRetry              = failedRetry
 )
+
+// CheckTasks runs checkTasks, sendStopNotices and restartLost for the repository name, as the poll does.
+func (e *Engine) CheckTasks(ctx context.Context, name string) error {
+	repository, err := e.repository(name)
+	if err != nil {
+		return err
+	}
+	if err := e.checkTasks(ctx, repository, map[int64]Work{}); err != nil {
+		return err
+	}
+	if err := e.sendStopNotices(ctx, name, 0); err != nil {
+		return err
+	}
+	return e.restartLost(ctx, repository, false)
+}
 
 // LockGit locks gitMu of e, for the tests.
 func (e *Engine) LockGit() {

@@ -34,6 +34,11 @@ func isCoordinatorQuestion(item store.InboxItem) bool {
 	return item.Kind == questionKind && item.Repository == "" && item.Issue == 0
 }
 
+// Queries gives the queries of the store to the go.sock routes that format an Inbox item for the Bun server program.
+func (e *Engine) Queries() *store.Queries {
+	return e.queries
+}
+
 // Inbox gives the Inbox items that the Owner did not dismiss, the oldest first.
 func (e *Engine) Inbox(ctx context.Context) ([]store.InboxItem, error) {
 	return e.queries.ListOpenInboxItems(ctx)
@@ -101,12 +106,16 @@ func (e *Engine) SendAgain(ctx context.Context, id int64) (Record, error) {
 	return recordIn(sendAgainRecord(item), inboxChat(item)), nil
 }
 
-// dismissWithRecord dismisses item and gives the Record of the dismissal for its chat.
+// dismissWithRecord dismisses the Lead failed item and gives the Record of the dismissal for its chat.
 func (e *Engine) dismissWithRecord(ctx context.Context, item store.InboxItem) (Record, error) {
 	if err := e.Dismiss(ctx, item.ID); err != nil {
 		return Record{}, err
 	}
-	return e.dismissRecord(ctx, item), nil
+	start := failedMessageStart(item.Text)
+	if start == "" {
+		return recordIn("You dismissed a failed message.", inboxChat(item)), nil
+	}
+	return recordIn(fmt.Sprintf("You dismissed the failed message \"%s\".", start), inboxChat(item)), nil
 }
 
 // ErrNoInboxItem is the error of an Inbox item that does not exist.
@@ -350,33 +359,6 @@ func (e *Engine) addInboxOwnerNote(ctx context.Context, item store.InboxItem, no
 	e.postInboxOwnerMessage(ctx, item, note, attachments)
 }
 
-// DismissByOwner removes the Inbox item id at the request of the Owner, and gives the Record for the chat of the item. For a
-// todo item, it also marks the todo as dismissed, and it returns a refusal when the item is not open or the todo is
-// mandatory. It returns a refusal for an open owner action item, because the task waits for the action. For an item of a
-// missing Workstream, it also stores that the Owner dismissed the kind for the organization, so the check adds no new item.
-func (e *Engine) DismissByOwner(ctx context.Context, id int64) (Record, error) {
-	found, err := e.queries.GetInboxItem(ctx, id)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return Record{}, err
-	}
-	if err == nil && found.Kind == todoKind {
-		return e.dismissTodo(ctx, found)
-	}
-	if err == nil && found.Kind == ownerActionKind && !found.DismissedAt.Valid {
-		return Record{}, refuse("Mark the action as done. The task waits for it.")
-	}
-	if err == nil && missingWorkstreamKind(found.Kind) {
-		if err := e.dismissMissingWorkstream(ctx, found.Organization, found.Kind); err != nil {
-			return Record{}, err
-		}
-	}
-	item, err := e.dismiss(ctx, id)
-	if err != nil {
-		return Record{}, err
-	}
-	return e.dismissRecord(ctx, item), nil
-}
-
 // DoneInboxItem marks the todo or the action of the Owner of the open Inbox item id as done with note, and gives the
 // changed item and a Record for its chat.
 func (e *Engine) DoneInboxItem(ctx context.Context, id int64, note string, attachments Attachments) (store.InboxItem, Record, error) {
@@ -419,17 +401,6 @@ func failedMessageStart(text string) string {
 		return start
 	}
 	return string([]rune(start)[:failedMessageStartLength]) + "…"
-}
-
-func (e *Engine) dismissRecord(ctx context.Context, item store.InboxItem) Record {
-	if item.Kind == leadFailedKind {
-		start := failedMessageStart(item.Text)
-		if start == "" {
-			return recordIn("You dismissed a failed message.", inboxChat(item))
-		}
-		return recordIn(fmt.Sprintf("You dismissed the failed message \"%s\".", start), inboxChat(item))
-	}
-	return e.itemRecord(ctx, "dismissed", item)
 }
 
 func sendAgainRecord(item store.InboxItem) string {

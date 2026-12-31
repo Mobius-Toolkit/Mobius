@@ -2,6 +2,112 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { DatabaseError } from "./DatabaseError.ts";
 import { GitHubError, UnknownRepository } from "./GitHubErrors.ts";
+import { BadRequestBody, QueryErrors } from "./Usage.ts";
+import { Envelope, errorBody } from "./Wire.ts";
+
+export class InboxRefused extends Schema.TaggedError<InboxRefused>()("InboxRefused", {
+  error: Schema.String,
+}) {}
+export const InboxRefusedBody = errorBody("InboxRefused", InboxRefused, 409);
+
+export const InboxKind = Schema.Literals([
+  "question",
+  "Lead failed",
+  "ready for review",
+  "stopped",
+  "lost",
+  "full disk",
+  "approval",
+  "todo",
+  "access check",
+  "tool upgrade",
+  "owner action",
+  "missing maintenance",
+  "missing skills",
+]);
+
+const QuestionOption = Schema.Struct({ title: Schema.String, details: Schema.String });
+
+export const Question = Schema.Struct({
+  text: Schema.String,
+  multiple: Schema.Boolean,
+  options: Schema.Array(QuestionOption),
+});
+
+const ActionLabel = Schema.Struct({ name: Schema.String, color: Schema.String });
+
+const ActionArgument = Schema.Struct({
+  name: Schema.String,
+  value: Schema.String,
+  labels: Schema.Array(ActionLabel),
+});
+
+const ActionSender = Schema.Struct({
+  repository: Schema.String,
+  number: Schema.Int,
+  title: Schema.String,
+});
+
+// The action of an approval item, as the Go program formats it.
+export const PendingAction = Schema.Struct({
+  id: Schema.Int,
+  role: Schema.Literals(["coordinator", "lead", "triager"]),
+  tool: Schema.String,
+  arguments: Schema.Array(ActionArgument),
+  state: Schema.Literals(["pending", "done", "rejected", "replaced", "withdrawn"]),
+  error: Schema.String,
+  result: Schema.String,
+  message: Schema.String,
+  time: Schema.String,
+  oldTitle: Schema.String,
+  oldBrief: Schema.String,
+  oldRecurringText: Schema.String,
+  oldRecurringCron: Schema.String,
+  decidedAt: Schema.NullOr(Schema.String),
+  sender: Schema.NullOr(ActionSender),
+});
+
+const InboxTodo = Schema.Struct({
+  kind: Schema.String,
+  name: Schema.String,
+  path: Schema.String,
+  line: Schema.Int,
+  reason: Schema.String,
+  mandatory: Schema.Boolean,
+  note: Schema.String,
+  dismissable: Schema.Boolean,
+  afterMerge: Schema.Boolean,
+});
+
+// The item of the Inbox as the web client and the live events show it.
+export const InboxEntry = Schema.Struct({
+  id: Schema.Int,
+  kind: InboxKind,
+  organization: Schema.String,
+  repository: Schema.String,
+  workstreamRepository: Schema.String,
+  workstream: Schema.Int,
+  issue: Schema.Int,
+  title: Schema.String,
+  reason: Schema.String,
+  text: Schema.String,
+  link: Schema.String,
+  pullRequest: Schema.Int,
+  pullRequestUrl: Schema.String,
+  reportUrl: Schema.String,
+  time: Schema.String,
+  dismissedAt: Schema.NullOr(Schema.String),
+  merging: Schema.Boolean,
+  mergeRefusal: Schema.String,
+  questions: Schema.Array(Question),
+  answer: Schema.String,
+  withdrawn: Schema.Boolean,
+  action: Schema.NullOr(PendingAction),
+  todo: Schema.NullOr(InboxTodo),
+  blockingTodos: Schema.Array(Schema.Int),
+  mergeQueuePlace: Schema.NullOr(Schema.Int),
+  mergeQueueSize: Schema.Int,
+});
 
 export const InboxItem = Schema.Struct({
   id: Schema.Int,
@@ -125,3 +231,24 @@ export class InboxApiGroup extends HttpApiGroup.make("inbox").add(
     error: DatabaseError,
   }),
 ) {}
+
+const RecordBody = Schema.Struct({ record: Schema.String });
+
+export class InboxItemsApiGroup extends HttpApiGroup.make("inboxItems")
+  .add(
+    HttpApiEndpoint.get("listInbox", "/api/inbox", {
+      success: Envelope(Schema.Array(InboxEntry)),
+      error: DatabaseError,
+    }),
+    HttpApiEndpoint.post("dismissInboxItemByOwner", "/api/inbox/:id/dismiss", {
+      params: { id: Schema.NumberFromString.pipe(Schema.decodeTo(Schema.Int)) },
+      success: RecordBody,
+      error: [BadRequestBody, InboxRefusedBody, GitHubError, UnknownRepository, DatabaseError],
+    }),
+    HttpApiEndpoint.post("formatInboxItem", "/internal/inbox/format", {
+      payload: Schema.Struct({ id: Schema.Int }),
+      success: InboxEntry,
+      error: DatabaseError,
+    }),
+  )
+  .middleware(QueryErrors) {}

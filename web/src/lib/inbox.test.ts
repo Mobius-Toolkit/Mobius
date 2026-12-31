@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { stubGlobal, unstubAllGlobals } from "@/testing/globals";
 import { currentInbox, dropMarks, hideInboxItem, loadInbox, restoreInboxItem } from "./inbox";
 
@@ -32,13 +32,50 @@ describe("the mark of an answered issue", () => {
   });
 });
 
+const stored = {
+  id: 4,
+  kind: "question",
+  action: null,
+  answer: "",
+  blockingTodos: [],
+  dismissedAt: null,
+  issue: 0,
+  link: "",
+  mergeRefusal: "",
+  merging: false,
+  mergeQueuePlace: null,
+  mergeQueueSize: 0,
+  organization: "owner",
+  pullRequest: 0,
+  pullRequestUrl: "",
+  questions: [],
+  reason: "",
+  reportUrl: "",
+  repository: "owner/shop",
+  text: "",
+  time: "2026-11-04T08:00:00Z",
+  title: "",
+  todo: null,
+  withdrawn: false,
+  workstream: 1,
+  workstreamRepository: "owner/shop",
+};
+
+// The HTTP client keeps the first fetch that it reads, so the stub is one function and each test sets its answer.
+let answer: () => Promise<Response> | Response = () => Response.json({ data: [] });
+
 describe("the read of the Inbox", () => {
-  afterEach(() => {
+  beforeAll(() => {
+    stubGlobal("location", new URL("http://localhost/"));
+    stubGlobal("fetch", async () => answer());
+  });
+
+  afterAll(() => {
     unstubAllGlobals();
   });
 
   it("gives the items that the server answers", async () => {
-    stubGlobal("fetch", async () => Response.json({ data: [{ id: 4 }] }));
+    answer = () => Response.json({ data: [stored] });
 
     await Effect.runPromise(loadInbox());
 
@@ -46,10 +83,10 @@ describe("the read of the Inbox", () => {
   });
 
   it("keeps the items when the request fails", async () => {
-    stubGlobal("fetch", async () => Response.json({ data: [{ id: 4 }] }));
+    answer = () => Response.json({ data: [stored] });
     await Effect.runPromise(loadInbox());
     const before = currentInbox();
-    stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
+    answer = () => Promise.reject(new TypeError("offline"));
 
     await Effect.runPromise(loadInbox());
 
@@ -58,7 +95,7 @@ describe("the read of the Inbox", () => {
 
   it("keeps the items when the server answers with an error", async () => {
     const before = currentInbox();
-    stubGlobal("fetch", async () => Response.json({ error: "boom" }, { status: 500 }));
+    answer = () => Response.json({ error: "boom" }, { status: 500 });
 
     await Effect.runPromise(loadInbox());
 

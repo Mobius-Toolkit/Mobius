@@ -51,11 +51,6 @@ func (e *Engine) hasTriageState(ctx context.Context, repository string, issue *g
 	return answer.Triage, err
 }
 
-func isTriageEvent(event *gh.IssueEvent) bool {
-	field, _, ok := eventField(event)
-	return ok && field == triageField
-}
-
 // applyTriageChange sets the triage state from the incoming change of the label mobius:triage, when its actor is a
 // trusted user. For another actor, it adds an outgoing change, so the send writes the state of issues back. A change
 // changes nothing when the Mobius App wrote the label later, because the row already has that state. The poll can read
@@ -121,9 +116,15 @@ func (e *Engine) triageWrittenLater(ctx context.Context, repository github.Repos
 	if err != nil {
 		return false, err
 	}
-	return slices.ContainsFunc(events, func(event *gh.IssueEvent) bool {
-		return event.GetID() > id && isTriageEvent(event) && strings.EqualFold(event.GetActor().GetLogin(), app)
-	}), nil
+	for _, event := range events {
+		if event.GetID() > id && strings.EqualFold(event.GetActor().GetLogin(), app) {
+			triage, err := e.eventFieldIs(ctx, event, triageField)
+			if triage || err != nil {
+				return triage, err
+			}
+		}
+	}
+	return false, nil
 }
 
 // sendTriage writes the label mobius:triage to the issue when GitHub differs from issues.triage, and then copies the

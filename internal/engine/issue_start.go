@@ -7,7 +7,6 @@ import (
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
-	gh "github.com/google/go-github/v93/github"
 )
 
 const readyUpgradeEndpoint = "ready_upgrade"
@@ -36,11 +35,6 @@ func (e *Engine) clearStart(ctx context.Context, repositoryName string, number i
 // changes, one time on the first poll of a repository or after an upgrade.
 func (e *Engine) upgradeReadyStarts(ctx context.Context, repository github.Repository) error {
 	return e.bunCall(ctx, http.MethodPost, "/internal/issues/upgrade-ready-starts", map[string]any{"repository": repository.FullName}, nil)
-}
-
-func isStartEvent(event *gh.IssueEvent) bool {
-	field, _, ok := eventField(event)
-	return ok && field == startField
 }
 
 // applyStartChange requests a Start for an add of mobius:ready by a trusted user, and adds an outgoing change that
