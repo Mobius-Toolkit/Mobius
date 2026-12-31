@@ -42,12 +42,18 @@ func otherRepository(repositoryURL, repository string) bool {
 // a comment of an untrusted author is absent from the text. It downloads the attachments of the text into files
 // (downloadAssets).
 func (e *Engine) readIssue(ctx context.Context, repository github.Repository, number int64, files assetFiles) (string, error) {
-	trusted := func(login string) bool { return e.TrustedAuthor(repository.AppSlug, login) }
 	issue, err := repository.Issue(ctx, number)
 	if err != nil {
 		return "", err
 	}
-	if issue == nil || !trusted(issue.GetUser().GetLogin()) {
+	if issue == nil {
+		return "", refuse("#%d is not an issue or a pull request of %s.", number, repository.FullName)
+	}
+	trustedAuthor, err := e.TrustedAuthor(ctx, repository.AppSlug, issue.GetUser().GetLogin())
+	if err != nil {
+		return "", err
+	}
+	if !trustedAuthor {
 		return "", refuse("#%d is not an issue or a pull request of %s.", number, repository.FullName)
 	}
 	kind := "issue"
@@ -66,7 +72,7 @@ func (e *Engine) readIssue(ctx context.Context, repository github.Repository, nu
 	}
 	var text strings.Builder
 	fmt.Fprintf(&text, "%s#%d %s (%s, %s)\n\n%s\n\n# Comments\n", repository.FullName, number, title, kind, state, body)
-	comments, err := e.conversationComments(ctx, repository, number, trusted, files)
+	comments, err := e.conversationComments(ctx, repository, number, files)
 	if err != nil {
 		return "", err
 	}
@@ -79,8 +85,18 @@ func (e *Engine) readIssue(ctx context.Context, repository github.Repository, nu
 	if err != nil {
 		return "", err
 	}
+	reviewLogins := make([]string, 0, len(reviews))
 	for _, review := range reviews {
-		if login := review.GetUser().GetLogin(); review.SubmittedAt != nil && trusted(login) {
+		if review.SubmittedAt != nil {
+			reviewLogins = append(reviewLogins, review.GetUser().GetLogin())
+		}
+	}
+	trustedReviews, err := e.trustedAuthors(ctx, repository.AppSlug, reviewLogins)
+	if err != nil {
+		return "", err
+	}
+	for _, review := range reviews {
+		if login := review.GetUser().GetLogin(); review.SubmittedAt != nil && trustedReviews(login) {
 			if err := e.downloadAssets(ctx, repository, reviewItem(number, review.GetID()), review.GetBody(), files); err != nil {
 				return "", err
 			}
@@ -88,7 +104,7 @@ func (e *Engine) readIssue(ctx context.Context, repository github.Repository, nu
 		}
 	}
 	text.WriteString("\n# Review threads\n")
-	reviewThreads, err := e.reviewThreads(ctx, repository, number, trusted, files)
+	reviewThreads, err := e.reviewThreads(ctx, repository, number, files)
 	if err != nil {
 		return "", err
 	}
@@ -110,10 +126,16 @@ func (e *Engine) searchIssues(ctx context.Context, _ caller, repository github.R
 	var text strings.Builder
 	for _, issue := range found {
 		source, ok := e.issueRepository(issue, repository)
-		if !ok || issue.IsPullRequest() || !e.TrustedAuthor(source.AppSlug, issue.GetUser().GetLogin()) {
+		if !ok || issue.IsPullRequest() {
 			continue
 		}
-		trusted := func(login string) bool { return e.TrustedAuthor(source.AppSlug, login) }
+		trustedAuthor, err := e.TrustedAuthor(ctx, source.AppSlug, issue.GetUser().GetLogin())
+		if err != nil {
+			return "", err
+		}
+		if !trustedAuthor {
+			continue
+		}
 		name := ""
 		if source.FullName != repository.FullName {
 			name = source.FullName
@@ -128,6 +150,14 @@ func (e *Engine) searchIssues(ctx context.Context, _ caller, repository github.R
 			continue
 		}
 		comments, err := source.Comments(ctx, int64(issue.GetNumber()))
+		if err != nil {
+			return "", err
+		}
+		commentLogins := make([]string, 0, len(comments))
+		for _, comment := range comments {
+			commentLogins = append(commentLogins, comment.GetUser().GetLogin())
+		}
+		trusted, err := e.trustedAuthors(ctx, source.AppSlug, commentLogins)
 		if err != nil {
 			return "", err
 		}
@@ -154,12 +184,11 @@ func (e *Engine) searchIssues(ctx context.Context, _ caller, repository github.R
 // A comment of an untrusted author is absent from the text. It downloads the attachments of the text into files
 // (downloadAssets).
 func (e *Engine) readPullRequestComments(ctx context.Context, repository github.Repository, number int64, files assetFiles) (string, error) {
-	trusted := func(login string) bool { return e.TrustedAuthor(repository.AppSlug, login) }
-	comments, err := e.conversationComments(ctx, repository, number, trusted, files)
+	comments, err := e.conversationComments(ctx, repository, number, files)
 	if err != nil {
 		return "", err
 	}
-	reviewThreads, err := e.reviewThreads(ctx, repository, number, trusted, files)
+	reviewThreads, err := e.reviewThreads(ctx, repository, number, files)
 	if err != nil {
 		return "", err
 	}
@@ -168,8 +197,16 @@ func (e *Engine) readPullRequestComments(ctx context.Context, repository github.
 
 // conversationComments gives the text of the conversation comments of trusted authors on the issue or the pull request
 // number, and downloads their attachments into files.
-func (e *Engine) conversationComments(ctx context.Context, repository github.Repository, number int64, trusted func(string) bool, files assetFiles) (string, error) {
+func (e *Engine) conversationComments(ctx context.Context, repository github.Repository, number int64, files assetFiles) (string, error) {
 	comments, err := repository.Comments(ctx, number)
+	if err != nil {
+		return "", err
+	}
+	logins := make([]string, 0, len(comments))
+	for _, comment := range comments {
+		logins = append(logins, comment.GetUser().GetLogin())
+	}
+	trusted, err := e.trustedAuthors(ctx, repository.AppSlug, logins)
 	if err != nil {
 		return "", err
 	}
@@ -187,8 +224,16 @@ func (e *Engine) conversationComments(ctx context.Context, repository github.Rep
 
 // reviewThreads gives the text of each review thread of the pull request number that a trusted author started, and
 // downloads the attachments of the comments of trusted authors into files.
-func (e *Engine) reviewThreads(ctx context.Context, repository github.Repository, number int64, trusted func(string) bool, files assetFiles) (string, error) {
+func (e *Engine) reviewThreads(ctx context.Context, repository github.Repository, number int64, files assetFiles) (string, error) {
 	comments, err := repository.ReviewComments(ctx, number)
+	if err != nil {
+		return "", err
+	}
+	logins := make([]string, 0, len(comments))
+	for _, comment := range comments {
+		logins = append(logins, comment.GetUser().GetLogin())
+	}
+	trusted, err := e.trustedAuthors(ctx, repository.AppSlug, logins)
 	if err != nil {
 		return "", err
 	}
@@ -215,8 +260,16 @@ func threads(comments []*gh.PullRequestComment, trusted func(string) bool) strin
 
 // fixThreads gives the text of each review thread of the pull request number that starts with a comment of roots,
 // with the action fix.
-func fixThreads(ctx context.Context, repository github.Repository, number int64, roots []int64, trusted func(string) bool) (string, error) {
+func (e *Engine) fixThreads(ctx context.Context, repository github.Repository, number int64, roots []int64) (string, error) {
 	comments, err := repository.ReviewComments(ctx, number)
+	if err != nil {
+		return "", err
+	}
+	logins := make([]string, 0, len(comments))
+	for _, comment := range comments {
+		logins = append(logins, comment.GetUser().GetLogin())
+	}
+	trusted, err := e.trustedAuthors(ctx, repository.AppSlug, logins)
 	if err != nil {
 		return "", err
 	}

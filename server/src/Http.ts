@@ -18,6 +18,9 @@ import { WorkstreamCreateHandlers } from "./api/WorkstreamCreateHandlers.ts";
 import { IssueStartsHandlers } from "./api/IssueStartsHandlers.ts";
 import { DeploymentTodosHandlers } from "./api/DeploymentTodosHandlers.ts";
 import { IssueTriageHandlers } from "./api/IssueTriageHandlers.ts";
+import { LabelsHandlers } from "./api/LabelsHandlers.ts";
+import { CommentsHandlers } from "./api/CommentsHandlers.ts";
+import { TrustHandlers } from "./api/TrustHandlers.ts";
 import { NoticesHandlers } from "./api/NoticesHandlers.ts";
 import { SwitchControlHandlers, SwitchesHandlers } from "./api/SwitchesHandlers.ts";
 import { PauseControlHandlers, PausesHandlers } from "./api/PausesHandlers.ts";
@@ -98,6 +101,9 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     IssueTriageHandlers,
     IssueCreateHandlers,
     WorkstreamCreateHandlers,
+    LabelsHandlers,
+    CommentsHandlers,
+    TrustHandlers,
   ]),
   Layer.provide([QueryErrorsLayer, RequestLimitsLayer]),
 );

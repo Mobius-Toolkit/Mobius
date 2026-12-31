@@ -59,7 +59,10 @@ func (e *Engine) applyStartChange(ctx context.Context, repository github.Reposit
 	person := e.trustedUser(change.Actor)
 	trusted := person
 	if meta.Upgrade {
-		trusted = e.TrustedAuthor(repository.AppSlug, change.Actor)
+		var err error
+		if trusted, err = e.TrustedAuthor(ctx, repository.AppSlug, change.Actor); err != nil {
+			return err
+		}
 	}
 	started := false
 	if trusted {

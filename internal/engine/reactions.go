@@ -130,7 +130,18 @@ func (e *Engine) commentAnswered(ctx context.Context, repository github.Reposito
 // poll does not know is not in an open thread. The caller adds the reaction of the comments that it gives, with
 // acknowledgeReviewComments.
 func (e *Engine) answerReviewComments(ctx context.Context, repository github.Repository, number int64, comments []*gh.PullRequestComment) ([]*gh.PullRequestComment, error) {
-	trusted := func(login string) bool { return e.TrustedAuthor(repository.AppSlug, login) }
+	threads := e.pull(repository, number).Threads
+	logins := make([]string, 0)
+	for _, thread := range threads {
+		logins = append(logins, thread.Authors...)
+		for _, c := range thread.Comments {
+			logins = append(logins, c.Author)
+		}
+	}
+	trusted, err := e.trustedAuthors(ctx, repository.AppSlug, logins)
+	if err != nil {
+		return nil, err
+	}
 	var open []*gh.PullRequestComment
 	for _, comment := range comments {
 		if !e.trustedUser(comment.GetUser().GetLogin()) {

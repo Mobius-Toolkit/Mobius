@@ -785,7 +785,11 @@ func TestServer(t *testing.T) {
 	// The first poll of owner/shop after the Playwright tests create the App creates the
 	// Mobius labels. Then, for the Checkup screen, one label is missing again and one label
 	// has a wrong color.
-	testkit.WaitFor(t, func() bool { return len(github.RepositoryLabels("owner/shop")) == len(engine.Labels) })
+	labels, err := server.Engine.Labels(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testkit.WaitFor(t, func() bool { return len(github.RepositoryLabels("owner/shop")) == len(labels) })
 	github.DeleteRepositoryLabel("owner/shop", "mobius:skills")
 	github.AddRepositoryLabel("owner/shop", "mobius:working", "ededed", "A Mobius agent works on this task")
 	server.WaitForFirstPoll(t, "plants/garden")

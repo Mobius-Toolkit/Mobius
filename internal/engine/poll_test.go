@@ -18,6 +18,8 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit/testserver"
 )
 
+const shop = "owner/shop"
+
 // startServer starts a server with the data in dataDir, runs the SQL statement before when it is not empty, and then adds
 // the App that is installed on owner/shop. The first poll comes after the App.
 func startServer(t *testing.T, fake *testkit.FakeGitHub, dataDir, before string) *testserver.Server {

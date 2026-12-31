@@ -79,6 +79,8 @@ export const makeTestServer = Effect.fn("makeTestServer")(function* (settings: T
           MOBIUS_GO_SOCKET: goSocket,
           MOBIUS_UI_URL: "https://mobius.example.com",
           MOBIUS_ROLES: JSON.stringify(baseRoles),
+          MOBIUS_TRUSTED_USERS: "[]",
+          MOBIUS_TRUSTED_BOTS: "[]",
           MOBIUS_POLL_SECONDS: "30",
           MOBIUS_HOUSEKEEPER_SECONDS: "3600",
           MOBIUS_WHISPER_MODELS_URL: model.url,
