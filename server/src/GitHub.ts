@@ -128,13 +128,6 @@ export class GitHub extends Context.Service<
   {
     repositories(): Effect.Effect<ReadonlyArray<Repository>, DatabaseError>;
     repository(fullName: string): Effect.Effect<Repository, DatabaseError | UnknownRepository>;
-    // approveAsOwner approves the commit of the pull request number with the user token of the Owner.
-    approveAsOwner(
-      token: string,
-      repository: Repository,
-      number: number,
-      commit: string,
-    ): Effect.Effect<void, GitHubError>;
   }
 >()("mobius/server/GitHub") {
   static readonly layer = Layer.effect(
@@ -415,25 +408,7 @@ export class GitHub extends Context.Service<
         return found ?? (yield* new UnknownRepository({ fullName }));
       });
 
-      const approveAsOwner = Effect.fn("GitHub.approveAsOwner")(function* (
-        token: string,
-        found: Repository,
-        number: number,
-        commit: string,
-      ) {
-        const octokit = new Octokit({ baseUrl: apiUrl, auth: token });
-        yield* attempt(() =>
-          octokit.request("POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews", {
-            owner: found.owner,
-            repo: found.name,
-            pull_number: number,
-            commit_id: commit,
-            event: "APPROVE",
-          }),
-        );
-      });
-
-      return GitHub.of({ repositories, repository, approveAsOwner });
+      return GitHub.of({ repositories, repository });
     }),
   );
 }

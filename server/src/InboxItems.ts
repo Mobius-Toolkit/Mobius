@@ -118,18 +118,6 @@ export class InboxItems extends Context.Service<
           FROM deployment_todos WHERE inbox_item = ${item}`,
       });
 
-      const liveTaskOfItem = SqlSchema.findOneOption({
-        Request: Schema.Struct({ repository: Schema.String, issue: Schema.Int }),
-        Result: Schema.Struct({
-          id: Schema.Int,
-          state: Schema.String,
-          pullRequest: Schema.NullOr(Schema.Int),
-        }),
-        execute: (key) => sql`
-          SELECT id, state, pull_request AS pullRequest FROM tasks
-          WHERE repository = ${key.repository} AND issue = ${key.issue} AND state <> 'ended'`,
-      });
-
       const todoView = Effect.fn("InboxItems.todoView")(function* (item: typeof InboxItem.Type) {
         const found = yield* database(todoOfItem(item.id));
         if (Option.isNone(found)) {
@@ -318,63 +306,47 @@ export class InboxItems extends Context.Service<
           return yield* new InboxNotFound({ error: "The Inbox has no such item." });
         }
         const item = found.value;
-        if (item.dismissedAt !== null || item.kind !== readyKind || item.merging !== 0) {
-          return yield* new InboxRefused({ error: "This item is not waiting for a merge." });
-        }
-        const task = yield* database(liveTaskOfItem(item));
-        if (
-          Option.isNone(task) ||
-          task.value.state !== "ready_for_review" ||
-          task.value.pullRequest !== item.pullRequest
-        ) {
-          return yield* new InboxRefused({
-            error: `The task of #${item.issue} is not ready for review.`,
-          });
-        }
-        if ((yield* todos.blockingItems(task.value.id)).length > 0) {
-          return yield* new InboxRefused({
-            error: `Pull request #${item.pullRequest} has open todos. Close them first.`,
-          });
-        }
         const repository = yield* github.repository(item.repository);
-        const token = yield* notices
-          .userToken(repository.appId)
-          .pipe(
-            Effect.catchTag("GoSocketError", (error) =>
-              Effect.fail(new InboxRefused({ error: error.message })),
-            ),
-          );
         const pull = yield* pullRequest(repository, item.pullRequest);
         if (pull.state !== "open") {
           return yield* new InboxRefused({
             error: `Pull request #${item.pullRequest} is already merged or closed.`,
           });
         }
-        yield* github.approveAsOwner(token, repository, item.pullRequest, pull.head.sha);
-        yield* dieOnGo(inbox.setMergeItemsLocked(item.repository, item.issue, 1, ""));
-        yield* goSocket.wakePoll;
         const name =
           `PR ${eventRef(item.workstreamRepository, item.repository, item.pullRequest)} ${pull.title}`.trim();
         const record = `You started the merge of ${name}.`;
-        yield* goSocket.record({
-          text: record,
-          chats: [
-            {
-              organization: item.organization,
-              repository: item.workstreamRepository,
-              workstream: item.workstream,
-            },
-          ],
-          links: [
-            {
-              text: name,
-              kind: "pull_request",
-              repository: item.repository,
-              number: item.pullRequest,
-              name: "",
-            },
-          ],
-        });
+        yield* Effect.uninterruptible(
+          Effect.gen(function* () {
+            yield* notices
+              .approveMerge(id, pull.head.sha)
+              .pipe(
+                Effect.catchTag("GoSocketError", (error) =>
+                  Effect.fail(new InboxRefused({ error: error.message })),
+                ),
+              );
+            yield* goSocket.wakePoll;
+            yield* goSocket.record({
+              text: record,
+              chats: [
+                {
+                  organization: item.organization,
+                  repository: item.workstreamRepository,
+                  workstream: item.workstream,
+                },
+              ],
+              links: [
+                {
+                  text: name,
+                  kind: "pull_request",
+                  repository: item.repository,
+                  number: item.pullRequest,
+                  name: "",
+                },
+              ],
+            });
+          }),
+        );
         return { data: yield* format(id), record };
       }, mergeLock.withPermits(1));
 

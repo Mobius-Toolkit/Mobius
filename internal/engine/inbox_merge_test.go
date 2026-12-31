@@ -3,6 +3,7 @@ package engine_test
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
@@ -106,6 +107,70 @@ func TestTheMergeRouteApprovesOnceAndMobiusMergesEndsTheTaskAndDismissesTheItem(
 		if review.Event == "APPROVE" && review.CommitID != sha {
 			t.Errorf("commit of the approval = %s, want %s", review.CommitID, sha)
 		}
+	}
+}
+
+func TestTheMergeRouteRefusesATaskThatLeftReadyForReviewAndSendsNoReview(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, item := readyToMerge(t, fake, leadFindings)
+	sendChat(t, server, leadChat, "Send the findings to #41")
+	testkit.WaitFor(t, func() bool { return taskState(t, server) != "ready_for_review" })
+	testkit.WaitFor(t, func() bool { return len(itemsOf(t, server, "ready for review")) == 0 })
+
+	status, body := merge(t, server, item.ID)
+
+	if status != http.StatusConflict || !strings.Contains(body, "This item is not waiting for a merge.") {
+		t.Errorf("status = %d: %s", status, body)
+	}
+	if count := approvals(fake); count != 0 {
+		t.Errorf("approvals = %d", count)
+	}
+}
+
+func TestTheMergeRouteRefusesAPullRequestThatAPersonMergedBeforeThePollEndedTheTask(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, item := readyToMerge(t, fake, "")
+	fake.MergePullRequest(shop, 42)
+
+	status, body := merge(t, server, item.ID)
+
+	if status != http.StatusConflict {
+		t.Errorf("status = %d: %s", status, body)
+	}
+	if count := approvals(fake); count != 0 {
+		t.Errorf("approvals = %d", count)
+	}
+}
+
+func TestTheMergeRouteGives409WithTheStepsWhenTheOwnerDidNotAuthorizeTheApp(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, _ := connectTask(t, fake, leadApproves+leadStarts, commits, noChange)
+	fake.AddLabel(shop, 41, "mobius:ready", "owner")
+	waitForReadyEvents(t, fake, server, 1)
+	sendChat(t, server, leadChat, "Approve #41")
+	item := waitForItem(t, server, "ready for review")
+	testkit.WaitFor(t, func() bool { return taskState(t, server) == "ready_for_review" })
+
+	status, body := merge(t, server, item.ID)
+
+	if status != http.StatusConflict || !strings.Contains(body, "tell the Owner to open") {
+		t.Errorf("status = %d: %s", status, body)
+	}
+	if count := approvals(fake); count != 0 {
+		t.Errorf("approvals = %d", count)
+	}
+}
+
+func TestTheMergeRouteGives404ForAnUnknownItem(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, _ := connect(t, fake, leadStarts)
+
+	if status, body := merge(t, server, 99); status != http.StatusNotFound {
+		t.Errorf("status = %d: %s", status, body)
 	}
 }
 

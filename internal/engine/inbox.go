@@ -213,14 +213,48 @@ func (e *Engine) actOnAnswer(ctx context.Context, repository github.Repository, 
 	return e.queries.MarkAnswerHandled(ctx, store.MarkAnswerHandledParams{Comment: comment.GetID(), ID: item.ID})
 }
 
-// OwnerToken gives the user token of the Owner for the App appID. The Bun server program approves a pull request with
-// it. A failure is a refusal, and its text tells the Owner how to authorize the Mobius App.
-func (e *Engine) OwnerToken(ctx context.Context, appID int64) (string, error) {
-	token, err := e.github.UserToken(ctx, appID)
+// ApproveMerge approves the commit of the pull request of the open ready for review Inbox item id with the user token
+// of the Owner, and marks the item as merging. The checks, the approval and the write are one step under mergeMu. It
+// returns a refusal when the item is not open, when the task of its issue is not in ready_for_review with the pull
+// request of the item, when a todo of the task blocks (blockedByTodos), and when the Owner did not authorize the
+// Mobius App.
+func (e *Engine) ApproveMerge(ctx context.Context, id int64, commit string) error {
+	e.mergeMu.Lock()
+	defer e.mergeMu.Unlock()
+	item, err := e.queries.GetInboxItem(ctx, id)
 	if err != nil {
-		return "", refusal(err.Error())
+		return err
 	}
-	return token, nil
+	if item.DismissedAt.Valid || item.Kind != readyForReviewKind || item.Merging != 0 {
+		return refuse("This item is not waiting for a merge.")
+	}
+	task, err := e.queries.GetLiveTask(ctx, store.GetLiveTaskParams{Repository: item.Repository, Issue: item.Issue})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err != nil || task.State != "ready_for_review" || task.PullRequest.Int64 != item.PullRequest {
+		return refuse("The task of #%d is not ready for review.", item.Issue)
+	}
+	blocked, err := e.blockedByTodos(ctx, task)
+	if err != nil {
+		return err
+	}
+	if blocked {
+		return refuse("Pull request #%d has open todos. Close them first.", item.PullRequest)
+	}
+	repository, err := e.repository(item.Repository)
+	if err != nil {
+		return err
+	}
+	asOwner, err := e.github.AsOwner(ctx, repository)
+	if err != nil {
+		// The text tells the Owner how to authorize the Mobius App.
+		return refusal(err.Error())
+	}
+	if _, err := asOwner.Approve(context.WithoutCancel(ctx), item.PullRequest, commit); err != nil {
+		return err
+	}
+	return e.setMergeItems(context.WithoutCancel(ctx), task, 1, "")
 }
 
 func inboxChat(item store.InboxItem) ChatKey {

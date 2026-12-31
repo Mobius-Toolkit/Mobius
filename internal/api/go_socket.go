@@ -212,8 +212,9 @@ type goMergeItemsRequest struct {
 	Reason     string `json:"reason"`
 }
 
-type goUserTokenRequest struct {
-	App int64 `json:"app"`
+type goApproveMergeRequest struct {
+	ID     int64  `json:"id"`
+	Commit string `json:"commit"`
 }
 
 type goApproveWaitingTaskRequest struct {
@@ -236,7 +237,7 @@ type goApproveWaitingTaskRequest struct {
 // /internal/inbox/with-merge-lock sets the merge state of the ready for review items while Go holds its merge lock, and POST
 // /internal/inbox/merge-queue-place and /internal/inbox/action give the Inbox format of Bun the merge queue place of a
 // ready for review item and the action of an approval item, and POST /internal/inbox/send-again cancels a waiting chat
-// message and adds its copy to the chat, and POST /internal/user-token gives the user token of the Owner. POST
+// message and adds its copy to the chat, and POST /internal/inbox/approve-merge checks, approves and marks the merge of a ready for review item under the merge lock. POST
 // /internal/outgoing/send-labels sends the change of the state labels of an issue, and POST /internal/publish also sends an
 // Inbox item, a chat message or an unread count to the clients. POST
 // /internal/actions/withdraw, /internal/tasks/approve-waiting, /internal/lead-events/stop, /internal/comments/post and /internal/maintenance give the stop
@@ -612,17 +613,16 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		writeGoSocketJSON(w, map[string]string{"outcome": outcome})
 	})
-	mux.HandleFunc("POST /internal/user-token", func(w http.ResponseWriter, r *http.Request) {
-		var body goUserTokenRequest
+	mux.HandleFunc("POST /internal/inbox/approve-merge", func(w http.ResponseWriter, r *http.Request) {
+		var body goApproveMergeRequest
 		if !readGoSocketBody(w, r, &body) {
 			return
 		}
-		token, err := e.OwnerToken(r.Context(), body.App)
-		if err != nil {
+		if err := e.ApproveMerge(r.Context(), body.ID, body.Commit); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}
-		writeGoSocketJSON(w, map[string]string{"token": token})
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /internal/outgoing/send-labels", func(w http.ResponseWriter, r *http.Request) {
 		var body goSendOutgoingRequest
