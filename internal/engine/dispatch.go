@@ -1349,6 +1349,7 @@ func (e *Engine) redispatch(ctx context.Context, issue *gh.Issue, task store.Tas
 // moved.
 func (e *Engine) continueTask(ctx context.Context, repository github.Repository, title string, task store.Task, pullRequest *gh.PullRequest, from string) (bool, error) {
 	conflict := pullRequest.Mergeable != nil && !pullRequest.GetMergeable()
+	const to = "working"
 	parent, err := e.newestSession(ctx, task)
 	if err != nil {
 		return false, err
@@ -1385,12 +1386,12 @@ func (e *Engine) continueTask(ctx context.Context, repository github.Repository,
 		return false, startErr
 	}
 	defer e.holdWorker(task.ID)()
-	moved, err := e.setTaskStateClearStart(ctx, store.SetTaskStateParams{State: "working", ID: task.ID, FromState: from}, task.Repository, task.Issue)
+	moved, err := e.setTaskStateClearStart(ctx, store.SetTaskStateParams{State: to, ID: task.ID, FromState: from}, task.Repository, task.Issue)
 	if err != nil || moved == 0 {
 		return false, err
 	}
 	if conflict {
-		task.State = "working"
+		task.State = to
 		err = e.conflictRound(ctx, repository, task, pullRequest)
 	} else {
 		cause := reviewCause
@@ -1400,7 +1401,7 @@ func (e *Engine) continueTask(ctx context.Context, repository github.Repository,
 		err = e.fixRound(ctx, repository, round{task: task, title: title, pullRequest: pullRequest, counts: true, items: items, parent: parent, failedCheck: ci != "", cause: cause, ownerAction: ownerAction})
 	}
 	if err != nil {
-		_, stateErr := e.setTaskState(ctx, store.SetTaskStateParams{State: from, ID: task.ID, FromState: "working"})
+		_, stateErr := e.setTaskState(ctx, store.SetTaskStateParams{State: from, ID: task.ID, FromState: to})
 		restoreErr := e.restoreIssueStart(ctx, task.Repository, task.Issue, start, startErr == nil)
 		return false, errors.Join(err, stateErr, restoreErr)
 	}
