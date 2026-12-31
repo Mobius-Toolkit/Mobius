@@ -660,50 +660,6 @@ func (q *Queries) AddInitFailure(ctx context.Context, arg AddInitFailureParams) 
 	return err
 }
 
-const addIssueToCreate = `-- name: AddIssueToCreate :one
-INSERT INTO issues (repository, title, body, state, author, workstream, parent, kind, evergreen, triage, start_requested_at, start_requested_by, metadata)
-VALUES (?1, ?2, ?3, 'open', ?4,
-        ?5, ?6, ?7, CAST(?8 AS BOOLEAN), CAST(?9 AS BOOLEAN),
-        ?10, ?11, ?12)
-RETURNING id
-`
-
-type AddIssueToCreateParams struct {
-	Repository       string
-	Title            string
-	Body             string
-	Author           string
-	Workstream       sql.NullInt64
-	Parent           sql.NullInt64
-	Kind             string
-	Evergreen        bool
-	Triage           bool
-	StartRequestedAt sql.NullString
-	StartRequestedBy string
-	Metadata         string
-}
-
-// The row has no number until the send of its create writes it.
-func (q *Queries) AddIssueToCreate(ctx context.Context, arg AddIssueToCreateParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, addIssueToCreate,
-		arg.Repository,
-		arg.Title,
-		arg.Body,
-		arg.Author,
-		arg.Workstream,
-		arg.Parent,
-		arg.Kind,
-		arg.Evergreen,
-		arg.Triage,
-		arg.StartRequestedAt,
-		arg.StartRequestedBy,
-		arg.Metadata,
-	)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
 const addLeadEvent = `-- name: AddLeadEvent :one
 INSERT INTO lead_events (repository, workstream, issue_repository, issue, kind, payload, time, chat_message, comment, review)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -11077,20 +11033,6 @@ func (q *Queries) SetCIBreakIssueOfRow(ctx context.Context, arg SetCIBreakIssueO
 	return err
 }
 
-const setCIBreakIssueRow = `-- name: SetCIBreakIssueRow :exec
-UPDATE ci_breaks SET issue_row = ? WHERE id = ?
-`
-
-type SetCIBreakIssueRowParams struct {
-	IssueRow sql.NullInt64
-	ID       int64
-}
-
-func (q *Queries) SetCIBreakIssueRow(ctx context.Context, arg SetCIBreakIssueRowParams) error {
-	_, err := q.db.ExecContext(ctx, setCIBreakIssueRow, arg.IssueRow, arg.ID)
-	return err
-}
-
 const setCIBreakRerun = `-- name: SetCIBreakRerun :exec
 UPDATE ci_breaks SET rerun_at = ? WHERE id = ?
 `
@@ -11175,20 +11117,6 @@ func (q *Queries) SetCIFailureIssueOfRow(ctx context.Context, arg SetCIFailureIs
 	return err
 }
 
-const setCIFailureIssueRow = `-- name: SetCIFailureIssueRow :exec
-UPDATE ci_failures SET issue_row = ? WHERE id = ?
-`
-
-type SetCIFailureIssueRowParams struct {
-	IssueRow sql.NullInt64
-	ID       int64
-}
-
-func (q *Queries) SetCIFailureIssueRow(ctx context.Context, arg SetCIFailureIssueRowParams) error {
-	_, err := q.db.ExecContext(ctx, setCIFailureIssueRow, arg.IssueRow, arg.ID)
-	return err
-}
-
 const setCIFailurePlaceUpdated = `-- name: SetCIFailurePlaceUpdated :exec
 UPDATE ci_failure_places SET branch_updated_at = ? WHERE id = ?
 `
@@ -11250,20 +11178,6 @@ type SetCheckTimeoutIssueOfRowParams struct {
 
 func (q *Queries) SetCheckTimeoutIssueOfRow(ctx context.Context, arg SetCheckTimeoutIssueOfRowParams) error {
 	_, err := q.db.ExecContext(ctx, setCheckTimeoutIssueOfRow, arg.Issue, arg.IssueRow)
-	return err
-}
-
-const setCheckTimeoutIssueRow = `-- name: SetCheckTimeoutIssueRow :exec
-UPDATE check_timeouts SET issue_row = ? WHERE id = ?
-`
-
-type SetCheckTimeoutIssueRowParams struct {
-	IssueRow sql.NullInt64
-	ID       int64
-}
-
-func (q *Queries) SetCheckTimeoutIssueRow(ctx context.Context, arg SetCheckTimeoutIssueRowParams) error {
-	_, err := q.db.ExecContext(ctx, setCheckTimeoutIssueRow, arg.IssueRow, arg.ID)
 	return err
 }
 
@@ -11655,20 +11569,6 @@ type SetInitFailureIssueOfRowParams struct {
 
 func (q *Queries) SetInitFailureIssueOfRow(ctx context.Context, arg SetInitFailureIssueOfRowParams) error {
 	_, err := q.db.ExecContext(ctx, setInitFailureIssueOfRow, arg.Issue, arg.IssueRow)
-	return err
-}
-
-const setInitFailureIssueRow = `-- name: SetInitFailureIssueRow :exec
-UPDATE init_failures SET issue_row = ? WHERE id = ?
-`
-
-type SetInitFailureIssueRowParams struct {
-	IssueRow sql.NullInt64
-	ID       int64
-}
-
-func (q *Queries) SetInitFailureIssueRow(ctx context.Context, arg SetInitFailureIssueRowParams) error {
-	_, err := q.db.ExecContext(ctx, setInitFailureIssueRow, arg.IssueRow, arg.ID)
 	return err
 }
 

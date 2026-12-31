@@ -90,9 +90,7 @@ func (e *Engine) createCIBreakIssue(ctx context.Context, repository github.Repos
 		return err
 	}
 	title := fmt.Sprintf("Fix the failed workflow \"%s\" on %s", ciBreak.WorkflowName, repository.DefaultBranch)
-	return e.createRecordIssue(ctx, repository, workstream, title, body, ciBreak.Result == "flaky", func(q *store.Queries, row int64) error {
-		return q.SetCIBreakIssueRow(ctx, store.SetCIBreakIssueRowParams{IssueRow: sql.NullInt64{Int64: row, Valid: true}, ID: ciBreak.ID})
-	})
+	return e.createRecordIssue(ctx, repository, workstream, title, body, ciBreak.Result == "flaky", recordRef{"ci_break", ciBreak.ID})
 }
 
 // ciBreakBody gives the body of the issue of ciBreak: the run, the result of the re-run, and each failed job of the

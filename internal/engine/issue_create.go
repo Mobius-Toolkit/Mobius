@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"slices"
 
 	gh "github.com/google/go-github/v93/github"
@@ -46,128 +47,97 @@ func parseIssueMetadata(metadata string) (issueMetadata, error) {
 	return parsed, err
 }
 
-// addIssueToCreate is the create handler for a tree issue. In one transaction, it adds the row of issues with no
-// number, adds its blockers, and adds the outgoing changes create, parent and blockers in order. It gives the id of
-// the row and the id of its create change. A non-nil record is the handler of a record of Mobius: it stores the id of
-// the row in the record in the same transaction. The row of a curator issue has the triage state. When start is true,
-// the row gets the Start columns with source "record".
-func (e *Engine) addIssueToCreate(ctx context.Context, repository github.Repository, workstream issueRef, title, body, mark string, parent *parentToAdd, blockers []resolvedBlocker, labels []string, setting *implementerSettingInput, curator, start bool, record func(*store.Queries, int64) error) (int64, int64, error) {
-	meta := issueMetadata{
-		GitHub: issueGitHub{Labels: append(make([]string, 0, len(labels)), labels...)},
+// recordRef names the row of a record of Mobius: the kind is ci_break, ci_failure, check_timeout or init_failure.
+type recordRef struct {
+	Kind string `json:"kind"`
+	ID   int64  `json:"id"`
+}
+
+type copiedIssueRequest struct {
+	Repository string   `json:"repository"`
+	Number     int64    `json:"number"`
+	Title      string   `json:"title"`
+	Body       string   `json:"body"`
+	State      string   `json:"state"`
+	Author     string   `json:"author"`
+	GitHubID   int64    `json:"githubId"`
+	Labels     []string `json:"labels"`
+}
+
+type issueToLinkRequest struct {
+	ID    int64               `json:"id"`
+	Issue *copiedIssueRequest `json:"issue,omitempty"`
+}
+
+func copiedIssueOf(at issueAt, issue *gh.Issue, body string) *copiedIssueRequest {
+	labels := labelNames(issue)
+	slices.Sort(labels)
+	return &copiedIssueRequest{
+		Repository: at.repository.FullName,
+		Number:     at.number,
+		Title:      issue.GetTitle(),
+		Body:       body,
+		State:      issue.GetState(),
+		Author:     issue.GetUser().GetLogin(),
+		GitHubID:   issue.GetID(),
+		Labels:     labels,
 	}
-	if curator || setting != nil || record != nil {
-		mobius := &issueMobius{Curator: curator, Record: record != nil}
-		if setting != nil {
-			mobius.Implementer = &issueImplementer{
-				Harness: setting.Harness,
-				Model:   setting.Model,
-				Effort:  setting.Effort,
-			}
+}
+
+// addIssueToCreate asks the Bun server program for the create handler of a tree issue. It gives the id of the row of
+// issues with no number and the id of its create change. A non-nil record is the handler of a record of Mobius.
+func (e *Engine) addIssueToCreate(ctx context.Context, repository github.Repository, workstream issueRef, title, body, mark string, parent *parentToAdd, blockers []resolvedBlocker, labels []string, setting *implementerSettingInput, curator, start bool, record *recordRef) (int64, int64, error) {
+	request := struct {
+		Repository           string                   `json:"repository"`
+		Author               string                   `json:"author"`
+		WorkstreamRepository string                   `json:"workstreamRepository"`
+		Workstream           int64                    `json:"workstream"`
+		Title                string                   `json:"title"`
+		Body                 string                   `json:"body"`
+		Mark                 string                   `json:"mark"`
+		Parent               *issueToLinkRequest      `json:"parent,omitempty"`
+		Blockers             []issueToLinkRequest     `json:"blockers"`
+		Labels               []string                 `json:"labels"`
+		Setting              *implementerSettingInput `json:"setting,omitempty"`
+		Curator              bool                     `json:"curator"`
+		Start                bool                     `json:"start"`
+		Record               *recordRef               `json:"record,omitempty"`
+	}{
+		Repository:           repository.FullName,
+		Author:               appLogin(repository.AppSlug),
+		WorkstreamRepository: workstream.repository,
+		Workstream:           workstream.number,
+		Title:                title,
+		Body:                 e.WithoutChatLink(workstream.repository, workstream.number, body),
+		Mark:                 mark,
+		Blockers:             make([]issueToLinkRequest, 0, len(blockers)),
+		Labels:               append(make([]string, 0, len(labels)), labels...),
+		Setting:              setting,
+		Curator:              curator,
+		Start:                start,
+		Record:               record,
+	}
+	if parent != nil {
+		request.Parent = &issueToLinkRequest{ID: parent.id}
+		if parent.id == 0 && parent.issue != nil {
+			request.Parent.Issue = copiedIssueOf(parent.at, parent.issue, e.WithoutChatLink(workstream.repository, workstream.number, parent.issue.GetBody()))
 		}
-		meta.Mobius = mobius
 	}
-	metadata, err := json.Marshal(meta)
-	if err != nil {
+	for _, blocker := range blockers {
+		link := issueToLinkRequest{ID: blocker.id}
+		if blocker.id == 0 {
+			link.Issue = copiedIssueOf(blocker.at, blocker.issue, blocker.issue.GetBody())
+		}
+		request.Blockers = append(request.Blockers, link)
+	}
+	var answer struct {
+		IssueID  int64 `json:"issueId"`
+		CreateID int64 `json:"createId"`
+	}
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/issues/add-to-create", request, &answer); err != nil {
 		return 0, 0, err
 	}
-	var startAt sql.NullString
-	startBy := ""
-	if start {
-		startAt = sql.NullString{String: now(), Valid: true}
-		startBy = "record"
-	}
-	var issueID, createID int64
-	err = e.inTx(ctx, func(q *store.Queries) error {
-		workstreamID, err := q.GetWorkstreamID(ctx, store.GetWorkstreamIDParams{Repository: workstream.repository, Number: workstream.number})
-		if err != nil {
-			return err
-		}
-		var parentID sql.NullInt64
-		if parent != nil {
-			if parent.id != 0 {
-				parentID = sql.NullInt64{Int64: parent.id, Valid: true}
-			} else if parent.issue != nil {
-				parentMeta, err := githubMetadata(parent.issue, 0)
-				if err != nil {
-					return err
-				}
-				id, err := q.AddCopiedIssue(ctx, store.AddCopiedIssueParams{
-					Repository: parent.at.repository.FullName,
-					Number:     parent.at.number,
-					Title:      parent.issue.GetTitle(),
-					Body:       e.WithoutChatLink(workstream.repository, workstream.number, parent.issue.GetBody()),
-					State:      parent.issue.GetState(),
-					Author:     parent.issue.GetUser().GetLogin(),
-					Workstream: sql.NullInt64{Int64: workstreamID, Valid: true},
-					Kind:       issueKind(labelNames(parent.issue)),
-					Github:     parentMeta,
-				})
-				if err != nil {
-					return err
-				}
-				parentID = sql.NullInt64{Int64: id, Valid: true}
-			}
-		}
-		issueID, err = q.AddIssueToCreate(ctx, store.AddIssueToCreateParams{
-			Repository:       repository.FullName,
-			Title:            title,
-			Body:             e.WithoutChatLink(workstream.repository, workstream.number, body),
-			Author:           appLogin(repository.AppSlug),
-			Workstream:       sql.NullInt64{Int64: workstreamID, Valid: true},
-			Parent:           parentID,
-			Kind:             issueKind(labels),
-			Evergreen:        issueKind(labels) == projectKind && slices.Contains(labels, evergreenLabel),
-			Triage:           curator,
-			StartRequestedAt: startAt,
-			StartRequestedBy: startBy,
-			Metadata:         string(metadata),
-		})
-		if err != nil {
-			return err
-		}
-		if record != nil {
-			if err := record(q, issueID); err != nil {
-				return err
-			}
-		}
-		for _, blocker := range blockers {
-			blockerID := blocker.id
-			if blockerID == 0 {
-				blockerMeta, err := githubMetadata(blocker.issue, 0)
-				if err != nil {
-					return err
-				}
-				blockerID, err = q.AddCopiedBlockerIssue(ctx, store.AddCopiedBlockerIssueParams{
-					Repository: blocker.at.repository.FullName,
-					Number:     blocker.at.number,
-					Title:      blocker.issue.GetTitle(),
-					Body:       blocker.issue.GetBody(),
-					State:      blocker.issue.GetState(),
-					Author:     blocker.issue.GetUser().GetLogin(),
-					Kind:       issueKind(labelNames(blocker.issue)),
-					Github:     blockerMeta,
-				})
-				if err != nil {
-					return err
-				}
-			}
-			if err := q.AddCopiedBlocker(ctx, store.AddCopiedBlockerParams{Issue: issueID, Blocker: blockerID}); err != nil {
-				return err
-			}
-		}
-		if createID, err = addNewIssueChange(ctx, q, repository.FullName, issueID, createField, mark); err != nil {
-			return err
-		}
-		if _, err := addNewIssueChange(ctx, q, repository.FullName, issueID, parentField, ""); err != nil {
-			return err
-		}
-		_, err = addNewIssueChange(ctx, q, repository.FullName, issueID, blockersField, "")
-		return err
-	})
-	if err == nil {
-		e.publish(Change{Workstreams: true})
-	}
-	return issueID, createID, err
+	return answer.IssueID, answer.CreateID, nil
 }
 
 // sendIssueCreateNow sends the outgoing create change of issueID while holding the mutex of its item. When the row

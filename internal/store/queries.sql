@@ -1147,14 +1147,6 @@ FROM issues i
 LEFT JOIN workstreams w ON w.id = i.workstream
 WHERE i.id = ?;
 
--- The row has no number until the send of its create writes it.
--- name: AddIssueToCreate :one
-INSERT INTO issues (repository, title, body, state, author, workstream, parent, kind, evergreen, triage, start_requested_at, start_requested_by, metadata)
-VALUES (sqlc.arg(repository), sqlc.arg(title), sqlc.arg(body), 'open', sqlc.arg(author),
-        sqlc.arg(workstream), sqlc.arg(parent), sqlc.arg(kind), CAST(sqlc.arg(evergreen) AS BOOLEAN), CAST(sqlc.arg(triage) AS BOOLEAN),
-        sqlc.narg(start_requested_at), sqlc.arg(start_requested_by), sqlc.arg(metadata))
-RETURNING id;
-
 -- name: SetIssueNumber :execrows
 UPDATE issues
 SET number = sqlc.arg(number),
@@ -1642,9 +1634,6 @@ SELECT * FROM ci_breaks WHERE id = ?;
 -- name: SetCIBreakIssue :exec
 UPDATE ci_breaks SET issue = ? WHERE id = ?;
 
--- name: SetCIBreakIssueRow :exec
-UPDATE ci_breaks SET issue_row = ? WHERE id = ?;
-
 -- name: AddCheckTimeout :exec
 INSERT INTO check_timeouts (repository, task_issue, session, timeout, output, created_at)
 SELECT ?1, ?2, ?3, ?4, ?5, ?6
@@ -1652,9 +1641,6 @@ WHERE NOT EXISTS (SELECT 1 FROM check_timeouts WHERE repository = ?1 AND ended_a
 
 -- name: GetOpenCheckTimeout :one
 SELECT * FROM check_timeouts WHERE repository = ? AND ended_at = '';
-
--- name: SetCheckTimeoutIssueRow :exec
-UPDATE check_timeouts SET issue_row = ? WHERE id = ?;
 
 -- name: EndCheckTimeout :exec
 UPDATE check_timeouts SET ended_at = ? WHERE id = ?;
@@ -1666,9 +1652,6 @@ WHERE NOT EXISTS (SELECT 1 FROM init_failures WHERE repository = ?1 AND ended_at
 
 -- name: GetOpenInitFailure :one
 SELECT * FROM init_failures WHERE repository = ? AND ended_at = '';
-
--- name: SetInitFailureIssueRow :exec
-UPDATE init_failures SET issue_row = ? WHERE id = ?;
 
 -- name: EndInitFailure :exec
 UPDATE init_failures SET ended_at = ? WHERE id = ?;
@@ -1843,9 +1826,6 @@ ORDER BY id;
 
 -- name: SetCIFailureIssue :exec
 UPDATE ci_failures SET issue = ? WHERE id = ?;
-
--- name: SetCIFailureIssueRow :exec
-UPDATE ci_failures SET issue_row = ? WHERE id = ?;
 
 -- name: ListCIFailuresWithIssue :many
 SELECT * FROM ci_failures WHERE repository = ? AND issue <> 0 AND ended_at = '' ORDER BY id;
