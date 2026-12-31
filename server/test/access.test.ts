@@ -47,6 +47,7 @@ const repository = (fullName: string) => {
   };
 };
 const wakes = Ref.makeUnsafe(0);
+const repositoryReads = Ref.makeUnsafe(0);
 
 const services = Access.layer.pipe(
   Layer.provide([
@@ -71,7 +72,9 @@ const services = Access.layer.pipe(
     }),
     Layer.mock(GitHub)({
       repositories: () =>
-        Effect.succeed([repository("beta/shop"), repository("acme/shop"), repository("acme/b")]),
+        Ref.update(repositoryReads, (count) => count + 1).pipe(
+          Effect.as([repository("beta/shop"), repository("acme/shop"), repository("acme/b")]),
+        ),
     }),
     Layer.mock(Pauses)({
       isPaused: () => Ref.get(paused),
@@ -105,6 +108,7 @@ const reset = Effect.gen(function* () {
   yield* Ref.set(added, []);
   yield* Ref.set(dismissed, []);
   yield* Ref.set(wakes, 0);
+  yield* Ref.set(repositoryReads, 0);
 });
 
 const hold = (checked = key) =>
@@ -271,6 +275,17 @@ describe("the access check", () => {
       yield* access.checkAll;
 
       assert.deepStrictEqual(yield* Ref.get(dismissed), [7, 8]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("read no GitHub repositories when no key failed", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const access = yield* Access;
+
+      yield* access.checkAll;
+
+      assert.strictEqual(yield* Ref.get(repositoryReads), 0);
     }).pipe(Effect.provide(services)),
   );
 });

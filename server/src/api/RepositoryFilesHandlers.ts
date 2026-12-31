@@ -10,9 +10,7 @@ export const RepositoryFilesHandlers = HttpApiBuilder.group(
     const files = yield* RepositoryFiles;
 
     return handlers
-      .handle("fetchRepository", ({ payload }) =>
-        files.fetch(payload.repository).pipe(Effect.as({})),
-      )
+      .handle("fetchRepository", ({ payload }) => files.fetch(payload).pipe(Effect.as({})))
       .handle("repositorySections", ({ payload }) => files.sections(payload));
   }),
 );

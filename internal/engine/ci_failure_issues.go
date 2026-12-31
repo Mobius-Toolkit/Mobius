@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"log"
 	"strings"
@@ -52,9 +51,7 @@ func (e *Engine) createCIFailureIssue(ctx context.Context, repository github.Rep
 		return err
 	}
 	title := "Fix the CI failure of " + cutChars(ciFailureName(failure), failureNameChars)
-	return e.createRecordIssue(ctx, repository, workstream, title, ciFailureBody(repository, failure, places), true, func(q *store.Queries, row int64) error {
-		return q.SetCIFailureIssueRow(ctx, store.SetCIFailureIssueRowParams{IssueRow: sql.NullInt64{Int64: row, Valid: true}, ID: failure.ID})
-	})
+	return e.createRecordIssue(ctx, repository, workstream, title, ciFailureBody(repository, failure, places), true, recordRef{"ci_failure", failure.ID})
 }
 
 // ciFailureName gives the test of failure, else its location, else the start of its reason.
