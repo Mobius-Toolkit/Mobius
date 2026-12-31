@@ -208,6 +208,8 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
         }
         case "POST /internal/inbox/send-again":
           return yield* HttpServerResponse.json({ outcome: "sent" });
+        case "POST /internal/user-token":
+          return yield* HttpServerResponse.json({ token: "owner-token" });
         case "POST /internal/inbox/action":
           return yield* HttpServerResponse.json({ action: null });
         case "POST /internal/clock":

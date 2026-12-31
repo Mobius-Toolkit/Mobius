@@ -8,6 +8,7 @@ const Withdrawn = Schema.Struct({ withdrawn: Schema.Boolean });
 const HasMaintenance = Schema.Struct({ has: Schema.Boolean });
 const MergeQueuePlace = Schema.Struct({ place: Schema.NullOr(Schema.Int), size: Schema.Int });
 const SendAgainOutcome = Schema.Struct({ outcome: Schema.Literals(["sent", "closed", "sealed"]) });
+const UserToken = Schema.Struct({ token: Schema.String });
 const ItemAction = Schema.Struct({ action: Schema.NullOr(PendingAction) });
 const ErrorBody = Schema.Struct({ error: Schema.String });
 
@@ -15,6 +16,7 @@ const decodeWithdrawn = HttpClientResponse.schemaBodyJson(Withdrawn);
 const decodeHasMaintenance = HttpClientResponse.schemaBodyJson(HasMaintenance);
 const decodeMergeQueuePlace = HttpClientResponse.schemaBodyJson(MergeQueuePlace);
 const decodeSendAgainOutcome = HttpClientResponse.schemaBodyJson(SendAgainOutcome);
+const decodeUserToken = HttpClientResponse.schemaBodyJson(UserToken);
 const decodeItemAction = HttpClientResponse.schemaBodyJson(ItemAction);
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 
@@ -67,6 +69,9 @@ export class GoNotices extends Context.Service<
     readonly sendAgainCopy: (
       message: number,
     ) => Effect.Effect<typeof SendAgainOutcome.Type.outcome, GoSocketError>;
+    // userToken gives the user token of the Owner for the GitHub App appId. Only Go refreshes it. The error message tells
+    // the Owner how to authorize the App.
+    readonly userToken: (appId: number) => Effect.Effect<string, GoSocketError>;
     // addStopEvent adds the Lead event of the stop notice of the task, with the links of the names that text has.
     readonly addStopEvent: (event: {
       readonly task: number;
@@ -160,6 +165,11 @@ export class GoNotices extends Context.Service<
             decodeSendAgainOutcome(response).pipe(Effect.mapError(failed)),
           ),
           Effect.map((answer) => answer.outcome),
+        ),
+      userToken: (appId) =>
+        post("/internal/user-token", { app: appId }).pipe(
+          Effect.flatMap((response) => decodeUserToken(response).pipe(Effect.mapError(failed))),
+          Effect.map((answer) => answer.token),
         ),
       addStopEvent: (event) => post("/internal/lead-events/stop", event).pipe(Effect.asVoid),
       postComment,

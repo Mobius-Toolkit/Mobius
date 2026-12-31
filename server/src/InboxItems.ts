@@ -1,9 +1,16 @@
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema, Semaphore } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
-import { InboxEntry, type InboxItem, InboxKind, InboxRefused, Question } from "./api/Inbox.ts";
-import { DeploymentTodos } from "./DeploymentTodos.ts";
-import type { GitHubError, UnknownRepository } from "./GitHub.ts";
+import {
+  InboxEntry,
+  type InboxItem,
+  InboxKind,
+  InboxNotFound,
+  InboxRefused,
+  Question,
+} from "./api/Inbox.ts";
+import { DeploymentTodos, eventRef } from "./DeploymentTodos.ts";
+import { GitHub, pullRequest, type GitHubError, type UnknownRepository } from "./GitHub.ts";
 import { GoNotices } from "./GoNotices.ts";
 import { GoSocket, type GoSocketError } from "./GoSocket.ts";
 import { Inbox } from "./Inbox.ts";
@@ -78,6 +85,17 @@ export class InboxItems extends Context.Service<
     readonly sendAgain: (
       id: number,
     ) => Effect.Effect<string, InboxRefused | DatabaseError | GitHubError | UnknownRepository>;
+    // merge approves the pull request of the open ready for review item id with the user token of the Owner, marks the
+    // item as merging and starts a poll at once. The poll merges the pull request. It gives the changed item and the
+    // text of the Record. It refuses an item that is not open, a task that is not ready for review with the pull
+    // request of the item, a task with a blocking todo, a pull request that is not open, and an Owner who did not
+    // authorize the Mobius App. Two requests take turns, so they give one review.
+    readonly merge: (
+      id: number,
+    ) => Effect.Effect<
+      { readonly data: typeof InboxEntry.Type; readonly record: string },
+      InboxNotFound | InboxRefused | DatabaseError | GitHubError | UnknownRepository
+    >;
   }
 >()("mobius/server/InboxItems") {
   static readonly layer = Layer.effect(
@@ -89,6 +107,8 @@ export class InboxItems extends Context.Service<
       const missing = yield* MissingWorkstreams;
       const notices = yield* GoNotices;
       const goSocket = yield* GoSocket;
+      const github = yield* GitHub;
+      const mergeLock = yield* Semaphore.make(1);
 
       const todoOfItem = SqlSchema.findOneOption({
         Request: Schema.Int,
@@ -96,6 +116,18 @@ export class InboxItems extends Context.Service<
         execute: (item) => sql`
           SELECT task, kind, name, path, line, reason, note, mandatory, after_merge AS afterMerge
           FROM deployment_todos WHERE inbox_item = ${item}`,
+      });
+
+      const liveTaskOfItem = SqlSchema.findOneOption({
+        Request: Schema.Struct({ repository: Schema.String, issue: Schema.Int }),
+        Result: Schema.Struct({
+          id: Schema.Int,
+          state: Schema.String,
+          pullRequest: Schema.NullOr(Schema.Int),
+        }),
+        execute: (key) => sql`
+          SELECT id, state, pull_request AS pullRequest FROM tasks
+          WHERE repository = ${key.repository} AND issue = ${key.issue} AND state <> 'ended'`,
       });
 
       const todoView = Effect.fn("InboxItems.todoView")(function* (item: typeof InboxItem.Type) {
@@ -280,6 +312,72 @@ export class InboxItems extends Context.Service<
         return yield* dieOnGo(entry(found.value));
       });
 
+      const merge = Effect.fn("InboxItems.merge")(function* (id: number) {
+        const found = yield* inbox.get(id);
+        if (Option.isNone(found)) {
+          return yield* new InboxNotFound({ error: "The Inbox has no such item." });
+        }
+        const item = found.value;
+        if (item.dismissedAt !== null || item.kind !== readyKind || item.merging !== 0) {
+          return yield* new InboxRefused({ error: "This item is not waiting for a merge." });
+        }
+        const task = yield* database(liveTaskOfItem(item));
+        if (
+          Option.isNone(task) ||
+          task.value.state !== "ready_for_review" ||
+          task.value.pullRequest !== item.pullRequest
+        ) {
+          return yield* new InboxRefused({
+            error: `The task of #${item.issue} is not ready for review.`,
+          });
+        }
+        if ((yield* todos.blockingItems(task.value.id)).length > 0) {
+          return yield* new InboxRefused({
+            error: `Pull request #${item.pullRequest} has open todos. Close them first.`,
+          });
+        }
+        const repository = yield* github.repository(item.repository);
+        const token = yield* notices
+          .userToken(repository.appId)
+          .pipe(
+            Effect.catchTag("GoSocketError", (error) =>
+              Effect.fail(new InboxRefused({ error: error.message })),
+            ),
+          );
+        const pull = yield* pullRequest(repository, item.pullRequest);
+        if (pull.state !== "open") {
+          return yield* new InboxRefused({
+            error: `Pull request #${item.pullRequest} is already merged or closed.`,
+          });
+        }
+        yield* github.approveAsOwner(token, repository, item.pullRequest, pull.head.sha);
+        yield* dieOnGo(inbox.setMergeItemsLocked(item.repository, item.issue, 1, ""));
+        yield* goSocket.wakePoll;
+        const name =
+          `PR ${eventRef(item.workstreamRepository, item.repository, item.pullRequest)} ${pull.title}`.trim();
+        const record = `You started the merge of ${name}.`;
+        yield* goSocket.record({
+          text: record,
+          chats: [
+            {
+              organization: item.organization,
+              repository: item.workstreamRepository,
+              workstream: item.workstream,
+            },
+          ],
+          links: [
+            {
+              text: name,
+              kind: "pull_request",
+              repository: item.repository,
+              number: item.pullRequest,
+              name: "",
+            },
+          ],
+        });
+        return { data: yield* format(id), record };
+      }, mergeLock.withPermits(1));
+
       return InboxItems.of({
         list: Effect.gen(function* () {
           const items = yield* inbox.open;
@@ -288,6 +386,7 @@ export class InboxItems extends Context.Service<
         format,
         dismissByOwner,
         sendAgain,
+        merge,
       });
     }),
   );

@@ -187,6 +187,7 @@ const Application = Layer.mergeAll(
           InboxLive,
           DeploymentTodosLive,
           MissingWorkstreamsLive,
+          GitHub.layer,
           GoNotices.layer,
           GoSocket.layer,
         ]),

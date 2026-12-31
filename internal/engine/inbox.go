@@ -213,69 +213,14 @@ func (e *Engine) actOnAnswer(ctx context.Context, repository github.Repository, 
 	return e.queries.MarkAnswerHandled(ctx, store.MarkAnswerHandledParams{Comment: comment.GetID(), ID: item.ID})
 }
 
-// MergeInboxItem approves the pull request of the open ready for review Inbox item id with the user token of the Owner,
-// marks the item as merging, and starts a poll at once. The poll merges the pull request (mergeApproved). It gives the
-// changed item. It returns a refusal when the item is not open, when the task of its issue is not in ready_for_review
-// with the pull request of the item, when a todo of the task blocks (blockedByTodos), when the pull request is not open, and when the Owner did not authorize the Mobius
-// App. Requests take turns, so two requests at the same time give one review.
-func (e *Engine) MergeInboxItem(ctx context.Context, id int64) (store.InboxItem, Record, error) {
-	e.mergeMu.Lock()
-	defer e.mergeMu.Unlock()
-	item, err := e.queries.GetInboxItem(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return store.InboxItem{}, Record{}, ErrNoInboxItem
-	}
+// OwnerToken gives the user token of the Owner for the App appID. The Bun server program approves a pull request with
+// it. A failure is a refusal, and its text tells the Owner how to authorize the Mobius App.
+func (e *Engine) OwnerToken(ctx context.Context, appID int64) (string, error) {
+	token, err := e.github.UserToken(ctx, appID)
 	if err != nil {
-		return store.InboxItem{}, Record{}, err
+		return "", refusal(err.Error())
 	}
-	if item.DismissedAt.Valid || item.Kind != readyForReviewKind || item.Merging != 0 {
-		return store.InboxItem{}, Record{}, refuse("This item is not waiting for a merge.")
-	}
-	task, err := e.queries.GetLiveTask(ctx, store.GetLiveTaskParams{Repository: item.Repository, Issue: item.Issue})
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return store.InboxItem{}, Record{}, err
-	}
-	if err != nil || task.State != "ready_for_review" || task.PullRequest.Int64 != item.PullRequest {
-		return store.InboxItem{}, Record{}, refuse("The task of #%d is not ready for review.", item.Issue)
-	}
-	blocked, err := e.blockedByTodos(ctx, task)
-	if err != nil {
-		return store.InboxItem{}, Record{}, err
-	}
-	if blocked {
-		return store.InboxItem{}, Record{}, refuse("Pull request #%d has open todos. Close them first.", item.PullRequest)
-	}
-	repository, err := e.repository(item.Repository)
-	if err != nil {
-		return store.InboxItem{}, Record{}, err
-	}
-	asOwner, err := e.github.AsOwner(ctx, repository)
-	if err != nil {
-		// The text tells the Owner how to authorize the Mobius App.
-		return store.InboxItem{}, Record{}, refusal(err.Error())
-	}
-	pullRequest, err := repository.PullRequest(ctx, item.PullRequest)
-	if err != nil {
-		return store.InboxItem{}, Record{}, err
-	}
-	if pullRequest.GetState() != "open" {
-		return store.InboxItem{}, Record{}, refuse("Pull request #%d is already merged or closed.", item.PullRequest)
-	}
-	ctx = context.WithoutCancel(ctx)
-	if _, err := asOwner.Approve(ctx, item.PullRequest, pullRequest.GetHead().GetSHA()); err != nil {
-		return store.InboxItem{}, Record{}, err
-	}
-	item, err = e.queries.SetInboxItemMerge(ctx, store.SetInboxItemMergeParams{Merging: 1, ID: id})
-	if err != nil {
-		return store.InboxItem{}, Record{}, err
-	}
-	e.publish(Change{Inbox: &item})
-	select {
-	case e.pollWake <- struct{}{}:
-	default:
-	}
-	name := pullName(item.WorkstreamRepository, item.Repository, item.PullRequest, pullRequest.GetTitle())
-	return item, recordIn(fmt.Sprintf("You started the merge of %s.", name), inboxChat(item)).withLinks(pullLink(name, item.Repository, item.PullRequest)), nil
+	return token, nil
 }
 
 func inboxChat(item store.InboxItem) ChatKey {

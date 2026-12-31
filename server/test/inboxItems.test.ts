@@ -1,13 +1,14 @@
 import { BunServices } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { assert, describe, it } from "@effect/vitest";
+import { Octokit } from "@octokit/core";
 import { Effect, Layer, Ref } from "effect";
 import { SqlClient } from "effect/sql";
-import { InboxRefused, type PendingAction } from "../src/api/Inbox.ts";
+import { InboxNotFound, InboxRefused, type PendingAction } from "../src/api/Inbox.ts";
 import { DeploymentTodos } from "../src/DeploymentTodos.ts";
-import { GitHub } from "../src/GitHub.ts";
+import { GitHub, GitHubError, type Repository } from "../src/GitHub.ts";
 import { GoNotices } from "../src/GoNotices.ts";
-import { type ChatRecord, GoSocket } from "../src/GoSocket.ts";
+import { type ChatRecord, GoSocket, GoSocketError } from "../src/GoSocket.ts";
 import { Inbox } from "../src/Inbox.ts";
 import { InboxItems } from "../src/InboxItems.ts";
 import { MissingWorkstreams } from "../src/MissingWorkstreams.ts";
@@ -24,6 +25,31 @@ const mandatoryTodos = new Set<string>();
 const refusedTodo = { value: "" };
 const copies = Ref.makeUnsafe<ReadonlyArray<number>>([]);
 const copyOutcome = { value: "sent" as "sent" | "closed" | "sealed" };
+
+const pullState = { state: "open", failApproval: false };
+const merges = Ref.makeUnsafe<ReadonlyArray<string>>([]);
+const tokenError = { value: "" };
+const blockingTodos = { value: new Array<number>() };
+const polls = { count: 0 };
+
+const fakeFetch = async () =>
+  new Response(
+    JSON.stringify({ number: 9, title: "Fix", state: pullState.state, head: { sha: "abc" } }),
+    { status: 200, headers: { "content-type": "application/json" } },
+  );
+
+const repository: Repository = {
+  fullName: shop,
+  owner: "acme",
+  name: "shop",
+  defaultBranch: "main",
+  cloneUrl: "",
+  appId: 3,
+  appSlug: "mobius",
+  octokit: new Octokit({ request: { fetch: fakeFetch } }),
+  token: () => Effect.succeed(""),
+  readToken: () => Effect.succeed(""),
+};
 
 const action: typeof PendingAction.Type = {
   id: 7,
@@ -48,6 +74,7 @@ const services = InboxItems.layer.pipe(
   Layer.provideMerge(
     Layer.mergeAll(
       Layer.mock(DeploymentTodos)({
+        blockingItems: () => Effect.succeed(blockingTodos.value),
         blockingOfItem: (item) => Effect.succeed(item.kind === "ready for review" ? [31, 32] : []),
         marks: (todo) =>
           Effect.succeed({
@@ -89,13 +116,31 @@ const services = InboxItems.layer.pipe(
         publishInbox: () => Effect.void,
         mergeQueuePlace: (id) => Effect.succeed(queue.get(id) ?? { place: null, size: 0 }),
         actionOfItem: (id) => Effect.succeed(actions.get(id) ?? null),
+        userToken: (appId) =>
+          tokenError.value === ""
+            ? Effect.succeed(`token of ${appId}`)
+            : Effect.fail(new GoSocketError({ message: tokenError.value })),
+        withMergeLock: (request) =>
+          Ref.update(merges, (all) => [
+            ...all,
+            `lock ${request.repository}#${request.issue}:${request.merging}:${request.reason}`,
+          ]),
         sendAgainCopy: (message) =>
           Ref.update(copies, (all) => [...all, message]).pipe(Effect.as(copyOutcome.value)),
       }),
       Layer.mock(GoSocket)({
         record: (request) => Ref.update(records, (all) => [...all, request]),
+        wakePoll: Effect.sync(() => {
+          polls.count += 1;
+        }),
       }),
-      Layer.mock(GitHub)({}),
+      Layer.mock(GitHub)({
+        repository: () => Effect.succeed(repository),
+        approveAsOwner: (token, _repository, number, commit) =>
+          pullState.failApproval
+            ? Effect.fail(new GitHubError({ cause: "refused" }))
+            : Ref.update(merges, (all) => [...all, `approve ${token} #${number} ${commit}`]),
+      }),
     ),
   ),
   Layer.provideMerge(
@@ -116,6 +161,12 @@ const reset = Effect.gen(function* () {
   yield* Ref.set(todoDismissals, []);
   yield* Ref.set(copies, []);
   copyOutcome.value = "sent";
+  yield* Ref.set(merges, []);
+  pullState.state = "open";
+  pullState.failApproval = false;
+  tokenError.value = "";
+  blockingTodos.value = [];
+  polls.count = 0;
   queue.clear();
   actions.clear();
   mandatoryTodos.clear();
@@ -534,6 +585,171 @@ describe("the send again of the Owner", () => {
         );
       }
       assert.deepStrictEqual(yield* Ref.get(copies), []);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+const addTask = (sql: SqlClient.SqlClient, state = "ready_for_review", pullRequest = 9) =>
+  sql`INSERT INTO tasks (id, repository, issue, state, dispatched_at, pull_request, workstream_repository, workstream)
+    VALUES (1, ${shop}, 41, ${state}, '', ${pullRequest}, ${shop}, 20)`;
+
+describe("the merge of the Owner", () => {
+  const ready = { id: 8, kind: "ready for review", pullRequest: 9 };
+
+  it.effect(
+    "approves the head commit with the token of the Owner, sets merging and adds the Record",
+    () =>
+      Effect.gen(function* () {
+        yield* reset;
+        const sql = yield* SqlClient.SqlClient;
+        yield* addItem(sql, ready);
+        yield* addTask(sql);
+
+        const result = yield* (yield* InboxItems).merge(8);
+
+        assert.deepStrictEqual(yield* Ref.get(merges), [
+          "approve token of 3 #9 abc",
+          `lock ${shop}#41:1:`,
+        ]);
+        assert.strictEqual(polls.count, 1);
+        assert.strictEqual(result.data.id, 8);
+        assert.strictEqual(result.record, "You started the merge of PR #9 Fix.");
+        assert.deepStrictEqual(yield* Ref.get(records), [
+          {
+            text: "You started the merge of PR #9 Fix.",
+            chats: [chat],
+            links: [
+              { text: "PR #9 Fix", kind: "pull_request", repository: shop, number: 9, name: "" },
+            ],
+          },
+        ]);
+      }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("fails for an unknown item", () =>
+    Effect.gen(function* () {
+      yield* reset;
+
+      const error = yield* Effect.flip((yield* InboxItems).merge(99));
+
+      assert.instanceOf(error, InboxNotFound);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses an item that is not open, not ready for review or already merging", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, { ...ready, id: 1, dismissedAt: "2026-12-02T00:00:00Z" });
+      yield* addItem(sql, { ...ready, id: 2, kind: "stopped" });
+      yield* sql`UPDATE inbox_items SET merging = 1 WHERE id = 2`;
+      yield* addItem(sql, { ...ready, id: 3 });
+      yield* sql`UPDATE inbox_items SET merging = 1 WHERE id = 3`;
+
+      for (const id of [1, 2, 3]) {
+        const error = yield* Effect.flip((yield* InboxItems).merge(id));
+        assert.strictEqual(
+          error instanceof InboxRefused ? error.error : "",
+          "This item is not waiting for a merge.",
+        );
+      }
+      assert.deepStrictEqual(yield* Ref.get(merges), []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses a task that left ready for review or has another pull request", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, ready);
+      const items = yield* InboxItems;
+
+      for (const task of [
+        undefined,
+        { state: "working", pullRequest: 9 },
+        { state: "ready_for_review", pullRequest: 10 },
+      ]) {
+        yield* sql`DELETE FROM tasks`;
+        if (task !== undefined) {
+          yield* addTask(sql, task.state, task.pullRequest);
+        }
+        const error = yield* Effect.flip(items.merge(8));
+        assert.strictEqual(
+          error instanceof InboxRefused ? error.error : "",
+          "The task of #41 is not ready for review.",
+        );
+      }
+      assert.deepStrictEqual(yield* Ref.get(merges), []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses a task with a blocking todo", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, ready);
+      yield* addTask(sql);
+      blockingTodos.value = [31];
+
+      const error = yield* Effect.flip((yield* InboxItems).merge(8));
+
+      assert.strictEqual(
+        error instanceof InboxRefused ? error.error : "",
+        "Pull request #9 has open todos. Close them first.",
+      );
+      assert.deepStrictEqual(yield* Ref.get(merges), []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses with the text of Go when the Owner did not authorize the App", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, ready);
+      yield* addTask(sql);
+      tokenError.value = "tell the Owner to open the page";
+
+      const error = yield* Effect.flip((yield* InboxItems).merge(8));
+
+      assert.strictEqual(
+        error instanceof InboxRefused ? error.error : "",
+        "tell the Owner to open the page",
+      );
+      assert.deepStrictEqual(yield* Ref.get(merges), []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses a pull request that is merged or closed and sends no review", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, ready);
+      yield* addTask(sql);
+      pullState.state = "closed";
+
+      const error = yield* Effect.flip((yield* InboxItems).merge(8));
+
+      assert.strictEqual(
+        error instanceof InboxRefused ? error.error : "",
+        "Pull request #9 is already merged or closed.",
+      );
+      assert.deepStrictEqual(yield* Ref.get(merges), []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("keeps the item open when GitHub refuses the review", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, ready);
+      yield* addTask(sql);
+      pullState.failApproval = true;
+
+      const error = yield* Effect.flip((yield* InboxItems).merge(8));
+
+      assert.instanceOf(error, GitHubError);
+      assert.deepStrictEqual(yield* Ref.get(merges), []);
+      assert.strictEqual(polls.count, 0);
     }).pipe(Effect.provide(services)),
   );
 });

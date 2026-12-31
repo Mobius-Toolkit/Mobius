@@ -182,37 +182,6 @@ func (h *handlers) AnswerInboxItem(ctx context.Context, req AnswerInboxItemReque
 	return AnsweredComment{URL: url}, record, nil
 }
 
-// MergeInboxItemRequest is the request of MergeInboxItem.
-type MergeInboxItemRequest struct {
-	Path struct {
-		// ID is the id of the Inbox item
-		ID int64 `gork:"id"`
-	}
-}
-
-// MergeInboxItem approves the pull request of a ready for review Inbox item with the user token of the Owner, so the
-// Owner must authorize the Mobius App first. Mobius then merges the pull request with the checks of an approval on
-// GitHub. It returns the item in the merging state. It returns 404 for an unknown item, and 409 with the reason for an
-// item that is not open, for a task that is not ready for review, for a pull request that is not open, and when the
-// Owner did not authorize the App.
-func (h *handlers) MergeInboxItem(ctx context.Context, req MergeInboxItemRequest) (InboxItem, engine.Record, error) {
-	item, record, err := h.engine.MergeInboxItem(ctx, req.Path.ID)
-	if errors.Is(err, engine.ErrNoInboxItem) {
-		return InboxItem{}, engine.Record{}, api.NewHTTPError(http.StatusNotFound, "The Inbox has no such item.")
-	}
-	if engine.Refused(err) {
-		return InboxItem{}, engine.Record{}, api.NewHTTPError(http.StatusConflict, err.Error())
-	}
-	if err != nil {
-		return InboxItem{}, engine.Record{}, err
-	}
-	found, err := h.inboxItemOf(ctx, item)
-	if err != nil {
-		return InboxItem{}, engine.Record{}, err
-	}
-	return found, record, nil
-}
-
 // DoneInboxItemRequest is the request of DoneInboxItem.
 type DoneInboxItemRequest struct {
 	Path struct {
