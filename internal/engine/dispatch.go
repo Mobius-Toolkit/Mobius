@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -891,6 +893,11 @@ func (e *Engine) commentIsEvent(ctx context.Context, repository github.Repositor
 	return e.queries.IsAnswerComment(ctx, store.IsAnswerCommentParams{Repository: repository.FullName, Issue: issueCommentNumber(comment), Comment: comment.GetID()})
 }
 
+func issueCommentNumber(comment *gh.IssueComment) int64 {
+	number, _ := strconv.ParseInt(path.Base(comment.GetIssueURL()), 10, 64)
+	return number
+}
+
 // ask posts the question text on the issue of a live task of the Workstream or on the Workstream issue, and adds an
 // Inbox item that replaces the stopped item of the issue. The send of the state labels then adds mobius:question. The
 // reply comes later as a comment event. A dispatched task moves to asked and frees its Autopilot slot, and the reply
@@ -1206,12 +1213,18 @@ func (e *Engine) autopilotTree(ctx context.Context, repository github.Repository
 		}
 		answered := err == nil && task.State == "answered"
 		start := answered
-		if errors.Is(err, sql.ErrNoRows) && e.TrustedAuthor(source.AppSlug, issue.author) {
-			had, err := e.queries.HasTask(ctx, store.HasTaskParams{Repository: source.FullName, Issue: number})
+		if errors.Is(err, sql.ErrNoRows) {
+			trusted, err := e.TrustedAuthor(ctx, source.AppSlug, issue.author)
 			if err != nil {
 				return false, err
 			}
-			start = !had
+			if trusted {
+				had, err := e.queries.HasTask(ctx, store.HasTaskParams{Repository: source.FullName, Issue: number})
+				if err != nil {
+					return false, err
+				}
+				start = !had
+			}
 		}
 		if !start {
 			return false, nil
@@ -1410,10 +1423,20 @@ const finishTheIssue = "\nThe human continued the task. Finish the issue.\n"
 // thread, with the action fix, and then ci. It first sends the follow-up threads to the Lead. With no open thread and
 // no ci, it tells the Implementer to finish the issue.
 func (e *Engine) continueItems(ctx context.Context, repository github.Repository, task store.Task, title string, number int, ci string) (string, error) {
-	trusted := func(login string) bool { return e.TrustedAuthor(repository.AppSlug, login) }
 	threads, err := repository.ReviewThreads(ctx, int64(number))
 	if err != nil {
 		return "", readFailure{err}
+	}
+	var logins []string
+	for _, thread := range threads {
+		logins = append(logins, thread.Authors...)
+		for _, comment := range thread.Comments {
+			logins = append(logins, comment.Author)
+		}
+	}
+	trusted, err := e.trustedAuthors(ctx, repository.AppSlug, logins)
+	if err != nil {
+		return "", err
 	}
 	if err := e.sendFollowUps(ctx, repository, task, title, number, threads, appLogin(repository.AppSlug), trusted); err != nil {
 		return "", err
@@ -1424,7 +1447,7 @@ func (e *Engine) continueItems(ctx context.Context, repository github.Repository
 			open = append(open, thread.Comment)
 		}
 	}
-	items, err := fixThreads(ctx, repository, int64(number), open, trusted)
+	items, err := e.fixThreads(ctx, repository, int64(number), open)
 	if err != nil {
 		return "", readFailure{err}
 	}

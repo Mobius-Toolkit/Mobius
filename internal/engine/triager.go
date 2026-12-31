@@ -285,7 +285,9 @@ func (e *Engine) runTriager(ctx context.Context, repository github.Repository, n
 	if err := e.launchTriagerComments(ctx, repository, comments); err != nil {
 		return fail(err)
 	}
-	comments = e.trustedComments(repository, comments)
+	if comments, err = e.trustedComments(ctx, repository, comments); err != nil {
+		return fail(err)
+	}
 	over, err := e.closeEndedTriage(ctx, repository, number)
 	if err != nil {
 		return fail(err)
@@ -341,10 +343,18 @@ func (e *Engine) runTriager(ctx context.Context, repository github.Repository, n
 }
 
 // trustedComments gives the comments of trusted authors and of the Mobius App.
-func (e *Engine) trustedComments(repository github.Repository, comments []*gh.IssueComment) []*gh.IssueComment {
+func (e *Engine) trustedComments(ctx context.Context, repository github.Repository, comments []*gh.IssueComment) ([]*gh.IssueComment, error) {
+	logins := make([]string, 0, len(comments))
+	for _, comment := range comments {
+		logins = append(logins, comment.GetUser().GetLogin())
+	}
+	trusted, err := e.trustedAuthors(ctx, repository.AppSlug, logins)
+	if err != nil {
+		return nil, err
+	}
 	return slices.DeleteFunc(slices.Clone(comments), func(comment *gh.IssueComment) bool {
-		return !e.TrustedAuthor(repository.AppSlug, comment.GetUser().GetLogin())
-	})
+		return !trusted(comment.GetUser().GetLogin())
+	}), nil
 }
 
 // closeEndedTriage closes the issue number as completed when its triage ended and nobody reopened the issue after the

@@ -373,7 +373,6 @@ func (e *Engine) reviewRound(ctx context.Context, a *Agent, j *reviewJob, task s
 	if err != nil {
 		return err
 	}
-	trusted := func(login string) bool { return e.TrustedAuthor(repository.AppSlug, login) }
 	files := assetFiles{}
 	if err := e.downloadBriefAssets(ctx, task, files); err != nil {
 		return err
@@ -381,7 +380,7 @@ func (e *Engine) reviewRound(ctx context.Context, a *Agent, j *reviewJob, task s
 	if err := e.downloadAssets(ctx, repository, issueItem(task.Issue), issue.GetBody(), files); err != nil {
 		return err
 	}
-	reviewThreads, err := e.reviewThreads(ctx, repository, number, trusted, files)
+	reviewThreads, err := e.reviewThreads(ctx, repository, number, files)
 	if err != nil {
 		return err
 	}
@@ -540,12 +539,22 @@ func (e *Engine) endReview(ctx context.Context, repository github.Repository, j 
 		return err
 	}
 	number := int64(j.pullRequest.GetNumber())
-	trusted := func(login string) bool { return e.TrustedAuthor(repository.AppSlug, login) }
-	app := appLogin(repository.AppSlug)
 	reviewThreads, err := repository.ReviewThreads(ctx, number)
 	if err != nil {
 		return err
 	}
+	var logins []string
+	for _, thread := range reviewThreads {
+		logins = append(logins, thread.Authors...)
+		for _, comment := range thread.Comments {
+			logins = append(logins, comment.Author)
+		}
+	}
+	trusted, err := e.trustedAuthors(ctx, repository.AppSlug, logins)
+	if err != nil {
+		return err
+	}
+	app := appLogin(repository.AppSlug)
 	if err := e.sendFollowUps(ctx, repository, j.task, j.title, j.pullRequest.GetNumber(), reviewThreads, app, trusted); err != nil {
 		return err
 	}
@@ -604,7 +613,7 @@ func (e *Engine) endReview(ctx context.Context, repository github.Repository, j 
 	case atLimit:
 		result = fmt.Sprintf("Fix round limit reached (%d of %d). Mobius added mobius:needs-human. Add a comment on this pull request to continue.", limit, limit)
 	default:
-		if items, err = fixThreads(ctx, repository, number, findings, trusted); err != nil {
+		if items, err = e.fixThreads(ctx, repository, number, findings); err != nil {
 			return err
 		}
 	}

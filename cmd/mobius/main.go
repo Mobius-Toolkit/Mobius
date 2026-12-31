@@ -175,8 +175,16 @@ func serve(configPath string) error {
 	if err != nil {
 		return err
 	}
+	trustedUsersEnv, err := bun.StringListEnv("MOBIUS_TRUSTED_USERS", cfg.TrustedUsers)
+	if err != nil {
+		return err
+	}
+	trustedBotsEnv, err := bun.StringListEnv("MOBIUS_TRUSTED_BOTS", cfg.TrustedBots)
+	if err != nil {
+		return err
+	}
 	bunServer, err := bun.Start(bunPath, dbPath, bunSocket, githubAPI, runner.AgentPath(cfg.DataDir, path), cfg.PollInterval, cfg.HousekeeperInterval, engine.Release,
-		"MOBIUS_GO_SOCKET="+goSocket, "MOBIUS_UI_URL="+cfg.UIURL, rolesEnv)
+		"MOBIUS_GO_SOCKET="+goSocket, "MOBIUS_UI_URL="+cfg.UIURL, rolesEnv, trustedUsersEnv, trustedBotsEnv)
 	if err != nil {
 		return err
 	}

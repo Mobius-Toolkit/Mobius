@@ -2261,7 +2261,14 @@ func (e *Engine) markReady(ctx context.Context, c caller, repository github.Repo
 	if err != nil {
 		return "", err
 	}
-	if issue == nil || !e.TrustedAuthor(repository.AppSlug, issue.GetUser().GetLogin()) {
+	if issue == nil {
+		return "", refuse("%s#%d is not an issue of a trusted author.", repository.FullName, input.N)
+	}
+	trusted, err := e.TrustedAuthor(ctx, repository.AppSlug, issue.GetUser().GetLogin())
+	if err != nil {
+		return "", err
+	}
+	if !trusted {
 		return "", refuse("%s#%d is not an issue of a trusted author.", repository.FullName, input.N)
 	}
 	in, err := e.inWorkstream(ctx, c.repository, c.workstream, repository, input.N)

@@ -16,6 +16,9 @@ import { IssueCreate } from "./IssueCreate.ts";
 import { WorkstreamCreate } from "./WorkstreamCreate.ts";
 import { IssueStarts } from "./IssueStarts.ts";
 import { IssueTriage } from "./IssueTriage.ts";
+import { Labels } from "./Labels.ts";
+import { Comments } from "./Comments.ts";
+import { Trust } from "./Trust.ts";
 import { GoSocket } from "./GoSocket.ts";
 import { GoIssueBindings } from "./GoIssueBindings.ts";
 import { GoRoles } from "./GoRoles.ts";
@@ -171,6 +174,9 @@ const Application = Layer.mergeAll(
       ),
       IssueStarts.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
       IssueTriage.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
+      Labels.layer.pipe(Layer.provide(GitHub.layer)),
+      Comments.layer.pipe(Layer.provide(GitHub.layer)),
+      Trust.layer,
       IssueCreate.layer.pipe(
         Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer, Slots.layer]),
       ),
