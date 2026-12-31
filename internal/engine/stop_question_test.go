@@ -2,8 +2,10 @@ package engine_test
 
 import (
 	"slices"
+	"sync"
 	"testing"
 
+	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit/testserver"
 )
@@ -95,6 +97,51 @@ func TestTheEndOfAQuestionAfterAResumeOpensNoStoppedItem(t *testing.T) {
 	resume(t, server)
 
 	testkit.WaitFor(t, func() bool { return taskState(t, server) == "approval" && !hasLabel(fake, "mobius:needs-human") })
+	fake.AddComment(shop, 41, "owner", "Cents.")
+	waitForNoItem(t, server, "question")
+	waitForPolls(t, fake)
+	wantOpenKinds(t, server)
+}
+
+// Serial: it sets the hook BeforeConflictQueue, a package variable.
+func TestAResumeOfAStalePullRequestWithAConflictStartsOneConflictRound(t *testing.T) {
+	fake := testkit.NewFakeGitHub(t)
+	fake.AddUserCode(testkit.AppID, "user-code", "owner")
+	staleAsk := leadSeesAnswer + "[[prompts]]\nwhen = \"stale PR #42\"\n" + askCall
+	server, _ := connectTask(t, fake, staleAsk+leadStarts, mergesCents, keepSessionOpen)
+	authorize(t, server)
+	fake.AddLabel(shop, 41, "mobius:ready", "owner")
+	waitForReadyEvents(t, fake, server, 1)
+	fake.SetCreatedAt(shop, pullRequestNumber, 0)
+	fake.CommitFile(shop, "plan.txt", "dollars\n", "Use dollars")
+	waitForItem(t, server, "question")
+	testkit.WaitFor(t, func() bool { return taskState(t, server) == "needs_human" && pullRequestHasNeedsHuman(fake) })
+	waitForPolls(t, fake)
+	wantOpenKinds(t, server, "question")
+
+	var once sync.Once
+	previous := *engine.BeforeConflictQueue
+	t.Cleanup(func() { *engine.BeforeConflictQueue = previous })
+	*engine.BeforeConflictQueue = func() {
+		once.Do(func() {
+			if err := server.Engine.CheckTasks(t.Context(), shop); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+
+	resume(t, server)
+
+	if got := countRows(t, server, "SELECT count(*) FROM lead_events WHERE kind = 'stale_pull_request' AND issue = 41"); got != 1 {
+		t.Fatalf("stale_pull_request events = %d, want 1", got)
+	}
+	if state := taskState(t, server); state == "needs_human" {
+		t.Fatalf("task state = %q after resume, want queued or working", state)
+	}
+	testkit.WaitFor(t, func() bool { return taskState(t, server) == "approval" && !hasLabel(fake, "mobius:needs-human") })
+	if got := conflictRounds(t, server); got != 1 {
+		t.Errorf("conflict rounds = %d, want 1", got)
+	}
 	fake.AddComment(shop, 41, "owner", "Cents.")
 	waitForNoItem(t, server, "question")
 	waitForPolls(t, fake)
