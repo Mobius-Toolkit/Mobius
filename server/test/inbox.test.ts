@@ -156,7 +156,7 @@ describe("the Inbox", () => {
       }>`SELECT id, author, text FROM chat_messages`;
       assert.deepStrictEqual(
         rows.map((row) => [row.author, row.text]),
-        [["question", "Text"]],
+        [["Question", "Text"]],
       );
       assert.strictEqual(item.chatMessage, rows[0]?.id);
       assert.deepStrictEqual(yield* Ref.get(calls), [
