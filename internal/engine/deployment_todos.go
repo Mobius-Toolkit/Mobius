@@ -74,7 +74,7 @@ func todoActionError(answer todoActionAnswer) error {
 
 func (e *Engine) doneTodo(ctx context.Context, id int64, note string) error {
 	var answer todoActionAnswer
-	if err := e.bunCall(ctx, http.MethodPost, "/internal/deployment-todos/done", map[string]any{"id": id, "note": note}, &answer); err != nil {
+	if err := e.bunCall(context.WithoutCancel(ctx), http.MethodPost, "/internal/deployment-todos/done", map[string]any{"id": id, "note": note}, &answer); err != nil {
 		return err
 	}
 	return todoActionError(answer)
@@ -142,7 +142,7 @@ func (e *Engine) closeTodoTool(ctx context.Context, c caller, _ github.Repositor
 		Text    string `json:"text"`
 		Refused string `json:"refused"`
 	}
-	err := e.bunCall(ctx, http.MethodPost, "/internal/deployment-todos/close-tool", map[string]any{
+	err := e.bunCall(context.WithoutCancel(ctx), http.MethodPost, "/internal/deployment-todos/close-tool", map[string]any{
 		"repository": c.repository,
 		"workstream": c.workstream,
 		"todo":       input.Todo,
