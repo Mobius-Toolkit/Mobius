@@ -734,7 +734,7 @@ func (e *Engine) CloseWorkstreamWontDo(ctx context.Context, repositoryName strin
 			err = source.ClosePullRequest(ctx, item.Number)
 		case item.Repository == repository.FullName && item.Number == number:
 			// The issue can be closed on GitHub after a failed call, so the own write stays.
-			if _, ownErr := addOwnWrite(ctx, e.queries, repository.FullName, number, stateField, "", closedChange); ownErr != nil {
+			if _, ownErr := e.addOwnWrite(ctx, repository.FullName, number, stateField, "", closedChange); ownErr != nil {
 				return Record{}, ownErr
 			}
 			_, err = source.CloseIssue(ctx, item.Number, "not_planned")
@@ -1010,7 +1010,7 @@ func (e *Engine) closeSubIssuesOf(ctx context.Context, repository github.Reposit
 }
 
 func (e *Engine) closeTreeIssue(ctx context.Context, repository github.Repository, number int64, reason string) error {
-	ownWrite, err := addOwnWrite(ctx, e.queries, repository.FullName, number, stateField, "", closedChange)
+	ownWrite, err := e.addOwnWrite(ctx, repository.FullName, number, stateField, "", closedChange)
 	if err != nil {
 		return err
 	}

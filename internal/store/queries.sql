@@ -682,10 +682,6 @@ UPDATE incoming_changes SET status = 'done' WHERE id = ?;
 -- name: DeleteDoneIncomingChanges :exec
 DELETE FROM incoming_changes WHERE status = 'done' AND julianday(created_at) < julianday(?);
 
--- name: AddOwnWrite :one
-INSERT INTO own_writes (integration, repository, number, field, metadata, created_at) VALUES ('github', ?, ?, ?, ?, ?)
-RETURNING id;
-
 -- name: HasOwnWrite :one
 SELECT EXISTS (SELECT 1 FROM own_writes WHERE repository = ? AND number = ?);
 
@@ -705,17 +701,6 @@ ORDER BY repository, number;
 
 -- name: DeleteOwnWrite :exec
 DELETE FROM own_writes WHERE id = ?;
-
--- name: DeleteOldestOwnWrite :execrows
-DELETE FROM own_writes
-WHERE id = (
-    SELECT o.id FROM own_writes o
-    WHERE o.repository = sqlc.arg(repository) AND o.number = sqlc.arg(number)
-      AND o.field = sqlc.arg(field)
-      AND json_extract(o.metadata, '$.label') = CAST(sqlc.arg(label) AS TEXT)
-      AND json_extract(o.metadata, '$.change') = CAST(sqlc.arg(change) AS TEXT)
-    ORDER BY o.id LIMIT 1
-);
 
 -- name: DeleteOldestTreeOwnWrite :execrows
 DELETE FROM own_writes

@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
@@ -33,18 +32,6 @@ func (e *Engine) blockedByTodos(ctx context.Context, task store.Task) (bool, err
 	}
 	err := e.bunCall(ctx, http.MethodPost, "/internal/deployment-todos/blocking", map[string]any{"task": task.ID}, &answer)
 	return len(answer.Items) > 0, err
-}
-
-// BlockingTodos gives the IDs of the todo Inbox items that block the merge of the pull request of the ready for review
-// Inbox item, oldest first.
-func (e *Engine) BlockingTodos(ctx context.Context, item store.InboxItem) ([]int64, error) {
-	var answer struct {
-		Items []int64 `json:"items"`
-	}
-	err := e.bunCall(ctx, http.MethodPost, "/internal/deployment-todos/blocking-of-item", map[string]any{
-		"kind": item.Kind, "dismissed": item.DismissedAt.Valid, "repository": item.Repository, "issue": item.Issue, "pullRequest": item.PullRequest,
-	}, &answer)
-	return answer.Items, err
 }
 
 // clearBlockReason removes the reason openTodosReason, mergePausedReason or mergeRetryReason from the open ready
@@ -80,13 +67,6 @@ func (e *Engine) doneTodo(ctx context.Context, id int64, note string) error {
 	return todoActionError(answer)
 }
 
-// TodoMarks tells if the todo is mandatory and if it is an after-merge todo. The Bun server program reads the need list
-// of the task.
-func (e *Engine) TodoMarks(ctx context.Context, todo store.DeploymentTodo) (mandatory, afterMerge bool, err error) {
-	marks, err := e.todoMarks(ctx, todo)
-	return marks.Mandatory, marks.AfterMerge, err
-}
-
 type todoMarksAnswer struct {
 	Mandatory  bool   `json:"mandatory"`
 	AfterMerge bool   `json:"afterMerge"`
@@ -114,19 +94,6 @@ func (e *Engine) openTodosSection(ctx context.Context, workstreamRepository stri
 // writes it.
 func (e *Engine) writeTodos(ctx context.Context, repository string, taskID, pullRequest int64) error {
 	return e.bunCall(ctx, http.MethodPost, "/internal/deployment-todos/write", map[string]any{"task": taskID, "repository": repository, "pullRequest": pullRequest}, nil)
-}
-
-// dismissTodo closes the open optional todo of item in the Bun server program and returns its Record.
-func (e *Engine) dismissTodo(ctx context.Context, item store.InboxItem) (Record, error) {
-	var answer todoActionAnswer
-	if err := e.bunCall(context.WithoutCancel(ctx), http.MethodPost, "/internal/deployment-todos/dismiss", map[string]any{"id": item.ID}, &answer); err != nil {
-		return Record{}, err
-	}
-	if err := todoActionError(answer); err != nil {
-		return Record{}, err
-	}
-	name, links := e.itemObject(ctx, item)
-	return recordIn(fmt.Sprintf("You dismissed the todo \"%s\" of %s.", item.Title, name), inboxChat(item)).withLinks(links...), nil
 }
 
 type closeTodoInput struct {

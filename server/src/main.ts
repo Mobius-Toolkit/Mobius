@@ -12,10 +12,12 @@ import { GitLock } from "./GitLock.ts";
 import { GoSession } from "./GoSession.ts";
 import { GoNotices } from "./GoNotices.ts";
 import { Inbox } from "./Inbox.ts";
+import { InboxItems } from "./InboxItems.ts";
 import { IssueCreate } from "./IssueCreate.ts";
 import { WorkstreamCreate } from "./WorkstreamCreate.ts";
 import { IssueStarts } from "./IssueStarts.ts";
 import { CopyState } from "./CopyState.ts";
+import { IncomingEvents } from "./IncomingEvents.ts";
 import { IssueTriage } from "./IssueTriage.ts";
 import { Labels } from "./Labels.ts";
 import { Comments } from "./Comments.ts";
@@ -81,6 +83,12 @@ const KeptLive = KeptSessions.layer.pipe(
 );
 const HarnessLive = HarnessChoices.layer.pipe(Layer.provide(AcpRunner.layer));
 const InboxLive = Inbox.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer, GoSocket.layer]));
+const DeploymentTodosLive = DeploymentTodos.layer.pipe(
+  Layer.provide([GitHub.layer, GoNotices.layer, GoSocket.layer, GoSession.layer, InboxLive]),
+);
+const MissingWorkstreamsLive = MissingWorkstreams.layer.pipe(
+  Layer.provide([GitHub.layer, GoNotices.layer, InboxLive]),
+);
 const AccessLive = Access.layer.pipe(
   Layer.provide([
     AcpRunner.layer,
@@ -171,14 +179,22 @@ const Application = Layer.mergeAll(
       SkillCopyLive,
       Switches.layer.pipe(Layer.provide([GoSocket.layer, Slots.layer])),
       StopNotices.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer, InboxLive])),
-      MissingWorkstreams.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer, InboxLive])),
+      MissingWorkstreamsLive,
       OpenRequests.layer,
-      DeploymentTodos.layer.pipe(
-        Layer.provide([GitHub.layer, GoNotices.layer, GoSocket.layer, GoSession.layer, InboxLive]),
+      DeploymentTodosLive,
+      InboxItems.layer.pipe(
+        Layer.provide([
+          InboxLive,
+          DeploymentTodosLive,
+          MissingWorkstreamsLive,
+          GoNotices.layer,
+          GoSocket.layer,
+        ]),
       ),
       IssueStarts.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
       IssueTriage.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
       CopyState.layer.pipe(Layer.provide(GoSocket.layer)),
+      IncomingEvents.layer,
       Labels.layer.pipe(Layer.provide(GitHub.layer)),
       Comments.layer.pipe(Layer.provide(GitHub.layer)),
       Trust.layer,

@@ -1,16 +1,13 @@
 package engine
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"log"
 	"slices"
-	"strconv"
 	"strings"
-	"time"
 
 	gh "github.com/google/go-github/v93/github"
 
@@ -39,186 +36,6 @@ type parentMetadata struct {
 type blockerMetadata struct {
 	BlockerRepository string `json:"blocker_repository"`
 	Blocker           int64  `json:"blocker"`
-}
-
-// changeEvent is an event of an issue number.
-type changeEvent struct {
-	number int64
-	event  *gh.IssueEvent
-}
-
-// eventField gives the field of the event and the metadata of its incoming change. It tells false for an event that is
-// no change of a field of a Workstream, of a tree issue, of the triage or of the state labels of an issue.
-func eventField(event *gh.IssueEvent) (string, map[string]string, bool) {
-	switch event.GetEvent() {
-	case labeledChange, unlabeledChange:
-		label := event.GetLabel().GetName()
-		if slices.Contains([]string{workingLabel, reviewLabel, needsHumanLabel, questionLabel}, label) {
-			return stateLabelsField, map[string]string{"label": label}, true
-		}
-		if label == workstreamLabel {
-			return workstreamField, map[string]string{"label": label}, true
-		}
-		if label == projectLabel {
-			return kindField, map[string]string{"label": label}, true
-		}
-		if label == triageLabel {
-			return triageField, map[string]string{"label": label, "at": event.GetCreatedAt().UTC().Format(time.RFC3339Nano)}, true
-		}
-		if label == readyLabel {
-			return startField, map[string]string{"label": label}, true
-		}
-		field, setting := settingField(label)
-		return field, map[string]string{"label": label}, setting
-	case closedChange, reopenedChange:
-		return stateField, map[string]string{}, true
-	case renamedChange:
-		return titleField, map[string]string{"title": event.GetRename().GetTo()}, true
-	}
-	return "", nil, false
-}
-
-// settingField gives the field of the setting that the label name writes.
-func settingField(label string) (string, bool) {
-	for field, name := range settingLabels {
-		if name == label {
-			return field, true
-		}
-	}
-	return "", false
-}
-
-// addOwnWrite stores that the send of the field of the issue number writes the change kind, so the poll finds no
-// incoming change in the event of that write. The label is the label of the write, or "" for a write with no label. It
-// gives the id of the row.
-func addOwnWrite(ctx context.Context, q *store.Queries, repository string, number int64, field, label, kind string) (int64, error) {
-	metadata, err := json.Marshal(map[string]string{"label": label, "change": kind})
-	if err != nil {
-		return 0, err
-	}
-	return q.AddOwnWrite(ctx, store.AddOwnWriteParams{
-		Repository: repository,
-		Number:     number,
-		Field:      field,
-		Metadata:   string(metadata),
-		CreatedAt:  now(),
-	})
-}
-
-func addParentOwnWrite(ctx context.Context, q *store.Queries, repository string, number int64, parentRepository string, parent int64, kind string) (int64, error) {
-	metadata, err := json.Marshal(struct {
-		ParentRepository string `json:"parent_repository"`
-		Parent           int64  `json:"parent"`
-		Change           string `json:"change"`
-	}{parentRepository, parent, kind})
-	if err != nil {
-		return 0, err
-	}
-	return q.AddOwnWrite(ctx, store.AddOwnWriteParams{
-		Repository: repository,
-		Number:     number,
-		Field:      parentField,
-		Metadata:   string(metadata),
-		CreatedAt:  now(),
-	})
-}
-
-func addBlockerOwnWrite(ctx context.Context, q *store.Queries, repository string, number int64, blockerRepository string, blocker int64, kind string) (int64, error) {
-	metadata, err := json.Marshal(struct {
-		BlockerRepository string `json:"blocker_repository"`
-		Blocker           int64  `json:"blocker"`
-		Change            string `json:"change"`
-	}{blockerRepository, blocker, kind})
-	if err != nil {
-		return 0, err
-	}
-	return q.AddOwnWrite(ctx, store.AddOwnWriteParams{
-		Repository: repository,
-		Number:     number,
-		Field:      blockersField,
-		Metadata:   string(metadata),
-		CreatedAt:  now(),
-	})
-}
-
-// addEventChanges adds an incoming change for each event of a field of a Workstream or a tree issue that the poll did
-// not read before. The row keeps the id of the event, so a second read of the event does nothing. An event of the
-// Mobius App that matches an own write deletes the oldest matching own write, and its row is done, so no handler
-// applies it. The changes of the setting labels come after the other changes, because a person can add a setting label
-// before the label mobius:workstream, and the handler of the setting needs the row that the add of the Workstream makes.
-// The other changes keep their order.
-func addEventChanges(ctx context.Context, q *store.Queries, repository github.Repository, events []changeEvent) error {
-	app := appLogin(repository.AppSlug)
-	rank := func(item changeEvent) int {
-		if _, setting := settingField(item.event.GetLabel().GetName()); setting {
-			return 1
-		}
-		return 0
-	}
-	slices.SortStableFunc(events, func(a, b changeEvent) int { return cmp.Compare(rank(a), rank(b)) })
-	for _, item := range events {
-		change := item.event.GetEvent()
-		field, fields, ok := eventField(item.event)
-		if !ok {
-			continue
-		}
-		externalID := strconv.FormatInt(item.event.GetID(), 10)
-		known, err := q.HasIncomingChange(ctx, externalID)
-		if err != nil {
-			return err
-		}
-		if known {
-			continue
-		}
-		actor := item.event.GetActor().GetLogin()
-		status := "pending"
-		if strings.EqualFold(actor, app) {
-			own, err := q.DeleteOldestOwnWrite(ctx, store.DeleteOldestOwnWriteParams{
-				Repository: repository.FullName,
-				Number:     item.number,
-				Field:      field,
-				Label:      fields["label"],
-				Change:     change,
-			})
-			if err != nil {
-				return err
-			}
-			if own == 0 {
-				own, err = q.DeleteOldestOwnWrite(ctx, store.DeleteOldestOwnWriteParams{
-					Repository: repository.FullName,
-					Number:     item.number,
-					Field:      bucketField,
-					Label:      "",
-					Change:     change,
-				})
-				if err != nil {
-					return err
-				}
-			}
-			if own > 0 {
-				status = "done"
-			}
-		}
-		metadata, err := json.Marshal(fields)
-		if err != nil {
-			return err
-		}
-		err = q.AddIncomingChange(ctx, store.AddIncomingChangeParams{
-			ExternalID: externalID,
-			Repository: repository.FullName,
-			Number:     item.number,
-			Field:      field,
-			Change:     change,
-			Actor:      actor,
-			Metadata:   string(metadata),
-			Status:     status,
-			CreatedAt:  now(),
-		})
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // applyIncomingChanges applies each pending incoming change of the repository in the order of the rows, and marks it

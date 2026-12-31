@@ -1600,51 +1600,6 @@
         ]
       }
     },
-    "/api/inbox": {
-      "get": {
-        "description": "ListInbox returns the Inbox items that the Owner did not dismiss, the oldest first.",
-        "operationId": "ListInbox",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_Array_InboxItem"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          }
-        },
-        "security": [
-          {
-            "mobius_session": []
-          }
-        ],
-        "tags": [
-          "inbox"
-        ]
-      }
-    },
     "/api/inbox/{id}/answer": {
       "post": {
         "description": "AnswerInboxItem posts the text as a comment of the Owner on the issue of an Inbox item. The comment has the Inbox items and the selections of the request as Markdown before the text. Mobius treats the comment as a comment of a trusted user. Mobius posts it with the user token of the Owner, so the Owner must authorize the Mobius App first. GitHub has no image in a comment, so the images go to the chat of the item in a message of the Owner with the URL of the comment. For a question of the Coordinator, it instead adds the text with all parts to the Coordinator chat as a message of the Owner, and the URL is empty. It returns 404 for an unknown item, 400 for an item with no issue, for an empty text with no image, no Inbox item and no selection, and for a request that has more than 4 images or an image that is not PNG, JPEG, GIF or WebP, and 409 with the steps when the Owner did not authorize the App.",
@@ -1711,72 +1666,6 @@
               }
             },
             "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          }
-        },
-        "security": [
-          {
-            "mobius_session": []
-          }
-        ],
-        "tags": [
-          "inbox"
-        ]
-      }
-    },
-    "/api/inbox/{id}/dismiss": {
-      "post": {
-        "description": "Dismiss removes an item from the Inbox. For a todo item, it also marks the todo as dismissed. When that closes the last blocking todo of a task, Mobius makes the pull request ready for review. It returns 409 for a todo item that is not open and for a mandatory todo.",
-        "operationId": "Dismiss",
-        "parameters": [
-          {
-            "description": "ID is the id of the Inbox item",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecordBody"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
           },
           "409": {
             "content": {
@@ -5566,24 +5455,6 @@
             "description": "Data is the payload of the response",
             "items": {
               "$ref": "#/components/schemas/GitHubApp"
-            }
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "description": "Envelope is the body of each success response."
-      },
-      "Envelope_Array_InboxItem": {
-        "type": "object",
-        "title": "Envelope_Array_InboxItem",
-        "properties": {
-          "data": {
-            "type": "array",
-            "title": "[]InboxItem",
-            "description": "Data is the payload of the response",
-            "items": {
-              "$ref": "#/components/schemas/InboxItem"
             }
           }
         },

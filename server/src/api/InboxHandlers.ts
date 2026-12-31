@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import { Inbox } from "../Inbox.ts";
+import { InboxItems } from "../InboxItems.ts";
 import { Api } from "./Api.ts";
 
 export const InboxHandlers = HttpApiBuilder.group(
@@ -55,5 +56,20 @@ export const InboxHandlers = HttpApiBuilder.group(
           .setMergeItems(payload.repository, payload.issue, payload.merging, payload.reason)
           .pipe(Effect.as({})),
       );
+  }),
+);
+
+export const InboxItemsHandlers = HttpApiBuilder.group(
+  Api,
+  "inboxItems",
+  Effect.fn(function* (handlers) {
+    const items = yield* InboxItems;
+
+    return handlers
+      .handle("listInbox", () => items.list.pipe(Effect.map((data) => ({ data }))))
+      .handle("dismissInboxItemByOwner", ({ params }) =>
+        items.dismissByOwner(params.id).pipe(Effect.map((record) => ({ record }))),
+      )
+      .handle("formatInboxItem", ({ payload }) => items.format(payload.id));
   }),
 );
