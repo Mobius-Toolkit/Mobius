@@ -150,7 +150,7 @@ func (h *handlers) SetIssueRepository(ctx context.Context, req SetIssueRepositor
 
 func labelFix(repositories []engine.RepositoryCheckup) string {
 	fixable := slices.ContainsFunc(repositories, func(r engine.RepositoryCheckup) bool {
-		return slices.ContainsFunc(r.Labels, engine.LabelCheck.Fixable)
+		return slices.ContainsFunc(r.Labels, func(label engine.LabelCheck) bool { return label.Fixable })
 	})
 	allMissing := !slices.ContainsFunc(repositories, func(r engine.RepositoryCheckup) bool {
 		return slices.ContainsFunc(r.Labels, func(label engine.LabelCheck) bool { return label.Status != engine.Missing })

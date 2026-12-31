@@ -188,7 +188,20 @@ func (e *Engine) newItems(ctx context.Context, repository github.Repository, tas
 		}
 	}
 	app := appLogin(repository.AppSlug)
-	trusted := func(login string) bool { return e.TrustedAuthor(repository.AppSlug, login) }
+	logins := make([]string, 0)
+	for _, open := range state.Threads {
+		logins = append(logins, open.Authors...)
+		for _, comment := range open.Comments {
+			logins = append(logins, comment.Author)
+		}
+	}
+	for _, comment := range state.conversation {
+		logins = append(logins, comment.GetUser().GetLogin())
+	}
+	trusted, err := e.trustedAuthors(ctx, repository.AppSlug, logins)
+	if err != nil {
+		return nil, err
+	}
 	bot := func(login string) bool {
 		return slices.ContainsFunc(e.config.TrustedBots, func(bot string) bool { return strings.EqualFold(bot, login) })
 	}
@@ -253,9 +266,17 @@ func threadText(thread github.ReviewThread, trusted func(string) bool) string {
 // the head. Then a task with kept findings of the Lead gets a fix round. It gives true when the task left the state
 // reviewed.
 func (e *Engine) judgeReady(ctx context.Context, repository github.Repository, task store.Task, pullRequest *gh.PullRequest) (bool, error) {
-	trusted := func(login string) bool { return e.TrustedAuthor(repository.AppSlug, login) }
 	number := int64(pullRequest.GetNumber())
-	if slices.ContainsFunc(e.pull(repository, number).Threads, func(thread github.ReviewThread) bool {
+	threads := e.pull(repository, number).Threads
+	logins := make([]string, 0)
+	for _, thread := range threads {
+		logins = append(logins, thread.Authors...)
+	}
+	trusted, err := e.trustedAuthors(ctx, repository.AppSlug, logins)
+	if err != nil {
+		return false, err
+	}
+	if slices.ContainsFunc(threads, func(thread github.ReviewThread) bool {
 		return openThread(thread, trusted, appLogin(repository.AppSlug))
 	}) {
 		return false, nil

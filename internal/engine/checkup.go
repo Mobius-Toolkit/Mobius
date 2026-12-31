@@ -73,7 +73,7 @@ func (e *Engine) Checkup(ctx context.Context, organization string) (Checkup, err
 		checkup.Permissions = permissions
 	}
 	for _, repository := range repositories {
-		labels, err := CheckLabels(ctx, repository)
+		labels, err := e.CheckLabels(ctx, repository.FullName)
 		if err != nil {
 			return Checkup{}, err
 		}
@@ -128,7 +128,7 @@ func (e *Engine) permissions(ctx context.Context, appID int64, organization stri
 func (e *Engine) FixOrganizationLabels(ctx context.Context, organization string) (Record, error) {
 	repositories := e.managed(organization)
 	for _, repository := range repositories {
-		if err := FixLabels(ctx, repository); err != nil {
+		if err := e.FixLabels(ctx, repository.FullName); err != nil {
 			return Record{}, err
 		}
 	}

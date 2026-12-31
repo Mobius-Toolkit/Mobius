@@ -621,3 +621,99 @@ export const issueFields = (found: {
     labels,
   };
 };
+
+const pad2 = (value: number) => String(value).padStart(2, "0");
+
+// formatRfc3339Seconds formats time as UTC YYYY-MM-DDTHH:MM:SSZ. GitHub comment queries reject sub-second or zero dates.
+export const formatRfc3339Seconds = (time: DateTime.Utc) => {
+  const parts = DateTime.toPartsUtc(time);
+  return `${String(parts.year).padStart(4, "0")}-${pad2(parts.month)}-${pad2(parts.day)}T${pad2(parts.hour)}:${pad2(parts.minute)}:${pad2(parts.second)}Z`;
+};
+
+// listLabels gives all labels of repository.
+export const listLabels = Effect.fn("GitHub.listLabels")(function* (repository: Repository) {
+  return yield* listPages((page) =>
+    attempt(() =>
+      repository.octokit.request("GET /repos/{owner}/{repo}/labels", {
+        owner: repository.owner,
+        repo: repository.name,
+        per_page: pageSize,
+        page,
+      }),
+    ).pipe(Effect.map((response) => response.data)),
+  );
+});
+
+// createLabel creates a label in repository.
+export const createLabel = Effect.fn("GitHub.createLabel")(function* (
+  repository: Repository,
+  label: { readonly name: string; readonly color: string; readonly description: string },
+) {
+  yield* attempt(() =>
+    repository.octokit.request("POST /repos/{owner}/{repo}/labels", {
+      owner: repository.owner,
+      repo: repository.name,
+      name: label.name,
+      color: label.color,
+      description: label.description,
+    }),
+  );
+});
+
+// updateLabel sets the color of an existing label in repository.
+export const updateLabel = Effect.fn("GitHub.updateLabel")(function* (
+  repository: Repository,
+  name: string,
+  color: string,
+) {
+  yield* attempt(() =>
+    repository.octokit.request("PATCH /repos/{owner}/{repo}/labels/{name}", {
+      owner: repository.owner,
+      repo: repository.name,
+      name,
+      color,
+    }),
+  );
+});
+
+// commentsSince gives the conversation comments of all issues and pull requests of repository that changed at or
+// after since, or all comments when since is none.
+export const commentsSince = Effect.fn("GitHub.commentsSince")(function* (
+  repository: Repository,
+  since: Option.Option<DateTime.Utc>,
+) {
+  return yield* listPages((page) =>
+    attempt(() =>
+      repository.octokit.request("GET /repos/{owner}/{repo}/issues/comments", {
+        owner: repository.owner,
+        repo: repository.name,
+        sort: "updated",
+        direction: "asc",
+        ...(Option.isSome(since) ? { since: formatRfc3339Seconds(since.value) } : {}),
+        per_page: pageSize,
+        page,
+      }),
+    ).pipe(Effect.map((response) => response.data)),
+  );
+});
+
+// reviewCommentsSince gives the review comments of all pull requests of repository that changed at or after since, or
+// all review comments when since is none.
+export const reviewCommentsSince = Effect.fn("GitHub.reviewCommentsSince")(function* (
+  repository: Repository,
+  since: Option.Option<DateTime.Utc>,
+) {
+  return yield* listPages((page) =>
+    attempt(() =>
+      repository.octokit.request("GET /repos/{owner}/{repo}/pulls/comments", {
+        owner: repository.owner,
+        repo: repository.name,
+        sort: "updated",
+        direction: "asc",
+        ...(Option.isSome(since) ? { since: formatRfc3339Seconds(since.value) } : {}),
+        per_page: pageSize,
+        page,
+      }),
+    ).pipe(Effect.map((response) => response.data)),
+  );
+});

@@ -19,12 +19,16 @@ const password = "correct horse"
 func fakeBun(t *testing.T) string {
 	t.Helper()
 	return serveBun(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/internal/deployment-todos/blocking-of-item" {
+		switch r.URL.Path {
+		case "/internal/deployment-todos/blocking-of-item":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"items":[]}`)
-			return
+		case "/internal/labels":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"labels":[{"name":"mobius:maintenance","color":"BFDADC","description":""},{"name":"mobius:evergreen","color":"0052CC","description":""}]}`)
+		default:
+			http.NotFound(w, r)
 		}
-		http.NotFound(w, r)
 	}))
 }
 

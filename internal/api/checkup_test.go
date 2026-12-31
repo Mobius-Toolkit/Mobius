@@ -70,6 +70,15 @@ func fixLabels(t *testing.T, server *testserver.Server, organization string) {
 	}
 }
 
+func mobiusLabels(t *testing.T, server *testserver.Server) []engine.Label {
+	t.Helper()
+	labels, err := server.Engine.Labels(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return labels
+}
+
 // startWithApp starts a server with an App that is installed on owner/shop, and waits for the first poll of owner/shop.
 func startWithApp(t *testing.T, github *testkit.FakeGitHub, accountType string) *testserver.Server {
 	t.Helper()
@@ -77,7 +86,8 @@ func startWithApp(t *testing.T, github *testkit.FakeGitHub, accountType string) 
 	github.AddRepository(shop)
 	server := testserver.Start(t, t.TempDir(), github.URL)
 	createApp(t, server, "owner")
-	testkit.WaitFor(t, func() bool { return len(github.RepositoryLabels(shop)) == len(engine.Labels) })
+	labels := mobiusLabels(t, server)
+	testkit.WaitFor(t, func() bool { return len(github.RepositoryLabels(shop)) == len(labels) })
 	return server
 }
 
@@ -94,8 +104,9 @@ func startWithSkillRepository(t *testing.T, github *testkit.FakeGitHub) *testser
 	cfg.Organizations = map[string]config.Organization{"owner": {IssueRepository: shop}}
 	server := testserver.StartWith(t, cfg, github.URL)
 	createApp(t, server, "owner")
+	labels := mobiusLabels(t, server)
 	testkit.WaitFor(t, func() bool {
-		return len(github.RepositoryLabels(shop)) == len(engine.Labels) && len(github.RepositoryLabels(skills)) == len(engine.Labels)
+		return len(github.RepositoryLabels(shop)) == len(labels) && len(github.RepositoryLabels(skills)) == len(labels)
 	})
 	return server
 }
@@ -128,11 +139,12 @@ func TestTheCheckupShowsTheLabelStatusAndTheFixFixesTheFixableLabels(t *testing.
 	}
 
 	// The first poll created the labels, and it fixes them one time in a run of the server.
-	for _, label := range engine.Labels {
+	wantLabels := mobiusLabels(t, server)
+	for _, label := range wantLabels {
 		github.DeleteRepositoryLabel(shop, label.Name)
 	}
 	found := getCheckup(t, server, "owner")
-	if len(found.Repositories) != 1 || found.Repositories[0].Repository != shop || len(found.Repositories[0].Labels) != len(engine.Labels) {
+	if len(found.Repositories) != 1 || found.Repositories[0].Repository != shop || len(found.Repositories[0].Labels) != len(wantLabels) {
 		t.Fatalf("repositories = %+v", found.Repositories)
 	}
 	for _, label := range found.Repositories[0].Labels {
@@ -146,7 +158,7 @@ func TestTheCheckupShowsTheLabelStatusAndTheFixFixesTheFixableLabels(t *testing.
 
 	fixLabels(t, server, "owner")
 
-	for _, want := range engine.Labels {
+	for _, want := range wantLabels {
 		if !slices.Contains(github.RepositoryLabels(shop), testkit.Label(want)) {
 			t.Errorf("label %+v is not on GitHub", want)
 		}
@@ -256,7 +268,8 @@ func TestTheCheckupShowsAnErrorInPlaceOfTheIssueRepositoryOfAnOrganizationWithMa
 	github.AddRepository(skills)
 	server := testserver.Start(t, t.TempDir(), github.URL)
 	createApp(t, server, "owner")
-	testkit.WaitFor(t, func() bool { return len(github.RepositoryLabels(skills)) == len(engine.Labels) })
+	labels := mobiusLabels(t, server)
+	testkit.WaitFor(t, func() bool { return len(github.RepositoryLabels(skills)) == len(labels) })
 
 	found := getCheckup(t, server, "owner")
 
@@ -289,7 +302,8 @@ func TestTheOwnerChoosesTheIssueRepositoryAndAnotherChoiceReplacesIt(t *testing.
 	github.AddRepository(skills)
 	server := testserver.Start(t, t.TempDir(), github.URL)
 	createApp(t, server, "owner")
-	testkit.WaitFor(t, func() bool { return len(github.RepositoryLabels(skills)) == len(engine.Labels) })
+	labels := mobiusLabels(t, server)
+	testkit.WaitFor(t, func() bool { return len(github.RepositoryLabels(skills)) == len(labels) })
 
 	if status, text := putIssueRepository(t, server, skills); status != http.StatusOK || text != `{"data":{"organization":"owner","repository":"`+skills+`"},"record":"You set the issue repository of owner to `+skills+`."}` {
 		t.Fatalf("status = %d: %s", status, text)

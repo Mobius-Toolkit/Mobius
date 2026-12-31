@@ -267,10 +267,18 @@ func startBun(t testing.TB, e *engine.Engine, cfg *config.Config, socketDir, git
 	if err != nil {
 		t.Fatal(err)
 	}
+	trustedUsersEnv, err := bun.StringListEnv("MOBIUS_TRUSTED_USERS", cfg.TrustedUsers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trustedBotsEnv, err := bun.StringListEnv("MOBIUS_TRUSTED_BOTS", cfg.TrustedBots)
+	if err != nil {
+		t.Fatal(err)
+	}
 	program, err := bun.Start(path, filepath.Join(dataDir, "mobius.db"), bunSocket(socketDir), githubURL, agentPath,
 		cfg.PollInterval, cfg.HousekeeperInterval, "", "MOBIUS_WHISPER_ADDRESS="+testkit.FreeAddress(t), "MOBIUS_WHISPER_DRAFT_ADDRESS="+testkit.FreeAddress(t),
 		"MOBIUS_GO_SOCKET="+goSocket, "MOBIUS_UI_URL="+cfg.UIURL,
-		"MOBIUS_GIT_LOW_SPEED_LIMIT="+strconv.Itoa(runner.LowSpeedLimit), "MOBIUS_GIT_LOW_SPEED_TIME="+strconv.Itoa(runner.LowSpeedTime), "MOBIUS_LOAD_AVERAGE=0", "MOBIUS_CHECK_GAP_SECONDS=0", rolesEnv)
+		"MOBIUS_GIT_LOW_SPEED_LIMIT="+strconv.Itoa(runner.LowSpeedLimit), "MOBIUS_GIT_LOW_SPEED_TIME="+strconv.Itoa(runner.LowSpeedTime), "MOBIUS_LOAD_AVERAGE=0", "MOBIUS_CHECK_GAP_SECONDS=0", rolesEnv, trustedUsersEnv, trustedBotsEnv)
 	if err != nil {
 		t.Fatal(err)
 	}

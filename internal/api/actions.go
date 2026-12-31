@@ -286,7 +286,7 @@ func (h *handlers) actionOf(ctx context.Context, action store.PendingAction) (Pe
 		Time:             t,
 	}
 	for _, argument := range arguments {
-		labels, err := actionLabels(argument)
+		labels, err := actionLabels(ctx, h.engine, argument)
 		if err != nil {
 			return PendingAction{}, err
 		}
@@ -310,7 +310,7 @@ func (h *handlers) actionOf(ctx context.Context, action store.PendingAction) (Pe
 	return found, nil
 }
 
-func actionLabels(argument engine.ActionArgument) ([]ActionLabel, error) {
+func actionLabels(ctx context.Context, e *engine.Engine, argument engine.ActionArgument) ([]ActionLabel, error) {
 	labels := []ActionLabel{}
 	if argument.Name != "labels" {
 		return labels, nil
@@ -319,11 +319,15 @@ func actionLabels(argument engine.ActionArgument) ([]ActionLabel, error) {
 	if err := json.Unmarshal([]byte(argument.Value), &names); err != nil {
 		return nil, err
 	}
+	known, err := e.Labels(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, name := range names {
-		index := slices.IndexFunc(engine.Labels, func(label engine.Label) bool { return label.Name == name })
+		index := slices.IndexFunc(known, func(label engine.Label) bool { return label.Name == name })
 		color := ""
 		if index >= 0 {
-			color = engine.Labels[index].Color
+			color = known[index].Color
 		}
 		labels = append(labels, ActionLabel{Name: name, Color: color})
 	}

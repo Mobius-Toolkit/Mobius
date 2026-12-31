@@ -209,6 +209,20 @@ func (e *Engine) Tasks(ctx context.Context, repositoryName string, workstream in
 	if err != nil {
 		return nil, err
 	}
+	labels, err := e.Labels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	logins := make([]string, 0, len(tree))
+	for _, row := range tree {
+		if row.Number != 0 {
+			logins = append(logins, row.Author)
+		}
+	}
+	trusted, err := e.trustedAuthors(ctx, repository.AppSlug, logins)
+	if err != nil {
+		return nil, err
+	}
 	lines := []TaskLine{}
 	// depths holds the depth of the sub-issues of each issue by its id. The id 0 is the Workstream issue.
 	depths := map[int64]int64{}
@@ -223,9 +237,9 @@ func (e *Engine) Tasks(ctx context.Context, repositoryName string, workstream in
 			issueRepositoryName = row.IssueRepository
 		}
 		depth := depths[row.Parent.Int64]
-		visible := e.TrustedAuthor(repository.AppSlug, row.Author)
+		visible := trusted(row.Author)
 		if visible {
-			line := TaskLine{Number: row.Number, Title: row.Title, Kind: row.Kind, Evergreen: row.Evergreen, State: labelState(row.labels), URL: issueLink(issueRepositoryName, row.Number), Repository: issueRepositoryName, Depth: depth, OtherRepository: !own, BlockedBy: []Blocker{}}
+			line := TaskLine{Number: row.Number, Title: row.Title, Kind: row.Kind, Evergreen: row.Evergreen, State: labelState(labels, row.labels), URL: issueLink(issueRepositoryName, row.Number), Repository: issueRepositoryName, Depth: depth, OtherRepository: !own, BlockedBy: []Blocker{}}
 			if row.State != "open" {
 				line.State = "closed"
 			} else {
@@ -309,7 +323,11 @@ func (e *Engine) Task(ctx context.Context, repositoryName string, workstream int
 		if issueRepositoryName != taskRepositoryName || row.Number != issue {
 			continue
 		}
-		if !e.TrustedAuthor(repository.AppSlug, row.Author) {
+		trusted, err := e.TrustedAuthor(ctx, repository.AppSlug, row.Author)
+		if err != nil {
+			return nil, err
+		}
+		if !trusted {
 			return nil, refuse("The task %s#%d is not visible in the tree of Workstream #%d.", taskRepositoryName, issue, workstream)
 		}
 		body, err := e.queries.GetCopiedIssueBody(ctx, store.GetCopiedIssueBodyParams{Repository: row.IssueRepository, Number: row.Number})
@@ -330,14 +348,14 @@ func (e *Engine) Task(ctx context.Context, repositoryName string, workstream int
 	return nil, refuse("The task %s#%d is not in the tree of Workstream #%d.", taskRepositoryName, issue, workstream)
 }
 
-// labelState gives the first Mobius label of labels in the order of Labels, with no "mobius:", or open.
+// labelState gives the first Mobius label of names in the order of labels, with no "mobius:", or open.
 // mobius:ready and mobius:evergreen are no states of a task, so labelState skips them.
-func labelState(labels []string) string {
-	for _, label := range Labels {
+func labelState(labels []Label, names []string) string {
+	for _, label := range labels {
 		if label.Name == readyLabel || label.Name == evergreenLabel {
 			continue
 		}
-		if slices.Contains(labels, label.Name) {
+		if slices.Contains(names, label.Name) {
 			return strings.TrimPrefix(label.Name, "mobius:")
 		}
 	}
@@ -369,14 +387,36 @@ func (e *Engine) NeedsHuman(ctx context.Context) ([]NeedsHuman, error) {
 	if err != nil {
 		return nil, err
 	}
-	issues := []NeedsHuman{}
+	type candidate struct {
+		row        store.ListIssuesNeedingHumanRow
+		repository github.Repository
+	}
+	var candidates []candidate
+	loginsByApp := map[string][]string{}
 	for _, row := range rows {
 		home, ok := e.github.Repository(row.Repository)
 		if !ok {
 			continue
 		}
 		repository, ok := e.namedRepository(row.IssueRepository, home)
-		if !ok || row.State != "open" || !e.TrustedAuthor(repository.AppSlug, row.Author) {
+		if !ok || row.State != "open" {
+			continue
+		}
+		candidates = append(candidates, candidate{row: row, repository: repository})
+		loginsByApp[repository.AppSlug] = append(loginsByApp[repository.AppSlug], row.Author)
+	}
+	trustedByApp := make(map[string]func(string) bool, len(loginsByApp))
+	for appSlug, logins := range loginsByApp {
+		trusted, err := e.trustedAuthors(ctx, appSlug, logins)
+		if err != nil {
+			return nil, err
+		}
+		trustedByApp[appSlug] = trusted
+	}
+	issues := []NeedsHuman{}
+	for _, entry := range candidates {
+		row, repository := entry.row, entry.repository
+		if !trustedByApp[repository.AppSlug](row.Author) {
 			continue
 		}
 		issue := NeedsHuman{Repository: row.Repository, Workstream: row.Workstream, Number: row.Number, Title: row.Title, URL: issueLink(repository.FullName, row.Number), Stopped: row.Stopped, Question: row.Question}

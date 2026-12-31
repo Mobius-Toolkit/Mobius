@@ -71,7 +71,7 @@ func (e *Engine) poll(ctx context.Context) {
 	for _, repository := range repositories {
 		if !e.labelsFixed[repository.FullName] {
 			e.labelsFixed[repository.FullName] = true
-			if err := e.timeStep(repository.FullName+" FixLabels", true, func() error { return FixLabels(ctx, repository) }); err != nil {
+			if err := e.timeStep(repository.FullName+" FixLabels", true, func() error { return e.FixLabels(ctx, repository.FullName) }); err != nil {
 				log.Printf("fix the labels of %s: %v", repository.FullName, err)
 			}
 		}
@@ -296,15 +296,12 @@ func (e *Engine) changedIssues(ctx context.Context, repository github.Repository
 	if !firstPoll {
 		var conversationCursor, reviewCursor store.SetSyncCursorParams
 		e.ownerAnswerMu.Lock()
-		conversation, conversationCursor, err = newComments(ctx, e.queries, repository, issueCommentsEndpoint, since, repository.CommentsSince, issueCommentNumber)
-		if err == nil {
-			err = e.dropHandledAnswers(ctx, repository, conversation)
-		}
+		conversation, conversationCursor, err = e.newIssueComments(ctx, repository, since)
 		e.ownerAnswerMu.Unlock()
 		if err != nil {
 			return err
 		}
-		review, reviewCursor, err = newComments(ctx, e.queries, repository, reviewCommentsEndpoint, since, repository.ReviewCommentsSince, reviewCommentNumber)
+		review, reviewCursor, err = e.newReviewComments(ctx, repository, since)
 		if err != nil {
 			return err
 		}
