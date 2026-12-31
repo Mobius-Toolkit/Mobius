@@ -797,7 +797,11 @@ func (e *Engine) closeTask(ctx context.Context, c caller, repository github.Repo
 		return "", err
 	}
 	e.wakePoll()
-	if _, err := e.updateCopy(ctx, repository, closed, e.labelChangeCount(repository.FullName)); err != nil {
+	changes, err := e.labelChangeCount(ctx, repository.FullName)
+	if err != nil {
+		return "", err
+	}
+	if _, err := e.updateCopy(ctx, repository, closed, changes); err != nil {
 		return "", err
 	}
 	e.publish(Change{Workstreams: true})

@@ -284,7 +284,10 @@ func (e *Engine) changedIssues(ctx context.Context, repository github.Repository
 			return err
 		}
 	}
-	labelChanges := e.labelChangeCount(repository.FullName)
+	labelChanges, err := e.labelChangeCount(ctx, repository.FullName)
+	if err != nil {
+		return err
+	}
 	page, changed, err := repository.IssuesSince(ctx, since, cursor.Etag.String)
 	if err != nil || !changed {
 		return err

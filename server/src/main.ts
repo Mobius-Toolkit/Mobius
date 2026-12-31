@@ -14,6 +14,7 @@ import { GoNotices } from "./GoNotices.ts";
 import { IssueCreate } from "./IssueCreate.ts";
 import { WorkstreamCreate } from "./WorkstreamCreate.ts";
 import { IssueStarts } from "./IssueStarts.ts";
+import { CopyState } from "./CopyState.ts";
 import { IssueTriage } from "./IssueTriage.ts";
 import { Labels } from "./Labels.ts";
 import { Comments } from "./Comments.ts";
@@ -170,6 +171,7 @@ const Application = Layer.mergeAll(
       ),
       IssueStarts.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
       IssueTriage.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
+      CopyState.layer.pipe(Layer.provide(GoSocket.layer)),
       Labels.layer.pipe(Layer.provide(GitHub.layer)),
       Comments.layer.pipe(Layer.provide(GitHub.layer)),
       Trust.layer,

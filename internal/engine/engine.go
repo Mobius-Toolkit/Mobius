@@ -60,13 +60,12 @@ type Engine struct {
 	// sealedApprovals holds the Approval messages that storeChat stored while Mobius was sealed. abortDrain gives
 	// them to the agents, because no restart follows. The holder of chatOrder uses it.
 	sealedApprovals map[ChatKey][]item
-	// labelChanges and blockerChanges count the local changes of each repository. The *ChangedAt maps
-	// hold, for each changed issue, the count of its repository after its newest change. labelChangeMu makes a change
-	// with its count, and the check of the count with the write of a tree that GitHub reads gave, take turns.
-	// Else a tree or issue read that GitHub gave before the local change can replace the change.
+	// blockerChanges counts the local blocker changes of each repository. blockerChangedAt holds, for each changed
+	// issue, the count of its repository after its newest change. The table label_changes holds the same counts for
+	// the label changes. labelChangeMu makes a blocker change with its count, and the check of the counts with the
+	// write of a tree that GitHub reads gave, take turns. Else a tree or issue read that GitHub gave before the local
+	// change can replace the change.
 	labelChangeMu    sync.Mutex
-	labelChanges     map[string]int
-	labelChangedAt   map[issueRef]int
 	blockerChanges   map[string]int
 	blockerChangedAt map[issueRef]int
 	// ownerAnswerMu makes AnswerInboxItem, which posts a comment and then stores its id, and the poll read of the new
@@ -294,8 +293,6 @@ func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engi
 		recovered:        map[string]bool{},
 		handedChats:      map[ChatKey]bool{},
 		sealedApprovals:  map[ChatKey][]item{},
-		labelChanges:     map[string]int{},
-		labelChangedAt:   map[issueRef]int{},
 		blockerChanges:   map[string]int{},
 		blockerChangedAt: map[issueRef]int{},
 		quiet:            map[int64]quietItem{},

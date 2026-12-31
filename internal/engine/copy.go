@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log"
 	"maps"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -146,7 +147,10 @@ func (e *Engine) syncCopy(ctx context.Context, repository github.Repository) err
 	if err != nil && !firstPoll {
 		return err
 	}
-	before := e.labelChangesNow()
+	before, err := e.labelChangesNow(ctx)
+	if err != nil {
+		return err
+	}
 	if firstPoll {
 		issues, err := repository.OpenIssuesWithLabel(ctx, workstreamLabel)
 		if err != nil {
@@ -1238,8 +1242,6 @@ func (e *Engine) updateCopiedIssue(ctx context.Context, issue *gh.Issue, reposit
 	slices.Sort(labels)
 	e.labelChangeMu.Lock()
 	defer e.labelChangeMu.Unlock()
-	ref := lowerRef(repository, number)
-	keepLabels := e.labelChangedAt[ref] > changes.labels
 	return changed, e.inTx(ctx, func(q *store.Queries) error {
 		row, err := q.GetCopiedIssue(ctx, store.GetCopiedIssueParams{Repository: repository, Number: number})
 		if errors.Is(err, sql.ErrNoRows) {
@@ -1257,7 +1259,11 @@ func (e *Engine) updateCopiedIssue(ctx context.Context, issue *gh.Issue, reposit
 			return err
 		}
 		changed = updated > 0
-		if keepLabels {
+		labelChangedAt, err := q.GetLabelChange(ctx, store.GetLabelChangeParams{Repository: strings.ToLower(repository), Number: number})
+		if err != nil {
+			return err
+		}
+		if labelChangedAt > int64(changes.labels) {
 			return nil
 		}
 		stored, err := parseMetadata(row.Metadata)
@@ -1268,53 +1274,19 @@ func (e *Engine) updateCopiedIssue(ctx context.Context, issue *gh.Issue, reposit
 			return nil
 		}
 		changed = true
-		return setIssueLabels(ctx, q, repository, number, labels)
+		text, err := json.Marshal(labels)
+		if err != nil {
+			return err
+		}
+		return q.SetCopiedIssueLabels(ctx, store.SetCopiedIssueLabelsParams{Labels: string(text), Repository: repository, Number: number})
 	})
 }
 
-func setIssueLabels(ctx context.Context, q *store.Queries, repository string, number int64, labels []string) error {
-	text, err := json.Marshal(labels)
-	if err != nil {
-		return err
-	}
-	return q.SetCopiedIssueLabels(ctx, store.SetCopiedIssueLabelsParams{Labels: string(text), Repository: repository, Number: number})
-}
-
-// changeCopiedLabels adds and removes labels on the copied row of the issue number of repositoryName, and publishes the change.
+// changeCopiedLabels asks the Bun server program to add and remove labels on the copied row of the issue number of
+// repositoryName, and to count the change.
 func (e *Engine) changeCopiedLabels(ctx context.Context, repositoryName string, number int64, add, remove []string) error {
-	e.labelChangeMu.Lock()
-	err := e.inTx(ctx, func(q *store.Queries) error {
-		row, err := q.GetCopiedIssue(ctx, store.GetCopiedIssueParams{Repository: repositoryName, Number: number})
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		stored, err := parseMetadata(row.Metadata)
-		if err != nil {
-			return err
-		}
-		labels := slices.DeleteFunc(slices.Clone(stored.Labels), func(name string) bool { return slices.Contains(remove, name) })
-		for _, name := range add {
-			if !slices.Contains(labels, name) {
-				labels = append(labels, name)
-			}
-		}
-		slices.Sort(labels)
-		return setIssueLabels(ctx, q, repositoryName, number, labels)
-	})
-	if err == nil {
-		repo := strings.ToLower(repositoryName)
-		e.labelChanges[repo]++
-		e.labelChangedAt[lowerRef(repositoryName, number)] = e.labelChanges[repo]
-	}
-	e.labelChangeMu.Unlock()
-	if err != nil {
-		return err
-	}
-	e.publish(Change{Workstreams: true})
-	return nil
+	request := map[string]any{"repository": repositoryName, "number": number, "add": slices.Concat([]string{}, add), "remove": slices.Concat([]string{}, remove)}
+	return e.bunCall(ctx, http.MethodPost, "/internal/copy/change-labels", request, nil)
 }
 
 type issueRef struct {
@@ -1331,22 +1303,25 @@ type copySnapshots struct {
 	blockers map[issueRef]int
 }
 
-func (e *Engine) labelChangeCount(repository string) copyCounts {
-	e.labelChangeMu.Lock()
-	defer e.labelChangeMu.Unlock()
-	repo := strings.ToLower(repository)
-	return copyCounts{labels: e.labelChanges[repo]}
+func (e *Engine) labelChangeCount(ctx context.Context, repository string) (copyCounts, error) {
+	count, err := e.queries.GetRepositoryLabelChanges(ctx, strings.ToLower(repository))
+	return copyCounts{labels: int(count)}, err
 }
 
 // labelChangesNow gives the change counts of all issues. A read of GitHub that starts after it gives at least these
 // states.
-func (e *Engine) labelChangesNow() copySnapshots {
+func (e *Engine) labelChangesNow(ctx context.Context) (copySnapshots, error) {
 	e.labelChangeMu.Lock()
 	defer e.labelChangeMu.Unlock()
-	return copySnapshots{
-		labels:   maps.Clone(e.labelChangedAt),
-		blockers: maps.Clone(e.blockerChangedAt),
+	rows, err := e.queries.ListLabelChanges(ctx)
+	if err != nil {
+		return copySnapshots{}, err
 	}
+	labels := make(map[issueRef]int, len(rows))
+	for _, row := range rows {
+		labels[issueRef{row.Repository, row.Number}] = int(row.Count)
+	}
+	return copySnapshots{labels: labels, blockers: maps.Clone(e.blockerChangedAt)}, nil
 }
 
 // writeRead runs write in a transaction, to store the trees that GitHub gave. An issue that a local change changed
@@ -1361,7 +1336,11 @@ func (e *Engine) writeRead(ctx context.Context, before copySnapshots, trees []co
 				copied := &trees[t].issues[i]
 				issue := copied.issue
 				ref := lowerRef(copied.repository, int64(issue.GetNumber()))
-				labelsChanged := e.labelChangedAt[ref] != before.labels[ref]
+				labelChangedAt, err := q.GetLabelChange(ctx, store.GetLabelChangeParams{Repository: ref.repository, Number: ref.number})
+				if err != nil {
+					return err
+				}
+				labelsChanged := int(labelChangedAt) != before.labels[ref]
 				blockersChanged := e.blockerChangedAt[ref] != before.blockers[ref]
 				if !labelsChanged && !blockersChanged {
 					continue
@@ -1409,7 +1388,10 @@ const addedCopyLifetime = 10 * time.Minute
 // copyTree updates the bucket metadata and adds only new issues that the Mobius App created for the Workstream,
 // keeping the parent, Workstream and blockers of each existing row unchanged.
 func (e *Engine) copyTree(ctx context.Context, repository github.Repository, workstream int64) error {
-	before := e.labelChangesNow()
+	before, err := e.labelChangesNow(ctx)
+	if err != nil {
+		return err
+	}
 	tree, err := e.readTree(ctx, repository, workstream)
 	if err != nil {
 		return err
@@ -1840,7 +1822,10 @@ func (e *Engine) copySubtreeIntoWorkstream(ctx context.Context, workstream issue
 	if err != nil {
 		return err
 	}
-	before := e.labelChangesNow()
+	before, err := e.labelChangesNow(ctx)
+	if err != nil {
+		return err
+	}
 	tree, err := e.readTree(ctx, repository, workstream.number)
 	if err != nil {
 		return err
