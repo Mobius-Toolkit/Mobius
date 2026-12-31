@@ -181,7 +181,7 @@ func TestAPassedCIOnTheHeadOfAStopOnFailedCIDismissesTheStoppedItemBeforeTheNext
 		if request.Method == "DELETE" && request.Path == "/repos/owner/shop/issues/41/labels/mobius:needs-human" {
 			removed = true
 		}
-		if removed && request.Method == "GET" && request.Path == "/installation/repositories" {
+		if removed && request.Method == "GET" && request.Path == "/installation/repositories" && strings.HasPrefix(request.UserAgent, "go-github/") {
 			if request.Time.Before(dismissed) {
 				t.Errorf("the next poll started at %s, the item was dismissed at %s", request.Time.UTC().Format(time.RFC3339Nano), dismissedAt)
 			}

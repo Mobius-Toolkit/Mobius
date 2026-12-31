@@ -130,7 +130,7 @@ export class SkillCopy extends Context.Service<
           return [];
         }
         yield* files
-          .fetch(skills.fullName)
+          .fetch({ repository: skills.fullName })
           .pipe(
             Effect.catchTag("RepositoryFilesFailed", (error) =>
               Effect.logWarning(
