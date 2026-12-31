@@ -321,7 +321,10 @@ func (e *Engine) reopenWorkstream(ctx context.Context, repository github.Reposit
 	}
 	copyFailed := false
 	if copyTree {
-		before := e.labelChangesNow()
+		before, beforeErr := e.labelChangesNow(ctx)
+		if beforeErr != nil {
+			return false, beforeErr
+		}
 		tree, treeErr := e.readTree(ctx, repository, number)
 		if treeErr == nil {
 			err = e.writeRead(ctx, before, []copiedTree{tree}, func(q *store.Queries) error {
@@ -388,7 +391,10 @@ func (e *Engine) addWorkstreamFromEvent(ctx context.Context, repository github.R
 	copyFailed := false
 	var err error
 	if copyTree {
-		before := e.labelChangesNow()
+		before, beforeErr := e.labelChangesNow(ctx)
+		if beforeErr != nil {
+			return false, beforeErr
+		}
 		tree, treeErr := e.readTree(ctx, repository, number)
 		if treeErr == nil {
 			err = e.writeRead(ctx, before, []copiedTree{tree}, func(q *store.Queries) error {

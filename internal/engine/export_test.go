@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"encoding/json"
+
 	"context"
 	"database/sql"
 	"fmt"
@@ -9,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	gh "github.com/google/go-github/v93/github"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
@@ -514,4 +518,45 @@ func (e *Engine) SetImplementerBinding(ctx context.Context, id int64, binding co
 // RemoveImplementerBinding removes the binding with the id id.
 func (e *Engine) RemoveImplementerBinding(ctx context.Context, id int64) error {
 	return e.roleCall(ctx, http.MethodDelete, fmt.Sprintf("/api/roles/implementer/bindings/%d", id), nil, nil)
+}
+
+// WriteTreeReadBefore writes a tree that holds the issue number of repositoryName with no labels, as a read of GitHub
+// that started before between ran gave it, and stores the labels of the written issue in the copied row.
+func (e *Engine) WriteTreeReadBefore(ctx context.Context, repositoryName string, number int64, between func()) error {
+	before, err := e.labelChangesNow(ctx)
+	if err != nil {
+		return err
+	}
+	between()
+	issue := &gh.Issue{Number: new(int(number)), State: new("open")}
+	tree := copiedTree{issues: []copiedIssue{{issue: issue, repository: repositoryName}}}
+	return e.writeRead(ctx, before, []copiedTree{tree}, func(q *store.Queries) error {
+		return q.SetCopiedIssueLabels(ctx, store.SetCopiedIssueLabelsParams{Labels: labelsJSON(issue), Repository: repositoryName, Number: number})
+	})
+}
+
+// UpdateCopiedIssueReadBefore updates the copied row of the issue number of repositoryName from an issue with no
+// labels, as a read of GitHub that started before between ran gave it.
+func (e *Engine) UpdateCopiedIssueReadBefore(ctx context.Context, repositoryName string, number int64, between func()) error {
+	counts, err := e.labelChangeCount(ctx, repositoryName)
+	if err != nil {
+		return err
+	}
+	between()
+	_, err = e.updateCopiedIssue(ctx, &gh.Issue{Number: new(int(number))}, repositoryName, counts)
+	return err
+}
+
+func labelsJSON(issue *gh.Issue) string {
+	names := []string{}
+	for _, label := range issue.Labels {
+		names = append(names, label.GetName())
+	}
+	text, _ := json.Marshal(names)
+	return string(text)
+}
+
+// ChangeCopiedLabels calls changeCopiedLabels.
+func (e *Engine) ChangeCopiedLabels(ctx context.Context, repositoryName string, number int64, add, remove []string) error {
+	return e.changeCopiedLabels(ctx, repositoryName, number, add, remove)
 }

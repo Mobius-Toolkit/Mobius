@@ -18,6 +18,7 @@ import { WorkstreamCreateHandlers } from "./api/WorkstreamCreateHandlers.ts";
 import { IssueStartsHandlers } from "./api/IssueStartsHandlers.ts";
 import { InboxHandlers } from "./api/InboxHandlers.ts";
 import { DeploymentTodosHandlers } from "./api/DeploymentTodosHandlers.ts";
+import { CopyStateHandlers } from "./api/CopyStateHandlers.ts";
 import { IssueTriageHandlers } from "./api/IssueTriageHandlers.ts";
 import { LabelsHandlers } from "./api/LabelsHandlers.ts";
 import { CommentsHandlers } from "./api/CommentsHandlers.ts";
@@ -101,6 +102,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     DeploymentTodosHandlers,
     IssueStartsHandlers,
     IssueTriageHandlers,
+    CopyStateHandlers,
     IssueCreateHandlers,
     WorkstreamCreateHandlers,
     LabelsHandlers,

@@ -2165,3 +2165,13 @@ SELECT kept_until FROM kept_sessions WHERE session = ?;
 
 -- name: HasKeptSession :one
 SELECT EXISTS (SELECT 1 FROM kept_sessions WHERE task_id = ?);
+
+-- name: GetLabelChange :one
+SELECT CAST(COALESCE(MAX(count), 0) AS INTEGER) AS count FROM label_changes
+WHERE repository = sqlc.arg(repository) AND number = CAST(sqlc.arg(number) AS INTEGER);
+
+-- name: GetRepositoryLabelChanges :one
+SELECT CAST(COALESCE(MAX(count), 0) AS INTEGER) AS count FROM label_changes WHERE repository = ?;
+
+-- name: ListLabelChanges :many
+SELECT repository, number, count FROM label_changes;
