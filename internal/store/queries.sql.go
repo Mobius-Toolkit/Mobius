@@ -697,31 +697,6 @@ func (q *Queries) AddLeadEvent(ctx context.Context, arg AddLeadEventParams) (int
 	return id, err
 }
 
-const addMemoryVersion = `-- name: AddMemoryVersion :exec
-INSERT INTO memory_versions (repository, file, time, author, reason, text) VALUES (?, ?, ?, ?, ?, ?)
-`
-
-type AddMemoryVersionParams struct {
-	Repository string
-	File       string
-	Time       string
-	Author     string
-	Reason     string
-	Text       string
-}
-
-func (q *Queries) AddMemoryVersion(ctx context.Context, arg AddMemoryVersionParams) error {
-	_, err := q.db.ExecContext(ctx, addMemoryVersion,
-		arg.Repository,
-		arg.File,
-		arg.Time,
-		arg.Author,
-		arg.Reason,
-		arg.Text,
-	)
-	return err
-}
-
 const addNetworkPause = `-- name: AddNetworkPause :execrows
 INSERT INTO network_pause (id, lost_at) VALUES (1, ?)
 ON CONFLICT (id) DO NOTHING
@@ -3884,50 +3859,6 @@ func (q *Queries) GetMaintenanceWorkstream(ctx context.Context, repository strin
 	return number, err
 }
 
-const getMemoryVersion = `-- name: GetMemoryVersion :one
-SELECT id, repository, file, time, author, text FROM memory_versions WHERE id = ?
-`
-
-type GetMemoryVersionRow struct {
-	ID         int64
-	Repository string
-	File       string
-	Time       string
-	Author     string
-	Text       string
-}
-
-func (q *Queries) GetMemoryVersion(ctx context.Context, id int64) (GetMemoryVersionRow, error) {
-	row := q.db.QueryRowContext(ctx, getMemoryVersion, id)
-	var i GetMemoryVersionRow
-	err := row.Scan(
-		&i.ID,
-		&i.Repository,
-		&i.File,
-		&i.Time,
-		&i.Author,
-		&i.Text,
-	)
-	return i, err
-}
-
-const getMemoryVersionBefore = `-- name: GetMemoryVersionBefore :one
-SELECT text FROM memory_versions WHERE repository = ? AND file = ? AND id < ? ORDER BY id DESC LIMIT 1
-`
-
-type GetMemoryVersionBeforeParams struct {
-	Repository string
-	File       string
-	ID         int64
-}
-
-func (q *Queries) GetMemoryVersionBefore(ctx context.Context, arg GetMemoryVersionBeforeParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, getMemoryVersionBefore, arg.Repository, arg.File, arg.ID)
-	var text string
-	err := row.Scan(&text)
-	return text, err
-}
-
 const getMergeQueueHead = `-- name: GetMergeQueueHead :one
 SELECT id, repository, issue, workstream, state, dispatched_at, branch, queued_at, fix_rounds, pull_request, judged_at, worker_restarts, worker, worker_input, review_rounds, review_comment, check_head, approved_review, refused_review, needs_human_at, conflict_head, ci_failed_head, state_at, long_wait_at, check_errors, lead_findings, recoveries, break_wait_head, rerun_head, rerun_runs, workstream_repository, branch_checked, auto_merge, approved_head, report, approved_report, approved_again_head, approved_again_comment, approved_report_head, merge_queued_at, reviewed_head, approved_again_change, merge_head_at, total_fix_rounds, total_review_rounds, review_head, review_body, review_report FROM tasks
 WHERE repository = ? AND state <> 'ended' AND merge_queued_at IS NOT NULL
@@ -4072,22 +4003,6 @@ func (q *Queries) GetNewestInboxItem(ctx context.Context, arg GetNewestInboxItem
 		&i.AnsweredInChat,
 	)
 	return i, err
-}
-
-const getNewestMemoryVersionID = `-- name: GetNewestMemoryVersionID :one
-SELECT CAST(COALESCE(MAX(id), 0) AS INTEGER) FROM memory_versions WHERE repository = ? AND file = ?
-`
-
-type GetNewestMemoryVersionIDParams struct {
-	Repository string
-	File       string
-}
-
-func (q *Queries) GetNewestMemoryVersionID(ctx context.Context, arg GetNewestMemoryVersionIDParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, getNewestMemoryVersionID, arg.Repository, arg.File)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
 }
 
 const getNewestStopText = `-- name: GetNewestStopText :one
@@ -7880,59 +7795,6 @@ func (q *Queries) ListLiveTasks(ctx context.Context, repository string) ([]Task,
 			&i.ReviewHead,
 			&i.ReviewBody,
 			&i.ReviewReport,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listMemoryVersionsPage = `-- name: ListMemoryVersionsPage :many
-SELECT id, time, author, reason, text FROM memory_versions WHERE repository = ? AND file = ? AND id < ? ORDER BY id DESC LIMIT ?
-`
-
-type ListMemoryVersionsPageParams struct {
-	Repository string
-	File       string
-	ID         int64
-	Limit      int64
-}
-
-type ListMemoryVersionsPageRow struct {
-	ID     int64
-	Time   string
-	Author string
-	Reason string
-	Text   string
-}
-
-func (q *Queries) ListMemoryVersionsPage(ctx context.Context, arg ListMemoryVersionsPageParams) ([]ListMemoryVersionsPageRow, error) {
-	rows, err := q.db.QueryContext(ctx, listMemoryVersionsPage,
-		arg.Repository,
-		arg.File,
-		arg.ID,
-		arg.Limit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListMemoryVersionsPageRow
-	for rows.Next() {
-		var i ListMemoryVersionsPageRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Time,
-			&i.Author,
-			&i.Reason,
-			&i.Text,
 		); err != nil {
 			return nil, err
 		}

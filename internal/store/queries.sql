@@ -1374,9 +1374,6 @@ JOIN workstreams w ON w.id = i.workstream
 WHERE w.number IS NOT NULL AND i.number IS NOT NULL AND (stopped OR question)
 ORDER BY w.repository, w.number, i.number;
 
--- name: AddMemoryVersion :exec
-INSERT INTO memory_versions (repository, file, time, author, reason, text) VALUES (?, ?, ?, ?, ?, ?);
-
 -- name: SetTaskApprovedReview :exec
 UPDATE tasks SET approved_review = ? WHERE id = ?;
 
@@ -1395,18 +1392,6 @@ SELECT issue FROM triager_turns WHERE repository = ? ORDER BY issue;
 
 -- name: EndTriagerTurn :exec
 DELETE FROM triager_turns WHERE repository = ? AND issue = ?;
-
--- name: ListMemoryVersionsPage :many
-SELECT id, time, author, reason, text FROM memory_versions WHERE repository = ? AND file = ? AND id < ? ORDER BY id DESC LIMIT ?;
-
--- name: GetMemoryVersion :one
-SELECT id, repository, file, time, author, text FROM memory_versions WHERE id = ?;
-
--- name: GetMemoryVersionBefore :one
-SELECT text FROM memory_versions WHERE repository = ? AND file = ? AND id < ? ORDER BY id DESC LIMIT 1;
-
--- name: GetNewestMemoryVersionID :one
-SELECT CAST(COALESCE(MAX(id), 0) AS INTEGER) FROM memory_versions WHERE repository = ? AND file = ?;
 
 -- name: ListCuratorReasonsAfter :many
 SELECT file, reason FROM memory_versions WHERE repository = ? AND author = 'curator' AND id > ? ORDER BY id;
