@@ -20,9 +20,6 @@ func fakeBun(t *testing.T) string {
 	t.Helper()
 	return serveBun(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/internal/deployment-todos/blocking-of-item":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"items":[]}`)
 		case "/internal/labels":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"labels":[{"name":"mobius:maintenance","color":"BFDADC","description":""},{"name":"mobius:evergreen","color":"0052CC","description":""}]}`)
@@ -58,6 +55,19 @@ func newMuxBun(t *testing.T, bunSocket string) (*http.ServeMux, *sql.DB, *auth.A
 	mux := http.NewServeMux()
 	Routes(mux, queries, a, nil, e, bunSocket)
 	return mux, db, a
+}
+
+// testGoSocket gives the internal API of the Go host with a new database.
+func testGoSocket(t *testing.T) (http.Handler, *sql.DB) {
+	t.Helper()
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "mobius.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	e := engine.New(db, nil, &config.Config{}, engine.Agents{})
+	e.SetBunSocket(fakeBun(t))
+	return GoSocketHandler(e), db
 }
 
 // testMux gives the API with a handler that adds the cookie of a device login to each request.

@@ -7,14 +7,6 @@ const Items = Schema.Struct({ items: Schema.Array(Schema.Int) });
 
 export const BlockingRequest = Schema.Struct({ task: Schema.Int });
 
-export const ReadyItemRequest = Schema.Struct({
-  kind: Schema.String,
-  dismissed: Schema.Boolean,
-  repository: Schema.String,
-  issue: Schema.Int,
-  pullRequest: Schema.Int,
-});
-
 export const MarksRequest = Schema.Struct({
   task: Schema.Int,
   kind: Schema.String,
@@ -39,10 +31,6 @@ export const WriteTodosRequest = Schema.Struct({
 export const DoneTodoRequest = Schema.Struct({
   id: Schema.Int,
   note: Schema.String,
-});
-
-export const DismissTodoRequest = Schema.Struct({
-  id: Schema.Int,
 });
 
 export const CloseTodoToolRequest = Schema.Struct({
@@ -74,11 +62,6 @@ export class DeploymentTodosApiGroup extends HttpApiGroup.make("deploymentTodos"
     success: Items,
     error: DatabaseError,
   }),
-  HttpApiEndpoint.post("blockingTodosOfItem", "/internal/deployment-todos/blocking-of-item", {
-    payload: ReadyItemRequest,
-    success: Items,
-    error: DatabaseError,
-  }),
   HttpApiEndpoint.post("todoMarks", "/internal/deployment-todos/marks", {
     payload: MarksRequest,
     success: Schema.Struct({
@@ -104,11 +87,6 @@ export class DeploymentTodosApiGroup extends HttpApiGroup.make("deploymentTodos"
   }),
   HttpApiEndpoint.post("doneTodo", "/internal/deployment-todos/done", {
     payload: DoneTodoRequest,
-    success: TodoActionResult,
-    error: [GitHubError, UnknownRepository, DatabaseError],
-  }),
-  HttpApiEndpoint.post("dismissTodo", "/internal/deployment-todos/dismiss", {
-    payload: DismissTodoRequest,
     success: TodoActionResult,
     error: [GitHubError, UnknownRepository, DatabaseError],
   }),

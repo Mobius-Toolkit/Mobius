@@ -1191,14 +1191,6 @@ export interface EnvelopeArrayGitHubApp {
 }
 
 /**
- * Envelope is the body of each success response.
- */
-export interface EnvelopeArrayInboxItem {
-  /** Data is the payload of the response */
-  data: InboxItem[];
-}
-
-/**
  * File is the name of the memory file: shared, or the name of a role
  */
 export type MemoryFileFile = typeof MemoryFileFile[keyof typeof MemoryFileFile];
@@ -3765,64 +3757,6 @@ export const getHealth = async ( ): Promise<getHealthResponse> => {
 
 
 
-export type listInboxResponse200 = {
-  data: EnvelopeArrayInboxItem
-  status: 200
-}
-
-export type listInboxResponse400 = {
-  data: BadRequestResponse
-  status: 400
-}
-
-export type listInboxResponse401 = {
-  data: ErrorResponse
-  status: 401
-}
-
-export type listInboxResponse422 = {
-  data: UnprocessableEntityResponse
-  status: 422
-}
-
-export type listInboxResponse500 = {
-  data: InternalServerErrorResponse
-  status: 500
-}
-
-export type listInboxResponseSuccess = (listInboxResponse200) & {
-  headers: Headers;
-};
-export type listInboxResponseError = (listInboxResponse400 | listInboxResponse401 | listInboxResponse422 | listInboxResponse500) & {
-  headers: Headers;
-};
-
-export type listInboxResponse = (listInboxResponseSuccess | listInboxResponseError)
-
-export const getListInboxUrl = () => {
-
-
-
-
-  return `/api/inbox`
-}
-
-/**
- * ListInbox returns the Inbox items that the Owner did not dismiss, the oldest first.
- */
-export const listInbox = async ( ): Promise<listInboxResponse> => {
-
-  return customFetch<listInboxResponse>(getListInboxUrl(),
-  {
-
-    method: 'GET'
-
-
-  }
-);}
-
-
-
 export type answerInboxItemResponse200 = {
   data: ActionEnvelopeAnsweredComment
   status: 200
@@ -3906,69 +3840,6 @@ if(answerInboxItemBody.voiceSeconds !== undefined) {
     method: 'POST'
     ,
     body: formData
-  }
-);}
-
-
-
-export type dismissResponse200 = {
-  data: RecordBody
-  status: 200
-}
-
-export type dismissResponse400 = {
-  data: BadRequestResponse
-  status: 400
-}
-
-export type dismissResponse401 = {
-  data: ErrorResponse
-  status: 401
-}
-
-export type dismissResponse409 = {
-  data: ErrorResponse
-  status: 409
-}
-
-export type dismissResponse422 = {
-  data: UnprocessableEntityResponse
-  status: 422
-}
-
-export type dismissResponse500 = {
-  data: InternalServerErrorResponse
-  status: 500
-}
-
-export type dismissResponseSuccess = (dismissResponse200) & {
-  headers: Headers;
-};
-export type dismissResponseError = (dismissResponse400 | dismissResponse401 | dismissResponse409 | dismissResponse422 | dismissResponse500) & {
-  headers: Headers;
-};
-
-export type dismissResponse = (dismissResponseSuccess | dismissResponseError)
-
-export const getDismissUrl = (id: number,) => {
-
-
-
-
-  return `/api/inbox/${id}/dismiss`
-}
-
-/**
- * Dismiss removes an item from the Inbox. For a todo item, it also marks the todo as dismissed. When that closes the last blocking todo of a task, Mobius makes the pull request ready for review. It returns 409 for a todo item that is not open and for a mandatory todo.
- */
-export const dismiss = async (id: number, ): Promise<dismissResponse> => {
-
-  return customFetch<dismissResponse>(getDismissUrl(id),
-  {
-
-    method: 'POST'
-
-
   }
 );}
 

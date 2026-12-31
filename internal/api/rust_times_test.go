@@ -17,13 +17,11 @@ func TestTheAPIReadsTheTimesThatTheRustVersionWrote(t *testing.T) {
 		VALUES (1, 'lead_chat', 'claude-code', 'opus', 'owner', 'owner/shop', 'owner/shop', 12, '`+rustTimes[0]+`', '`+rustTimes[2]+`', 'idle')`)
 	for _, at := range rustTimes {
 		exec(t, db, `INSERT INTO chat_messages (organization, repository, workstream, author, time, text) VALUES ('owner', 'owner/shop', 12, 'Owner', '`+at+`', 'Plan')`)
-		exec(t, db, `INSERT INTO inbox_items (kind, organization, repository, workstream_repository, workstream, issue, text, link, time) VALUES ('question', 'owner', 'owner/shop', 'owner/shop', 12, 41, 'Why?', 'https://example.com/41', '`+at+`')`)
 	}
 
 	for path, times := range map[string][]string{
 		"/api/workstreams/owner/shop/12/agents":                            {rustTimes[0], rustTimes[2]},
 		"/api/chat?organization=owner&repository=owner/shop&workstream=12": rustTimes,
-		"/api/inbox": rustTimes,
 	} {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))

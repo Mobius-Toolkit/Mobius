@@ -375,7 +375,7 @@ func (e *Engine) endPullRequestWith(ctx context.Context, repository github.Repos
 					return err
 				}
 				if !hasOwn {
-					ownWrite, err = addOwnWrite(ctx, e.queries, task.Repository, task.Issue, stateField, "", closedChange)
+					ownWrite, err = e.addOwnWrite(ctx, task.Repository, task.Issue, stateField, "", closedChange)
 					if err != nil {
 						return err
 					}
@@ -782,7 +782,7 @@ func (e *Engine) closeTask(ctx context.Context, c caller, repository github.Repo
 	if err := e.clearStart(ctx, repository.FullName, input.N); err != nil {
 		return "", err
 	}
-	ownWrite, err := addOwnWrite(ctx, e.queries, repository.FullName, input.N, stateField, "", closedChange)
+	ownWrite, err := e.addOwnWrite(ctx, repository.FullName, input.N, stateField, "", closedChange)
 	if err != nil {
 		return "", err
 	}
@@ -797,7 +797,11 @@ func (e *Engine) closeTask(ctx context.Context, c caller, repository github.Repo
 		return "", err
 	}
 	e.wakePoll()
-	if _, err := e.updateCopy(ctx, repository, closed, e.labelChangeCount(repository.FullName)); err != nil {
+	changes, err := e.labelChangeCount(ctx, repository.FullName)
+	if err != nil {
+		return "", err
+	}
+	if _, err := e.updateCopy(ctx, repository, closed, changes); err != nil {
 		return "", err
 	}
 	e.publish(Change{Workstreams: true})

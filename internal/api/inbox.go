@@ -2,9 +2,7 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -116,50 +114,6 @@ type QuestionOption struct {
 	Title string `gork:"title"`
 	// Details is the explanation of the option, or empty
 	Details string `gork:"details"`
-}
-
-// ListInboxRequest is the request of ListInbox.
-type ListInboxRequest struct{}
-
-// ListInboxResponse is the response of ListInbox.
-type ListInboxResponse struct {
-	Body Envelope[[]InboxItem]
-}
-
-// ListInbox returns the Inbox items that the Owner did not dismiss, the oldest first.
-func (h *handlers) ListInbox(ctx context.Context, _ ListInboxRequest) (*ListInboxResponse, error) {
-	items, err := h.engine.Inbox(ctx)
-	if err != nil {
-		return nil, err
-	}
-	inbox := make([]InboxItem, 0, len(items))
-	for _, item := range items {
-		found, err := h.inboxItemOf(ctx, item)
-		if err != nil {
-			return nil, err
-		}
-		inbox = append(inbox, found)
-	}
-	return &ListInboxResponse{Body: Envelope[[]InboxItem]{Data: inbox}}, nil
-}
-
-// DismissRequest is the request of Dismiss.
-type DismissRequest struct {
-	Path struct {
-		// ID is the id of the Inbox item
-		ID int64 `gork:"id"`
-	}
-}
-
-// Dismiss removes an item from the Inbox. For a todo item, it also marks the todo as dismissed. When that closes the last
-// blocking todo of a task, Mobius makes the pull request ready for review. It returns 409 for a todo item that is not
-// open and for a mandatory todo.
-func (h *handlers) Dismiss(ctx context.Context, req DismissRequest) (engine.Record, error) {
-	record, err := h.engine.DismissByOwner(ctx, req.Path.ID)
-	if engine.Refused(err) {
-		return engine.Record{}, api.NewHTTPError(http.StatusConflict, err.Error())
-	}
-	return record, err
 }
 
 // SendAgainRequest is the request of SendAgain.
@@ -335,84 +289,9 @@ func (h *handlers) DoneInboxItem(ctx context.Context, req DoneInboxItemRequest) 
 	return found, record, nil
 }
 
+// inboxItemOf formats the Inbox item in the Bun server program, which reads its row.
 func (h *handlers) inboxItemOf(ctx context.Context, item store.InboxItem) (InboxItem, error) {
-	t, err := time.Parse(time.RFC3339Nano, item.Time)
-	if err != nil {
-		return InboxItem{}, err
-	}
-	found := InboxItem{
-		ID:                   item.ID,
-		Kind:                 item.Kind,
-		Organization:         item.Organization,
-		Repository:           item.Repository,
-		WorkstreamRepository: item.WorkstreamRepository,
-		Workstream:           item.Workstream,
-		Issue:                item.Issue,
-		Title:                item.Title,
-		Reason:               item.Reason,
-		Text:                 item.Text,
-		Link:                 item.Link,
-		PullRequest:          item.PullRequest,
-		ReportURL:            item.ReportLink,
-		Time:                 t,
-		Merging:              item.Merging != 0,
-		MergeRefusal:         item.MergeRefusal,
-		Answer:               item.Answer,
-		Withdrawn:            item.Withdrawn != 0,
-		Questions:            []Question{},
-	}
-	blocking, err := h.engine.BlockingTodos(ctx, item)
-	if err != nil {
-		return InboxItem{}, err
-	}
-	found.BlockingTodos = append([]int64{}, blocking...)
-	if item.Kind == "ready for review" {
-		place, size, err := h.engine.MergeQueuePlaceOfItem(ctx, item)
-		if err != nil {
-			return InboxItem{}, err
-		}
-		found.MergeQueuePlace = place
-		found.MergeQueueSize = size
-	}
-	if item.Questions != "" {
-		var questions []engine.Question
-		if err := json.Unmarshal([]byte(item.Questions), &questions); err != nil {
-			return InboxItem{}, err
-		}
-		for _, question := range questions {
-			options := make([]QuestionOption, 0, len(question.Options))
-			for _, option := range question.Options {
-				options = append(options, QuestionOption{Title: option.Title, Details: option.Details})
-			}
-			found.Questions = append(found.Questions, Question{Text: question.Text, Multiple: question.Multiple, Options: options})
-		}
-	}
-	if item.PullRequest != 0 {
-		// The web URL of a pull request differs from the web URL of its issue only in the path.
-		found.PullRequestURL = strings.TrimSuffix(item.Link, fmt.Sprintf("/issues/%d", item.Issue)) + fmt.Sprintf("/pull/%d", item.PullRequest)
-	}
-	if item.DismissedAt.Valid {
-		dismissedAt, err := time.Parse(time.RFC3339Nano, item.DismissedAt.String)
-		if err != nil {
-			return InboxItem{}, err
-		}
-		found.DismissedAt = &dismissedAt
-	}
-	if item.Kind == "approval" {
-		if found.Action, err = h.actionOfItem(ctx, item); err != nil {
-			return InboxItem{}, err
-		}
-	}
-	if item.Kind == "todo" {
-		todo, err := h.queries.GetDeploymentTodoOfItem(ctx, item.ID)
-		if err != nil {
-			return InboxItem{}, err
-		}
-		mandatory, afterMerge, err := h.engine.TodoMarks(ctx, todo)
-		if err != nil {
-			return InboxItem{}, err
-		}
-		found.Todo = &Todo{Kind: todo.Kind, Name: todo.Name, Path: todo.Path, Line: todo.Line, Reason: todo.Reason, Mandatory: mandatory, Note: todo.Note, Dismissable: !item.DismissedAt.Valid && !mandatory, AfterMerge: afterMerge}
-	}
-	return found, nil
+	var found InboxItem
+	err := h.engine.CallBun(ctx, http.MethodPost, "/internal/inbox/format", map[string]any{"id": item.ID}, &found)
+	return found, err
 }

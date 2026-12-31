@@ -1,9 +1,11 @@
 import { Effect, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
 import * as Command from "foldkit/command";
+import { Api } from "server/api";
 import {
   answerInboxItem,
   approveAction,
-  dismiss,
   doneInboxItem,
   getActionBrief,
   getActionRecurring,
@@ -23,6 +25,7 @@ import {
   type DraftSelection,
 } from "@/lib/draft";
 import { clearDraft, restoreDraft, sentInboxItems, sentSelections } from "@/composer/commands";
+import { failureOf, unavailable, unreadable } from "@/lib/apiFailure";
 import { StoreFailed, request, store } from "@/lib/effects";
 import { restoreInboxItem, hideInboxItem } from "@/lib/inbox";
 import { pushUrl } from "@/lib/navigation";
@@ -634,6 +637,32 @@ export const ResumeIssue = Command.define("ResumeIssue", {
     ),
 });
 
+const dismissItem = (id: number) =>
+  HttpApiClient.make(Api).pipe(
+    Effect.flatMap((client) => client.inboxItems.dismissInboxItemByOwner({ params: { id } })),
+    Effect.map(({ record }) => ({ status: 200, record, error: "" })),
+    Effect.catchTags({
+      BadRequest: (error) => Effect.succeed({ status: 400, record: "", error: error.error }),
+      InboxRefused: (error) => Effect.succeed({ status: 409, record: "", error: error.error }),
+      UnknownRepository: () =>
+        Effect.succeed({ status: 404, record: "", error: "The repository is unknown." }),
+      GitHubError: () =>
+        Effect.succeed({ status: 502, record: "", error: "GitHub did not answer." }),
+      DatabaseError: () =>
+        Effect.succeed({ status: 500, record: "", error: "The server cannot dismiss the item." }),
+      HttpClientError: (error) =>
+        failureOf(error).pipe(
+          Effect.map(({ status, error: text }) => ({
+            status,
+            record: "",
+            error: text || unavailable(status),
+          })),
+        ),
+      SchemaError: () => Effect.succeed({ status: 200, record: "", error: unreadable }),
+    }),
+    Effect.provide(FetchHttpClient.layer),
+  );
+
 // The Send again, Dismiss and Merge buttons of a tray row.
 export const RunTrayAction = Command.define("RunTrayAction", {
   args: {
@@ -662,13 +691,21 @@ export const RunTrayAction = Command.define("RunTrayAction", {
           }
           return done(res.status === 401 ? "" : res.data.error, res.status);
         }
-        const res = yield* request(() => (kind === "dismiss" ? dismiss(id) : sendAgain(id)));
-        if (res.status === 200) {
-          if (kind === "dismiss" && item.todo !== null) {
-            yield* Effect.sync(() =>
-              hideInboxItem({ id, repository: item.repository, issue: item.issue }),
-            );
+        if (kind === "dismiss") {
+          const dismissed = yield* dismissItem(id);
+          if (dismissed.error === "") {
+            if (item.todo !== null) {
+              yield* Effect.sync(() =>
+                hideInboxItem({ id, repository: item.repository, issue: item.issue }),
+              );
+            }
+            yield* showRecordOf(dismissed.record);
+            return done("");
           }
+          return done(dismissed.status === 401 ? "" : dismissed.error, dismissed.status);
+        }
+        const res = yield* request(() => sendAgain(id));
+        if (res.status === 200) {
           yield* showRecordOf(res.data.record);
           return done("");
         }

@@ -12,11 +12,6 @@ export const MissingWorkstreamsRequest = Schema.Struct({
   onlyChanged: Schema.Boolean,
 });
 
-export const MissingWorkstreamDismissal = Schema.Struct({
-  organization: Schema.String,
-  kind: Schema.String,
-});
-
 export const OpenRequestsRequest = Schema.Struct({
   organization: Schema.String,
   repository: Schema.String,
@@ -55,11 +50,6 @@ export class NoticesApiGroup extends HttpApiGroup.make("notices").add(
   }),
   HttpApiEndpoint.post("syncMissingWorkstreams", "/internal/missing-workstreams/sync", {
     payload: MissingWorkstreamsRequest,
-    success: done,
-    error: DatabaseError,
-  }),
-  HttpApiEndpoint.post("dismissMissingWorkstream", "/internal/missing-workstreams/dismissal", {
-    payload: MissingWorkstreamDismissal,
     success: done,
     error: DatabaseError,
   }),

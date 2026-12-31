@@ -8,8 +8,6 @@ import (
 	"slices"
 	"time"
 
-	gh "github.com/google/go-github/v93/github"
-
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
@@ -50,12 +48,6 @@ func (e *Engine) stateLabelsPending(ctx context.Context, repository string, numb
 	return slices.ContainsFunc(pending, func(change store.OutgoingChange) bool { return change.Field == stateLabelsField }), err
 }
 
-// isStateLabelEvent tells if the event is an add or a removal of one of the state labels.
-func isStateLabelEvent(event *gh.IssueEvent) bool {
-	field, _, ok := eventField(event)
-	return ok && field == stateLabelsField
-}
-
 // stateLabelItems gives the numbers of the issues, and of the pull requests, of repository whose events of the state
 // labels the poll reads: each issue with a live task or with an open question or lost Inbox item, and each pull
 // request of a live task.
@@ -85,7 +77,7 @@ func (e *Engine) stateLabelItems(ctx context.Context, repository string) (map[in
 
 // pullStateLabelEvents gives the events of the state labels of the pull request number that are not older than since.
 // It reads the events of a pull request of a live task, and of a pull request with an own write that waits for its event.
-func (e *Engine) pullStateLabelEvents(ctx context.Context, repository github.Repository, number int64, since time.Time, live bool) ([]changeEvent, error) {
+func (e *Engine) pullStateLabelEvents(ctx context.Context, repository github.Repository, number int64, since time.Time, live bool) ([]eventItem, error) {
 	writing, err := e.queries.HasOwnWrite(ctx, store.HasOwnWriteParams{Repository: repository.FullName, Number: number})
 	if err != nil || !live && !writing {
 		return nil, err
@@ -94,13 +86,13 @@ func (e *Engine) pullStateLabelEvents(ctx context.Context, repository github.Rep
 	if err != nil {
 		return nil, err
 	}
-	var found []changeEvent
+	item := eventItem{Number: number, StateIssue: true, Events: []incomingEvent{}}
 	for _, event := range events {
-		if event.Actor != nil && !event.GetCreatedAt().Before(since) && isStateLabelEvent(event) {
-			found = append(found, changeEvent{number, event})
+		if event.Actor != nil && !event.GetCreatedAt().Before(since) {
+			item.Events = append(item.Events, incomingEventOf(event))
 		}
 	}
-	return found, nil
+	return []eventItem{item}, nil
 }
 
 // applyStateLabelsChange applies the incoming change of a state label of an issue, or of the pull request of a live
@@ -315,7 +307,7 @@ func (e *Engine) writeStateLabel(ctx context.Context, repository github.Reposito
 	if write.add {
 		kind = labeledChange
 	}
-	ownWrite, err := addOwnWrite(ctx, e.queries, change.Repository, write.number, stateLabelsField, write.label, kind)
+	ownWrite, err := e.addOwnWrite(ctx, change.Repository, write.number, stateLabelsField, write.label, kind)
 	if err != nil {
 		return false, err
 	}

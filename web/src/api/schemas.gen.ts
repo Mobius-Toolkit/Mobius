@@ -637,85 +637,6 @@ export const GetHealthResponse = S.Struct({
 
 
 /**
- * ListInbox returns the Inbox items that the Owner did not dismiss, the oldest first.
- */
-export const ListInboxResponse = S.Struct({
-  "data": S.Array(S.Struct({
-  "action": S.Union([S.Struct({
-  "arguments": S.Array(S.Struct({
-  "labels": S.Array(S.Struct({
-  "color": S.String.annotate({ description: 'Color is six hex digits with no \"#\", or empty for a name that is not a Mobius label' }),
-  "name": S.String.annotate({ description: 'Name is the name of the label' })
-}).annotate({ description: 'ActionLabel is a label name of an action argument.' })).annotate({ description: 'Labels are the label names of the argument labels in their order. It is empty for each other argument' }),
-  "name": S.String.annotate({ description: 'Name is the name of the argument' }),
-  "value": S.String.annotate({ description: 'Value is the value of the argument' })
-}).annotate({ description: 'ActionArgument is an argument of a pending action.' })).annotate({ description: 'Arguments are the arguments of the call in the order of the tool input. A value that is not a string is its JSON text' }),
-  "decidedAt": S.NullOr(S.String.check(S.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))).annotate({ description: 'DecidedAt is the time when the action was done, rejected, replaced or withdrawn, or null' }),
-  "error": S.String.annotate({ description: 'Error is the error of the last failed run, or empty. A pending action with an error is a failed action' }),
-  "id": S.Number.annotate({ description: 'ID increases with each new action' }),
-  "message": S.String.annotate({ description: 'Message is the message of the Owner with the decision, or empty' }),
-  "oldBrief": S.String.annotate({ description: 'OldBrief is the Brief that the approval of edit_workstream overwrote, with no Lead chat link. It is empty for the other tools, for a pending action, and for an action of an older release' }),
-  "oldRecurringCron": S.String.annotate({ description: 'OldRecurringCron is the cron expression of that recurring task, with the same empty cases' }),
-  "oldRecurringText": S.String.annotate({ description: 'OldRecurringText is the text of the recurring task that the approval of update_recurring_task or delete_recurring_task changed or deleted. It is empty for the other tools and for a pending action' }),
-  "oldTitle": S.String.annotate({ description: 'OldTitle is the title that the approval of edit_workstream overwrote. It is empty for the other tools, for a pending action, and when the call gave no title' }),
-  "result": S.String.annotate({ description: 'Result is the result text of the tool after the run, or empty' }),
-  "role": S.Literals(['coordinator', 'lead', 'triager']).annotate({ description: 'Role is the Role of the agent that called the tool' }),
-  "sender": S.Union([S.Struct({
-  "number": S.Number.annotate({ description: 'Number is the number of the Workstream issue' }),
-  "repository": S.String.annotate({ description: 'Repository is the full name (owner\/name) of the repository of the Workstream issue' }),
-  "title": S.String.annotate({ description: 'Title is the title of the Workstream issue in the local copy, or empty when the copy has no such Workstream' })
-}).annotate({ description: 'ActionSender is the Workstream of the Lead that made an action.' }), S.Null]).annotate({ description: 'Sender is the Workstream of the Lead that made the action. It is null for the other roles' }),
-  "state": S.Literals(['pending', 'done', 'rejected', 'replaced', 'withdrawn']).annotate({ description: 'State is pending for an action that waits for the approval, done for an action that ran, rejected for an action that the Owner rejected, replaced for an action that a later call of the same tool replaced, and withdrawn for an action that the agent took back' }),
-  "time": S.String.check(S.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)).annotate({ description: 'Time is the time of the call' }),
-  "tool": S.String.annotate({ description: 'Tool is the name of the tool' })
-}).annotate({ description: 'PendingAction is a tool call of an agent that waits for the approval of the Owner.' }), S.Null]).annotate({ description: 'Action is the action of an approval item, or null for another item' }),
-  "answer": S.String.annotate({ description: 'Answer is the answer of the Owner to a question item, or empty' }),
-  "blockingTodos": S.Array(S.Number).annotate({ description: 'BlockingTodos are the IDs of the open todo Inbox items whose todo blocks the merge of the pull request of a ready for review item, oldest first. It is an empty list for another item' }),
-  "dismissedAt": S.NullOr(S.String.check(S.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))).annotate({ description: 'DismissedAt is the time when the Owner dismissed the item, or null' }),
-  "id": S.Number.annotate({ description: 'ID increases with each new item' }),
-  "issue": S.Number.annotate({ description: 'Issue is the number of the issue of the item' }),
-  "kind": S.Literals(['question', 'Lead failed', 'ready for review', 'stopped', 'lost', 'full disk', 'approval', 'todo', 'access check', 'tool upgrade', 'owner action', 'missing maintenance', 'missing skills']).annotate({ description: 'Kind tells what the item is about: question for a question of the Lead on an issue, Lead failed for a message that the Lead did not take, ready for review for a pull request of a task, stopped for a task that a person must continue (a stale pull request or a session that Mobius stopped after its hangs), lost for a task that Mobius lost, and full disk for a local check that waits for free disk space, and approval for a tool call of an agent that waits for the approval of the Owner, and todo for a deployment need of a pull request, and access check for a Harness that has no access to the model of a Role, and tool upgrade for an automatic upgrade of an npm package of a Harness that failed, and missing maintenance for an organization with no Maintenance Workstream, and missing skills for an organization with no Skills Workstream' }),
-  "link": S.String.annotate({ description: 'Link is the GitHub URL of the issue, or empty' }),
-  "mergeQueuePlace": S.NullOr(S.Number).annotate({ description: 'MergeQueuePlace is the place of the task in the merge queue of its repository, from 1, or null when the task is not in the queue. It is null for each kind other than ready for review' }),
-  "mergeQueueSize": S.Number.annotate({ description: 'MergeQueueSize is the number of tasks in the merge queue of that repository, or 0 when mergeQueuePlace is null' }),
-  "mergeRefusal": S.String.annotate({ description: 'MergeRefusal is the reason of the last refusal of GitHub to merge the pull request, or empty' }),
-  "merging": S.Boolean.annotate({ description: 'Merging is true after the Owner sent the approval of the pull request, until GitHub refuses the merge' }),
-  "organization": S.String.annotate({ description: 'Organization is the owner of the repository' }),
-  "pullRequest": S.Number.annotate({ description: 'PullRequest is the number of the pull request of the item, or 0' }),
-  "pullRequestUrl": S.String.annotate({ description: 'PullRequestURL is the GitHub URL of the pull request, or empty' }),
-  "questions": S.Array(S.Struct({
-  "multiple": S.Boolean.annotate({ description: 'Multiple is true when the Owner can select more than one option' }),
-  "options": S.Array(S.Struct({
-  "details": S.String.annotate({ description: 'Details is the explanation of the option, or empty' }),
-  "title": S.String.annotate({ description: 'Title is the short answer' })
-}).annotate({ description: 'QuestionOption is an option of a Question.' })).annotate({ description: 'Options are the options of the question' }),
-  "text": S.String.annotate({ description: 'Text is the question' })
-}).annotate({ description: 'Question is a question of the Lead with its options.' })).annotate({ description: 'Questions are the questions with options of a question item, or an empty list' }),
-  "reason": S.String.annotate({ description: 'Reason is the short reason of the item' }),
-  "reportUrl": S.String.annotate({ description: 'ReportURL is the GitHub URL of the approval report, or empty' }),
-  "repository": S.String.annotate({ description: 'Repository is the repository as \"owner\/name\"' }),
-  "text": S.String.annotate({ description: 'Text is the full text of the item' }),
-  "time": S.String.check(S.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)).annotate({ description: 'Time is the time of the item' }),
-  "title": S.String.annotate({ description: 'Title is the title of the issue, or empty' }),
-  "todo": S.Union([S.Struct({
-  "afterMerge": S.Boolean.annotate({ description: 'AfterMerge is true when a person can do the step only after the merge, so the todo does not block the merge' }),
-  "dismissable": S.Boolean.annotate({ description: 'Dismissable is true when the Owner can dismiss the todo: it is open and its need is optional' }),
-  "kind": S.String.annotate({ description: 'Kind is the kind of the need: env_var, config, secret or manual_step' }),
-  "line": S.Number.annotate({ description: 'Line is the line of the file that adds the need' }),
-  "mandatory": S.Boolean.annotate({ description: 'Mandatory is true when the deployment fails or the application does not start without it' }),
-  "name": S.String.annotate({ description: 'Name is the name of the need, for example the name of the env var' }),
-  "note": S.String.annotate({ description: 'Note is the note of the Owner when the todo is done, or empty' }),
-  "path": S.String.annotate({ description: 'Path is the file that adds the need' }),
-  "reason": S.String.annotate({ description: 'Reason tells why the deployment needs it' })
-}).annotate({ description: 'Todo is the deployment need of a todo Inbox item.' }), S.Null]).annotate({ description: 'Todo is the deployment need of a todo item, or null for another item' }),
-  "withdrawn": S.Boolean.annotate({ description: 'Withdrawn is true when the agent withdrew the question item' }),
-  "workstream": S.Number.annotate({ description: 'Workstream is the number of the Workstream issue, or 0 for an issue with no Workstream' }),
-  "workstreamRepository": S.String.annotate({ description: 'WorkstreamRepository is the repository of the Workstream issue as \"owner\/name\". It differs from Repository for a task whose Workstream is in another repository' })
-}).annotate({ description: 'InboxItem is an item of the Inbox of the Owner.' })).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
-
-
-/**
  * AnswerInboxItem posts the text as a comment of the Owner on the issue of an Inbox item. The comment has the Inbox items and the selections of the request as Markdown before the text. Mobius treats the comment as a comment of a trusted user. Mobius posts it with the user token of the Owner, so the Owner must authorize the Mobius App first. GitHub has no image in a comment, so the images go to the chat of the item in a message of the Owner with the URL of the comment. For a question of the Coordinator, it instead adds the text with all parts to the Coordinator chat as a message of the Owner, and the URL is empty. It returns 404 for an unknown item, 400 for an item with no issue, for an empty text with no image, no Inbox item and no selection, and for a request that has more than 4 images or an image that is not PNG, JPEG, GIF or WebP, and 409 with the steps when the Owner did not authorize the App.
  */
 export const AnswerInboxItemParams = S.Struct({
@@ -755,18 +676,6 @@ export const AnswerInboxItemResponse = S.Struct({
 }).annotate({ description: 'Data is the payload of the response' }),
   "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
 }).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
-
-
-/**
- * Dismiss removes an item from the Inbox. For a todo item, it also marks the todo as dismissed. When that closes the last blocking todo of a task, Mobius makes the pull request ready for review. It returns 409 for a todo item that is not open and for a mandatory todo.
- */
-export const DismissParams = S.Struct({
-  "id": S.Number.annotate({ description: 'ID is the id of the Inbox item' })
-})
-
-export const DismissResponse = S.Struct({
-  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
-}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
 
 
 /**
