@@ -767,32 +767,6 @@ func (q *Queries) AddOutgoingChange(ctx context.Context, arg AddOutgoingChangePa
 	return id, err
 }
 
-const addOwnWrite = `-- name: AddOwnWrite :one
-INSERT INTO own_writes (integration, repository, number, field, metadata, created_at) VALUES ('github', ?, ?, ?, ?, ?)
-RETURNING id
-`
-
-type AddOwnWriteParams struct {
-	Repository string
-	Number     int64
-	Field      string
-	Metadata   string
-	CreatedAt  string
-}
-
-func (q *Queries) AddOwnWrite(ctx context.Context, arg AddOwnWriteParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, addOwnWrite,
-		arg.Repository,
-		arg.Number,
-		arg.Field,
-		arg.Metadata,
-		arg.CreatedAt,
-	)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
 const addOwnerAction = `-- name: AddOwnerAction :exec
 INSERT INTO owner_actions (task, inbox_item, role, action, next, created_at) VALUES (?, ?, ?, ?, ?, ?)
 `
@@ -1983,40 +1957,6 @@ DELETE FROM own_writes WHERE julianday(created_at) < julianday(?)
 func (q *Queries) DeleteOldOwnWrites(ctx context.Context, julianday interface{}) error {
 	_, err := q.db.ExecContext(ctx, deleteOldOwnWrites, julianday)
 	return err
-}
-
-const deleteOldestOwnWrite = `-- name: DeleteOldestOwnWrite :execrows
-DELETE FROM own_writes
-WHERE id = (
-    SELECT o.id FROM own_writes o
-    WHERE o.repository = ?1 AND o.number = ?2
-      AND o.field = ?3
-      AND json_extract(o.metadata, '$.label') = CAST(?4 AS TEXT)
-      AND json_extract(o.metadata, '$.change') = CAST(?5 AS TEXT)
-    ORDER BY o.id LIMIT 1
-)
-`
-
-type DeleteOldestOwnWriteParams struct {
-	Repository string
-	Number     int64
-	Field      string
-	Label      string
-	Change     string
-}
-
-func (q *Queries) DeleteOldestOwnWrite(ctx context.Context, arg DeleteOldestOwnWriteParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteOldestOwnWrite,
-		arg.Repository,
-		arg.Number,
-		arg.Field,
-		arg.Label,
-		arg.Change,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const deleteOldestTreeOwnWrite = `-- name: DeleteOldestTreeOwnWrite :execrows
@@ -3568,6 +3508,23 @@ func (q *Queries) GetKeptUntil(ctx context.Context, session int64) (string, erro
 	return kept_until, err
 }
 
+const getLabelChange = `-- name: GetLabelChange :one
+SELECT CAST(COALESCE(MAX(count), 0) AS INTEGER) AS count FROM label_changes
+WHERE repository = ?1 AND number = CAST(?2 AS INTEGER)
+`
+
+type GetLabelChangeParams struct {
+	Repository string
+	Number     int64
+}
+
+func (q *Queries) GetLabelChange(ctx context.Context, arg GetLabelChangeParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getLabelChange, arg.Repository, arg.Number)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const getLastChatMessageOf = `-- name: GetLastChatMessageOf :one
 SELECT id, repository, workstream, author, time, text, organization, browser_id, delivered_at, stopped_at, inbox_items, failed_at, cancelled_at, voice, selections, display_only, voice_seconds, links FROM chat_messages
 WHERE organization = ? AND repository = ? AND workstream = ? AND author = ?
@@ -4691,6 +4648,17 @@ func (q *Queries) GetRecurringTask(ctx context.Context, arg GetRecurringTaskPara
 		&i.Project,
 	)
 	return i, err
+}
+
+const getRepositoryLabelChanges = `-- name: GetRepositoryLabelChanges :one
+SELECT CAST(COALESCE(MAX(count), 0) AS INTEGER) AS count FROM label_changes WHERE repository = ?
+`
+
+func (q *Queries) GetRepositoryLabelChanges(ctx context.Context, repository string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getRepositoryLabelChanges, repository)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const getReviewComment = `-- name: GetReviewComment :one
@@ -7678,6 +7646,39 @@ func (q *Queries) ListIssuesNeedingHuman(ctx context.Context) ([]ListIssuesNeedi
 			&i.Stopped,
 			&i.Question,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLabelChanges = `-- name: ListLabelChanges :many
+SELECT repository, number, count FROM label_changes
+`
+
+type ListLabelChangesRow struct {
+	Repository string
+	Number     int64
+	Count      int64
+}
+
+func (q *Queries) ListLabelChanges(ctx context.Context) ([]ListLabelChangesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLabelChanges)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLabelChangesRow
+	for rows.Next() {
+		var i ListLabelChangesRow
+		if err := rows.Scan(&i.Repository, &i.Number, &i.Count); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
