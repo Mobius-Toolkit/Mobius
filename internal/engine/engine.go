@@ -155,8 +155,6 @@ type Engine struct {
 	// triagerStarts holds, for each issue, the lock that makes the stop and the start of its Triager one step, so no two
 	// runs of an issue start together. triagesMu guards the map.
 	triagerStarts map[triageKey]*sync.Mutex
-	// memoryMu makes the read and the write of the memory files, and the checks before a write, run one after the other.
-	memoryMu sync.Mutex
 	// gitMu makes the git commands of the bare clones run one after the other, also with the git commands of the Bun
 	// server program. Two git commands that write the refs of a clone at the same time can fail on a ref lock.
 	gitMu gitLock

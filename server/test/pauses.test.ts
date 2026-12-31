@@ -39,7 +39,6 @@ const recordingGoSocket = Layer.effect(
       restartTriager: () => Effect.die("unused"),
       triaging: () => Effect.die("unused"),
       sendOutgoing: () => Effect.die("unused"),
-      readMemory: () => Effect.die("unused"),
       publishWorkstreams: Effect.void,
       publishPauses: Ref.update(state.publishes, (count) => count + 1),
       publishSwitches: Effect.void,

@@ -19,7 +19,7 @@ const maxMessageBody = 4*5*1024*1024 + 1024*1024
 
 // Routes registers the API routes below /api/ on mux.
 // Each route but POST /api/login needs the cookie of a device login.
-// The routes below /api/usage, /api/devices, /api/voice, /api/pauses and /api/switches, GET /api/agents, POST /api/agents/{id}/start-check, GET /api/agents/{id}/transcript, GET /api/harnesses, GET /api/inbox, POST /api/inbox/{id}/dismiss, POST /api/inbox/{id}/send, the routes of the issue settings, the routes of the Roles, the routes of the MCP
+// The routes below /api/usage, /api/devices, /api/voice, /api/pauses and /api/switches, GET /api/agents, POST /api/agents/{id}/start-check, GET /api/agents/{id}/transcript, GET /api/harnesses, GET /api/inbox, POST /api/inbox/{id}/dismiss, POST /api/inbox/{id}/send, the routes of the memory files, the routes of the issue settings, the routes of the Roles, the routes of the MCP
 // servers and GET /api/mcp-oauth/callback and /api/mcp-oauth/client are routes of the Bun server program on the Unix
 // socket bunSocket. GET /api/mcp-oauth/client needs no device login, because an authorization server reads it.
 func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github.GitHub, e *engine.Engine, bunSocket string) *stdlib.Router {
@@ -40,10 +40,6 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	ownerAction(e, r.Put, "/api/workstreams/{owner}/{name}/{number}/recurring-tasks/{id}/paused", h.SetRecurringTaskPaused, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusNotFound))...)
 	ownerAction(e, r.Post, "/api/workstreams/{owner}/{name}/{number}/recurring-tasks/{id}/runs", h.RunRecurringTask, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusNotFound, http.StatusConflict))...)
 	ownerActionNoBody(e, r.Delete, "/api/workstreams/{owner}/{name}/{number}/recurring-tasks/{id}", h.DeleteRecurringTask, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusNotFound))...)
-	r.Get("/api/repositories/{owner}/{name}/memory", h.ListMemoryFiles, append(loggedIn("memory"), api.WithErrorResponses(http.StatusNotFound))...)
-	r.Get("/api/repositories/{owner}/{name}/memory/{file}", h.ListMemoryVersions, append(loggedIn("memory"), api.WithErrorResponses(http.StatusNotFound))...)
-	ownerActionNoBody(e, r.Put, "/api/repositories/{owner}/{name}/memory/{file}", h.SaveMemory, append(loggedIn("memory"), api.WithErrorResponses(http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity))...)
-	ownerActionNoBody(e, r.Post, "/api/repositories/{owner}/{name}/memory/{file}/{id}/revert", h.RevertMemory, append(loggedIn("memory"), api.WithErrorResponses(http.StatusNotFound, http.StatusConflict))...)
 	r.Get("/api/events", h.StreamEvents, loggedIn("events")...)
 	r.Get("/api/workstreams/{owner}/{name}/{number}/agents", h.ListAgents, loggedIn("agents")...)
 	r.Get("/api/agents/{id}/transcript/events", h.StreamTranscript, loggedIn("agents")...)
@@ -104,6 +100,14 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	mux.Handle("GET /api/inbox", bun)
 	mux.Handle("POST /api/inbox/{id}/dismiss", bun)
 	mux.Handle("POST /api/inbox/{id}/send", bun)
+	for _, pattern := range []string{
+		"GET /api/repositories/{owner}/{name}/memory",
+		"GET /api/repositories/{owner}/{name}/memory/{file}",
+		"PUT /api/repositories/{owner}/{name}/memory/{file}",
+		"POST /api/repositories/{owner}/{name}/memory/{file}/{id}/revert",
+	} {
+		mux.Handle(pattern, bun)
+	}
 	for _, pattern := range []string{
 		"/api/repositories/{owner}/{name}/issues/{number}/implementer",
 		"/api/workstreams/{owner}/{name}/{number}/implementer",

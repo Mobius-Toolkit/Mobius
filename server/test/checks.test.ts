@@ -161,7 +161,6 @@ const fakes = Layer.mergeAll(
         restartTriager: () => unused,
         triaging: () => unused,
         sendOutgoing: () => unused,
-        readMemory: () => unused,
         publishWorkstreams: Effect.void,
         publishPauses: Effect.void,
         publishSwitches: Effect.void,

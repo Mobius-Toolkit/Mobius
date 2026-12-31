@@ -35,6 +35,7 @@ import { Load } from "./Load.ts";
 import { McpHost } from "./McpHost.ts";
 import { McpOAuth } from "./McpOAuth.ts";
 import { McpServers } from "./McpServers.ts";
+import { Memory } from "./Memory.ts";
 import { RepositoryFiles } from "./RepositoryFiles.ts";
 import { RoleReads } from "./RoleReads.ts";
 import { Roles } from "./Roles.ts";
@@ -68,8 +69,9 @@ import { Voice } from "./Voice.ts";
 
 const Holds = SessionHolds.layer.pipe(Layer.provide([Drain.layer, GoSession.layer]));
 
+const MemoryLive = Memory.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer]));
 const FilesLive = RepositoryFiles.layer.pipe(
-  Layer.provide([Git.layer, GitLock.layer, GitHub.layer, GoSocket.layer]),
+  Layer.provide([Git.layer, GitLock.layer, GitHub.layer, MemoryLive]),
 );
 const SkillCopyLive = SkillCopy.layer.pipe(
   Layer.provide([Git.layer, GitLock.layer, GitHub.layer, FilesLive]),
@@ -123,6 +125,7 @@ const Application = Layer.mergeAll(
       Agents.layer.pipe(Layer.provide(Slots.layer)),
       McpServers.layer,
       McpOAuth.layer,
+      MemoryLive,
       AcpRunner.layer,
       Session.layer.pipe(Layer.provide([AcpRunner.layer, PausesLive, GoSession.layer, Holds])),
       SessionOpen.layer.pipe(
