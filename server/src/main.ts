@@ -42,6 +42,7 @@ import { Drain } from "./Drain.ts";
 import { SessionHolds } from "./SessionHolds.ts";
 import { SkillCopy } from "./SkillCopy.ts";
 import { MissingWorkstreams } from "./MissingWorkstreams.ts";
+import { DeploymentTodos } from "./DeploymentTodos.ts";
 import { OpenRequests } from "./OpenRequests.ts";
 import { StopNotices } from "./StopNotices.ts";
 import { Switches } from "./Switches.ts";
@@ -157,6 +158,7 @@ const Application = Layer.mergeAll(
       StopNotices.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer])),
       MissingWorkstreams.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer])),
       OpenRequests.layer,
+      DeploymentTodos.layer,
       Withdraw.layer.pipe(Layer.provide(GoNotices.layer)),
       CoordinatorAsk.layer.pipe(Layer.provide(GoNotices.layer)),
     ]),
