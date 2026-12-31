@@ -1,9 +1,19 @@
-import { Context, DateTime, Effect, Layer, Schema } from "effect";
+import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
-import type { AddToCreate, CopiedIssue } from "./api/IssueCreate.ts";
-import { issueFields } from "./GitHub.ts";
-import { GoSocket } from "./GoSocket.ts";
+import type { AddToCreate, CopiedIssue, SendCreate, SendCreateAnswer } from "./api/IssueCreate.ts";
+import {
+  attempt,
+  GitHub,
+  type GitHubError,
+  issueFields,
+  refusedByGitHub,
+  type Repository,
+  type UnknownRepository,
+} from "./GitHub.ts";
+import { GoSession } from "./GoSession.ts";
+import { GoSocket, type GoSocketError } from "./GoSocket.ts";
+import { Slots } from "./Slots.ts";
 
 const projectLabel = "mobius:project";
 const evergreenLabel = "mobius:evergreen";
@@ -11,6 +21,43 @@ const createField = "create";
 const parentField = "parent";
 const blockersField = "blockers";
 const recordSource = "record";
+const triageLabel = "mobius:triage";
+const implementerRole = "implementer";
+
+const Metadata = Schema.fromJsonString(
+  Schema.Struct({
+    github: Schema.Struct({ labels: Schema.Array(Schema.String) }),
+    mobius: Schema.optional(
+      Schema.Struct({
+        awaits_number: Schema.optional(Schema.Boolean),
+        curator: Schema.optional(Schema.Boolean),
+        record: Schema.optional(Schema.Boolean),
+        refused: Schema.optional(Schema.String),
+        implementer: Schema.optional(
+          Schema.Struct({
+            harness: Schema.String,
+            model: Schema.optional(Schema.String),
+            effort: Schema.optional(Schema.String),
+          }),
+        ),
+      }),
+    ),
+  }),
+);
+
+const IssueToSend = Schema.Struct({
+  id: Schema.Int,
+  number: Schema.NullOr(Schema.Int),
+  title: Schema.String,
+  triage: Schema.Int,
+  metadata: Schema.String,
+  workstreamRepository: Schema.NullOr(Schema.String),
+  workstreamNumber: Schema.NullOr(Schema.Int),
+});
+
+const ErrorMessage = Schema.Struct({ message: Schema.String });
+
+const quoted = (text: string) => JSON.stringify(text);
 
 const Id = Schema.Struct({ id: Schema.Int });
 
@@ -52,6 +99,18 @@ export class IssueCreate extends Context.Service<
     readonly addToCreate: (
       request: typeof AddToCreate.Type,
     ) => Effect.Effect<{ issueId: number; createId: number }, DatabaseError>;
+    // sendCreate sends the create change of the issue row: it finds or creates the issue on GitHub, writes its number
+    // and github id, merges the row that a copy added for that number, and writes the number of a record and the kept
+    // Implementer setting. It then adds the issue_created event when the row awaits its number, and marks the change
+    // sent. The row keeps awaits_number until the event exists, so a send again after a crash adds one event. A
+    // refusal of GitHub that no repeat can fix drops the row and refuses its changes. The caller holds the mutex of the
+    // item.
+    readonly sendCreate: (
+      request: typeof SendCreate.Type,
+    ) => Effect.Effect<
+      typeof SendCreateAnswer.Type,
+      DatabaseError | GitHubError | UnknownRepository | GoSocketError
+    >;
   }
 >()("mobius/server/IssueCreate") {
   static readonly layer = Layer.effect(
@@ -59,6 +118,9 @@ export class IssueCreate extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const goSocket = yield* GoSocket;
+      const goSession = yield* GoSession;
+      const github = yield* GitHub;
+      const slots = yield* Slots;
 
       const getWorkstream = SqlSchema.findAll({
         Request: Schema.Struct({ repository: Schema.String, number: Schema.Int }),
@@ -187,6 +249,151 @@ export class IssueCreate extends Context.Service<
         }),
       };
 
+      const getIssueToSend = SqlSchema.findAll({
+        Request: Id,
+        Result: IssueToSend,
+        execute: (row) => sql`
+          SELECT i.id, i.number, i.title, i.triage, i.metadata, w.repository AS workstreamRepository,
+                 w.number AS workstreamNumber
+          FROM issues i LEFT JOIN workstreams w ON w.id = i.workstream
+          WHERE i.id = ${row.id}`,
+      });
+
+      const findCopied = SqlSchema.findAll({
+        Request: Schema.Struct({ repository: Schema.String, number: Schema.Int }),
+        Result: Id,
+        execute: (row) =>
+          sql`SELECT id FROM issues WHERE repository = ${row.repository} AND number = ${row.number}`,
+      });
+
+      const FromTo = Schema.Struct({ from: Schema.Int, to: Schema.Int });
+      const mergeCopied = [
+        (row: typeof FromTo.Type) =>
+          sql`UPDATE OR IGNORE blockers SET issue = ${row.to} WHERE issue = ${row.from}`,
+        (row: typeof FromTo.Type) =>
+          sql`UPDATE OR IGNORE blockers SET blocker = ${row.to} WHERE blocker = ${row.from}`,
+        (row: typeof FromTo.Type) =>
+          sql`DELETE FROM blockers WHERE issue = ${row.from} OR blocker = ${row.from}`,
+        (row: typeof FromTo.Type) =>
+          sql`UPDATE issues SET parent = ${row.to} WHERE parent = ${row.from}`,
+        (row: typeof FromTo.Type) => sql`
+          UPDATE outgoing_changes SET issue = ${row.to}
+          WHERE issue = ${row.from}
+            AND field NOT IN (SELECT c.field FROM outgoing_changes c WHERE c.issue = ${row.to})`,
+        (row: typeof FromTo.Type) => sql`DELETE FROM outgoing_changes WHERE issue = ${row.from}`,
+        (row: typeof FromTo.Type) => sql`DELETE FROM issues WHERE id = ${row.from}`,
+      ].map((execute) => SqlSchema.void({ Request: FromTo, execute }));
+
+      const setNumber = SqlSchema.findAll({
+        Request: Schema.Struct({ id: Schema.Int, number: Schema.Int, githubId: Schema.Int }),
+        Result: Id,
+        execute: (row) => sql`
+          UPDATE issues
+          SET number = ${row.number},
+              metadata = json_remove(json_set(metadata, '$.github.id', ${row.githubId}), '$.mobius')
+          WHERE id = ${row.id} AND number IS NULL
+          RETURNING id`,
+      });
+
+      const keepAwaiting = SqlSchema.void({
+        Request: Schema.Struct({ id: Schema.Int, curator: Schema.Boolean }),
+        execute: (row) => sql`
+          UPDATE issues
+          SET metadata = json_set(metadata, '$.mobius',
+                                  json_object('awaits_number', json('true'), 'curator', json(${row.curator ? "true" : "false"})))
+          WHERE id = ${row.id}`,
+      });
+
+      const clearMobius = SqlSchema.void({
+        Request: Id,
+        execute: (row) =>
+          sql`UPDATE issues SET metadata = json_remove(metadata, '$.mobius') WHERE id = ${row.id}`,
+      });
+
+      const setChangeStatus = SqlSchema.void({
+        Request: Schema.Struct({ id: Schema.Int, status: Schema.Literals(["sent", "refused"]) }),
+        execute: (row) =>
+          sql`UPDATE outgoing_changes SET status = ${row.status} WHERE id = ${row.id}`,
+      });
+
+      const markRefused = SqlSchema.void({
+        Request: Schema.Struct({ id: Schema.Int, text: Schema.String }),
+        execute: (row) => sql`
+          UPDATE issues SET metadata = json_set(metadata, '$.mobius', json_object('refused', ${row.text}))
+          WHERE id = ${row.id}`,
+      });
+
+      const hasRefusedEvent = SqlSchema.findAll({
+        Request: Schema.Struct({
+          repository: Schema.String,
+          workstream: Schema.Int,
+          text: Schema.String,
+        }),
+        Result: Schema.Struct({ found: Schema.Int }),
+        execute: (row) => sql`
+          SELECT 1 AS found FROM lead_events
+          WHERE kind = 'issue_create_refused' AND repository = ${row.repository}
+            AND workstream = ${row.workstream} AND payload = ${row.text}`,
+      });
+
+      const hasCreatedEvent = SqlSchema.findAll({
+        Request: Schema.Struct({ repository: Schema.String, number: Schema.Int }),
+        Result: Schema.Struct({ found: Schema.Int }),
+        execute: (row) => sql`
+          SELECT 1 AS found FROM lead_events
+          WHERE kind = 'issue_created' AND issue_repository = ${row.repository} AND issue = ${row.number}`,
+      });
+
+      const upsertImplementer = SqlSchema.void({
+        Request: Schema.Struct({
+          repository: Schema.String,
+          issue: Schema.Int,
+          harness: Schema.String,
+          model: Schema.String,
+          effort: Schema.String,
+          at: Schema.String,
+        }),
+        execute: (row) => sql`
+          INSERT INTO issue_bindings (repository, issue, role, harness, model, effort, updated_at)
+          VALUES (${row.repository}, ${row.issue}, ${implementerRole}, ${row.harness}, ${row.model}, ${row.effort}, ${row.at})
+          ON CONFLICT (repository, issue, role) DO UPDATE SET harness = excluded.harness, model = excluded.model,
+            effort = excluded.effort, updated_at = excluded.updated_at`,
+      });
+
+      const setRecordNumber = [
+        (r: typeof RecordRow.Type) =>
+          sql`UPDATE ci_breaks SET issue = ${r.id} WHERE issue_row = ${r.row}`,
+        (r: typeof RecordRow.Type) => sql`
+          UPDATE ci_failures SET issue = ${r.id}
+          WHERE issue = 0 AND ended_at = '' AND id IN (
+            SELECT failure FROM ci_failure_places
+            WHERE ci_break IN (SELECT ci_breaks.id FROM ci_breaks WHERE ci_breaks.issue_row = ${r.row})
+          )`,
+        (r: typeof RecordRow.Type) =>
+          sql`UPDATE ci_failures SET issue = ${r.id} WHERE issue_row = ${r.row}`,
+        (r: typeof RecordRow.Type) =>
+          sql`UPDATE check_timeouts SET issue = ${r.id} WHERE issue_row = ${r.row}`,
+        (r: typeof RecordRow.Type) =>
+          sql`UPDATE init_failures SET issue = ${r.id} WHERE issue_row = ${r.row}`,
+      ].map((execute) => SqlSchema.void({ Request: RecordRow, execute }));
+
+      const clearRecordRow = [
+        (r: typeof Id.Type) => sql`UPDATE ci_breaks SET issue_row = NULL WHERE issue_row = ${r.id}`,
+        (r: typeof Id.Type) =>
+          sql`UPDATE ci_failures SET issue_row = NULL WHERE issue_row = ${r.id}`,
+        (r: typeof Id.Type) =>
+          sql`UPDATE check_timeouts SET issue_row = NULL WHERE issue_row = ${r.id}`,
+        (r: typeof Id.Type) =>
+          sql`UPDATE init_failures SET issue_row = NULL WHERE issue_row = ${r.id}`,
+      ].map((execute) => SqlSchema.void({ Request: Id, execute }));
+
+      const dropRow = [
+        (r: typeof Id.Type) =>
+          sql`UPDATE outgoing_changes SET status = 'refused' WHERE status = 'pending' AND issue = ${r.id}`,
+        (r: typeof Id.Type) => sql`DELETE FROM blockers WHERE issue = ${r.id}`,
+        (r: typeof Id.Type) => sql`DELETE FROM issues WHERE id = ${r.id} AND number IS NULL`,
+      ].map((execute) => SqlSchema.void({ Request: Id, execute }));
+
       const addToCreate = Effect.fn("IssueCreate.addToCreate")(function* (
         request: typeof AddToCreate.Type,
       ) {
@@ -288,7 +495,225 @@ export class IssueCreate extends Context.Service<
         return result;
       });
 
-      return IssueCreate.of({ addToCreate });
+      const findOrCreateIssue = Effect.fn("IssueCreate.findOrCreateIssue")(function* (
+        repository: Repository,
+        marker: string,
+        title: string,
+        body: string,
+        labels: ReadonlyArray<string>,
+      ) {
+        const listed = yield* attempt(() =>
+          repository.octokit.request("GET /repos/{owner}/{repo}/issues", {
+            owner: repository.owner,
+            repo: repository.name,
+            state: "all",
+            sort: "created",
+            direction: "desc",
+            per_page: 100,
+          }),
+        );
+        const app = `${repository.appSlug}[bot]`.toLowerCase();
+        const found = listed.data.find(
+          (issue) =>
+            issue.pull_request === undefined &&
+            issue.user?.login.toLowerCase() === app &&
+            (issue.body ?? "").includes(marker),
+        );
+        if (found !== undefined) {
+          return { id: Number(found.id), number: found.number };
+        }
+        const created = yield* attempt(() =>
+          repository.octokit.request("POST /repos/{owner}/{repo}/issues", {
+            owner: repository.owner,
+            repo: repository.name,
+            title,
+            body: `${body}\n\n${marker}`,
+            labels: [...labels],
+          }),
+        );
+        return { id: Number(created.data.id), number: created.data.number };
+      });
+
+      const sendCreate = Effect.fn("IssueCreate.sendCreate")(function* (
+        request: typeof SendCreate.Type,
+      ) {
+        const [row] = yield* database(getIssueToSend({ id: request.issue }));
+        if (row === undefined) {
+          return yield* database(Effect.fail(new MissingRow({ message: "the issue has no row" })));
+        }
+        const meta = yield* database(Schema.decodeEffect(Metadata)(row.metadata));
+        const mobius = meta.mobius;
+        if (row.workstreamRepository === null || row.workstreamNumber === null) {
+          return yield* database(
+            Effect.fail(new MissingRow({ message: "the issue is not in a Workstream" })),
+          );
+        }
+        const workstream = { repository: row.workstreamRepository, number: row.workstreamNumber };
+        const record = mobius?.record === true;
+
+        const finish = Effect.fn("IssueCreate.finish")(function* (number: number) {
+          if (mobius?.awaits_number === true) {
+            const owed =
+              (yield* database(hasCreatedEvent({ repository: request.repository, number })))
+                .length === 0;
+            if (owed) {
+              const name = `${request.repository}#${number} ${quoted(row.title)}`;
+              yield* goSession.leadEvent({
+                workstreamRepository: workstream.repository,
+                workstream: workstream.number,
+                repository: request.repository,
+                issue: number,
+                kind: "issue_created",
+                text:
+                  mobius.curator === true
+                    ? `Mobius created ${name} of a create_issue call of the Curator.`
+                    : `Mobius created ${name} of your earlier create_issue call.`,
+                links: [
+                  { text: name, kind: "task", repository: request.repository, number, name: "" },
+                ],
+              });
+            }
+            yield* database(clearMobius({ id: row.id }));
+          }
+          yield* database(setChangeStatus({ id: request.change, status: "sent" }));
+        });
+
+        const drop = Effect.fn("IssueCreate.drop")(function* (text: string | undefined) {
+          if (text !== undefined) {
+            const owed =
+              (yield* database(
+                hasRefusedEvent({
+                  repository: workstream.repository,
+                  workstream: workstream.number,
+                  text,
+                }),
+              )).length === 0;
+            if (owed) {
+              yield* goSession.leadEvent({
+                workstreamRepository: workstream.repository,
+                workstream: workstream.number,
+                repository: request.repository,
+                issue: 0,
+                kind: "issue_create_refused",
+                text,
+                links: [],
+              });
+            }
+          }
+          yield* database(
+            sql.withTransaction(
+              Effect.gen(function* () {
+                yield* setChangeStatus({ id: request.change, status: "refused" });
+                for (const dropStatement of dropRow) {
+                  yield* dropStatement({ id: row.id });
+                }
+                if (record) {
+                  for (const clear of clearRecordRow) {
+                    yield* clear({ id: row.id });
+                  }
+                }
+              }),
+            ),
+          );
+          yield* goSocket.publishWorkstreams;
+          return { status: "dropped" as const, number: 0, record: false };
+        });
+
+        if (row.number !== null) {
+          yield* finish(row.number);
+          return { status: "sent" as const, number: row.number, record: false };
+        }
+        if (mobius?.refused !== undefined) {
+          return yield* drop(mobius.refused);
+        }
+
+        const labels = row.triage === 0 ? meta.github.labels : [...meta.github.labels, triageLabel];
+        const repository = yield* github.repository(request.repository);
+        const outcome = yield* findOrCreateIssue(
+          repository,
+          `<!-- mobius:write ${request.change} -->`,
+          row.title,
+          request.body,
+          labels,
+        ).pipe(
+          Effect.map((created) => ({ created })),
+          Effect.catchTag("GitHubError", (error) => Effect.succeed({ error })),
+        );
+
+        if ("error" in outcome) {
+          const { error } = outcome;
+          yield* Effect.logWarning("The create of the issue failed.").pipe(
+            Effect.annotateLogs({
+              repository: request.repository,
+              issue: row.id,
+              error: String(error),
+            }),
+          );
+          if (!refusedByGitHub(error)) {
+            return { status: "waiting" as const, number: 0, record: false };
+          }
+          if (record) {
+            return yield* drop(undefined);
+          }
+          const reason = Option.match(Schema.decodeUnknownOption(ErrorMessage)(error.cause), {
+            onNone: () => String(error),
+            onSome: ({ message }) => message,
+          });
+          const text =
+            mobius?.curator === true
+              ? `GitHub refused the create of the issue ${quoted(row.title)} of the Curator: ${reason}.`
+              : `GitHub refused the create of the issue ${quoted(row.title)}: ${reason}. Create it again with create_issue.`;
+          yield* database(markRefused({ id: row.id, text }));
+          return yield* drop(text);
+        }
+
+        const { id: githubId, number } = outcome.created;
+        const at = DateTime.formatIso(yield* DateTime.now);
+        const implementer = mobius?.implementer;
+        yield* database(
+          sql.withTransaction(
+            Effect.gen(function* () {
+              const [copied] = yield* findCopied({ repository: request.repository, number });
+              if (copied !== undefined) {
+                for (const merge of mergeCopied) {
+                  yield* merge({ from: copied.id, to: row.id });
+                }
+              }
+              const [set] = yield* setNumber({ id: row.id, number, githubId });
+              if (set === undefined) {
+                return yield* Effect.fail(new MissingRow({ message: "the issue row is gone" }));
+              }
+              if (mobius?.awaits_number === true) {
+                yield* keepAwaiting({ id: row.id, curator: mobius.curator === true });
+              }
+              if (record) {
+                for (const write of setRecordNumber) {
+                  yield* write({ row: row.id, id: number });
+                }
+              }
+              if (implementer !== undefined) {
+                yield* upsertImplementer({
+                  repository: request.repository,
+                  issue: number,
+                  harness: implementer.harness,
+                  model: implementer.model ?? "",
+                  effort: implementer.effort ?? "",
+                  at,
+                });
+              }
+            }),
+          ),
+        );
+        yield* finish(number);
+        if (implementer !== undefined) {
+          yield* goSocket.publishPauses;
+          yield* slots.wake;
+        }
+        yield* goSocket.publishWorkstreams;
+        return { status: "sent" as const, number, record };
+      });
+
+      return IssueCreate.of({ addToCreate, sendCreate });
     }),
   );
 }

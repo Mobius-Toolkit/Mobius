@@ -673,9 +673,6 @@ UPDATE outgoing_changes SET status = ? WHERE id = ?;
 -- name: SetOutgoingChangeTried :exec
 UPDATE outgoing_changes SET tried = 1 WHERE id = ?;
 
--- name: RefuseIssueChanges :exec
-UPDATE outgoing_changes SET status = 'refused' WHERE status = 'pending' AND issue = ?;
-
 -- name: DeleteFinishedOutgoingChanges :exec
 DELETE FROM outgoing_changes WHERE status <> 'pending' AND julianday(created_at) < julianday(?);
 
@@ -1147,43 +1144,10 @@ FROM issues i
 LEFT JOIN workstreams w ON w.id = i.workstream
 WHERE i.id = ?;
 
--- name: SetIssueNumber :execrows
-UPDATE issues
-SET number = sqlc.arg(number),
-    metadata = json_remove(json_set(metadata, '$.github.id', sqlc.arg(github_id)), '$.mobius')
-WHERE id = sqlc.arg(id) AND number IS NULL;
-
--- The next seven queries merge the row that a copy added for a created issue into the row of the create.
--- name: MoveBlockersOfIssue :exec
-UPDATE OR IGNORE blockers SET issue = sqlc.arg(to_issue) WHERE issue = sqlc.arg(from_issue);
-
--- name: MoveBlockedByIssue :exec
-UPDATE OR IGNORE blockers SET blocker = sqlc.arg(to_issue) WHERE blocker = sqlc.arg(from_issue);
-
--- name: DeleteBlockersOfMergedIssue :exec
-DELETE FROM blockers WHERE issue = sqlc.arg(issue) OR blocker = sqlc.arg(issue);
-
--- name: MoveChildIssues :exec
-UPDATE issues SET parent = sqlc.arg(to_issue) WHERE parent = sqlc.arg(from_issue);
-
--- name: MoveIssueChanges :exec
-UPDATE outgoing_changes SET issue = sqlc.arg(to_issue)
-WHERE outgoing_changes.issue = sqlc.arg(from_issue)
-  AND outgoing_changes.field NOT IN (SELECT c.field FROM outgoing_changes c WHERE c.issue = sqlc.arg(to_issue));
-
--- name: DeleteIssueChanges :exec
-DELETE FROM outgoing_changes WHERE issue = ?;
-
--- name: DeleteIssueRow :exec
-DELETE FROM issues WHERE id = ?;
-
 -- name: SetIssueAwaitsNumber :execrows
 UPDATE issues
 SET metadata = json_set(metadata, '$.mobius.awaits_number', json('true'))
 WHERE id = ? AND number IS NULL;
-
--- name: DeleteIssueToCreate :exec
-DELETE FROM issues WHERE id = ? AND number IS NULL;
 
 -- name: HasPendingIssueParent :one
 SELECT EXISTS (
@@ -1855,38 +1819,6 @@ SELECT pull_request FROM tasks WHERE repository = ? AND issue = ? ORDER BY id DE
 SELECT ci_failures.issue FROM ci_failures JOIN ci_failure_places ON ci_failure_places.failure = ci_failures.id
 WHERE ci_failure_places.ci_break = ? AND ci_failures.issue != 0 AND ci_failures.ended_at = ''
 ORDER BY ci_failures.id LIMIT 1;
-
--- The send of a create writes the number to each record with the row of the new issue. A failure record with a place of
--- a break takes the issue of that break.
--- name: SetCIBreakIssueOfRow :exec
-UPDATE ci_breaks SET issue = sqlc.arg(issue) WHERE issue_row = sqlc.arg(issue_row);
-
--- name: SetCIBreakFailuresIssueOfRow :exec
-UPDATE ci_failures SET issue = sqlc.arg(issue)
-WHERE issue = 0 AND ended_at = '' AND id IN (
-  SELECT failure FROM ci_failure_places WHERE ci_break IN (SELECT ci_breaks.id FROM ci_breaks WHERE ci_breaks.issue_row = sqlc.arg(issue_row))
-);
-
--- name: SetCIFailureIssueOfRow :exec
-UPDATE ci_failures SET issue = sqlc.arg(issue) WHERE issue_row = sqlc.arg(issue_row);
-
--- name: SetCheckTimeoutIssueOfRow :exec
-UPDATE check_timeouts SET issue = sqlc.arg(issue) WHERE issue_row = sqlc.arg(issue_row);
-
--- name: SetInitFailureIssueOfRow :exec
-UPDATE init_failures SET issue = sqlc.arg(issue) WHERE issue_row = sqlc.arg(issue_row);
-
--- name: ClearCIBreakIssueRow :exec
-UPDATE ci_breaks SET issue_row = NULL WHERE issue_row = ?;
-
--- name: ClearCIFailureIssueRow :exec
-UPDATE ci_failures SET issue_row = NULL WHERE issue_row = ?;
-
--- name: ClearCheckTimeoutIssueRow :exec
-UPDATE check_timeouts SET issue_row = NULL WHERE issue_row = ?;
-
--- name: ClearInitFailureIssueRow :exec
-UPDATE init_failures SET issue_row = NULL WHERE issue_row = ?;
 
 -- name: HasOpenPullRequestFailureWithIssue :one
 SELECT EXISTS (

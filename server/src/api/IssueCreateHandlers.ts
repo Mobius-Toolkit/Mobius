@@ -9,6 +9,10 @@ export const IssueCreateHandlers = HttpApiBuilder.group(
   Effect.fn(function* (handlers) {
     const create = yield* IssueCreate;
 
-    return handlers.handle("addToCreate", ({ payload }) => create.addToCreate(payload));
+    return handlers
+      .handle("addToCreate", ({ payload }) => create.addToCreate(payload))
+      .handle("sendCreate", ({ payload }) =>
+        create.sendCreate(payload).pipe(Effect.catchTag("GoSocketError", Effect.die)),
+      );
   }),
 );

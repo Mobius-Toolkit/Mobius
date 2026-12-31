@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { DatabaseError } from "./DatabaseError.ts";
+import { GitHubError, UnknownRepository } from "./GitHubErrors.ts";
 
 export const CopiedIssue = Schema.Struct({
   repository: Schema.String,
@@ -47,10 +48,33 @@ export const AddToCreate = Schema.Struct({
   record: Schema.optional(Schema.Struct({ kind: RecordKind, id: Schema.Int })),
 });
 
+// body is the body of the issue with its chat link and its mark. change is the id of the create change, and issue is the
+// id of its row.
+export const SendCreate = Schema.Struct({
+  repository: Schema.String,
+  issue: Schema.Int,
+  change: Schema.Int,
+  body: Schema.String,
+});
+
+// waiting means that the change stays pending. dropped means that GitHub refused the create and the row is gone. number
+// is the number of the issue, and 0 when the status is not sent. record is true when the issue is the
+// issue of a record of Mobius.
+export const SendCreateAnswer = Schema.Struct({
+  status: Schema.Literals(["sent", "waiting", "dropped"]),
+  number: Schema.Int,
+  record: Schema.Boolean,
+});
+
 export class IssueCreateApiGroup extends HttpApiGroup.make("issueCreate").add(
   HttpApiEndpoint.post("addToCreate", "/internal/issues/add-to-create", {
     payload: AddToCreate,
     success: Schema.Struct({ issueId: Schema.Int, createId: Schema.Int }),
     error: DatabaseError,
+  }),
+  HttpApiEndpoint.post("sendCreate", "/internal/issues/send-create", {
+    payload: SendCreate,
+    success: SendCreateAnswer,
+    error: [GitHubError, UnknownRepository, DatabaseError],
   }),
 ) {}

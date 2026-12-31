@@ -424,7 +424,7 @@ func TestCreateIssueStoresDelayedImplementerSettingInIssueBindingsAfterSend(t *t
 	if got := copiedRows(t, server, 13); got != 1 {
 		t.Errorf("rows of #13 = %d", got)
 	}
-	if got := countRows(t, server, "SELECT count(*) FROM issues WHERE repository = ? AND number = 13 AND json_extract(metadata, '$.mobius') IS NULL", shop); got != 1 {
-		t.Errorf("rows with empty mobius metadata = %d", got)
-	}
+	testkit.WaitFor(t, func() bool {
+		return countRows(t, server, "SELECT count(*) FROM issues WHERE repository = ? AND number = 13 AND json_extract(metadata, '$.mobius') IS NULL", shop) == 1
+	})
 }
