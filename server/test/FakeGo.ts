@@ -198,11 +198,6 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
         }
         case "POST /internal/clock":
           return yield* HttpServerResponse.json({ now: DateTime.formatIso(yield* DateTime.now) });
-        case "POST /internal/inbox/open":
-          return yield* HttpServerResponse.json({ items: [] });
-        case "POST /internal/inbox/add-access":
-        case "POST /internal/inbox/dismiss":
-          return HttpServerResponse.empty({ status: 204 });
         case "POST /internal/poll/wake":
           calls.pollWakes.count += 1;
           return HttpServerResponse.empty({ status: 204 });

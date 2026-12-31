@@ -19,6 +19,7 @@ import type { SlotWait } from "./api/Slots.ts";
 import { GitHub } from "./GitHub.ts";
 import { Binding, GoRoles } from "./GoRoles.ts";
 import type { GoSocketError } from "./GoSocket.ts";
+import { Inbox } from "./Inbox.ts";
 import { Pauses } from "./Pauses.ts";
 import { RoleReads } from "./RoleReads.ts";
 import { Slots } from "./Slots.ts";
@@ -90,6 +91,7 @@ export class Access extends Context.Service<
       const runner = yield* AcpRunner;
       const fs = yield* FileSystem;
       const go = yield* GoRoles;
+      const inbox = yield* Inbox;
       const sql = yield* SqlClient.SqlClient;
       const reads = yield* RoleReads;
       const github = yield* GitHub;
@@ -279,7 +281,7 @@ export class Access extends Context.Service<
       const sync = Effect.fn("Access.sync")(function* (
         used: ReadonlyArray<{ readonly key: Key; readonly users: ReadonlyArray<string> }>,
       ) {
-        const items = yield* go.openInboxItems("access check");
+        const items = yield* inbox.openOfKind("access check");
         const known = used.map((entry) => stateOf(entry.key));
         const titles = new Map(used.map((entry, index) => [keyTitle(entry.key), index]));
         const open = new Set<string>();
@@ -287,7 +289,7 @@ export class Access extends Context.Service<
           const index = titles.get(item.title);
           const state = index === undefined ? undefined : known[index];
           if (state === undefined || (state.checked && state.passed)) {
-            yield* go.dismissInboxItem(item.id);
+            yield* inbox.dismiss(item.id);
             continue;
           }
           open.add(JSON.stringify([item.organization, item.title]));
@@ -310,12 +312,20 @@ export class Access extends Context.Service<
           for (const organization of organizations) {
             const title = keyTitle(entry.key);
             if (!open.has(JSON.stringify([organization, title]))) {
-              yield* go.addAccessInboxItem({
+              yield* inbox.add({
+                kind: "access check",
                 organization,
+                repository: "",
+                workstreamRepository: "",
+                workstream: 0,
+                issue: 0,
+                pullRequest: 0,
                 title,
                 reason,
                 text: accessText(entry.key, entry.users, reason),
                 link: accessDocs,
+                merging: 0,
+                questions: "",
               });
             }
           }

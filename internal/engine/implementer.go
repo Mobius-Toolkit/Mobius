@@ -863,7 +863,7 @@ func makeDraft(ctx context.Context, repository github.Repository, pullRequest *g
 }
 
 // conflictRound starts a conflict round of the Implementer on the pull request of the task in task.State, which is
-// ready_for_review, checks, approval or needs_human. It stores the head of the pull request in conflict_head, so that
+// ready_for_review, checks, approval, working or needs_human. It stores the head of the pull request in conflict_head, so that
 // the poll starts no automatic round of a task in needs_human on the same head again. A round that fails stores the
 // head that it pushed. The pull request is a draft during the round. The prompt has the issue body, and the round makes no change other than
 // the merge of the base branch (Mobius-rust#227).

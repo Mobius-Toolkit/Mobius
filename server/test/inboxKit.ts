@@ -1,0 +1,28 @@
+import type { InboxItem } from "../src/api/Inbox.ts";
+
+export const inboxItem = (fields: Partial<typeof InboxItem.Type>): typeof InboxItem.Type => ({
+  id: 0,
+  kind: "",
+  organization: "",
+  repository: "",
+  workstreamRepository: "",
+  workstream: 0,
+  issue: 0,
+  pullRequest: 0,
+  title: "",
+  reason: "",
+  text: "",
+  link: "",
+  time: "2026-12-01T10:00:00Z",
+  dismissedAt: null,
+  reportLink: "",
+  chatMessage: null,
+  merging: 0,
+  mergeRefusal: "",
+  questions: "",
+  answer: "",
+  withdrawn: 0,
+  metadata: "{}",
+  answeredInChat: 0,
+  ...fields,
+});

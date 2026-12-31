@@ -16,20 +16,14 @@ export const NamedBinding = Schema.Struct({ role: Schema.String, ...Binding.fiel
 const Checked = Schema.Struct({ refused: Schema.String });
 const ErrorBody = Schema.Struct({ error: Schema.String });
 
-const OpenItems = Schema.Struct({
-  items: Schema.Array(
-    Schema.Struct({ id: Schema.Int, organization: Schema.String, title: Schema.String }),
-  ),
-});
 const Now = Schema.Struct({ now: Schema.DateTimeUtcFromString });
 const decodeNow = HttpClientResponse.schemaBodyJson(Now);
-const decodeOpenItems = HttpClientResponse.schemaBodyJson(OpenItems);
 const decodeChecked = HttpClientResponse.schemaBodyJson(Checked);
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 
 const failed = <E>(cause: E) => new GoSocketError({ message: String(cause) });
 
-// The Go program keeps the checks of config.toml and the Inbox.
+// The Go program keeps the checks of config.toml.
 export class GoRoles extends Context.Service<
   GoRoles,
   {
@@ -41,20 +35,6 @@ export class GoRoles extends Context.Service<
     ) => Effect.Effect<string, GoSocketError>;
     // now gives the time of the Go program that the retry of a failed access key counts from.
     readonly now: Effect.Effect<DateTime.Utc, GoSocketError>;
-    // openInboxItems gives the Inbox items of kind that the Owner did not dismiss.
-    readonly openInboxItems: (
-      kind: string,
-    ) => Effect.Effect<(typeof OpenItems.Type)["items"], GoSocketError>;
-    // addAccessInboxItem adds an Inbox item of the access check.
-    readonly addAccessInboxItem: (item: {
-      readonly organization: string;
-      readonly title: string;
-      readonly reason: string;
-      readonly text: string;
-      readonly link: string;
-    }) => Effect.Effect<void, GoSocketError>;
-    // dismissInboxItem dismisses the Inbox item with the id.
-    readonly dismissInboxItem: (id: number) => Effect.Effect<void, GoSocketError>;
   }
 >()("mobius/server/GoRoles") {
   static readonly make = Effect.gen(function* () {
@@ -88,13 +68,6 @@ export class GoRoles extends Context.Service<
         Effect.flatMap((response) => decodeNow(response).pipe(Effect.mapError(failed))),
         Effect.map((answer) => answer.now),
       ),
-      openInboxItems: (kind) =>
-        post("/internal/inbox/open", { kind }).pipe(
-          Effect.flatMap((response) => decodeOpenItems(response).pipe(Effect.mapError(failed))),
-          Effect.map((answer) => answer.items),
-        ),
-      addAccessInboxItem: (item) => post("/internal/inbox/add-access", item).pipe(Effect.asVoid),
-      dismissInboxItem: (id) => post("/internal/inbox/dismiss", { id }).pipe(Effect.asVoid),
     });
   });
 

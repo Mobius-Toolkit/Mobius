@@ -1940,7 +1940,7 @@ func (e *Engine) releaseEvents(ctx context.Context, repository string, workstrea
 	if err != nil {
 		return err
 	}
-	if err := e.closeInboxItems(ctx, source); err != nil {
+	if err := e.closeInboxItems(ctx, source.FullName); err != nil {
 		return err
 	}
 	e.chatOrder.Lock()

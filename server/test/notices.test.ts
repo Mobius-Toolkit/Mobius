@@ -7,6 +7,8 @@ import { SqlClient } from "effect/sql";
 import { GitHub, type Repository, UnknownRepository } from "../src/GitHub.ts";
 import { CoordinatorAsk } from "../src/CoordinatorAsk.ts";
 import { GoNotFound, GoNotices } from "../src/GoNotices.ts";
+import { Inbox } from "../src/Inbox.ts";
+import { inboxItem } from "./inboxKit.ts";
 import { GoSocketError } from "../src/GoSocket.ts";
 import { MissingWorkstreams } from "../src/MissingWorkstreams.ts";
 import { OpenRequests } from "../src/OpenRequests.ts";
@@ -24,13 +26,9 @@ interface Sent {
 
 const calls = Ref.makeUnsafe<ReadonlyArray<string>>([]);
 const sent: Array<Sent> = [];
-const added = Ref.makeUnsafe<ReadonlyArray<Parameters<GoNotices["Service"]["addInboxItem"]>[0]>>(
-  [],
-);
+const added = Ref.makeUnsafe<ReadonlyArray<Parameters<Inbox["Service"]["add"]>[0]>>([]);
 const open = Ref.makeUnsafe<ReadonlyArray<{ id: number; organization: string; title: string }>>([]);
-const questions = Ref.makeUnsafe<ReadonlyArray<Parameters<GoNotices["Service"]["addQuestion"]>[0]>>(
-  [],
-);
+const questions = Ref.makeUnsafe<ReadonlyArray<Parameters<Inbox["Service"]["addQuestion"]>[0]>>([]);
 const hasMaintenance = Ref.makeUnsafe(false);
 const commentFails = Ref.makeUnsafe<"no" | "down" | "gone">("no");
 const actionWithdrawn = Ref.makeUnsafe(true);
@@ -70,12 +68,24 @@ const repository = (fullName: string): Repository => {
 
 const record = (call: string) => Ref.update(calls, (all) => [...all, call]);
 
+const inbox = Layer.mock(Inbox)({
+  openOfKind: () => Ref.get(open).pipe(Effect.map((all) => all.map((item) => inboxItem(item)))),
+  add: (item) =>
+    Ref.update(added, (all) => [...all, item]).pipe(
+      Effect.andThen(record(`add ${item.kind}`)),
+      Effect.as(inboxItem(item)),
+    ),
+  dismiss: (id) => record(`dismiss ${id}`),
+  dismissIssueItems: (repo, issue, kinds) => record(`dismiss ${kinds.join(",")} ${repo}#${issue}`),
+  addQuestion: (question) =>
+    Ref.update(questions, (all) => [...all, question]).pipe(
+      Effect.andThen(record(`add question ${question.title}`)),
+      Effect.as(inboxItem({ id: 42, ...question })),
+    ),
+  withdrawQuestion: (id) => record(`withdraw question ${id}`),
+});
+
 const go = Layer.mock(GoNotices)({
-  openInboxItems: () => Ref.get(open),
-  addInboxItem: (item) =>
-    Ref.update(added, (all) => [...all, item]).pipe(Effect.andThen(record(`add ${item.kind}`))),
-  dismissInboxItem: (id) => record(`dismiss ${id}`),
-  dismissIssueItems: (repo, issue, kind) => record(`dismiss ${kind} ${repo}#${issue}`),
   addStopEvent: (event) => record(`event ${event.kind} ${event.text}`),
   postComment: (repo, number, text) =>
     Ref.get(commentFails).pipe(
@@ -91,12 +101,6 @@ const go = Layer.mock(GoNotices)({
       Effect.andThen(record(`comment ${repo}#${number} ${text}`)),
     ),
   hasMaintenance: () => Ref.get(hasMaintenance),
-  addQuestion: (question) =>
-    Ref.update(questions, (all) => [...all, question]).pipe(
-      Effect.andThen(record(`add question ${question.title}`)),
-      Effect.as(42),
-    ),
-  withdrawQuestion: (id) => record(`withdraw question ${id}`),
   withdrawAction: (id) =>
     record(`withdraw action ${id}`).pipe(Effect.andThen(Ref.get(actionWithdrawn))),
 });
@@ -116,7 +120,7 @@ const services = Layer.mergeAll(
   Withdraw.layer,
   CoordinatorAsk.layer,
 ).pipe(
-  Layer.provide([go, github]),
+  Layer.provide([go, inbox, github]),
   Layer.provideMerge(
     Layer.unwrap(
       testDatabase.pipe(Effect.map(({ file }) => SqliteClient.layer({ filename: file }))),
@@ -481,6 +485,8 @@ describe("the stop notices", () => {
           reason: "Stopped",
           text: "The task stopped.\n\nNext step: Resume it.\n\nThe output.",
           link: "https://github.com/acme/shop/issues/41",
+          merging: 0,
+          questions: "",
         });
         assert.strictEqual(yield* remaining(sql), 0);
       }).pipe(Effect.provide(services)),
@@ -692,7 +698,15 @@ describe("the ask of the Coordinator", () => {
       assert.deepStrictEqual(yield* Ref.get(calls), ["dismiss 1", "add question Go on?"]);
       assert.deepStrictEqual(yield* Ref.get(questions), [
         {
+          kind: "question",
           organization: "acme",
+          repository: "",
+          workstreamRepository: "",
+          workstream: 0,
+          issue: 0,
+          pullRequest: 0,
+          link: "",
+          merging: 0,
           title: "Go on?",
           reason: "The Coordinator asks a question",
           text: "Two choices.",

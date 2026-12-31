@@ -3,6 +3,7 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
 import { Caller, Withdrawn } from "./api/Notices.ts";
 import { GoNotices } from "./GoNotices.ts";
+import { Inbox } from "./Inbox.ts";
 import type { GoSocketError } from "./GoSocket.ts";
 
 const Item = Schema.Struct({
@@ -42,6 +43,7 @@ export class Withdraw extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const go = yield* GoNotices;
+      const inbox = yield* Inbox;
 
       const findItem = SqlSchema.findOneOption({
         Request: Schema.Int,
@@ -110,7 +112,7 @@ export class Withdraw extends Context.Service<
           !caller.lead &&
           item.organization === caller.organization
         ) {
-          yield* go.withdrawQuestion(item.id);
+          yield* inbox.withdrawQuestion(item.id);
           return done;
         }
         if (item.kind === "approval") {

@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
@@ -32,46 +30,6 @@ const (
 
 var inboxKinds = []string{questionKind, stoppedKind, lostKind, readyForReviewKind, leadFailedKind}
 
-// addInboxItem adds the Inbox item at the time now, and sends it to the listeners.
-func (e *Engine) addInboxItem(ctx context.Context, params store.AddInboxItemParams) error {
-	params.Time = now()
-	item, err := e.queries.AddInboxItem(ctx, params)
-	if err != nil {
-		return err
-	}
-	e.publish(Change{Inbox: &item})
-	return nil
-}
-
-// addQuestion adds a chat message with the text of the question item to the chat of the item, then the item with a link
-// to the message, and sends both to the listeners.
-func (e *Engine) addQuestion(ctx context.Context, params store.AddInboxItemParams) (store.InboxItem, error) {
-	item, message, err := e.storeQuestion(ctx, e.queries, params)
-	if err != nil {
-		return item, err
-	}
-	return item, e.announceQuestion(ctx, item, message)
-}
-
-// storeQuestion writes the chat message and the item of addQuestion with q, and sends them to no listener.
-func (e *Engine) storeQuestion(ctx context.Context, q *store.Queries, params store.AddInboxItemParams) (store.InboxItem, store.ChatMessage, error) {
-	key := ChatKey{params.Organization, params.WorkstreamRepository, params.Workstream}
-	message, err := e.storeChatMessage(ctx, q, key, questionAuthor, params.Text, "", "", nil, nil, false, 0)
-	if err != nil {
-		return store.InboxItem{}, message, err
-	}
-	params.ChatMessage = sql.NullInt64{Int64: message.ID, Valid: true}
-	params.Time = now()
-	item, err := q.AddInboxItem(ctx, params)
-	return item, message, err
-}
-
-func (e *Engine) announceQuestion(ctx context.Context, item store.InboxItem, message store.ChatMessage) error {
-	e.publish(Change{Inbox: &item})
-	e.publish(Change{Message: &message})
-	return e.publishUnread(ctx, ChatKey{item.Organization, item.WorkstreamRepository, item.Workstream})
-}
-
 func isCoordinatorQuestion(item store.InboxItem) bool {
 	return item.Kind == questionKind && item.Repository == "" && item.Issue == 0
 }
@@ -79,152 +37,6 @@ func isCoordinatorQuestion(item store.InboxItem) bool {
 // Inbox gives the Inbox items that the Owner did not dismiss, the oldest first.
 func (e *Engine) Inbox(ctx context.Context) ([]store.InboxItem, error) {
 	return e.queries.ListOpenInboxItems(ctx)
-}
-
-// closeInboxItems dismisses each Inbox item of repository whose action of the Owner is done. It reads the issue of the
-// item from GitHub.
-//   - A stopped task is done when its task is no longer in needs_human. A Judge that runs from needs_human keeps it open.
-//   - A lost task is done when the issue has a live task.
-//   - Each of these items and each question is done when its issue is closed.
-//
-// A ready for review item is not done when its issue is closed: it stays until its task leaves ready_for_review. A
-// question is also done when a trusted user removes mobius:question (applyStateLabelsChange).
-func (e *Engine) closeInboxItems(ctx context.Context, repository github.Repository) error {
-	items, err := e.Inbox(ctx)
-	if err != nil {
-		return err
-	}
-	for _, item := range items {
-		if item.Repository != repository.FullName || !slices.Contains([]string{questionKind, stoppedKind, lostKind}, item.Kind) {
-			continue
-		}
-		issue, err := repository.Issue(ctx, item.Issue)
-		if err != nil {
-			return err
-		}
-		done, err := e.actionDone(ctx, issue, item)
-		if err != nil {
-			return err
-		}
-		if !done {
-			continue
-		}
-		if err := e.Dismiss(ctx, item.ID); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// actionDone tells if the action of the Owner of the item is done.
-func (e *Engine) actionDone(ctx context.Context, issue *gh.Issue, item store.InboxItem) (bool, error) {
-	if issue == nil || issue.GetState() == "closed" {
-		return true, nil
-	}
-	switch item.Kind {
-	case stoppedKind:
-		task, err := e.queries.GetLiveTask(ctx, store.GetLiveTaskParams{Repository: item.Repository, Issue: item.Issue})
-		if errors.Is(err, sql.ErrNoRows) {
-			return true, nil
-		}
-		return err == nil && task.State != "needs_human" && !judgesHuman(task), err
-	case lostKind:
-		_, err := e.queries.GetLiveTask(ctx, store.GetLiveTaskParams{Repository: item.Repository, Issue: item.Issue})
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
-		}
-		return err == nil, err
-	}
-	return false, nil
-}
-
-// reopenStoppedItem opens the newest stopped item of the issue of the question item again, when the live task of the
-// issue is in needs_human and a question item of the issue was open when the stopped item closed.
-func (e *Engine) reopenStoppedItem(ctx context.Context, question store.InboxItem) error {
-	task, err := e.queries.GetLiveTask(ctx, store.GetLiveTaskParams{Repository: question.Repository, Issue: question.Issue})
-	if errors.Is(err, sql.ErrNoRows) || err == nil && task.State != "needs_human" {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	stopped, err := e.queries.GetNewestInboxItem(ctx, store.GetNewestInboxItemParams{Repository: question.Repository, Issue: question.Issue, Kind: stoppedKind})
-	if errors.Is(err, sql.ErrNoRows) || err == nil && !stopped.DismissedAt.Valid {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	dismissed, err := time.Parse(time.RFC3339Nano, stopped.DismissedAt.String)
-	if err != nil {
-		return err
-	}
-	questions, err := e.queries.ListIssueInboxItems(ctx, store.ListIssueInboxItemsParams{Repository: question.Repository, Issue: question.Issue, Kind: questionKind})
-	if err != nil {
-		return err
-	}
-	replaced := false
-	for _, item := range questions {
-		asked, err := time.Parse(time.RFC3339Nano, item.Time)
-		if err != nil {
-			return err
-		}
-		closed := time.Time{}
-		if item.DismissedAt.Valid {
-			if closed, err = time.Parse(time.RFC3339Nano, item.DismissedAt.String); err != nil {
-				return err
-			}
-		}
-		if !asked.After(dismissed) && (!item.DismissedAt.Valid || !closed.Before(dismissed)) {
-			replaced = true
-			break
-		}
-	}
-	if !replaced {
-		return nil
-	}
-	item, err := e.queries.ReopenInboxItem(ctx, stopped.ID)
-	if err != nil {
-		return err
-	}
-	e.publish(Change{Inbox: &item})
-	return nil
-}
-
-// openIssueItems gives each open Inbox item of the kinds on the issue number of repository.
-func (e *Engine) openIssueItems(ctx context.Context, repository string, number int64, kinds ...string) ([]store.InboxItem, error) {
-	items, err := e.Inbox(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(items, func(item store.InboxItem) bool {
-		return item.Repository != repository || item.Issue != number || !slices.Contains(kinds, item.Kind)
-	}), nil
-}
-
-// hasOpenQuestion tells if the issue number of repository has an open question Inbox item.
-func (e *Engine) hasOpenQuestion(ctx context.Context, repository string, number int64) (bool, error) {
-	items, err := e.openIssueItems(ctx, repository, number, questionKind)
-	return len(items) > 0, err
-}
-
-// dismissIssueItems dismisses each Inbox item of the kinds that is open on the issue number of repository.
-func (e *Engine) dismissIssueItems(ctx context.Context, repository string, number int64, kinds ...string) error {
-	items, err := e.openIssueItems(ctx, repository, number, kinds...)
-	if err != nil {
-		return err
-	}
-	return e.dismissItems(ctx, items)
-}
-
-// dismissItems dismisses each item of items.
-func (e *Engine) dismissItems(ctx context.Context, items []store.InboxItem) error {
-	for _, item := range items {
-		if err := e.Dismiss(ctx, item.ID); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // SendAgain cancels the waiting message of the open Lead failed item id and closes the item. Then it adds a copy of
@@ -410,54 +222,6 @@ func (e *Engine) actOnAnswer(ctx context.Context, repository github.Repository, 
 	return e.queries.MarkAnswerHandled(ctx, store.MarkAnswerHandledParams{Comment: comment.GetID(), ID: item.ID})
 }
 
-// mergingPullRequests gives the numbers of the pull requests of the ready for review Inbox items of repository in the
-// merging state. A dismissed item counts: the Owner started the merge, and the poll must read the approval to do it.
-func (e *Engine) mergingPullRequests(ctx context.Context, repository github.Repository) ([]int64, error) {
-	items, err := e.queries.ListMergingReadyItems(ctx, repository.FullName)
-	if err != nil {
-		return nil, err
-	}
-	var numbers []int64
-	for _, item := range items {
-		numbers = append(numbers, item.PullRequest)
-	}
-	return numbers, nil
-}
-
-// refuseMergeItem sets the reason of a refusal of GitHub on each open ready for review Inbox item of the issue of the
-// task, and ends the merging state of each such item, also a dismissed one.
-func (e *Engine) refuseMergeItem(ctx context.Context, task store.Task, reason string) error {
-	e.mergeMu.Lock()
-	defer e.mergeMu.Unlock()
-	return e.setMergeItems(ctx, task, 0, reason)
-}
-
-// openReadyItems gives the open ready for review Inbox items of the issue of the task.
-func (e *Engine) openReadyItems(ctx context.Context, task store.Task) ([]store.InboxItem, error) {
-	items, err := e.queries.ListIssueInboxItems(ctx, store.ListIssueInboxItemsParams{Repository: task.Repository, Issue: task.Issue, Kind: readyForReviewKind})
-	return slices.DeleteFunc(items, func(item store.InboxItem) bool { return item.DismissedAt.Valid }), err
-}
-
-// setMergeItems sets merging and the reason on each open ready for review Inbox item of the issue of the task. A
-// dismissed item changes only to end its merging state. The caller must hold mergeMu.
-func (e *Engine) setMergeItems(ctx context.Context, task store.Task, merging int64, reason string) error {
-	items, err := e.queries.ListIssueInboxItems(ctx, store.ListIssueInboxItemsParams{Repository: task.Repository, Issue: task.Issue, Kind: readyForReviewKind})
-	if err != nil {
-		return err
-	}
-	for _, item := range items {
-		if item.DismissedAt.Valid && (merging != 0 || item.Merging == 0) {
-			continue
-		}
-		item, err := e.queries.SetInboxItemMerge(ctx, store.SetInboxItemMergeParams{Merging: merging, MergeRefusal: reason, ID: item.ID})
-		if err != nil {
-			return err
-		}
-		e.publish(Change{Inbox: &item})
-	}
-	return nil
-}
-
 // MergeInboxItem approves the pull request of the open ready for review Inbox item id with the user token of the Owner,
 // marks the item as merging, and starts a poll at once. The poll merges the pull request (mergeApproved). It gives the
 // changed item. It returns a refusal when the item is not open, when the task of its issue is not in ready_for_review
@@ -584,36 +348,6 @@ func (e *Engine) addInboxOwnerNote(ctx context.Context, item store.InboxItem, no
 		return
 	}
 	e.postInboxOwnerMessage(ctx, item, note, attachments)
-}
-
-// Dismiss removes the Inbox item id from the Inbox.
-func (e *Engine) Dismiss(ctx context.Context, id int64) error {
-	_, err := e.dismiss(ctx, id)
-	return err
-}
-
-// dismiss dismisses the Inbox item id. The dismiss of a question or lost item of an issue adds the outgoing change of
-// the state labels of that issue in the same transaction, and sends it.
-func (e *Engine) dismiss(ctx context.Context, id int64) (store.InboxItem, error) {
-	var item store.InboxItem
-	var change int64
-	err := e.inTx(ctx, func(q *store.Queries) error {
-		var err error
-		item, err = q.DismissInboxItem(ctx, store.DismissInboxItemParams{DismissedAt: sql.NullString{String: now(), Valid: true}, ID: id})
-		if err != nil || item.Issue == 0 || item.Kind != questionKind && item.Kind != lostKind {
-			return err
-		}
-		change, err = addStateLabelsChange(ctx, q, item.Repository, item.Issue)
-		return err
-	})
-	if err != nil {
-		return item, err
-	}
-	e.publish(Change{Inbox: &item})
-	if change == 0 {
-		return item, nil
-	}
-	return item, e.sendLabelsNow(ctx, item.Repository, change)
 }
 
 // DismissByOwner removes the Inbox item id at the request of the Owner, and gives the Record for the chat of the item. For a
