@@ -116,26 +116,6 @@ type QuestionOption struct {
 	Details string `gork:"details"`
 }
 
-// SendAgainRequest is the request of SendAgain.
-type SendAgainRequest struct {
-	Path struct {
-		// ID is the id of the Inbox item
-		ID int64 `gork:"id"`
-	}
-}
-
-// SendAgain cancels the waiting message of an open Lead failed item and closes the item. Then it adds a copy of the
-// message at the end of its chat, with the same text and images, and the agent gets the copy at once. A message that is
-// already delivered only closes the item. It returns 409 for an item that is not an open Lead failed item with a
-// message, and while Mobius restarts for an upgrade.
-func (h *handlers) SendAgain(ctx context.Context, req SendAgainRequest) (engine.Record, error) {
-	record, err := h.engine.SendAgain(ctx, req.Path.ID)
-	if engine.Refused(err) {
-		return engine.Record{}, api.NewHTTPError(http.StatusConflict, err.Error())
-	}
-	return record, err
-}
-
 // AnswerInboxItemRequest is the request of AnswerInboxItem.
 type AnswerInboxItemRequest struct {
 	Path struct {

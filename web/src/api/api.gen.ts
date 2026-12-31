@@ -4001,64 +4001,6 @@ export const mergeInboxItem = async (id: number, ): Promise<mergeInboxItemRespon
 
 
 
-export type sendAgainResponse200 = {
-  data: RecordBody
-  status: 200
-}
-
-export type sendAgainResponse400 = {
-  data: BadRequestResponse
-  status: 400
-}
-
-export type sendAgainResponse401 = {
-  data: ErrorResponse
-  status: 401
-}
-
-export type sendAgainResponse422 = {
-  data: UnprocessableEntityResponse
-  status: 422
-}
-
-export type sendAgainResponse500 = {
-  data: InternalServerErrorResponse
-  status: 500
-}
-
-export type sendAgainResponseSuccess = (sendAgainResponse200) & {
-  headers: Headers;
-};
-export type sendAgainResponseError = (sendAgainResponse400 | sendAgainResponse401 | sendAgainResponse422 | sendAgainResponse500) & {
-  headers: Headers;
-};
-
-export type sendAgainResponse = (sendAgainResponseSuccess | sendAgainResponseError)
-
-export const getSendAgainUrl = (id: number,) => {
-
-
-
-
-  return `/api/inbox/${id}/send`
-}
-
-/**
- * SendAgain cancels the waiting message of an open Lead failed item and closes the item. Then it adds a copy of the message at the end of its chat, with the same text and images, and the agent gets the copy at once. A message that is already delivered only closes the item. It returns 409 for an item that is not an open Lead failed item with a message, and while Mobius restarts for an upgrade.
- */
-export const sendAgain = async (id: number, ): Promise<sendAgainResponse> => {
-
-  return customFetch<sendAgainResponse>(getSendAgainUrl(id),
-  {
-
-    method: 'POST'
-
-
-  }
-);}
-
-
-
 export type loginResponse204 = {
   data: void
   status: 204

@@ -874,18 +874,6 @@ export const MergeInboxItemResponse = S.Struct({
 
 
 /**
- * SendAgain cancels the waiting message of an open Lead failed item and closes the item. Then it adds a copy of the message at the end of its chat, with the same text and images, and the agent gets the copy at once. A message that is already delivered only closes the item. It returns 409 for an item that is not an open Lead failed item with a message, and while Mobius restarts for an upgrade.
- */
-export const SendAgainParams = S.Struct({
-  "id": S.Number.annotate({ description: 'ID is the id of the Inbox item' })
-})
-
-export const SendAgainResponse = S.Struct({
-  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
-}).annotate({ description: 'RecordBody is the body of the success response of an action route that has no data.' })
-
-
-/**
  * Login makes a device login when the password is the access password, and sets the token of the device login in a cookie.
  */
 export const LoginHeader = S.Struct({

@@ -22,6 +22,8 @@ const queue = new Map<number, { place: number | null; size: number }>();
 const actions = new Map<number, typeof PendingAction.Type>();
 const mandatoryTodos = new Set<string>();
 const refusedTodo = { value: "" };
+const copies = Ref.makeUnsafe<ReadonlyArray<number>>([]);
+const copyOutcome = { value: "sent" as "sent" | "closed" | "sealed" };
 
 const action: typeof PendingAction.Type = {
   id: 7,
@@ -87,6 +89,8 @@ const services = InboxItems.layer.pipe(
         publishInbox: () => Effect.void,
         mergeQueuePlace: (id) => Effect.succeed(queue.get(id) ?? { place: null, size: 0 }),
         actionOfItem: (id) => Effect.succeed(actions.get(id) ?? null),
+        sendAgainCopy: (message) =>
+          Ref.update(copies, (all) => [...all, message]).pipe(Effect.as(copyOutcome.value)),
       }),
       Layer.mock(GoSocket)({
         record: (request) => Ref.update(records, (all) => [...all, request]),
@@ -110,6 +114,8 @@ const reset = Effect.gen(function* () {
   yield* Ref.set(records, []);
   yield* Ref.set(missingDismissals, []);
   yield* Ref.set(todoDismissals, []);
+  yield* Ref.set(copies, []);
+  copyOutcome.value = "sent";
   queue.clear();
   actions.clear();
   mandatoryTodos.clear();
@@ -128,14 +134,15 @@ const addItem = (
     readonly questions?: string;
     readonly dismissedAt?: string | null;
     readonly organization?: string;
+    readonly chatMessage?: number | null;
   },
 ) =>
   sql`INSERT INTO inbox_items (id, kind, organization, repository, workstream_repository, workstream, issue,
-      title, reason, text, link, pull_request, questions, time, dismissed_at)
+      title, reason, text, link, pull_request, questions, time, dismissed_at, chat_message)
     VALUES (${fields.id}, ${fields.kind}, ${fields.organization ?? "acme"}, ${shop}, ${shop}, 20,
       ${fields.issue ?? 41}, ${fields.title ?? "Fix the footer"}, 'Because', ${fields.text ?? "Text"},
       'https://github.com/acme/shop/issues/41', ${fields.pullRequest ?? 0}, ${fields.questions ?? ""},
-      '2026-12-01T10:00:00Z', ${fields.dismissedAt ?? null})`;
+      '2026-12-01T10:00:00Z', ${fields.dismissedAt ?? null}, ${fields.chatMessage ?? null})`;
 
 const chat = { organization: "acme", repository: shop, workstream: 20 };
 
@@ -446,6 +453,87 @@ describe("the dismiss of the Owner", () => {
 
       assert.strictEqual(error._tag, "DatabaseError");
       assert.deepStrictEqual(yield* Ref.get(records), []);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("the send again of the Owner", () => {
+  const failed = {
+    id: 5,
+    kind: "Lead failed",
+    issue: 0,
+    title: "",
+    text: "Plan the API\nNow",
+    chatMessage: 12,
+  };
+
+  it.effect("adds the copy, dismisses the item and gives the Record for its chat", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, failed);
+
+      const text = yield* (yield* InboxItems).sendAgain(5);
+
+      assert.strictEqual(text, 'You sent the failed message "Plan the API" again.');
+      assert.deepStrictEqual(yield* Ref.get(copies), [12]);
+      const [row] = yield* sql`SELECT dismissed_at AS dismissedAt FROM inbox_items WHERE id = 5`;
+      assert.notStrictEqual(row?.dismissedAt, null);
+      assert.deepStrictEqual(yield* Ref.get(records), [{ text, chats: [chat], links: [] }]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("only dismisses the item of a message that is delivered already", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, failed);
+      copyOutcome.value = "closed";
+
+      const text = yield* (yield* InboxItems).sendAgain(5);
+
+      assert.strictEqual(text, 'You dismissed the failed message "Plan the API".');
+      const [row] = yield* sql`SELECT dismissed_at AS dismissedAt FROM inbox_items WHERE id = 5`;
+      assert.notStrictEqual(row?.dismissedAt, null);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses while Mobius restarts for an upgrade and keeps the item open", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, failed);
+      copyOutcome.value = "sealed";
+
+      const error = yield* Effect.flip((yield* InboxItems).sendAgain(5));
+
+      assert.strictEqual(
+        error instanceof InboxRefused ? error.error : "",
+        "Mobius restarts for an upgrade. Send the message after the restart.",
+      );
+      const [row] = yield* sql`SELECT dismissed_at AS dismissedAt FROM inbox_items WHERE id = 5`;
+      assert.strictEqual(row?.dismissedAt, null);
+      assert.deepStrictEqual(yield* Ref.get(records), []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses an item that is no open Lead failed item with a message", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, { ...failed, id: 1, kind: "stopped" });
+      yield* addItem(sql, { ...failed, id: 2, chatMessage: null });
+      yield* addItem(sql, { ...failed, id: 3, dismissedAt: "2026-12-02T00:00:00Z" });
+      const items = yield* InboxItems;
+
+      for (const id of [1, 2, 3, 99]) {
+        const error = yield* Effect.flip(items.sendAgain(id));
+        assert.strictEqual(
+          error instanceof InboxRefused ? error.error : "",
+          "This item has no message to send again.",
+        );
+      }
+      assert.deepStrictEqual(yield* Ref.get(copies), []);
     }).pipe(Effect.provide(services)),
   );
 });

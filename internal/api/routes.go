@@ -19,7 +19,7 @@ const maxMessageBody = 4*5*1024*1024 + 1024*1024
 
 // Routes registers the API routes below /api/ on mux.
 // Each route but POST /api/login needs the cookie of a device login.
-// The routes below /api/usage, /api/devices, /api/voice, /api/pauses and /api/switches, GET /api/agents, POST /api/agents/{id}/start-check, GET /api/agents/{id}/transcript, GET /api/harnesses, GET /api/inbox, POST /api/inbox/{id}/dismiss, the routes of the issue settings, the routes of the Roles, the routes of the MCP
+// The routes below /api/usage, /api/devices, /api/voice, /api/pauses and /api/switches, GET /api/agents, POST /api/agents/{id}/start-check, GET /api/agents/{id}/transcript, GET /api/harnesses, GET /api/inbox, POST /api/inbox/{id}/dismiss, POST /api/inbox/{id}/send, the routes of the issue settings, the routes of the Roles, the routes of the MCP
 // servers and GET /api/mcp-oauth/callback and /api/mcp-oauth/client are routes of the Bun server program on the Unix
 // socket bunSocket. GET /api/mcp-oauth/client needs no device login, because an authorization server reads it.
 func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github.GitHub, e *engine.Engine, bunSocket string) *stdlib.Router {
@@ -60,7 +60,6 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	r.Post("/api/chat/stop", h.StopChat, loggedIn("chat")...)
 	r.Post("/api/chat/seen", h.SeeChat, loggedIn("chat")...)
 	r.Get("/api/unread", h.ListUnread, loggedIn("chat")...)
-	ownerActionNoBody(e, r.Post, "/api/inbox/{id}/send", h.SendAgain, loggedIn("inbox")...)
 	ownerAction(e, r.Post, "/api/inbox/{id}/merge", h.MergeInboxItem, append(loggedIn("inbox"), api.WithErrorResponses(http.StatusNotFound, http.StatusConflict))...)
 	ownerAction(e, r.Post, "/api/inbox/{id}/done", h.DoneInboxItem, append(loggedIn("inbox"), api.WithErrorResponses(http.StatusNotFound, http.StatusConflict))...)
 	ownerAction(e, r.Post, "/api/inbox/{id}/answer", h.AnswerInboxItem, append(loggedIn("inbox"), api.WithErrorResponses(http.StatusBadRequest, http.StatusNotFound, http.StatusConflict))...)
@@ -104,6 +103,7 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	mux.Handle("GET /api/harnesses", bun)
 	mux.Handle("GET /api/inbox", bun)
 	mux.Handle("POST /api/inbox/{id}/dismiss", bun)
+	mux.Handle("POST /api/inbox/{id}/send", bun)
 	for _, pattern := range []string{
 		"/api/repositories/{owner}/{name}/issues/{number}/implementer",
 		"/api/workstreams/{owner}/{name}/{number}/implementer",
