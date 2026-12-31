@@ -32,6 +32,7 @@ const Metadata = Schema.fromJsonString(
         awaits_number: Schema.optional(Schema.Boolean),
         curator: Schema.optional(Schema.Boolean),
         record: Schema.optional(Schema.Boolean),
+        refused: Schema.optional(Schema.String),
         implementer: Schema.optional(
           Schema.Struct({
             harness: Schema.String,
@@ -315,6 +316,26 @@ export class IssueCreate extends Context.Service<
           sql`UPDATE outgoing_changes SET status = ${row.status} WHERE id = ${row.id}`,
       });
 
+      const markRefused = SqlSchema.void({
+        Request: Schema.Struct({ id: Schema.Int, text: Schema.String }),
+        execute: (row) => sql`
+          UPDATE issues SET metadata = json_set(metadata, '$.mobius', json_object('refused', ${row.text}))
+          WHERE id = ${row.id}`,
+      });
+
+      const hasRefusedEvent = SqlSchema.findAll({
+        Request: Schema.Struct({
+          repository: Schema.String,
+          workstream: Schema.Int,
+          text: Schema.String,
+        }),
+        Result: Schema.Struct({ found: Schema.Int }),
+        execute: (row) => sql`
+          SELECT 1 AS found FROM lead_events
+          WHERE kind = 'issue_create_refused' AND repository = ${row.repository}
+            AND workstream = ${row.workstream} AND payload = ${row.text}`,
+      });
+
       const hasCreatedEvent = SqlSchema.findAll({
         Request: Schema.Struct({ repository: Schema.String, number: Schema.Int }),
         Result: Schema.Struct({ found: Schema.Int }),
@@ -557,9 +578,53 @@ export class IssueCreate extends Context.Service<
           yield* database(setChangeStatus({ id: request.change, status: "sent" }));
         });
 
+        const drop = Effect.fn("IssueCreate.drop")(function* (text: string | undefined) {
+          if (text !== undefined) {
+            const owed =
+              (yield* database(
+                hasRefusedEvent({
+                  repository: workstream.repository,
+                  workstream: workstream.number,
+                  text,
+                }),
+              )).length === 0;
+            if (owed) {
+              yield* goSession.leadEvent({
+                workstreamRepository: workstream.repository,
+                workstream: workstream.number,
+                repository: request.repository,
+                issue: 0,
+                kind: "issue_create_refused",
+                text,
+                links: [],
+              });
+            }
+          }
+          yield* database(
+            sql.withTransaction(
+              Effect.gen(function* () {
+                yield* setChangeStatus({ id: request.change, status: "refused" });
+                for (const dropStatement of dropRow) {
+                  yield* dropStatement({ id: row.id });
+                }
+                if (record) {
+                  for (const clear of clearRecordRow) {
+                    yield* clear({ id: row.id });
+                  }
+                }
+              }),
+            ),
+          );
+          yield* goSocket.publishWorkstreams;
+          return { status: "dropped" as const, number: 0, record: false };
+        });
+
         if (row.number !== null) {
           yield* finish(row.number);
-          return { status: "sent" as const, number: 0, record: false };
+          return { status: "sent" as const, number: row.number, record: false };
+        }
+        if (mobius?.refused !== undefined) {
+          return yield* drop(mobius.refused);
         }
 
         const labels = row.triage === 0 ? meta.github.labels : [...meta.github.labels, triageLabel];
@@ -587,41 +652,19 @@ export class IssueCreate extends Context.Service<
           if (!refusedByGitHub(error)) {
             return { status: "waiting" as const, number: 0, record: false };
           }
-          if (!record) {
-            const reason = Option.match(Schema.decodeUnknownOption(ErrorMessage)(error.cause), {
-              onNone: () => String(error),
-              onSome: ({ message }) => message,
-            });
-            yield* goSession.leadEvent({
-              workstreamRepository: workstream.repository,
-              workstream: workstream.number,
-              repository: request.repository,
-              issue: 0,
-              kind: "issue_create_refused",
-              text:
-                mobius?.curator === true
-                  ? `GitHub refused the create of the issue ${quoted(row.title)} of the Curator: ${reason}.`
-                  : `GitHub refused the create of the issue ${quoted(row.title)}: ${reason}. Create it again with create_issue.`,
-              links: [],
-            });
+          if (record) {
+            return yield* drop(undefined);
           }
-          yield* database(
-            sql.withTransaction(
-              Effect.gen(function* () {
-                yield* setChangeStatus({ id: request.change, status: "refused" });
-                for (const drop of dropRow) {
-                  yield* drop({ id: row.id });
-                }
-                if (record) {
-                  for (const clear of clearRecordRow) {
-                    yield* clear({ id: row.id });
-                  }
-                }
-              }),
-            ),
-          );
-          yield* goSocket.publishWorkstreams;
-          return { status: "dropped" as const, number: 0, record: false };
+          const reason = Option.match(Schema.decodeUnknownOption(ErrorMessage)(error.cause), {
+            onNone: () => String(error),
+            onSome: ({ message }) => message,
+          });
+          const text =
+            mobius?.curator === true
+              ? `GitHub refused the create of the issue ${quoted(row.title)} of the Curator: ${reason}.`
+              : `GitHub refused the create of the issue ${quoted(row.title)}: ${reason}. Create it again with create_issue.`;
+          yield* database(markRefused({ id: row.id, text }));
+          return yield* drop(text);
         }
 
         const { id: githubId, number } = outcome.created;

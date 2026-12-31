@@ -428,8 +428,8 @@ describe("sendCreate", () => {
         awaits_number: true,
         curator: true,
       });
-      assert.deepStrictEqual(again, { status: "sent", number: 0, record: false });
-      assert.deepStrictEqual(third, { status: "sent", number: 0, record: false });
+      assert.deepStrictEqual(again, { status: "sent", number: 101, record: false });
+      assert.deepStrictEqual(third, { status: "sent", number: 101, record: false });
       assert.deepStrictEqual(yield* Ref.get(events), [
         {
           kind: "issue_created",
@@ -488,6 +488,35 @@ describe("sendCreate", () => {
       assert.include(event?.text ?? "", "Create it again with create_issue.");
       assert.strictEqual(yield* Ref.get(published), 1);
     }).pipe(Effect.provide(services)),
+  );
+
+  it.effect(
+    "adds the refusal event one time and does not call GitHub again after a failed send",
+    () =>
+      Effect.gen(function* () {
+        yield* reset;
+        const sql = yield* SqlClient.SqlClient;
+        yield* addRow(sql, undefined);
+        fake.failure = 422;
+        fake.failEvent = true;
+
+        const failed = yield* send.pipe(Effect.flip);
+        const kept = yield* state(sql);
+        fake.failure = undefined;
+        fake.failEvent = false;
+        const again = yield* send;
+        const rows = yield* sql<{ id: number }>`SELECT id FROM issues WHERE id = 1`;
+
+        assert.strictEqual(failed._tag, "GoSocketError");
+        assert.strictEqual(kept.changes[0]?.status, "pending");
+        assert.strictEqual(again.status, "dropped");
+        assert.deepStrictEqual(fake.created, []);
+        assert.strictEqual(rows.length, 0);
+        assert.deepStrictEqual(
+          (yield* Ref.get(events)).map(({ kind }) => kind),
+          ["issue_create_refused"],
+        );
+      }).pipe(Effect.provide(services)),
   );
 
   it.effect("clears the row of a record and adds no event when GitHub refuses the create", () =>

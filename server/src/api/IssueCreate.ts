@@ -58,7 +58,7 @@ export const SendCreate = Schema.Struct({
 });
 
 // waiting means that the change stays pending. dropped means that GitHub refused the create and the row is gone. number
-// is the number of the issue that this send created, and 0 for each other status. record is true when the issue is the
+// is the number of the issue, and 0 when the status is not sent. record is true when the issue is the
 // issue of a record of Mobius.
 export const SendCreateAnswer = Schema.Struct({
   status: Schema.Literals(["sent", "waiting", "dropped"]),

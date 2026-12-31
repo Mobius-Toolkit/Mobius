@@ -182,7 +182,7 @@ func (e *Engine) sendIssueCreate(ctx context.Context, repository github.Reposito
 	if answer.Status != "sent" {
 		return answer.Status == "waiting", nil
 	}
-	if answer.Number != 0 && row.Triage {
+	if row.Triage {
 		if err := e.changeCopiedLabels(ctx, change.Repository, answer.Number, []string{triageLabel}, nil); err != nil {
 			return false, err
 		}
