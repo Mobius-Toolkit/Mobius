@@ -26,9 +26,6 @@ export const NoticesHandlers = HttpApiBuilder.group(
           .sync(payload.organizations, payload.onlyChanged)
           .pipe(Effect.catchTag("GoSocketError", Effect.die), Effect.as({})),
       )
-      .handle("dismissMissingWorkstream", ({ payload }) =>
-        missing.dismissed(payload.organization, payload.kind).pipe(Effect.as({})),
-      )
       .handle("openRequests", ({ payload }) =>
         openRequests.section(payload).pipe(Effect.map((section) => ({ section }))),
       )

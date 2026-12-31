@@ -1,0 +1,247 @@
+import { Context, Effect, Layer, Option, Schema } from "effect";
+import { SqlClient, SqlSchema } from "effect/sql";
+import { DatabaseError } from "./api/DatabaseError.ts";
+import { InboxEntry, type InboxItem, InboxKind, InboxRefused, Question } from "./api/Inbox.ts";
+import { DeploymentTodos } from "./DeploymentTodos.ts";
+import type { GitHubError, UnknownRepository } from "./GitHub.ts";
+import { GoNotices } from "./GoNotices.ts";
+import { GoSocket, type GoSocketError } from "./GoSocket.ts";
+import { Inbox } from "./Inbox.ts";
+import { MissingWorkstreams } from "./MissingWorkstreams.ts";
+
+const readyKind = "ready for review";
+const failedKind = "Lead failed";
+const ownerActionKind = "owner action";
+const missingKinds = ["missing maintenance", "missing skills"];
+const failedMessageStartLength = 40;
+
+const StoredTodo = Schema.Struct({
+  task: Schema.Int,
+  kind: Schema.String,
+  name: Schema.String,
+  path: Schema.String,
+  line: Schema.Int,
+  reason: Schema.String,
+  note: Schema.String,
+  mandatory: Schema.Int,
+  afterMerge: Schema.Int,
+});
+
+const decodeQuestions = Schema.decodeEffect(Schema.fromJsonString(Schema.Array(Question)));
+const decodeKind = Schema.decodeUnknownEffect(InboxKind);
+
+const database = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(Effect.mapError((cause) => new DatabaseError({ cause })));
+
+const failedMessageStart = (text: string) => {
+  const [first = ""] = text.trim().split("\n");
+  const runes = Array.from(first.trim());
+  return runes.length <= failedMessageStartLength
+    ? runes.join("")
+    : `${runes.slice(0, failedMessageStartLength).join("")}…`;
+};
+
+const pullRequestUrl = (item: typeof InboxItem.Type) => {
+  if (item.pullRequest === 0) {
+    return "";
+  }
+  const suffix = `/issues/${item.issue}`;
+  const base = item.link.endsWith(suffix) ? item.link.slice(0, -suffix.length) : item.link;
+  return `${base}/pull/${item.pullRequest}`;
+};
+
+const dieOnGo = <A, E>(effect: Effect.Effect<A, E | GoSocketError>) =>
+  effect.pipe(Effect.catchTag("GoSocketError", Effect.die));
+
+const itemName = (item: typeof InboxItem.Type) =>
+  item.title === "" ? `the item "${item.reason}"` : `"${item.title}"`;
+
+export class InboxItems extends Context.Service<
+  InboxItems,
+  {
+    // list gives the items that the Owner did not dismiss, the oldest first.
+    readonly list: Effect.Effect<ReadonlyArray<typeof InboxEntry.Type>, DatabaseError>;
+    // format gives the item id as the web client and the live events show it.
+    readonly format: (id: number) => Effect.Effect<typeof InboxEntry.Type, DatabaseError>;
+    // dismissByOwner removes the item id at the request of the Owner, and gives the text of the Record for the chat of
+    // the item. For a todo item, it also marks the todo as dismissed, and it refuses an item that is not open and a
+    // mandatory todo. It refuses an open owner action item, because the task waits for the action. For an item of a
+    // missing Workstream, it also stores that the Owner dismissed the kind for the organization, so the check adds no
+    // new item.
+    readonly dismissByOwner: (
+      id: number,
+    ) => Effect.Effect<string, InboxRefused | DatabaseError | GitHubError | UnknownRepository>;
+  }
+>()("mobius/server/InboxItems") {
+  static readonly layer = Layer.effect(
+    InboxItems,
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const inbox = yield* Inbox;
+      const todos = yield* DeploymentTodos;
+      const missing = yield* MissingWorkstreams;
+      const notices = yield* GoNotices;
+      const goSocket = yield* GoSocket;
+
+      const todoOfItem = SqlSchema.findOneOption({
+        Request: Schema.Int,
+        Result: StoredTodo,
+        execute: (item) => sql`
+          SELECT task, kind, name, path, line, reason, note, mandatory, after_merge AS afterMerge
+          FROM deployment_todos WHERE inbox_item = ${item}`,
+      });
+
+      const todoView = Effect.fn("InboxItems.todoView")(function* (item: typeof InboxItem.Type) {
+        const found = yield* database(todoOfItem(item.id));
+        if (Option.isNone(found)) {
+          return yield* new DatabaseError({
+            cause: `no deployment todo for inbox item ${item.id}`,
+          });
+        }
+        const todo = found.value;
+        const { mandatory, afterMerge } = yield* todos.marks(todo);
+        return {
+          kind: todo.kind,
+          name: todo.name,
+          path: todo.path,
+          line: todo.line,
+          reason: todo.reason,
+          mandatory,
+          note: todo.note,
+          dismissable: item.dismissedAt === null && !mandatory,
+          afterMerge,
+        };
+      });
+
+      const entry = Effect.fn("InboxItems.entry")(function* (item: typeof InboxItem.Type) {
+        const kind = yield* database(decodeKind(item.kind));
+        const blockingTodos = yield* todos.blockingOfItem({
+          kind: item.kind,
+          dismissed: item.dismissedAt !== null,
+          repository: item.repository,
+          issue: item.issue,
+          pullRequest: item.pullRequest,
+        });
+        const queue =
+          item.kind === readyKind
+            ? yield* notices.mergeQueuePlace(item.id)
+            : { place: null, size: 0 };
+        const action = item.kind === "approval" ? yield* notices.actionOfItem(item.id) : null;
+        return {
+          id: item.id,
+          kind,
+          organization: item.organization,
+          repository: item.repository,
+          workstreamRepository: item.workstreamRepository,
+          workstream: item.workstream,
+          issue: item.issue,
+          title: item.title,
+          reason: item.reason,
+          text: item.text,
+          link: item.link,
+          pullRequest: item.pullRequest,
+          pullRequestUrl: pullRequestUrl(item),
+          reportUrl: item.reportLink,
+          time: item.time,
+          dismissedAt: item.dismissedAt,
+          merging: item.merging !== 0,
+          mergeRefusal: item.mergeRefusal,
+          questions: item.questions === "" ? [] : yield* database(decodeQuestions(item.questions)),
+          answer: item.answer,
+          withdrawn: item.withdrawn !== 0,
+          action,
+          todo: item.kind === "todo" ? yield* todoView(item) : null,
+          blockingTodos,
+          mergeQueuePlace: queue.place,
+          mergeQueueSize: queue.size,
+        };
+      });
+
+      const itemRecordText = Effect.fn("InboxItems.itemRecordText")(function* (
+        item: typeof InboxItem.Type,
+      ) {
+        const { name, links } = yield* todos.itemObject(item);
+        if (name === "") {
+          return { text: `You dismissed ${itemName(item)}.`, links };
+        }
+        if (item.pullRequest === 0 && item.title !== "" && name.endsWith(item.title)) {
+          return { text: `You dismissed ${name}.`, links };
+        }
+        return { text: `You dismissed ${itemName(item)} of ${name}.`, links };
+      });
+
+      const dismissRecord = Effect.fn("InboxItems.dismissRecord")(function* (
+        item: typeof InboxItem.Type,
+      ) {
+        if (item.kind === failedKind) {
+          const start = failedMessageStart(item.text);
+          return {
+            text:
+              start === ""
+                ? "You dismissed a failed message."
+                : `You dismissed the failed message "${start}".`,
+            links: [],
+          };
+        }
+        return yield* itemRecordText(item);
+      });
+
+      const dismissByOwner = Effect.fn("InboxItems.dismissByOwner")(function* (id: number) {
+        const found = yield* inbox.get(id);
+        if (Option.isNone(found)) {
+          return yield* new DatabaseError({ cause: `the Inbox has no item ${id}` });
+        }
+        const item = found.value;
+        const chats = [
+          {
+            organization: item.organization,
+            repository: item.workstreamRepository,
+            workstream: item.workstream,
+          },
+        ];
+        if (item.kind === "todo") {
+          const result = yield* dieOnGo(todos.dismissTodo(id));
+          if (result.status === "refused") {
+            return yield* new InboxRefused({ error: result.refused });
+          }
+          if (result.status === "not_found") {
+            return yield* new DatabaseError({ cause: `the Inbox has no item ${id}` });
+          }
+          const { name, links } = yield* todos.itemObject(item);
+          const text = `You dismissed the todo "${item.title}" of ${name}.`;
+          yield* goSocket.record({ text, chats, links });
+          return text;
+        }
+        if (item.kind === ownerActionKind && item.dismissedAt === null) {
+          return yield* new InboxRefused({
+            error: "Mark the action as done. The task waits for it.",
+          });
+        }
+        if (missingKinds.includes(item.kind)) {
+          yield* missing.dismissed(item.organization, item.kind);
+        }
+        yield* dieOnGo(inbox.dismiss(id));
+        const { text, links } = yield* dismissRecord(item);
+        yield* goSocket.record({ text, chats, links });
+        return text;
+      });
+
+      const format = Effect.fn("InboxItems.format")(function* (id: number) {
+        const found = yield* inbox.get(id);
+        if (Option.isNone(found)) {
+          return yield* new DatabaseError({ cause: `the Inbox has no item ${id}` });
+        }
+        return yield* dieOnGo(entry(found.value));
+      });
+
+      return InboxItems.of({
+        list: Effect.gen(function* () {
+          const items = yield* inbox.open;
+          return yield* dieOnGo(Effect.forEach(items, entry));
+        }).pipe(Effect.withSpan("InboxItems.list")),
+        format,
+        dismissByOwner,
+      });
+    }),
+  );
+}

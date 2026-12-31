@@ -1,13 +1,14 @@
 import { Schema } from "effect";
-import { GetChatResponse, ListInboxResponse, ListWorkstreamsResponse } from "@/api/schemas.gen";
+import { InboxEntry, PendingAction as PendingActionSchema } from "server/api/inbox";
+import { GetChatResponse, ListWorkstreamsResponse } from "@/api/schemas.gen";
 
 export const ChatPage = GetChatResponse.fields.data;
 
 export const ChatMessage = ChatPage.fields.messages.value;
 export const ChatInboxItem = ChatMessage.fields.inboxItems.value;
 export const ChatSelection = ChatMessage.fields.selections.value;
-export const InboxItem = ListInboxResponse.fields.data.value;
-export const PendingAction = InboxItem.fields.action.members[0];
+export const InboxItem = InboxEntry;
+export const PendingAction = PendingActionSchema;
 export const Workstream = ListWorkstreamsResponse.fields.data.value;
 
 export const ChatState = Schema.Struct({

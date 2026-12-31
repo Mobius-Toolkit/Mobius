@@ -1,7 +1,9 @@
 import { Effect } from "effect";
-import { listInbox, type NeedsHuman } from "@/api/api.gen";
+import { FetchHttpClient } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
+import { Api } from "server/api";
+import type { NeedsHuman } from "@/api/api.gen";
 import { InboxItem, PendingAction } from "@/chat/schemas";
-import { request, type RequestFailed } from "./effects";
 import { onEvent, onReopen } from "./events";
 
 const answeredLimit = 2 * 60 * 1000;
@@ -18,7 +20,7 @@ export type Answered = {
 };
 
 export type InboxState = {
-  items: (typeof InboxItem.Type)[];
+  items: readonly (typeof InboxItem.Type)[];
   answered: Answered[];
 };
 
@@ -114,23 +116,29 @@ export function isIssueOf(answered: Answered, row: NeedsHuman) {
 
 let changes = 0;
 
-export const loadInbox = Effect.fnUntraced(function* (): Effect.fn.Return<void, RequestFailed> {
+const readInbox = HttpApiClient.make(Api).pipe(
+  Effect.flatMap((client) => client.inboxItems.listInbox()),
+  Effect.provide(FetchHttpClient.layer),
+);
+
+export const loadInbox = Effect.fnUntraced(function* (): Effect.fn.Return<
+  void,
+  Effect.Error<typeof readInbox>
+> {
   const started = changes;
-  const res = yield* request(() => listInbox());
+  const res = yield* readInbox;
   if (changes !== started) {
     return yield* loadInbox();
   }
-  if (res.status === 200) {
-    const read = res.data.data;
-    const nextAnswered = state.answered
-      .map((other) => ({
-        ...other,
-        item: other.item && read.some((item) => item.id === other.id),
-      }))
-      .filter((other) => other.item || other.mark);
-    state = { items: read, answered: nextAnswered };
-    notify();
-  }
+  const read = res.data;
+  const nextAnswered = state.answered
+    .map((other) => ({
+      ...other,
+      item: other.item && read.some((item) => item.id === other.id),
+    }))
+    .filter((other) => other.item || other.mark);
+  state = { items: read, answered: nextAnswered };
+  notify();
 }, Effect.ignore);
 
 const reloadInbox = () => {
