@@ -437,7 +437,7 @@ func (e *Engine) deploymentTodosSection(ctx context.Context, task int64) (string
 	var b strings.Builder
 	b.WriteString("# Deployment todos of the task\n\n")
 	for _, todo := range todos {
-		mandatory, afterMerge, err := e.TodoMarks(ctx, todo)
+		marks, err := e.todoMarks(ctx, todo)
 		if err != nil {
 			return "", err
 		}
@@ -447,7 +447,7 @@ func (e *Engine) deploymentTodosSection(ctx context.Context, task int64) (string
 		} else if todo.DismissedAt.Valid {
 			state = "dismissed"
 		}
-		fmt.Fprintf(&b, "- %s: %s (%s, %s)\n", todo.Kind, todo.Name, todoMarksText(mandatory, afterMerge), state)
+		fmt.Fprintf(&b, "- %s: %s (%s, %s)\n", todo.Kind, todo.Name, marks.Text, state)
 	}
 	b.WriteString("\n")
 	return b.String(), nil

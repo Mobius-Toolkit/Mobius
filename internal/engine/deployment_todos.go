@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -118,57 +119,25 @@ func todoReason(need store.DeploymentNeed, workstream string) string {
 	return importance + " · " + workstream
 }
 
-// blockingTodoItems gives the Inbox item of the todo of each deployment need of the task that is not an after-merge need
-// and has no closed todo, oldest first. A mandatory todo is closed when it is done. An optional todo is closed when it
-// is done or dismissed. A need with no todo gives the ID 0.
-func (e *Engine) blockingTodoItems(ctx context.Context, task store.Task) ([]int64, error) {
-	needs, err := e.queries.ListDeploymentNeeds(ctx, task.ID)
-	if err != nil || len(needs) == 0 {
-		return nil, err
-	}
-	todos, err := e.queries.ListDeploymentTodos(ctx, task.ID)
-	if err != nil {
-		return nil, err
-	}
-	var items []int64
-	for _, need := range needs {
-		if need.AfterMerge == 1 {
-			continue
-		}
-		i := slices.IndexFunc(todos, func(todo store.DeploymentTodo) bool { return todo.Kind == need.Kind && todo.Name == need.Name })
-		switch {
-		case i < 0:
-			items = append(items, 0)
-		case !todos[i].DoneAt.Valid && (need.Mandatory == 1 || !todos[i].DismissedAt.Valid):
-			items = append(items, todos[i].InboxItem)
-		}
-	}
-	slices.Sort(items)
-	return items, nil
-}
-
-// blockedByTodos tells if a deployment need of the task blocks the merge (blockingTodoItems).
+// blockedByTodos tells if a deployment need of the task blocks the merge. The Bun server program reads the todos.
 func (e *Engine) blockedByTodos(ctx context.Context, task store.Task) (bool, error) {
-	items, err := e.blockingTodoItems(ctx, task)
-	return len(items) > 0, err
+	var answer struct {
+		Items []int64 `json:"items"`
+	}
+	err := e.bunCall(ctx, http.MethodPost, "/internal/deployment-todos/blocking", map[string]any{"task": task.ID}, &answer)
+	return len(answer.Items) > 0, err
 }
 
 // BlockingTodos gives the IDs of the todo Inbox items that block the merge of the pull request of the ready for review
-// Inbox item, oldest first. It gives none for another item, a dismissed item, and an item whose issue has no live task
-// with the pull request of the item.
+// Inbox item, oldest first.
 func (e *Engine) BlockingTodos(ctx context.Context, item store.InboxItem) ([]int64, error) {
-	if item.Kind != readyForReviewKind || item.DismissedAt.Valid {
-		return nil, nil
+	var answer struct {
+		Items []int64 `json:"items"`
 	}
-	task, err := e.queries.GetLiveTask(ctx, store.GetLiveTaskParams{Repository: item.Repository, Issue: item.Issue})
-	if errors.Is(err, sql.ErrNoRows) || err == nil && task.PullRequest.Int64 != item.PullRequest {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	items, err := e.blockingTodoItems(ctx, task)
-	return slices.DeleteFunc(items, func(id int64) bool { return id == 0 }), err
+	err := e.bunCall(ctx, http.MethodPost, "/internal/deployment-todos/blocking-of-item", map[string]any{
+		"kind": item.Kind, "dismissed": item.DismissedAt.Valid, "repository": item.Repository, "issue": item.Issue, "pullRequest": item.PullRequest,
+	}, &answer)
+	return answer.Items, err
 }
 
 // publishReadyItems sends each open ready for review Inbox item of the task to the listeners again, because the
@@ -241,56 +210,34 @@ func (e *Engine) DoneInboxItem(ctx context.Context, id int64, note string, attac
 	return done, recordIn(fmt.Sprintf("You marked the todo \"%s\" of %s as done.", item.Title, name), inboxChat(item)).withLinks(links...), nil
 }
 
-// TodoMarks tells if the todo is mandatory and if it is an after-merge todo. The need of the same kind and name in the
-// current need list of its task decides. When the list has no such need, the marks of the todo decide.
+// TodoMarks tells if the todo is mandatory and if it is an after-merge todo. The Bun server program reads the need list
+// of the task.
 func (e *Engine) TodoMarks(ctx context.Context, todo store.DeploymentTodo) (mandatory, afterMerge bool, err error) {
-	needs, err := e.queries.ListDeploymentNeeds(ctx, todo.Task)
-	if err != nil {
-		return false, false, err
-	}
-	i := slices.IndexFunc(needs, func(need store.DeploymentNeed) bool { return need.Kind == todo.Kind && need.Name == todo.Name })
-	if i < 0 {
-		return todo.Mandatory == 1, todo.AfterMerge == 1, nil
-	}
-	return needs[i].Mandatory == 1, needs[i].AfterMerge == 1, nil
+	marks, err := e.todoMarks(ctx, todo)
+	return marks.Mandatory, marks.AfterMerge, err
 }
 
-func todoMarksText(mandatory, afterMerge bool) string {
-	marks := "optional"
-	if mandatory {
-		marks = "mandatory"
-	}
-	if afterMerge {
-		marks += ", after merge"
-	}
-	return marks
+type todoMarksAnswer struct {
+	Mandatory  bool   `json:"mandatory"`
+	AfterMerge bool   `json:"afterMerge"`
+	Text       string `json:"text"`
 }
 
-// openTodosSection gives the section "# Open todos" of the Lead prompt: a line for each open todo of the Workstream, or
-// the text "No todo is open." when it has none.
+func (e *Engine) todoMarks(ctx context.Context, todo store.DeploymentTodo) (todoMarksAnswer, error) {
+	var answer todoMarksAnswer
+	err := e.bunCall(ctx, http.MethodPost, "/internal/deployment-todos/marks", map[string]any{
+		"task": todo.Task, "kind": todo.Kind, "name": todo.Name, "mandatory": todo.Mandatory, "afterMerge": todo.AfterMerge,
+	}, &answer)
+	return answer, err
+}
+
+// openTodosSection gives the section "# Open todos" of the Lead prompt. The Bun server program writes it.
 func (e *Engine) openTodosSection(ctx context.Context, workstreamRepository string, workstream int64) (string, error) {
-	items, err := e.queries.ListOpenTodoItems(ctx, store.ListOpenTodoItemsParams{WorkstreamRepository: workstreamRepository, Workstream: workstream})
-	if err != nil {
-		return "", err
+	var answer struct {
+		Section string `json:"section"`
 	}
-	if len(items) == 0 {
-		return "# Open todos\n\nNo todo is open.\n\n", nil
-	}
-	var b strings.Builder
-	b.WriteString("# Open todos\n\n")
-	for _, item := range items {
-		todo, err := e.queries.GetDeploymentTodoOfItem(ctx, item.ID)
-		if err != nil {
-			return "", err
-		}
-		mandatory, afterMerge, err := e.TodoMarks(ctx, todo)
-		if err != nil {
-			return "", err
-		}
-		fmt.Fprintf(&b, "- todo %d: %s (%s), PR %s\n", todo.ID, item.Title, todoMarksText(mandatory, afterMerge), eventRef(item.WorkstreamRepository, item.Repository, item.PullRequest))
-	}
-	b.WriteString("\n")
-	return b.String(), nil
+	err := e.bunCall(ctx, http.MethodPost, "/internal/deployment-todos/open-section", map[string]any{"workstreamRepository": workstreamRepository, "workstream": workstream}, &answer)
+	return answer.Section, err
 }
 
 // addTodosClosedEvent adds the Lead event todos_closed to the Workstream of the closed todo Inbox item, when the
@@ -570,4 +517,15 @@ func (e *Engine) closeTodoStep(ctx context.Context, item store.InboxItem, todo s
 		return err
 	}
 	return e.approveWaitingTask(ctx, task)
+}
+
+func todoMarksText(mandatory, afterMerge bool) string {
+	marks := "optional"
+	if mandatory {
+		marks = "mandatory"
+	}
+	if afterMerge {
+		marks += ", after merge"
+	}
+	return marks
 }
