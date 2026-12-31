@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"slices"
@@ -18,21 +17,7 @@ import (
 )
 
 type issueMetadata struct {
-	GitHub issueGitHub  `json:"github"`
-	Mobius *issueMobius `json:"mobius,omitempty"`
-}
-
-type issueMobius struct {
-	AwaitsNumber bool              `json:"awaits_number,omitempty"`
-	Curator      bool              `json:"curator,omitempty"`
-	Record       bool              `json:"record,omitempty"`
-	Implementer  *issueImplementer `json:"implementer,omitempty"`
-}
-
-type issueImplementer struct {
-	Harness string `json:"harness"`
-	Model   string `json:"model,omitempty"`
-	Effort  string `json:"effort,omitempty"`
+	GitHub issueGitHub `json:"github"`
 }
 
 type parentToAdd struct {
@@ -177,142 +162,35 @@ func (e *Engine) sendIssueCreateNow(ctx context.Context, repository github.Repos
 	return err
 }
 
-// sendIssueCreate creates the issue of row on GitHub if it has no number, fills its number and GitHub id, stores any
-// kept Implementer setting, adds issue_created when awaits_number is set, and sends the remaining changes of the issue.
+// sendIssueCreate asks the Bun server program to create the issue of row on GitHub if it has no number, and to write its
+// number, its GitHub id, its record, its kept Implementer setting and its issue_created event. It then adds the label
+// mobius:triage to the copied row of a new triage issue, and sends the remaining changes of the issue.
 func (e *Engine) sendIssueCreate(ctx context.Context, repository github.Repository, change store.OutgoingChange, row store.GetIssueByIDRow) (bool, error) {
-	if !row.Number.Valid {
-		meta, err := parseIssueMetadata(row.Metadata)
-		if err != nil {
-			return false, err
-		}
-		body := e.withChatLink(github.Repository{FullName: row.WorkstreamRepository.String}, row.WorkstreamNumber.Int64, row.Body)
-		if change.Text.String != "" {
-			body = runner.WithMark(body, change.Text.String)
-		}
-		labels := meta.GitHub.Labels
-		if row.Triage {
-			labels = append(slices.Clone(labels), triageLabel)
-		}
-		issue, err := e.findOrCreateIssue(ctx, repository, writeMarker(change.ID), row.Title, body, labels)
-		if permanentRefusal(err) {
-			log.Printf("create the issue %d of %s: %v", row.ID, change.Repository, err)
-			return false, e.dropIssueCreate(ctx, repository, change, row, meta, err)
-		}
-		if err != nil {
-			return e.failed(ctx, repository, change, err)
-		}
-		if err := e.addIssueCreatedNumber(ctx, repository, row, int64(issue.GetNumber()), issue.GetID(), meta, change.ID); err != nil {
-			return false, err
-		}
-		if row.Triage {
-			if err := e.changeCopiedLabels(ctx, change.Repository, int64(issue.GetNumber()), []string{triageLabel}, nil); err != nil {
-				return false, err
-			}
-		}
-	} else if err := e.markSent(ctx, change); err != nil {
+	body := e.withChatLink(github.Repository{FullName: row.WorkstreamRepository.String}, row.WorkstreamNumber.Int64, row.Body)
+	if change.Text.String != "" {
+		body = runner.WithMark(body, change.Text.String)
+	}
+	var answer struct {
+		Status string `json:"status"`
+		Number int64  `json:"number"`
+		Record bool   `json:"record"`
+	}
+	request := map[string]any{"repository": repository.FullName, "issue": row.ID, "change": change.ID, "body": body}
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/issues/send-create", request, &answer); err != nil {
 		return false, err
 	}
-	return e.sendNewIssue(ctx, repository, row.ID)
-}
-
-func (e *Engine) addIssueCreatedNumber(ctx context.Context, repository github.Repository, row store.GetIssueByIDRow, number, githubID int64, meta issueMetadata, createID int64) error {
-	awaitsNumber := meta.Mobius != nil && meta.Mobius.AwaitsNumber
-	storedBinding := false
-	update := func(q *store.Queries) error {
-		if err := mergeCopiedIssue(ctx, q, repository.FullName, number, row.ID); err != nil {
-			return err
-		}
-		set, err := q.SetIssueNumber(ctx, store.SetIssueNumberParams{
-			Number:   sql.NullInt64{Int64: number, Valid: true},
-			GithubID: githubID,
-			ID:       row.ID,
-		})
-		if err != nil {
-			return err
-		}
-		if set == 0 {
-			return sql.ErrNoRows
-		}
-		if err := q.SetOutgoingChangeStatus(ctx, store.SetOutgoingChangeStatusParams{Status: "sent", ID: createID}); err != nil {
-			return err
-		}
-		if meta.Mobius != nil && meta.Mobius.Record {
-			if err := setRecordIssueNumber(ctx, q, row.ID, number); err != nil {
-				return err
-			}
-		}
-		if meta.Mobius != nil && meta.Mobius.Implementer != nil {
-			imp := meta.Mobius.Implementer
-			if err := q.UpsertIssueBinding(ctx, store.UpsertIssueBindingParams{
-				Repository: repository.FullName,
-				Issue:      number,
-				Role:       "implementer",
-				Harness:    imp.Harness,
-				Model:      imp.Model,
-				Effort:     imp.Effort,
-				UpdatedAt:  now(),
-			}); err != nil {
-				return err
-			}
-			storedBinding = true
-		}
-		return nil
+	if answer.Status != "sent" {
+		return answer.Status == "waiting", nil
 	}
-	var err error
-	if awaitsNumber {
-		name := fmt.Sprintf("%s#%d %q", repository.FullName, number, row.Title)
-		text := fmt.Sprintf("Mobius created %s of your earlier create_issue call.", name)
-		if meta.Mobius != nil && meta.Mobius.Curator {
-			text = fmt.Sprintf("Mobius created %s of a create_issue call of the Curator.", name)
+	if answer.Number != 0 && row.Triage {
+		if err := e.changeCopiedLabels(ctx, change.Repository, answer.Number, []string{triageLabel}, nil); err != nil {
+			return false, err
 		}
-		err = e.addLeadEventWith(ctx, row.WorkstreamRepository.String, row.WorkstreamNumber.Int64, repository.FullName, sql.NullInt64{Int64: number, Valid: true}, "issue_created", text, []ChatLink{taskLink(name, repository.FullName, number)}, update)
-	} else {
-		err = e.inTx(ctx, update)
 	}
-	if err != nil {
-		return err
-	}
-	if storedBinding {
-		e.publish(Change{Pauses: true})
-		e.WakeQueue()
-	}
-	if meta.Mobius != nil && meta.Mobius.Record {
+	if answer.Record {
 		e.publish(Change{CIStops: true})
 	}
-	e.publish(Change{Workstreams: true})
-	return nil
-}
-
-// mergeCopiedIssue deletes the row that a copy added for the number of the repository before the send of the create
-// found its number. The row of the create issueID keeps its fields. It takes the blockers, children and changes of the
-// copied row that it has not.
-func mergeCopiedIssue(ctx context.Context, q *store.Queries, repository string, number, issueID int64) error {
-	copied, err := q.GetCopiedIssue(ctx, store.GetCopiedIssueParams{Repository: repository, Number: number})
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if err := q.MoveBlockersOfIssue(ctx, store.MoveBlockersOfIssueParams{ToIssue: issueID, FromIssue: copied.ID}); err != nil {
-		return err
-	}
-	if err := q.MoveBlockedByIssue(ctx, store.MoveBlockedByIssueParams{ToIssue: issueID, FromIssue: copied.ID}); err != nil {
-		return err
-	}
-	if err := q.DeleteBlockersOfMergedIssue(ctx, copied.ID); err != nil {
-		return err
-	}
-	if err := q.MoveChildIssues(ctx, store.MoveChildIssuesParams{ToIssue: sql.NullInt64{Int64: issueID, Valid: true}, FromIssue: sql.NullInt64{Int64: copied.ID, Valid: true}}); err != nil {
-		return err
-	}
-	if err := q.MoveIssueChanges(ctx, store.MoveIssueChangesParams{ToIssue: sql.NullInt64{Int64: issueID, Valid: true}, FromIssue: sql.NullInt64{Int64: copied.ID, Valid: true}}); err != nil {
-		return err
-	}
-	if err := q.DeleteIssueChanges(ctx, sql.NullInt64{Int64: copied.ID, Valid: true}); err != nil {
-		return err
-	}
-	return q.DeleteIssueRow(ctx, copied.ID)
+	return e.sendNewIssue(ctx, repository, row.ID)
 }
 
 // sendNewIssue sends the remaining pending outgoing changes of issueID under the already held item mutex.
@@ -327,45 +205,6 @@ func (e *Engine) sendNewIssue(ctx context.Context, repository github.Repository,
 		}
 	}
 	return false, nil
-}
-
-// dropIssueCreate refuses each pending change of the uncreated issue row, deletes its blockers and the row, and adds
-// an issue_create_refused Lead event. The row of a record of Mobius gives no Lead event: it clears the row in its
-// record, so the next poll creates the issue again.
-func (e *Engine) dropIssueCreate(ctx context.Context, repository github.Repository, change store.OutgoingChange, row store.GetIssueByIDRow, meta issueMetadata, cause error) error {
-	issue := sql.NullInt64{Int64: row.ID, Valid: true}
-	record := meta.Mobius != nil && meta.Mobius.Record
-	drop := func(q *store.Queries) error {
-		if err := q.RefuseIssueChanges(ctx, issue); err != nil {
-			return err
-		}
-		if err := q.SetOutgoingChangeStatus(ctx, store.SetOutgoingChangeStatusParams{Status: "refused", ID: change.ID}); err != nil {
-			return err
-		}
-		if err := q.DeleteCopiedBlockersOfIssue(ctx, row.ID); err != nil {
-			return err
-		}
-		if record {
-			if err := clearRecordIssueRow(ctx, q, row.ID); err != nil {
-				return err
-			}
-		}
-		return q.DeleteIssueToCreate(ctx, row.ID)
-	}
-	var err error
-	if record {
-		err = e.inTx(ctx, drop)
-	} else {
-		text := fmt.Sprintf("GitHub refused the create of the issue %q: %v. Create it again with create_issue.", row.Title, cause)
-		if meta.Mobius != nil && meta.Mobius.Curator {
-			text = fmt.Sprintf("GitHub refused the create of the issue %q of the Curator: %v.", row.Title, cause)
-		}
-		err = e.addLeadEventWith(ctx, row.WorkstreamRepository.String, row.WorkstreamNumber.Int64, repository.FullName, sql.NullInt64{}, "issue_create_refused", text, nil, drop)
-	}
-	if err == nil {
-		e.publish(Change{Workstreams: true})
-	}
-	return err
 }
 
 // sendIssueParent links row as a sub-issue of its parent issue, or of the Workstream issue when row has no parent row.
