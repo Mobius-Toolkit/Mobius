@@ -412,10 +412,7 @@ export class DeploymentTodos extends Context.Service<
             const [state] = yield* database(itemDismissed(item));
             yield* database(
               sql.withTransaction(
-                (state?.dismissed === true
-                  ? Effect.void
-                  : setItemReason({ reason, id: item })
-                ).pipe(
+                (state?.dismissed === 1 ? Effect.void : setItemReason({ reason, id: item })).pipe(
                   Effect.andThen(setTodoMandatory({ mandatory: need.mandatory, id: todo.id })),
                 ),
               ),
