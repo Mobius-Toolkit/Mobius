@@ -2,13 +2,13 @@ import { BunServices } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { assert, describe, it } from "@effect/vitest";
 import { Octokit } from "@octokit/core";
-import { Effect, Layer, Ref } from "effect";
+import { type Context, Effect, Layer, Ref } from "effect";
 import { SqlClient } from "effect/sql";
 import { DeploymentTodos } from "../src/DeploymentTodos.ts";
 import { GitHub, type Repository, UnknownRepository } from "../src/GitHub.ts";
 import { GoNotices } from "../src/GoNotices.ts";
-import { GoSession, type LeadEventRequest } from "../src/GoSession.ts";
-import { GoSocket, type RecordRequest } from "../src/GoSocket.ts";
+import { GoSession } from "../src/GoSession.ts";
+import { type ChatRecord, GoSocket } from "../src/GoSocket.ts";
 import { testDatabase } from "./testDatabase.ts";
 
 const shop = "acme/shop";
@@ -82,8 +82,10 @@ const repository: Repository = {
 };
 
 const published = Ref.makeUnsafe<ReadonlyArray<string>>([]);
-const records = Ref.makeUnsafe<ReadonlyArray<RecordRequest>>([]);
-const leadEvents = Ref.makeUnsafe<ReadonlyArray<LeadEventRequest>>([]);
+const records = Ref.makeUnsafe<ReadonlyArray<typeof ChatRecord.Type>>([]);
+const leadEvents = Ref.makeUnsafe<
+  ReadonlyArray<Parameters<Context.Service.Shape<typeof GoSession>["leadEvent"]>[0]>
+>([]);
 
 const services = DeploymentTodos.layer.pipe(
   Layer.provide([
