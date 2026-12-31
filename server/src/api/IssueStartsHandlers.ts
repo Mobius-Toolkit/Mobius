@@ -19,7 +19,7 @@ export const IssueStartsHandlers = HttpApiBuilder.group(
         starts.clearStart(payload.repository, payload.number).pipe(Effect.as({})),
       )
       .handle("upgradeReadyStarts", ({ payload }) =>
-        starts.upgradeReadyStarts(payload.repository, payload.copied).pipe(Effect.as({})),
+        starts.upgradeReadyStarts(payload.repository).pipe(Effect.as({})),
       );
   }),
 );

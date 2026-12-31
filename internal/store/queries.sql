@@ -58,6 +58,15 @@ ON CONFLICT (repository, endpoint) DO UPDATE SET since = excluded.since, etag = 
 -- name: DeleteSyncCursor :exec
 DELETE FROM sync_cursors WHERE repository = ? AND endpoint = ?;
 
+-- name: IsRepositoryCopied :one
+SELECT EXISTS (SELECT 1 FROM copied_repositories WHERE repository = ?);
+
+-- name: SetRepositoryCopied :exec
+INSERT OR IGNORE INTO copied_repositories (repository) VALUES (?);
+
+-- name: ClearRepositoryCopied :exec
+DELETE FROM copied_repositories WHERE repository = ?;
+
 -- name: AddSession :one
 INSERT INTO sessions (role, harness, model, effort, organization, repository, workstream_repository, workstream, issue, parent, started_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)

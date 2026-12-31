@@ -13,11 +13,7 @@ export const RequestStart = Schema.Struct({
 
 export const ClearStart = Schema.Struct({ repository: Schema.String, number: Schema.Int });
 
-// copied tells that Go copied the issues of the repository.
-export const UpgradeReadyStarts = Schema.Struct({
-  repository: Schema.String,
-  copied: Schema.Boolean,
-});
+export const UpgradeReadyStarts = Schema.Struct({ repository: Schema.String });
 
 export class IssueStartsApiGroup extends HttpApiGroup.make("issueStarts").add(
   HttpApiEndpoint.post("requestStart", "/internal/issues/request-start", {
