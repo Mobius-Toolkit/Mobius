@@ -53,8 +53,19 @@ export class Git extends Context.Service<
       repository: Repository,
       token: string,
     ) => Effect.Effect<void, GitError | GitHubError>;
-    // hasBranch tells if the bare clone of the repository exists and has origin/branch.
-    readonly hasBranch: (repository: string, branch: string) => Effect.Effect<boolean, GitError>;
+    // fetchClone fetches origin into the bare clone using cloneUrl and token, and tells if any remote branch exists.
+    // The caller holds the git lock.
+    readonly fetchClone: (
+      repository: string,
+      cloneUrl: string,
+      token: string,
+    ) => Effect.Effect<boolean, GitError>;
+    // startDefaultBranch pushes the first commit to the default branch when no remote branch exists. The caller holds
+    // the git lock.
+    readonly startDefaultBranch: (
+      repository: Repository,
+      token: string,
+    ) => Effect.Effect<void, GitError | GitHubError>;
     // show gives the text of path on origin/branch as the last fetch got it, and none when the file does not exist.
     readonly show: (
       repository: string,
@@ -186,7 +197,7 @@ export class Git extends Context.Service<
       });
 
       const fetchBare = Effect.fn("Git.fetchBare")(function* (
-        repository: Repository,
+        repository: { readonly fullName: string; readonly cloneUrl: string },
         token: string,
       ) {
         const bare = bareDirectory(repository.fullName);
@@ -253,8 +264,10 @@ export class Git extends Context.Service<
         }
       });
 
-      const fetch = Effect.fn("Git.fetch")(function* (repository: Repository, token: string) {
-        yield* fetchBare(repository, token);
+      const startDefaultBranch = Effect.fn("Git.startDefaultBranch")(function* (
+        repository: Repository,
+        token: string,
+      ) {
         if (yield* hasRemoteBranches(bareDirectory(repository.fullName))) {
           return;
         }
@@ -266,17 +279,18 @@ export class Git extends Context.Service<
         yield* startBranch(repository, token, login, email);
       });
 
-      const hasBranch = Effect.fn("Git.hasBranch")(function* (repository: string, branch: string) {
-        if (branch === "") {
-          return false;
-        }
-        const bare = bareDirectory(repository);
-        if (!(yield* filesystem(fs.exists(bare)))) {
-          return false;
-        }
-        const ref = `refs/remotes/origin/${branch}`;
-        const refs = yield* run(bare, "", ["for-each-ref", "--format=%(refname)", ref]);
-        return refs.split("\n").includes(ref);
+      const fetchClone = Effect.fn("Git.fetchClone")(function* (
+        repository: string,
+        cloneUrl: string,
+        token: string,
+      ) {
+        yield* fetchBare({ fullName: repository, cloneUrl }, token);
+        return yield* hasRemoteBranches(bareDirectory(repository));
+      });
+
+      const fetch = Effect.fn("Git.fetch")(function* (repository: Repository, token: string) {
+        yield* fetchBare(repository, token);
+        yield* startDefaultBranch(repository, token);
       });
 
       const show = Effect.fn("Git.show")(function* (
@@ -414,7 +428,8 @@ export class Git extends Context.Service<
 
       return Git.of({
         fetch,
-        hasBranch,
+        fetchClone,
+        startDefaultBranch,
         show,
         skillNames,
         exportPaths,

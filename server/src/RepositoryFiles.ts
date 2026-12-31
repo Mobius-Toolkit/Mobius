@@ -1,5 +1,9 @@
 import { type Cause, Context, Duration, Effect, Layer } from "effect";
-import { RepositoryFilesFailed, type SectionsRequest } from "./api/RepositoryFiles.ts";
+import {
+  type FetchRequest,
+  RepositoryFilesFailed,
+  type SectionsRequest,
+} from "./api/RepositoryFiles.ts";
 import type { DatabaseError } from "./api/DatabaseError.ts";
 import { Git, type GitError } from "./Git.ts";
 import { GitLock, type GitLockError } from "./GitLock.ts";
@@ -47,7 +51,9 @@ const failed = Effect.mapError(
 export class RepositoryFiles extends Context.Service<
   RepositoryFiles,
   {
-    readonly fetch: (repository: string) => Effect.Effect<void, RepositoryFilesFailed>;
+    readonly fetch: (
+      request: typeof FetchRequest.Type,
+    ) => Effect.Effect<void, RepositoryFilesFailed>;
     // sections gives the server section, the facts file, the instruction file of the role and the memory files as
     // prompt sections. The facts file and the instruction file come from the default branch, so a pull request cannot
     // change them for its own agents.
@@ -64,8 +70,21 @@ export class RepositoryFiles extends Context.Service<
       const github = yield* GitHub;
       const go = yield* GoSocket;
 
-      const fetch = Effect.fn("RepositoryFiles.fetch")(function* (name: string) {
-        const repository = yield* github.repository(name);
+      const fetch = Effect.fn("RepositoryFiles.fetch")(function* (
+        request: typeof FetchRequest.Type,
+      ) {
+        if (request.cloneUrl !== undefined && request.token !== undefined) {
+          const hasBranches = yield* lock.withLock(
+            git.fetchClone(request.repository, request.cloneUrl, request.token),
+          );
+          if (hasBranches) {
+            return;
+          }
+          const repository = yield* github.repository(request.repository);
+          yield* lock.withLock(git.startDefaultBranch(repository, request.token));
+          return;
+        }
+        const repository = yield* github.repository(request.repository);
         const token = yield* repository.token();
         yield* lock.withLock(git.fetch(repository, token));
       }, failed);
@@ -105,12 +124,18 @@ export class RepositoryFiles extends Context.Service<
       const sections = Effect.fn("RepositoryFiles.sections")(function* (
         request: typeof SectionsRequest.Type,
       ) {
+        const fetchAttempt =
+          request.fetchError !== undefined
+            ? Effect.fail(new RepositoryFilesFailed({ error: request.fetchError }))
+            : fetch({
+                repository: request.repository,
+                cloneUrl: request.cloneUrl,
+                token: request.token,
+              });
         const fetchOnce =
           request.fetchTimeoutMillis > 0
-            ? fetch(request.repository).pipe(
-                Effect.timeout(Duration.millis(request.fetchTimeoutMillis)),
-              )
-            : fetch(request.repository);
+            ? fetchAttempt.pipe(Effect.timeout(Duration.millis(request.fetchTimeoutMillis)))
+            : fetchAttempt;
         const fetched = yield* fetchOnce.pipe(
           Effect.as(true),
           Effect.catch((cause) =>
@@ -128,14 +153,9 @@ export class RepositoryFiles extends Context.Service<
           { heading: "Role instructions", path: `.mobius/roles/${request.role}.md` },
         ];
         const shown = yield* lock.withLock(
-          Effect.gen(function* () {
-            if (!fetched && !(yield* git.hasBranch(request.repository, request.defaultBranch))) {
-              return files.map(() => undefined);
-            }
-            return yield* Effect.forEach(files, (file) =>
-              git.show(request.repository, request.defaultBranch, file.path),
-            );
-          }),
+          Effect.forEach(files, (file) =>
+            git.show(request.repository, request.defaultBranch, file.path),
+          ),
         );
         files.forEach((file, index) => {
           const shownText = shown[index];

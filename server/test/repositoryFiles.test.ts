@@ -169,7 +169,7 @@ layer(services)("RepositoryFiles", (it) => {
       const directory = yield* TestDirectory;
       const fs = yield* FileSystem.FileSystem;
       const files = yield* RepositoryFiles;
-      yield* files.fetch(shop);
+      yield* files.fetch({ repository: shop });
       yield* fs.remove(directory.remote, { recursive: true });
       const lead = yield* files.sections({
         repository: shop,
@@ -191,22 +191,50 @@ layer(services)("RepositoryFiles", (it) => {
     }),
   );
 
-  it.effect(
-    "a Lead gets the server and memory sections when the fetch fails with no bare clone",
-    () =>
-      Effect.gen(function* () {
-        const files = yield* RepositoryFiles;
-        const lead = yield* files.sections({
+  it.effect("sections fetch with the clone URL and token of the request when GitHub fails", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const files = yield* RepositoryFiles;
+      const remote = yield* fs.makeTempDirectoryScoped({ prefix: "mobius-files-remote-" });
+      const git = (...args: ReadonlyArray<string>) =>
+        spawner
+          .string(
+            ChildProcess.make(
+              "git",
+              ["-c", "user.name=test", "-c", "user.email=test@example.com", ...args],
+              { cwd: remote },
+            ),
+          )
+          .pipe(Effect.orDie);
+      yield* git("init", "-b", "main");
+      yield* fs.writeFileString(path.join(remote, "AGENTS.md"), "direct facts\n");
+      yield* git("add", "-A");
+      yield* git("commit", "-m", "start");
+
+      const missingFailure = yield* files
+        .sections({
           repository: missing,
           role: "lead",
           fetchTimeoutMillis: 0,
           defaultBranch: "main",
-        });
-        assert.isFalse(lead.fetched);
-        assert.include(lead.text, "# Server\n\n");
-        assert.include(lead.text, "# Memory\n\nthe missing lesson\n\n");
-        assert.notInclude(lead.text, "# Repository facts");
-      }),
+        })
+        .pipe(Effect.flip);
+      assert.strictEqual(missingFailure._tag, "RepositoryFilesFailed");
+
+      const lead = yield* files.sections({
+        repository: missing,
+        role: "lead",
+        fetchTimeoutMillis: 0,
+        defaultBranch: "main",
+        cloneUrl: remote,
+        token: "cached-token",
+      });
+      assert.isTrue(lead.fetched);
+      assert.include(lead.text, "# Repository facts\n\ndirect facts\n\n");
+      assert.include(lead.text, "# Memory\n\nthe missing lesson\n\n");
+    }),
   );
 });
 

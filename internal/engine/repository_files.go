@@ -29,7 +29,16 @@ type sectionsRequest struct {
 	Repository         string `json:"repository"`
 	Role               string `json:"role"`
 	DefaultBranch      string `json:"defaultBranch"`
+	CloneURL           string `json:"cloneUrl"`
+	Token              string `json:"token"`
+	FetchError         string `json:"fetchError,omitempty"`
 	FetchTimeoutMillis int64  `json:"fetchTimeoutMillis"`
+}
+
+type fetchRequest struct {
+	Repository string `json:"repository"`
+	CloneURL   string `json:"cloneUrl"`
+	Token      string `json:"token"`
 }
 
 type sectionsAnswer struct {
@@ -41,9 +50,23 @@ type sectionsAnswer struct {
 // the instruction file of role and the memory files. Fetched is false when the fetch of a Lead failed and the sections
 // come from the last fetch.
 func (e *Engine) repositorySections(ctx context.Context, repository github.Repository, role string) (string, bool, error) {
-	request := sectionsRequest{Repository: repository.FullName, Role: role, DefaultBranch: repository.DefaultBranch}
+	request := sectionsRequest{
+		Repository:    repository.FullName,
+		Role:          role,
+		DefaultBranch: repository.DefaultBranch,
+		CloneURL:      repository.CloneURL,
+	}
 	if role == "lead" {
 		request.FetchTimeoutMillis = leadFetchTimeout.Milliseconds()
+	}
+	token, err := repository.Token(ctx)
+	if err != nil {
+		if role != "lead" || ctx.Err() != nil {
+			return "", false, err
+		}
+		request.FetchError = err.Error()
+	} else {
+		request.Token = token
 	}
 	var answer sectionsAnswer
 	if err := e.bunCall(ctx, http.MethodPost, "/internal/repository-sections", request, &answer); err != nil {
@@ -54,5 +77,14 @@ func (e *Engine) repositorySections(ctx context.Context, repository github.Repos
 
 // fetchRepository fetches the bare clone of repository in the Bun server program.
 func (e *Engine) fetchRepository(ctx context.Context, repository github.Repository) error {
-	return e.bunCall(ctx, http.MethodPost, "/internal/fetch", map[string]string{"repository": repository.FullName}, nil)
+	token, err := repository.Token(ctx)
+	if err != nil {
+		return err
+	}
+	request := fetchRequest{
+		Repository: repository.FullName,
+		CloneURL:   repository.CloneURL,
+		Token:      token,
+	}
+	return e.bunCall(ctx, http.MethodPost, "/internal/fetch", request, nil)
 }
