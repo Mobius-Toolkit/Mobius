@@ -1455,48 +1455,12 @@ func (q *Queries) ClaimPendingAction(ctx context.Context, id int64) (PendingActi
 	return i, err
 }
 
-const clearCIBreakIssueRow = `-- name: ClearCIBreakIssueRow :exec
-UPDATE ci_breaks SET issue_row = NULL WHERE issue_row = ?
-`
-
-func (q *Queries) ClearCIBreakIssueRow(ctx context.Context, issueRow sql.NullInt64) error {
-	_, err := q.db.ExecContext(ctx, clearCIBreakIssueRow, issueRow)
-	return err
-}
-
-const clearCIFailureIssueRow = `-- name: ClearCIFailureIssueRow :exec
-UPDATE ci_failures SET issue_row = NULL WHERE issue_row = ?
-`
-
-func (q *Queries) ClearCIFailureIssueRow(ctx context.Context, issueRow sql.NullInt64) error {
-	_, err := q.db.ExecContext(ctx, clearCIFailureIssueRow, issueRow)
-	return err
-}
-
 const clearChatMessageFailure = `-- name: ClearChatMessageFailure :exec
 UPDATE chat_messages SET failed_at = NULL WHERE id = ?
 `
 
 func (q *Queries) ClearChatMessageFailure(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, clearChatMessageFailure, id)
-	return err
-}
-
-const clearCheckTimeoutIssueRow = `-- name: ClearCheckTimeoutIssueRow :exec
-UPDATE check_timeouts SET issue_row = NULL WHERE issue_row = ?
-`
-
-func (q *Queries) ClearCheckTimeoutIssueRow(ctx context.Context, issueRow sql.NullInt64) error {
-	_, err := q.db.ExecContext(ctx, clearCheckTimeoutIssueRow, issueRow)
-	return err
-}
-
-const clearInitFailureIssueRow = `-- name: ClearInitFailureIssueRow :exec
-UPDATE init_failures SET issue_row = NULL WHERE issue_row = ?
-`
-
-func (q *Queries) ClearInitFailureIssueRow(ctx context.Context, issueRow sql.NullInt64) error {
-	_, err := q.db.ExecContext(ctx, clearInitFailureIssueRow, issueRow)
 	return err
 }
 
@@ -1785,15 +1749,6 @@ func (q *Queries) DeleteBlockersOfDetachedIssues(ctx context.Context) error {
 	return err
 }
 
-const deleteBlockersOfMergedIssue = `-- name: DeleteBlockersOfMergedIssue :exec
-DELETE FROM blockers WHERE issue = ?1 OR blocker = ?1
-`
-
-func (q *Queries) DeleteBlockersOfMergedIssue(ctx context.Context, issue int64) error {
-	_, err := q.db.ExecContext(ctx, deleteBlockersOfMergedIssue, issue)
-	return err
-}
-
 const deleteBucket = `-- name: DeleteBucket :exec
 UPDATE workstreams
 SET metadata = json_remove(metadata, '$.github.buckets[' || (
@@ -2042,33 +1997,6 @@ DELETE FROM harness_pauses WHERE harness = ?
 
 func (q *Queries) DeleteHarnessPause(ctx context.Context, harness string) error {
 	_, err := q.db.ExecContext(ctx, deleteHarnessPause, harness)
-	return err
-}
-
-const deleteIssueChanges = `-- name: DeleteIssueChanges :exec
-DELETE FROM outgoing_changes WHERE issue = ?
-`
-
-func (q *Queries) DeleteIssueChanges(ctx context.Context, issue sql.NullInt64) error {
-	_, err := q.db.ExecContext(ctx, deleteIssueChanges, issue)
-	return err
-}
-
-const deleteIssueRow = `-- name: DeleteIssueRow :exec
-DELETE FROM issues WHERE id = ?
-`
-
-func (q *Queries) DeleteIssueRow(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, deleteIssueRow, id)
-	return err
-}
-
-const deleteIssueToCreate = `-- name: DeleteIssueToCreate :exec
-DELETE FROM issues WHERE id = ? AND number IS NULL
-`
-
-func (q *Queries) DeleteIssueToCreate(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, deleteIssueToCreate, id)
 	return err
 }
 
@@ -10519,65 +10447,6 @@ func (q *Queries) MaxChatMessageID(ctx context.Context) (int64, error) {
 	return column_1, err
 }
 
-const moveBlockedByIssue = `-- name: MoveBlockedByIssue :exec
-UPDATE OR IGNORE blockers SET blocker = ?1 WHERE blocker = ?2
-`
-
-type MoveBlockedByIssueParams struct {
-	ToIssue   int64
-	FromIssue int64
-}
-
-func (q *Queries) MoveBlockedByIssue(ctx context.Context, arg MoveBlockedByIssueParams) error {
-	_, err := q.db.ExecContext(ctx, moveBlockedByIssue, arg.ToIssue, arg.FromIssue)
-	return err
-}
-
-const moveBlockersOfIssue = `-- name: MoveBlockersOfIssue :exec
-UPDATE OR IGNORE blockers SET issue = ?1 WHERE issue = ?2
-`
-
-type MoveBlockersOfIssueParams struct {
-	ToIssue   int64
-	FromIssue int64
-}
-
-// The next seven queries merge the row that a copy added for a created issue into the row of the create.
-func (q *Queries) MoveBlockersOfIssue(ctx context.Context, arg MoveBlockersOfIssueParams) error {
-	_, err := q.db.ExecContext(ctx, moveBlockersOfIssue, arg.ToIssue, arg.FromIssue)
-	return err
-}
-
-const moveChildIssues = `-- name: MoveChildIssues :exec
-UPDATE issues SET parent = ?1 WHERE parent = ?2
-`
-
-type MoveChildIssuesParams struct {
-	ToIssue   sql.NullInt64
-	FromIssue sql.NullInt64
-}
-
-func (q *Queries) MoveChildIssues(ctx context.Context, arg MoveChildIssuesParams) error {
-	_, err := q.db.ExecContext(ctx, moveChildIssues, arg.ToIssue, arg.FromIssue)
-	return err
-}
-
-const moveIssueChanges = `-- name: MoveIssueChanges :exec
-UPDATE outgoing_changes SET issue = ?1
-WHERE outgoing_changes.issue = ?2
-  AND outgoing_changes.field NOT IN (SELECT c.field FROM outgoing_changes c WHERE c.issue = ?1)
-`
-
-type MoveIssueChangesParams struct {
-	ToIssue   sql.NullInt64
-	FromIssue sql.NullInt64
-}
-
-func (q *Queries) MoveIssueChanges(ctx context.Context, arg MoveIssueChangesParams) error {
-	_, err := q.db.ExecContext(ctx, moveIssueChanges, arg.ToIssue, arg.FromIssue)
-	return err
-}
-
 const newestCIBreakRun = `-- name: NewestCIBreakRun :one
 SELECT CAST(COALESCE(MAX(run_id), 0) AS INTEGER) FROM ci_breaks WHERE repository = ? AND workflow_id = ?
 `
@@ -10690,15 +10559,6 @@ WHERE status = 'pending' AND issue IN (SELECT id FROM issues WHERE workstream IS
 // row leaves no orphan blocker or pending change for a reused id.
 func (q *Queries) RefuseDetachedIssueChanges(ctx context.Context) error {
 	_, err := q.db.ExecContext(ctx, refuseDetachedIssueChanges)
-	return err
-}
-
-const refuseIssueChanges = `-- name: RefuseIssueChanges :exec
-UPDATE outgoing_changes SET status = 'refused' WHERE status = 'pending' AND issue = ?
-`
-
-func (q *Queries) RefuseIssueChanges(ctx context.Context, issue sql.NullInt64) error {
-	_, err := q.db.ExecContext(ctx, refuseIssueChanges, issue)
 	return err
 }
 
@@ -10971,23 +10831,6 @@ func (q *Queries) SetBucketState(ctx context.Context, arg SetBucketStateParams) 
 	return err
 }
 
-const setCIBreakFailuresIssueOfRow = `-- name: SetCIBreakFailuresIssueOfRow :exec
-UPDATE ci_failures SET issue = ?1
-WHERE issue = 0 AND ended_at = '' AND id IN (
-  SELECT failure FROM ci_failure_places WHERE ci_break IN (SELECT ci_breaks.id FROM ci_breaks WHERE ci_breaks.issue_row = ?2)
-)
-`
-
-type SetCIBreakFailuresIssueOfRowParams struct {
-	Issue    int64
-	IssueRow sql.NullInt64
-}
-
-func (q *Queries) SetCIBreakFailuresIssueOfRow(ctx context.Context, arg SetCIBreakFailuresIssueOfRowParams) error {
-	_, err := q.db.ExecContext(ctx, setCIBreakFailuresIssueOfRow, arg.Issue, arg.IssueRow)
-	return err
-}
-
 const setCIBreakIssue = `-- name: SetCIBreakIssue :exec
 UPDATE ci_breaks SET issue = ? WHERE id = ?
 `
@@ -10999,22 +10842,6 @@ type SetCIBreakIssueParams struct {
 
 func (q *Queries) SetCIBreakIssue(ctx context.Context, arg SetCIBreakIssueParams) error {
 	_, err := q.db.ExecContext(ctx, setCIBreakIssue, arg.Issue, arg.ID)
-	return err
-}
-
-const setCIBreakIssueOfRow = `-- name: SetCIBreakIssueOfRow :exec
-UPDATE ci_breaks SET issue = ?1 WHERE issue_row = ?2
-`
-
-type SetCIBreakIssueOfRowParams struct {
-	Issue    int64
-	IssueRow sql.NullInt64
-}
-
-// The send of a create writes the number to each record with the row of the new issue. A failure record with a place of
-// a break takes the issue of that break.
-func (q *Queries) SetCIBreakIssueOfRow(ctx context.Context, arg SetCIBreakIssueOfRowParams) error {
-	_, err := q.db.ExecContext(ctx, setCIBreakIssueOfRow, arg.Issue, arg.IssueRow)
 	return err
 }
 
@@ -11088,20 +10915,6 @@ func (q *Queries) SetCIFailureIssue(ctx context.Context, arg SetCIFailureIssuePa
 	return err
 }
 
-const setCIFailureIssueOfRow = `-- name: SetCIFailureIssueOfRow :exec
-UPDATE ci_failures SET issue = ?1 WHERE issue_row = ?2
-`
-
-type SetCIFailureIssueOfRowParams struct {
-	Issue    int64
-	IssueRow sql.NullInt64
-}
-
-func (q *Queries) SetCIFailureIssueOfRow(ctx context.Context, arg SetCIFailureIssueOfRowParams) error {
-	_, err := q.db.ExecContext(ctx, setCIFailureIssueOfRow, arg.Issue, arg.IssueRow)
-	return err
-}
-
 const setCIFailurePlaceUpdated = `-- name: SetCIFailurePlaceUpdated :exec
 UPDATE ci_failure_places SET branch_updated_at = ? WHERE id = ?
 `
@@ -11149,20 +10962,6 @@ func (q *Queries) SetChatSeen(ctx context.Context, arg SetChatSeenParams) error 
 		arg.Workstream,
 		arg.Message,
 	)
-	return err
-}
-
-const setCheckTimeoutIssueOfRow = `-- name: SetCheckTimeoutIssueOfRow :exec
-UPDATE check_timeouts SET issue = ?1 WHERE issue_row = ?2
-`
-
-type SetCheckTimeoutIssueOfRowParams struct {
-	Issue    int64
-	IssueRow sql.NullInt64
-}
-
-func (q *Queries) SetCheckTimeoutIssueOfRow(ctx context.Context, arg SetCheckTimeoutIssueOfRowParams) error {
-	_, err := q.db.ExecContext(ctx, setCheckTimeoutIssueOfRow, arg.Issue, arg.IssueRow)
 	return err
 }
 
@@ -11488,20 +11287,6 @@ func (q *Queries) SetIncomingChangeDone(ctx context.Context, id int64) error {
 	return err
 }
 
-const setInitFailureIssueOfRow = `-- name: SetInitFailureIssueOfRow :exec
-UPDATE init_failures SET issue = ?1 WHERE issue_row = ?2
-`
-
-type SetInitFailureIssueOfRowParams struct {
-	Issue    int64
-	IssueRow sql.NullInt64
-}
-
-func (q *Queries) SetInitFailureIssueOfRow(ctx context.Context, arg SetInitFailureIssueOfRowParams) error {
-	_, err := q.db.ExecContext(ctx, setInitFailureIssueOfRow, arg.Issue, arg.IssueRow)
-	return err
-}
-
 const setIssueAwaitsNumber = `-- name: SetIssueAwaitsNumber :execrows
 UPDATE issues
 SET metadata = json_set(metadata, '$.mobius.awaits_number', json('true'))
@@ -11595,27 +11380,6 @@ type SetIssueKindParams struct {
 // A task is never evergreen.
 func (q *Queries) SetIssueKind(ctx context.Context, arg SetIssueKindParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setIssueKind, arg.Kind, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const setIssueNumber = `-- name: SetIssueNumber :execrows
-UPDATE issues
-SET number = ?1,
-    metadata = json_remove(json_set(metadata, '$.github.id', ?2), '$.mobius')
-WHERE id = ?3 AND number IS NULL
-`
-
-type SetIssueNumberParams struct {
-	Number   sql.NullInt64
-	GithubID interface{}
-	ID       int64
-}
-
-func (q *Queries) SetIssueNumber(ctx context.Context, arg SetIssueNumberParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setIssueNumber, arg.Number, arg.GithubID, arg.ID)
 	if err != nil {
 		return 0, err
 	}

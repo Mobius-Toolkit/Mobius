@@ -15,7 +15,14 @@ import { SqlClient, type SqlError, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
 import { Git, type GitError } from "./Git.ts";
 import { GitLock, type GitLockError } from "./GitLock.ts";
-import { attempt, GitHub, type GitHubError, type Repository } from "./GitHub.ts";
+import {
+  attempt,
+  GitHub,
+  type GitHubError,
+  refusedByGitHub,
+  type Repository,
+  statusOf,
+} from "./GitHub.ts";
 
 // All calls share the rate limit of GitHub.
 const maxBranchChecks = 100;
@@ -30,40 +37,7 @@ const EndedBranch = Schema.Struct({
   pullRequest: Schema.Number,
 });
 
-const AnswerStatus = Schema.Struct({ status: Schema.Finite });
-
-const RateLimitSigns = Schema.Struct({
-  response: Schema.Struct({
-    headers: Schema.Struct({ "x-ratelimit-remaining": Schema.optional(Schema.String) }),
-    data: Schema.Struct({ documentation_url: Schema.optional(Schema.String) }),
-  }),
-});
-
-const statusOf = (error: GitHubError) =>
-  Option.map(Schema.decodeUnknownOption(AnswerStatus)(error.cause), ({ status }) => status);
-
 const isNotFound = (error: GitHubError) => Option.contains(statusOf(error), 404);
-
-// A call that GitHub refused with a 4xx status, for example for a missing permission, gets no second try. A primary
-// and a secondary rate limit answer 403 or 429 too, and the next run tries their call again. The primary limit has
-// the header x-ratelimit-remaining 0. The secondary limit has a documentation_url that ends with #abuse-rate-limits
-// or secondary-rate-limits.
-const refusedByGitHub = (error: GitHubError) =>
-  Option.match(statusOf(error), {
-    onNone: () => false,
-    onSome: (status) => {
-      const limited =
-        (status === 403 || status === 429) &&
-        Option.match(Schema.decodeUnknownOption(RateLimitSigns)(error.cause), {
-          onNone: () => false,
-          onSome: ({ response }) =>
-            response.headers["x-ratelimit-remaining"] === "0" ||
-            (response.data.documentation_url?.endsWith("#abuse-rate-limits") ?? false) ||
-            (response.data.documentation_url?.endsWith("secondary-rate-limits") ?? false),
-        });
-      return status < 500 && !limited;
-    },
-  });
 
 const databaseError = (cause: SqlError.SqlError | Schema.SchemaError) =>
   Effect.fail(new DatabaseError({ cause }));

@@ -83,6 +83,39 @@ const databaseError = (cause: SqlError.SqlError | Schema.SchemaError) =>
 export const attempt = <A>(run: () => Promise<A>) =>
   Effect.tryPromise({ try: run, catch: (cause) => new GitHubError({ cause }) });
 
+const AnswerStatus = Schema.Struct({ status: Schema.Finite });
+
+const RateLimitSigns = Schema.Struct({
+  response: Schema.Struct({
+    headers: Schema.Struct({ "x-ratelimit-remaining": Schema.optional(Schema.String) }),
+    data: Schema.Struct({ documentation_url: Schema.optional(Schema.String) }),
+  }),
+});
+
+export const statusOf = (error: GitHubError) =>
+  Option.map(Schema.decodeUnknownOption(AnswerStatus)(error.cause), ({ status }) => status);
+
+// A call that GitHub refused with a 4xx status, for example for a missing permission, gets no second try. A primary
+// and a secondary rate limit answer 403 or 429 too, and the next run tries their call again. The primary limit has
+// the header x-ratelimit-remaining 0. The secondary limit has a documentation_url that ends with #abuse-rate-limits
+// or secondary-rate-limits.
+export const refusedByGitHub = (error: GitHubError) =>
+  Option.match(statusOf(error), {
+    onNone: () => false,
+    onSome: (status) => {
+      const limited =
+        (status === 403 || status === 429) &&
+        Option.match(Schema.decodeUnknownOption(RateLimitSigns)(error.cause), {
+          onNone: () => false,
+          onSome: ({ response }) =>
+            response.headers["x-ratelimit-remaining"] === "0" ||
+            (response.data.documentation_url?.endsWith("#abuse-rate-limits") ?? false) ||
+            (response.data.documentation_url?.endsWith("secondary-rate-limits") ?? false),
+        });
+      return status < 500 && !limited;
+    },
+  });
+
 const toResponse = (reply: Reply) =>
   new Response(reply.body.byteLength === 0 ? null : reply.body, {
     status: reply.status,

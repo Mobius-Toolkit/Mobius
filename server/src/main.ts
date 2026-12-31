@@ -164,7 +164,9 @@ const Application = Layer.mergeAll(
       DeploymentTodos.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer])),
       IssueStarts.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
       IssueTriage.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
-      IssueCreate.layer.pipe(Layer.provide(GoSocket.layer)),
+      IssueCreate.layer.pipe(
+        Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer, Slots.layer]),
+      ),
       Withdraw.layer.pipe(Layer.provide(GoNotices.layer)),
       CoordinatorAsk.layer.pipe(Layer.provide(GoNotices.layer)),
     ]),

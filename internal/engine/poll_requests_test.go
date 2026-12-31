@@ -39,7 +39,7 @@ func TestAPollWithNoChangeSendsAtMostTenRequestsThatCountAgainstTheLimit(t *test
 	requests := fake.Requests()
 	var starts []int
 	for i, request := range requests {
-		if request.Method == http.MethodGet && request.Path == "/installation/repositories" && strings.HasPrefix(request.UserAgent, "go-github/") {
+		if request.Method == http.MethodGet && request.Path == "/repos/"+shop+"/issues" && strings.HasPrefix(request.UserAgent, "go-github/") {
 			starts = append(starts, i)
 		}
 	}
