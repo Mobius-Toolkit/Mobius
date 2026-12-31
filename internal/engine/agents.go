@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
+	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
@@ -409,11 +411,6 @@ func (a *Agent) detailsCall(ctx context.Context, action, text string, details []
 	return answer.Details, err
 }
 
-// waitWake holds until a push of new details, or until timeout passes.
-func (a *Agent) waitWake(ctx context.Context, timeout time.Duration) error {
-	return a.turnCall(ctx, "wait-wake", map[string]any{"timeout": timeout.Milliseconds()}, nil)
-}
-
 // savingCall sets the mark that the next prompts are the save prompt of a chat that closes (action set), or reads it. Such
 // a prompt waits for no pause.
 func (a *Agent) savingCall(ctx context.Context, action string, saving bool) (bool, error) {
@@ -435,51 +432,9 @@ func (a *Agent) backgroundCall(ctx context.Context) (background, waiting bool, e
 	return answer.Background, answer.Waiting, err
 }
 
-// resendDetails gives the new details that wait to the agent until ctx ends, at each wake and each cancelResend. It acts
-// only while a turn sends a prompt. When the Harness has steering, it first puts the details into the running turn, and
-// the turn continues. When a steering request fails, or gives no injection, resendDetails sends no more steering
-// request, and it sends the cancel. A cancel that the agent gets before it reads the prompt request does not end the
-// turn. Only the goroutine of the Prompt sends the cancel, so the cancel never reaches a later turn.
+// resendDetails asks the Bun server program to give the new details that wait to the agent until ctx ends. The Bun
+// server program acts only while a turn sends a prompt, and it sends the cancel when steering gives no injection.
 func (a *Agent) resendDetails(ctx context.Context) {
-	steer := a.session.Steering()
-	for {
-		if err := a.waitWake(ctx, cancelResend); err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			log.Printf("wait for the new details of the session %d: %v", a.id, err)
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(cancelResend):
-			}
-		}
-		waiting, err := a.detailsCall(ctx, "read", "", nil)
-		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			log.Printf("read the new details of the session %d: %v", a.id, err)
-			continue
-		}
-		if len(waiting) == 0 {
-			continue
-		}
-		if steer {
-			running, injected := a.steerDetails(ctx, waiting)
-			if !running || injected {
-				continue
-			}
-			steer = false
-		}
-		_ = a.session.Cancel(ctx, true)
-	}
-}
-
-// steerDetails puts the details into the running turn. It gives running false while no turn sends a prompt, and
-// injected true when the agent took the details. Then it removes them from the new details of the session and adds a
-// prompt row with their text. Details that arrived during the request stay.
-func (a *Agent) steerDetails(ctx context.Context, details []string) (running, injected bool) {
 	subject := "task"
 	switch a.spec.Role {
 	case ResearcherRole:
@@ -487,29 +442,13 @@ func (a *Agent) steerDetails(ctx context.Context, details []string) (running, in
 	case OperatorRole:
 		subject = "work"
 	}
-	text := detailsPrompt(subject, strings.Join(details, "\n\n"))
-	running, injected, err := a.session.Steer(ctx, text)
-	if err != nil {
-		if ctx.Err() == nil {
-			log.Printf("steer the session %d: %v", a.id, err)
-		}
-		return true, false
+	err := a.engine.bunCall(ctx, http.MethodPost, "/internal/sessions/"+url.PathEscape(a.session.ID())+"/resend-details", map[string]any{
+		"row": a.id, "steering": a.session.Steering(), "detailsPrefix": detailsPrompt(subject, ""),
+		"startTimeout": runner.StartTimeout.Milliseconds(),
+	}, nil)
+	if err != nil && ctx.Err() == nil {
+		log.Printf("resend the new details of the session %d: %v", a.id, err)
 	}
-	if !running || !injected {
-		return running, false
-	}
-	row, err := compact(map[string]string{"text": text})
-	if err != nil {
-		log.Printf("add the details row of the session %d: %v", a.id, err)
-		return true, true
-	}
-	if _, err := a.detailsCall(context.WithoutCancel(ctx), "steered", "", details); err != nil {
-		log.Printf("remove the steered details of the session %d: %v", a.id, err)
-	}
-	if err := a.engine.addRow(context.WithoutCancel(ctx), a.id, "prompt", row); err != nil {
-		log.Printf("add the details row of the session %d: %v", a.id, err)
-	}
-	return true, true
 }
 
 // takeJobState moves the held replies and the new details of j into the session.

@@ -18,6 +18,7 @@ import { Pauses } from "./Pauses.ts";
 import { SessionLimits } from "./SessionLimits.ts";
 import { SessionReplies } from "./SessionReplies.ts";
 import { SessionTurns, type TurnState } from "./SessionTurns.ts";
+import { compact } from "./transcript/Line.ts";
 import { TranscriptWriter } from "./TranscriptWriter.ts";
 import { TurnUsage } from "./TurnUsage.ts";
 
@@ -119,6 +120,17 @@ export class Session extends Context.Service<
       text: string,
       startTimeout: number,
     ) => Effect.Effect<typeof SteeredTurn.Type, SessionFailed | SessionNotFound>;
+    // resendDetails gives the new details that wait to the turn of the ACP session id until its fiber ends, at each wake
+    // and each second. With steering, it first puts the details into the running turn, and the turn continues. When a
+    // steering request fails, or gives no injection, it steers no more and it sends the cancel. Only this loop sends the
+    // cancel, so the cancel never reaches a later turn.
+    readonly resendDetails: (
+      id: string,
+      row: number,
+      steering: boolean,
+      detailsPrefix: string,
+      startTimeout: number,
+    ) => Effect.Effect<never>;
     readonly delivery: (
       id: string,
       action: "set" | "deliver",
@@ -703,6 +715,55 @@ export class Session extends Context.Service<
         return { running: true, injected: steered.injected };
       });
 
+      const steerDetails = Effect.fn("Session.steerDetails")(function* (
+        id: string,
+        row: number,
+        waiting: ReadonlyArray<string>,
+        detailsPrefix: string,
+        startTimeout: number,
+      ) {
+        const text = `${detailsPrefix}${waiting.join("\n\n")}`;
+        const steered = yield* steer(id, text, startTimeout).pipe(Effect.option);
+        if (Option.isNone(steered)) {
+          return { running: true, injected: false };
+        }
+        if (!steered.value.running || !steered.value.injected) {
+          return { running: steered.value.running, injected: false };
+        }
+        yield* details(String(row), "steered", "", waiting).pipe(Effect.ignore);
+        yield* transcript.add(row, "prompt", compact({ text }), false).pipe(Effect.ignore);
+        return { running: true, injected: true };
+      });
+
+      const resendDetails = Effect.fn("Session.resendDetails")(function* (
+        id: string,
+        row: number,
+        steering: boolean,
+        detailsPrefix: string,
+        startTimeout: number,
+      ) {
+        let steerOn = steering;
+        while (true) {
+          yield* waitWake(String(row), 1000).pipe(
+            Effect.catch(() => Effect.sleep(Duration.seconds(1))),
+          );
+          const waiting: ReadonlyArray<string> = yield* details(String(row), "read", "", []).pipe(
+            Effect.catch(() => Effect.succeed<ReadonlyArray<string>>([])),
+          );
+          if (waiting.length === 0) {
+            continue;
+          }
+          if (steerOn) {
+            const steered = yield* steerDetails(id, row, waiting, detailsPrefix, startTimeout);
+            if (!steered.running || steered.injected) {
+              continue;
+            }
+            steerOn = false;
+          }
+          yield* cancel(id, true).pipe(Effect.ignore);
+        }
+      });
+
       const delivery = Effect.fn("Session.delivery")(function* (
         id: string,
         action: "set" | "deliver",
@@ -810,6 +871,7 @@ export class Session extends Context.Service<
         stop,
         cancel,
         steer,
+        resendDetails,
         delivery,
         cannotDo,
         details,

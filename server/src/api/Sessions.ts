@@ -135,6 +135,14 @@ export const SteerTurn = Schema.Struct({ text: Schema.String, startTimeout: Sche
 
 export const SteeredTurn = Schema.Struct({ running: Schema.Boolean, injected: Schema.Boolean });
 
+// The route answers never: Go ends the request to end the loop. row is the session row of the new details.
+export const ResendDetails = Schema.Struct({
+  row: Schema.Int,
+  steering: Schema.Boolean,
+  detailsPrefix: Schema.String,
+  startTimeout: Schema.Int,
+});
+
 // sending limits the cancel to a turn that sends a prompt.
 export const CancelTurn = Schema.Struct({ sending: Schema.Boolean });
 
@@ -272,6 +280,12 @@ export class SessionsApiGroup extends HttpApiGroup.make("sessions").add(
     params: id,
     payload: SteerTurn,
     success: SteeredTurn,
+    error: turnErrors,
+  }),
+  HttpApiEndpoint.post("resendDetailsSession", "/internal/sessions/:id/resend-details", {
+    params: id,
+    payload: ResendDetails,
+    success: done,
     error: turnErrors,
   }),
   HttpApiEndpoint.post("cancelSession", "/internal/sessions/:id/cancel", {

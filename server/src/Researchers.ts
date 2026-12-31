@@ -2,7 +2,6 @@ import {
   Clock,
   Context,
   DateTime,
-  Duration,
   Effect,
   Fiber,
   Layer,
@@ -31,10 +30,6 @@ import { SessionHolds } from "./SessionHolds.ts";
 import { SessionOpen } from "./SessionOpen.ts";
 import { SessionReplies } from "./SessionReplies.ts";
 import { Steps } from "./Steps.ts";
-import { compact } from "./transcript/Line.ts";
-import { TranscriptWriter } from "./TranscriptWriter.ts";
-
-const cancelResend = Duration.seconds(1);
 
 const failedPrefix = "The Researcher failed: ";
 
@@ -72,8 +67,7 @@ const describe = (error: {
   readonly _tag: string;
   readonly error?: string;
   readonly message?: string;
-  readonly cause?: unknown;
-}): string => error.error ?? error.message ?? String(error.cause);
+}): string => error.error ?? error.message ?? error._tag;
 
 const imagesText = (count: number) => (count === 1 ? "1 image" : `${count} images`);
 
@@ -181,7 +175,6 @@ export class Researchers extends Context.Service<
       const sessionOpen = yield* SessionOpen;
       const replies = yield* SessionReplies;
       const steps = yield* Steps;
-      const transcript = yield* TranscriptWriter;
       const go = yield* GoResearchers;
 
       const open = new Map<number, Open>();
@@ -322,62 +315,6 @@ export class Researchers extends Context.Service<
         return waited.left;
       });
 
-      const steerDetails = Effect.fn("Researchers.steerDetails")(function* (
-        job: Job,
-        attempt: Attempt,
-        details: ReadonlyArray<string>,
-      ) {
-        const text = `${job.request.settings.detailsPrefix}${details.join("\n\n")}`;
-        const steered = yield* session
-          .steer(attempt.acp, text, job.request.settings.startTimeout)
-          .pipe(Effect.option);
-        if (Option.isNone(steered)) {
-          return { running: true, injected: false };
-        }
-        if (!steered.value.running || !steered.value.injected) {
-          return { running: steered.value.running, injected: false };
-        }
-        yield* logged(
-          "remove the steered details",
-          session.details(String(attempt.row), "steered", "", details),
-        );
-        yield* logged(
-          "add the details row",
-          transcript.add(attempt.row, "prompt", compact({ text }), false),
-        );
-        return { running: true, injected: true };
-      });
-
-      // resendDetails gives the new details that wait to the agent, at each wake and each cancelResend. When the Harness
-      // has steering, it first puts the details into the running turn. When a steering request fails, or gives no
-      // injection, it sends no more steering request, and it sends the cancel.
-      const resendDetails = Effect.fn("Researchers.resendDetails")(function* (
-        job: Job,
-        attempt: Attempt,
-        steering: boolean,
-      ) {
-        let steer = steering;
-        while (true) {
-          yield* session
-            .waitWake(String(attempt.row), Duration.toMillis(cancelResend))
-            .pipe(Effect.catch(() => Effect.sleep(cancelResend)));
-          const waiting = yield* session
-            .details(String(attempt.row), "read", "", [])
-            .pipe(Effect.catch(() => Effect.succeed([] as ReadonlyArray<string>)));
-          if (waiting.length === 0) {
-            continue;
-          }
-          if (steer) {
-            const steered = yield* steerDetails(job, attempt, waiting);
-            if (!steered.running || steered.injected) {
-              continue;
-            }
-            steer = false;
-          }
-          yield* session.cancel(attempt.acp, true).pipe(Effect.ignore);
-        }
-      });
-
       // The outcome "moved" tells that the Role of the session changed its Harness while the session waited for a pause.
       const sendTurn = Effect.fn("Researchers.sendTurn")(function* (
         job: Job,
@@ -388,7 +325,15 @@ export class Researchers extends Context.Service<
           SessionFailed | DatabaseError | SessionNotFound
         >,
       ) {
-        const resender = yield* resendDetails(job, attempt, steering).pipe(Effect.forkChild);
+        const resender = yield* session
+          .resendDetails(
+            attempt.acp,
+            attempt.row,
+            steering,
+            job.request.settings.detailsPrefix,
+            job.request.settings.startTimeout,
+          )
+          .pipe(Effect.forkChild);
         const sent = yield* send.pipe(
           Effect.mapError((error) => new TurnFailed({ error: describe(error) })),
           Effect.ensuring(Fiber.interrupt(resender)),
@@ -403,7 +348,7 @@ export class Researchers extends Context.Service<
           Effect.gen(function* () {
             const details = yield* session
               .details(String(attempt.row), "take", "", [])
-              .pipe(Effect.catch(() => Effect.succeed([] as ReadonlyArray<string>)));
+              .pipe(Effect.catch(() => Effect.succeed<ReadonlyArray<string>>([])));
             if (last && details.length === 0) {
               open.delete(job.id);
             }
@@ -529,7 +474,7 @@ export class Researchers extends Context.Service<
               }
               const details = yield* session
                 .details(String(old.row), "take", "", [])
-                .pipe(Effect.catch(() => Effect.succeed([] as ReadonlyArray<string>)));
+                .pipe(Effect.catch(() => Effect.succeed<ReadonlyArray<string>>([])));
               yield* logged(
                 "set the details",
                 session.details(String(next.row), "set", "", details),

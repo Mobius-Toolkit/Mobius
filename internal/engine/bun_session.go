@@ -388,17 +388,6 @@ func (s *bunSession) waitForUpdates(ctx context.Context, count int) error {
 	}
 }
 
-// Steer puts text into the turn of a prompt that sends its text, and gives true when the agent took it. running is false
-// while no turn sends a prompt: the agent then changes nothing. The request has the limit runner.StartTimeout.
-func (s *bunSession) Steer(ctx context.Context, text string) (running, injected bool, err error) {
-	var answer struct {
-		Running  bool `json:"running"`
-		Injected bool `json:"injected"`
-	}
-	err = s.call(ctx, http.MethodPost, s.path("/steer"), map[string]any{"text": text, "startTimeout": runner.StartTimeout.Milliseconds()}, &answer)
-	return answer.Running, answer.Injected, err
-}
-
 // Cancel asks the agent to end the turn of the session that runs. With sending, it does nothing while no turn sends a
 // prompt.
 func (s *bunSession) Cancel(ctx context.Context, sending bool) error {
