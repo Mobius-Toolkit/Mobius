@@ -120,11 +120,6 @@ func addIssueChange(ctx context.Context, q *store.Queries, repository string, nu
 	})
 }
 
-// addCreateChange adds a pending outgoing change that creates the issue of the row workstream of workstreams.
-func addCreateChange(ctx context.Context, q *store.Queries, repository string, workstream int64) (int64, error) {
-	return q.AddOutgoingChange(ctx, store.AddOutgoingChangeParams{Repository: repository, Workstream: sql.NullInt64{Int64: workstream, Valid: true}, Field: createField, CreatedAt: now()})
-}
-
 // addSettingChange adds a pending outgoing change that writes the label of the setting field of the Workstream number.
 func addSettingChange(ctx context.Context, q *store.Queries, repository string, number int64, field string) (int64, error) {
 	return addFieldChange(ctx, q, repository, number, field)

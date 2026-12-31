@@ -12,6 +12,7 @@ import { GitLock } from "./GitLock.ts";
 import { GoSession } from "./GoSession.ts";
 import { GoNotices } from "./GoNotices.ts";
 import { IssueCreate } from "./IssueCreate.ts";
+import { WorkstreamCreate } from "./WorkstreamCreate.ts";
 import { IssueStarts } from "./IssueStarts.ts";
 import { IssueTriage } from "./IssueTriage.ts";
 import { GoSocket } from "./GoSocket.ts";
@@ -167,6 +168,7 @@ const Application = Layer.mergeAll(
       IssueCreate.layer.pipe(
         Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer, Slots.layer]),
       ),
+      WorkstreamCreate.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer])),
       Withdraw.layer.pipe(Layer.provide(GoNotices.layer)),
       CoordinatorAsk.layer.pipe(Layer.provide(GoNotices.layer)),
     ]),

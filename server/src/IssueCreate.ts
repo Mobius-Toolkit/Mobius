@@ -123,6 +123,47 @@ const copiedRow = (copied: typeof CopiedIssue.Type) => {
   };
 };
 
+// findOrCreateIssue gives the issue of the App that has the marker, or a new issue with the marker at the end of its
+// body.
+export const findOrCreateIssue = Effect.fn("IssueCreate.findOrCreateIssue")(function* (
+  repository: Repository,
+  marker: string,
+  title: string,
+  body: string,
+  labels: ReadonlyArray<string>,
+) {
+  const listed = yield* attempt(() =>
+    repository.octokit.request("GET /repos/{owner}/{repo}/issues", {
+      owner: repository.owner,
+      repo: repository.name,
+      state: "all",
+      sort: "created",
+      direction: "desc",
+      per_page: 100,
+    }),
+  );
+  const app = `${repository.appSlug}[bot]`.toLowerCase();
+  const found = listed.data.find(
+    (issue) =>
+      issue.pull_request === undefined &&
+      issue.user?.login.toLowerCase() === app &&
+      (issue.body ?? "").includes(marker),
+  );
+  if (found !== undefined) {
+    return { id: Number(found.id), number: found.number };
+  }
+  const created = yield* attempt(() =>
+    repository.octokit.request("POST /repos/{owner}/{repo}/issues", {
+      owner: repository.owner,
+      repo: repository.name,
+      title,
+      body: `${body}\n\n${marker}`,
+      labels: [...labels],
+    }),
+  );
+  return { id: Number(created.data.id), number: created.data.number };
+});
+
 export class IssueCreate extends Context.Service<
   IssueCreate,
   {
@@ -535,45 +576,6 @@ export class IssueCreate extends Context.Service<
         );
         yield* goSocket.publishWorkstreams;
         return result;
-      });
-
-      const findOrCreateIssue = Effect.fn("IssueCreate.findOrCreateIssue")(function* (
-        repository: Repository,
-        marker: string,
-        title: string,
-        body: string,
-        labels: ReadonlyArray<string>,
-      ) {
-        const listed = yield* attempt(() =>
-          repository.octokit.request("GET /repos/{owner}/{repo}/issues", {
-            owner: repository.owner,
-            repo: repository.name,
-            state: "all",
-            sort: "created",
-            direction: "desc",
-            per_page: 100,
-          }),
-        );
-        const app = `${repository.appSlug}[bot]`.toLowerCase();
-        const found = listed.data.find(
-          (issue) =>
-            issue.pull_request === undefined &&
-            issue.user?.login.toLowerCase() === app &&
-            (issue.body ?? "").includes(marker),
-        );
-        if (found !== undefined) {
-          return { id: Number(found.id), number: found.number };
-        }
-        const created = yield* attempt(() =>
-          repository.octokit.request("POST /repos/{owner}/{repo}/issues", {
-            owner: repository.owner,
-            repo: repository.name,
-            title,
-            body: `${body}\n\n${marker}`,
-            labels: [...labels],
-          }),
-        );
-        return { id: Number(created.data.id), number: created.data.number };
       });
 
       const sendCreate = Effect.fn("IssueCreate.sendCreate")(function* (
