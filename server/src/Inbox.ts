@@ -251,7 +251,7 @@ export class Inbox extends Context.Service<
         execute: (row) => sql`
           INSERT INTO chat_messages (organization, repository, workstream, author, time, text, browser_id,
                                      inbox_items, voice, voice_seconds, selections, display_only, links)
-          VALUES (${row.organization}, ${row.repository}, ${row.workstream}, 'question', ${row.time}, ${row.text},
+          VALUES (${row.organization}, ${row.repository}, ${row.workstream}, 'Question', ${row.time}, ${row.text},
                   NULL, '[]', 0, 0, '[]', 0, '[]')
           RETURNING id`,
       });
