@@ -362,7 +362,7 @@ func (e *Engine) addWorkstreamFromChange(ctx context.Context, repository github.
 	if issue == nil || !hasLabel(issue, workstreamLabel) {
 		return e.recopyAfterRemoval(ctx, repository, change.Number)
 	}
-	copyFailed, err := e.addWorkstreamFromEvent(ctx, repository, issue, change.Actor, e.copied[repository.FullName])
+	copyFailed, err := e.addWorkstreamFromEvent(ctx, repository, issue, change.Actor, e.isCopied(ctx, repository.FullName))
 	if copyFailed {
 		e.breakCopy(ctx, repository.FullName)
 	}
@@ -376,7 +376,7 @@ func (e *Engine) reopenWorkstreamFromChange(ctx context.Context, repository gith
 	if err != nil || issue == nil || !hasLabel(issue, workstreamLabel) {
 		return err
 	}
-	copyFailed, err := e.reopenWorkstream(ctx, repository, issue, change.Actor, e.copied[repository.FullName])
+	copyFailed, err := e.reopenWorkstream(ctx, repository, issue, change.Actor, e.isCopied(ctx, repository.FullName))
 	if copyFailed {
 		e.breakCopy(ctx, repository.FullName)
 	}

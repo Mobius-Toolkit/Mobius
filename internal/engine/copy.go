@@ -117,7 +117,9 @@ const copyRepairEndpoint = "copy_repair"
 // breakCopy tells that the copy of repository needs a repair after a failed update. The next poll calls syncCopy, also
 // after a restart.
 func (e *Engine) breakCopy(ctx context.Context, repository string) {
-	delete(e.copied, repository)
+	if err := e.queries.ClearRepositoryCopied(ctx, repository); err != nil {
+		log.Printf("clear the copy mark of %s: %v", repository, err)
+	}
 	err := e.queries.SetSyncCursor(ctx, store.SetSyncCursorParams{Repository: repository, Endpoint: copyRepairEndpoint})
 	if err != nil {
 		log.Printf("record the failed update of the copy of %s: %v", repository, err)
@@ -337,12 +339,14 @@ func (e *Engine) forgetCopies(ctx context.Context, repositories []github.Reposit
 			if err := q.DeleteSyncCursor(ctx, store.DeleteSyncCursorParams{Repository: name, Endpoint: readyUpgradeEndpoint}); err != nil {
 				return err
 			}
+			if err := q.ClearRepositoryCopied(ctx, name); err != nil {
+				return err
+			}
 			return clearCopyRepair(ctx, q, name)
 		})
 		if err != nil {
 			return err
 		}
-		delete(e.copied, name)
 		e.publish(Change{Workstreams: true})
 	}
 	return nil
@@ -405,7 +409,7 @@ func (e *Engine) recopyTrees(ctx context.Context, repository github.Repository, 
 // records incoming changes for any tree or blocker differences from GitHub, syncs bucket and nested Workstream
 // metadata, and consumes matching tree own_writes. It gives the repositories of any added incoming changes.
 func (e *Engine) checkCopiedTrees(ctx context.Context, repository github.Repository, forceWalk map[issueRef]bool) []string {
-	if !e.copied[repository.FullName] {
+	if !e.isCopied(ctx, repository.FullName) {
 		return nil
 	}
 	workstreams, err := e.queries.ListCopiedWorkstreams(ctx)
@@ -2110,4 +2114,15 @@ func orderTree(rows []store.ListCopiedTreeRow) ([]treeRow, error) {
 		return nil
 	}
 	return ordered, walk(0)
+}
+
+// isCopied tells if the copy of the repository is complete. A failed read gives false, so the next poll copies the
+// repository again.
+func (e *Engine) isCopied(ctx context.Context, repository string) bool {
+	copied, err := e.queries.IsRepositoryCopied(ctx, repository)
+	if err != nil {
+		log.Printf("read the copy mark of %s: %v", repository, err)
+		return false
+	}
+	return copied
 }

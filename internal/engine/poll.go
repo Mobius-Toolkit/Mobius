@@ -75,11 +75,11 @@ func (e *Engine) poll(ctx context.Context) {
 				log.Printf("fix the labels of %s: %v", repository.FullName, err)
 			}
 		}
-		if !e.copied[repository.FullName] {
+		if !e.isCopied(ctx, repository.FullName) {
 			if err := e.timeStep(repository.FullName+" syncCopy", true, func() error { return e.syncCopy(ctx, repository) }); err != nil {
 				log.Printf("copy the Workstreams of %s: %v", repository.FullName, err)
-			} else {
-				e.copied[repository.FullName] = true
+			} else if err := e.queries.SetRepositoryCopied(ctx, repository.FullName); err != nil {
+				log.Printf("record the copy of %s: %v", repository.FullName, err)
 			}
 		}
 		start := time.Now()
@@ -275,7 +275,7 @@ func (e *Engine) changedIssues(ctx context.Context, repository github.Repository
 	if err != nil && !firstPoll {
 		return err
 	}
-	if firstPoll && !e.copied[repository.FullName] {
+	if firstPoll && !e.isCopied(ctx, repository.FullName) {
 		return nil
 	}
 	var since time.Time
@@ -417,7 +417,7 @@ func (e *Engine) changedIssues(ctx context.Context, repository github.Repository
 			}
 		}
 		// After a failed update, the next poll copies the repository again.
-		if e.copied[repository.FullName] {
+		if e.isCopied(ctx, repository.FullName) {
 			copyChanged, err := e.updateCopy(ctx, repository, issue, labelChanges)
 			if err != nil {
 				log.Printf("update the copy of %s: %v", repository.FullName, err)

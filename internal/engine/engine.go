@@ -60,8 +60,6 @@ type Engine struct {
 	// sealedApprovals holds the Approval messages that storeChat stored while Mobius was sealed. abortDrain gives
 	// them to the agents, because no restart follows. The holder of chatOrder uses it.
 	sealedApprovals map[ChatKey][]item
-	// copied holds the full names of the repositories whose copy is complete. Only the poll uses it.
-	copied map[string]bool
 	// labelChanges and blockerChanges count the local changes of each repository. The *ChangedAt maps
 	// hold, for each changed issue, the count of its repository after its newest change. labelChangeMu makes a change
 	// with its count, and the check of the count with the write of a tree that GitHub reads gave, take turns.
@@ -296,7 +294,6 @@ func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engi
 		recovered:        map[string]bool{},
 		handedChats:      map[ChatKey]bool{},
 		sealedApprovals:  map[ChatKey][]item{},
-		copied:           map[string]bool{},
 		labelChanges:     map[string]int{},
 		labelChangedAt:   map[issueRef]int{},
 		blockerChanges:   map[string]int{},

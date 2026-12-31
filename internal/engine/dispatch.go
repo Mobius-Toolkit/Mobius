@@ -1140,7 +1140,7 @@ func (e *Engine) startAutopilot(ctx context.Context, repository github.Repositor
 	if err := e.dispatchAnsweredWithoutAutopilot(ctx, repository, stop); err != nil {
 		return err
 	}
-	if !e.copied[repository.FullName] {
+	if !e.isCopied(ctx, repository.FullName) {
 		return nil
 	}
 	workstreams, err := e.queries.ListAutopilotWorkstreams(ctx, repository.FullName)

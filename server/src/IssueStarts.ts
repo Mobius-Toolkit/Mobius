@@ -31,10 +31,9 @@ export class IssueStarts extends Context.Service<
     readonly clearStart: (repository: string, number: number) => Effect.Effect<void, DatabaseError>;
     // upgradeReadyStarts reads the open issues with mobius:ready one time on the first poll of a repository or after an
     // upgrade, and records each add event as an incoming start change, so waiting Starts from before the issues cursor
-    // are not lost. copied tells that Go copied the issues of the repository.
+    // are not lost. It reads only for a repository in the table copied_repositories.
     readonly upgradeReadyStarts: (
       repository: string,
-      copied: boolean,
     ) => Effect.Effect<void, DatabaseError | GitHubError | UnknownRepository>;
   }
 >()("mobius/server/IssueStarts") {
@@ -104,6 +103,13 @@ export class IssueStarts extends Context.Service<
           SELECT 1 AS found FROM sync_cursors WHERE repository = ${row.repository} AND endpoint = ${row.endpoint}`,
       });
 
+      const isCopied = SqlSchema.findAll({
+        Request: Schema.Struct({ repository: Schema.String }),
+        Result: Found,
+        execute: (row) =>
+          sql`SELECT 1 AS found FROM copied_repositories WHERE repository = ${row.repository}`,
+      });
+
       const addIncomingChange = SqlSchema.void({
         Request: Schema.Struct({
           externalId: Schema.String,
@@ -126,6 +132,9 @@ export class IssueStarts extends Context.Service<
         execute: (row) =>
           sql`DELETE FROM sync_cursors WHERE repository = ${row.repository} AND endpoint = ${row.endpoint}`,
       });
+
+      // A restart of the Bun server program ends the copy marks, because Go starts it with the Go server program.
+      yield* database(sql`DELETE FROM copied_repositories`);
 
       const requestStart = Effect.fn("IssueStarts.requestStart")(function* (
         repository: string,
@@ -163,8 +172,8 @@ export class IssueStarts extends Context.Service<
 
       const upgradeReadyStarts = Effect.fn("IssueStarts.upgradeReadyStarts")(function* (
         repository: string,
-        copied: boolean,
       ) {
+        const copied = (yield* database(isCopied({ repository }))).length > 0;
         const cursor = (endpoint: string) => hasCursor({ repository, endpoint });
         if ((yield* database(cursor(readyUpgradeEndpoint))).length === 0) {
           if (!copied || (yield* database(cursor(issuesEndpoint))).length > 0) {

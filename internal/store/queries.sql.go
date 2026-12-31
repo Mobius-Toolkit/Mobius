@@ -1489,6 +1489,15 @@ func (q *Queries) ClearQueueReason(ctx context.Context, id int64) (Session, erro
 	return i, err
 }
 
+const clearRepositoryCopied = `-- name: ClearRepositoryCopied :exec
+DELETE FROM copied_repositories WHERE repository = ?
+`
+
+func (q *Queries) ClearRepositoryCopied(ctx context.Context, repository string) error {
+	_, err := q.db.ExecContext(ctx, clearRepositoryCopied, repository)
+	return err
+}
+
 const clearTaskMergeQueuedAt = `-- name: ClearTaskMergeQueuedAt :execrows
 UPDATE tasks SET merge_queued_at = NULL, merge_head_at = NULL WHERE id = ? AND merge_queued_at IS NOT NULL
 `
@@ -5620,6 +5629,17 @@ type IsIssueBlockedParams struct {
 
 func (q *Queries) IsIssueBlocked(ctx context.Context, arg IsIssueBlockedParams) (bool, error) {
 	row := q.db.QueryRowContext(ctx, isIssueBlocked, arg.Repository, arg.Number)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const isRepositoryCopied = `-- name: IsRepositoryCopied :one
+SELECT EXISTS (SELECT 1 FROM copied_repositories WHERE repository = ?)
+`
+
+func (q *Queries) IsRepositoryCopied(ctx context.Context, repository string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isRepositoryCopied, repository)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -11323,6 +11343,15 @@ func (q *Queries) SetRecurringTaskPaused(ctx context.Context, arg SetRecurringTa
 		&i.Project,
 	)
 	return i, err
+}
+
+const setRepositoryCopied = `-- name: SetRepositoryCopied :exec
+INSERT OR IGNORE INTO copied_repositories (repository) VALUES (?)
+`
+
+func (q *Queries) SetRepositoryCopied(ctx context.Context, repository string) error {
+	_, err := q.db.ExecContext(ctx, setRepositoryCopied, repository)
+	return err
 }
 
 const setReviewComment = `-- name: SetReviewComment :exec
