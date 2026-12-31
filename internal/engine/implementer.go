@@ -423,11 +423,11 @@ func (e *Engine) finishApproval(ctx context.Context, repository github.Repositor
 		return "", errors.Join(err, stateErr)
 	}
 	text := ""
-	todos, err := e.addDeploymentTodos(ctx, repository, task, int64(pullRequest.GetNumber()))
+	todos, err := e.addDeploymentTodos(ctx, task, int64(pullRequest.GetNumber()))
 	if len(todos) > 0 {
 		text = fmt.Sprintf("The Owner got the deployment todos: %s. ", strings.Join(todos, ", "))
 	}
-	if writeErr := e.writeTodos(ctx, repository, task.ID, int64(pullRequest.GetNumber())); writeErr != nil {
+	if writeErr := e.writeTodos(ctx, task.Repository, task.ID, int64(pullRequest.GetNumber())); writeErr != nil {
 		text += fmt.Sprintf("Mobius did not write the deployment todos in the description of the pull request: %v. ", writeErr)
 	}
 	if err != nil {

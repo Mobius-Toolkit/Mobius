@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { DatabaseError } from "./DatabaseError.ts";
+import { GitHubError, UnknownRepository } from "./GitHubErrors.ts";
 
 const Items = Schema.Struct({ items: Schema.Array(Schema.Int) });
 
@@ -27,6 +28,14 @@ export const OpenTodosRequest = Schema.Struct({
   workstream: Schema.Int,
 });
 
+export const AddTodosRequest = Schema.Struct({ task: Schema.Int, pullRequest: Schema.Int });
+
+export const WriteTodosRequest = Schema.Struct({
+  task: Schema.Int,
+  repository: Schema.String,
+  pullRequest: Schema.Int,
+});
+
 export class DeploymentTodosApiGroup extends HttpApiGroup.make("deploymentTodos").add(
   HttpApiEndpoint.post("blockingTodoItems", "/internal/deployment-todos/blocking", {
     payload: BlockingRequest,
@@ -46,6 +55,15 @@ export class DeploymentTodosApiGroup extends HttpApiGroup.make("deploymentTodos"
       text: Schema.String,
     }),
     error: DatabaseError,
+  }),
+  HttpApiEndpoint.post("addDeploymentTodos", "/internal/deployment-todos/add", {
+    payload: AddTodosRequest,
+    success: Schema.Struct({ names: Schema.Array(Schema.String), failed: Schema.String }),
+  }),
+  HttpApiEndpoint.post("writeDeploymentTodos", "/internal/deployment-todos/write", {
+    payload: WriteTodosRequest,
+    success: Schema.Struct({}),
+    error: [GitHubError, UnknownRepository, DatabaseError],
   }),
   HttpApiEndpoint.post("openTodosSection", "/internal/deployment-todos/open-section", {
     payload: OpenTodosRequest,

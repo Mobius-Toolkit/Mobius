@@ -161,7 +161,7 @@ const Application = Layer.mergeAll(
       StopNotices.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer])),
       MissingWorkstreams.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer])),
       OpenRequests.layer,
-      DeploymentTodos.layer,
+      DeploymentTodos.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer])),
       IssueStarts.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
       IssueTriage.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
       IssueCreate.layer.pipe(

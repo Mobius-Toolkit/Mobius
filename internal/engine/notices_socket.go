@@ -41,6 +41,27 @@ func (e *Engine) AddInboxItem(ctx context.Context, spec InboxItemSpec) error {
 	})
 }
 
+// PublishInboxItem sends the Inbox item to the listeners again, unless the Owner dismissed it.
+func (e *Engine) PublishInboxItem(ctx context.Context, id int64) error {
+	item, err := e.queries.GetInboxItem(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !item.DismissedAt.Valid {
+		e.publish(Change{Inbox: &item})
+	}
+	return nil
+}
+
+// PublishReadyItems sends each open ready for review Inbox item of the task to the listeners again.
+func (e *Engine) PublishReadyItems(ctx context.Context, taskID int64) error {
+	task, err := e.queries.GetTask(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	return e.publishReadyItems(ctx, task)
+}
+
 // QuestionSpec is the JSON form of a new question item of the Coordinator in the route between the Go host and the Bun
 // server program. Questions is the stored JSON of the questions, or an empty text.
 type QuestionSpec struct {

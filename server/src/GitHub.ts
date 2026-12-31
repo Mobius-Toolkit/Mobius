@@ -445,6 +445,37 @@ export const issue = Effect.fn("GitHub.issue")(function* (repository: Repository
   );
 });
 
+// pullRequestBody gives the description of the pull request number.
+export const pullRequestBody = Effect.fn("GitHub.pullRequestBody")(function* (
+  repository: Repository,
+  number: number,
+) {
+  const response = yield* attempt(() =>
+    repository.octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+      owner: repository.owner,
+      repo: repository.name,
+      pull_number: number,
+    }),
+  );
+  return response.data.body ?? "";
+});
+
+// setPullRequestBody replaces the description of the pull request number.
+export const setPullRequestBody = Effect.fn("GitHub.setPullRequestBody")(function* (
+  repository: Repository,
+  number: number,
+  body: string,
+) {
+  yield* attempt(() =>
+    repository.octokit.request("PATCH /repos/{owner}/{repo}/pulls/{pull_number}", {
+      owner: repository.owner,
+      repo: repository.name,
+      pull_number: number,
+      body,
+    }),
+  );
+});
+
 // openIssuesWithLabel gives the open issues with the label. It gives no pull request.
 export const openIssuesWithLabel = Effect.fn("GitHub.openIssuesWithLabel")(function* (
   repository: Repository,
