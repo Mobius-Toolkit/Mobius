@@ -6,10 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"os"
-	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -112,7 +109,12 @@ func (e *Engine) sendChangelogTo(ctx context.Context, organization, last string,
 	}
 	var text strings.Builder
 	fmt.Fprintf(&text, "Changelog from %s to %s\n\n%d pull requests.\n\n%s\n", last, Release, pullRequests, strings.Join(lines, "\n"))
-	if paths := e.memoryPaths(organization); len(paths) > 0 {
+	paths, err := e.memoryPaths(ctx, organization)
+	if err != nil {
+		log.Printf("changelog: read memory paths: %v", err)
+		return false
+	}
+	if len(paths) > 0 {
 		text.WriteString("\nMemory files:\n- " + strings.Join(paths, "\n- ") + "\n")
 	}
 	if err := e.postChat(ctx, ChatKey{Organization: organization}, changelogAuthor, "", text.String(), nil, nil, nil, false, 0); err != nil {
@@ -125,25 +127,4 @@ func (e *Engine) sendChangelogTo(ctx context.Context, organization, last string,
 		return false
 	}
 	return true
-}
-
-// memoryPaths gives the path of each memory file that exists, for each repository of organization.
-func (e *Engine) memoryPaths(organization string) []string {
-	var names []string
-	for _, repository := range e.github.Repositories() {
-		if repository.Owner() == organization {
-			names = append(names, repository.FullName)
-		}
-	}
-	slices.Sort(names)
-	var paths []string
-	for _, name := range names {
-		for _, file := range memoryFileNames {
-			path := e.memoryPath(name, file)
-			if _, err := os.Stat(filepath.Clean(path)); err == nil {
-				paths = append(paths, path)
-			}
-		}
-	}
-	return paths
 }

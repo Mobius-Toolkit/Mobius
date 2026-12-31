@@ -8,7 +8,7 @@ import { SqlClient } from "effect/sql";
 import { Git } from "../src/Git.ts";
 import { GitHub } from "../src/GitHub.ts";
 import { GitLock } from "../src/GitLock.ts";
-import { GoSocket } from "../src/GoSocket.ts";
+import { Memory } from "../src/Memory.ts";
 import { RepositoryFiles } from "../src/RepositoryFiles.ts";
 import { goesTo, SkillCopy } from "../src/SkillCopy.ts";
 import { testDatabase } from "./testDatabase.ts";
@@ -98,7 +98,7 @@ const services = Layer.unwrap(
     );
     const files = RepositoryFiles.layer.pipe(
       Layer.provide(base),
-      Layer.provide(Layer.mock(GoSocket)({})),
+      Layer.provide(Layer.mock(Memory)({ read: () => Effect.succeed("") })),
       Layer.provide(
         ConfigProvider.layer(ConfigProvider.fromUnknown({ MOBIUS_DB: directory.file })),
       ),

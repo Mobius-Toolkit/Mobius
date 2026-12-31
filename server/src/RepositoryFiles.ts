@@ -8,18 +8,7 @@ import type { DatabaseError } from "./api/DatabaseError.ts";
 import { Git, type GitError } from "./Git.ts";
 import { GitLock, type GitLockError } from "./GitLock.ts";
 import { GitHub, type GitHubError, type UnknownRepository } from "./GitHub.ts";
-import { GoSocket, type GoSocketError } from "./GoSocket.ts";
-
-const memorySharedFile = "shared";
-const memoryRoleFiles = [
-  "lead",
-  "implementer",
-  "reviewer",
-  "judge",
-  "researcher",
-  "diagnoser",
-  "curator",
-];
+import { Memory, memoryRoleFiles, memorySharedFile } from "./Memory.ts";
 
 const serverSection = () => {
   let text = `The server runs ${process.platform}.`;
@@ -40,7 +29,6 @@ type Failure =
   | GitHubError
   | UnknownRepository
   | DatabaseError
-  | GoSocketError
   | Cause.TimeoutError
   | RepositoryFilesFailed;
 
@@ -68,7 +56,7 @@ export class RepositoryFiles extends Context.Service<
       const git = yield* Git;
       const lock = yield* GitLock;
       const github = yield* GitHub;
-      const go = yield* GoSocket;
+      const memory = yield* Memory;
 
       const fetch = Effect.fn("RepositoryFiles.fetch")(function* (
         request: typeof FetchRequest.Type,
@@ -93,7 +81,7 @@ export class RepositoryFiles extends Context.Service<
         repository: string,
         file: string,
       ) {
-        return (yield* go.readMemory(repository, file)).trim();
+        return (yield* memory.read(repository, file)).trim();
       });
 
       // The Curator gets each role file in the section "Memory of the roles". Each other role gets only its own file in
