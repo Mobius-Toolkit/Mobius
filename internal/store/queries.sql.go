@@ -767,32 +767,6 @@ func (q *Queries) AddOutgoingChange(ctx context.Context, arg AddOutgoingChangePa
 	return id, err
 }
 
-const addOwnWrite = `-- name: AddOwnWrite :one
-INSERT INTO own_writes (integration, repository, number, field, metadata, created_at) VALUES ('github', ?, ?, ?, ?, ?)
-RETURNING id
-`
-
-type AddOwnWriteParams struct {
-	Repository string
-	Number     int64
-	Field      string
-	Metadata   string
-	CreatedAt  string
-}
-
-func (q *Queries) AddOwnWrite(ctx context.Context, arg AddOwnWriteParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, addOwnWrite,
-		arg.Repository,
-		arg.Number,
-		arg.Field,
-		arg.Metadata,
-		arg.CreatedAt,
-	)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
 const addOwnerAction = `-- name: AddOwnerAction :exec
 INSERT INTO owner_actions (task, inbox_item, role, action, next, created_at) VALUES (?, ?, ?, ?, ?, ?)
 `
@@ -1983,40 +1957,6 @@ DELETE FROM own_writes WHERE julianday(created_at) < julianday(?)
 func (q *Queries) DeleteOldOwnWrites(ctx context.Context, julianday interface{}) error {
 	_, err := q.db.ExecContext(ctx, deleteOldOwnWrites, julianday)
 	return err
-}
-
-const deleteOldestOwnWrite = `-- name: DeleteOldestOwnWrite :execrows
-DELETE FROM own_writes
-WHERE id = (
-    SELECT o.id FROM own_writes o
-    WHERE o.repository = ?1 AND o.number = ?2
-      AND o.field = ?3
-      AND json_extract(o.metadata, '$.label') = CAST(?4 AS TEXT)
-      AND json_extract(o.metadata, '$.change') = CAST(?5 AS TEXT)
-    ORDER BY o.id LIMIT 1
-)
-`
-
-type DeleteOldestOwnWriteParams struct {
-	Repository string
-	Number     int64
-	Field      string
-	Label      string
-	Change     string
-}
-
-func (q *Queries) DeleteOldestOwnWrite(ctx context.Context, arg DeleteOldestOwnWriteParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteOldestOwnWrite,
-		arg.Repository,
-		arg.Number,
-		arg.Field,
-		arg.Label,
-		arg.Change,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const deleteOldestTreeOwnWrite = `-- name: DeleteOldestTreeOwnWrite :execrows
