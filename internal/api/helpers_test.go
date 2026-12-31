@@ -2,6 +2,7 @@ package api
 
 import (
 	"database/sql"
+	"io"
 	"net/http"
 	"path/filepath"
 	"testing"
@@ -13,6 +14,19 @@ import (
 )
 
 const password = "correct horse"
+
+// fakeBun serves the internal Bun endpoints that Go API handlers call in package tests.
+func fakeBun(t *testing.T) string {
+	t.Helper()
+	return serveBun(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/internal/deployment-todos/blocking-of-item" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"items":[]}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+}
 
 // newMux gives the API with a new database and the access password "correct horse".
 func newMux(t *testing.T) (*http.ServeMux, *sql.DB, *auth.Auth) {
@@ -33,8 +47,12 @@ func newMuxBun(t *testing.T, bunSocket string) (*http.ServeMux, *sql.DB, *auth.A
 	if err != nil {
 		t.Fatal(err)
 	}
+	e := engine.New(db, nil, &config.Config{}, engine.Agents{})
+	if bunSocket == "" {
+		e.SetBunSocket(fakeBun(t))
+	}
 	mux := http.NewServeMux()
-	Routes(mux, queries, a, nil, engine.New(db, nil, &config.Config{}, engine.Agents{}), bunSocket)
+	Routes(mux, queries, a, nil, e, bunSocket)
 	return mux, db, a
 }
 
