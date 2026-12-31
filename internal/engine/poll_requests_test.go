@@ -39,7 +39,8 @@ func TestAPollWithNoChangeSendsAtMostTenRequestsThatCountAgainstTheLimit(t *test
 	requests := fake.Requests()
 	var starts []int
 	for i, request := range requests {
-		if request.Method == http.MethodGet && request.Path == "/installation/repositories" {
+		// The Bun access check also reads /installation/repositories, so only the issue list marks a poll of the engine.
+		if request.Method == http.MethodGet && request.Path == "/repos/"+shop+"/issues" {
 			starts = append(starts, i)
 		}
 	}
