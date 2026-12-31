@@ -5,7 +5,6 @@ import { type AskedQuestion, InboxItem, NewInboxItem } from "./api/Inbox.ts";
 import { GitHub, type GitHubError, issue as readIssue, type UnknownRepository } from "./GitHub.ts";
 import { GoNotices } from "./GoNotices.ts";
 import type { GoSocketError } from "./GoSocket.ts";
-import { GoSocket } from "./GoSocket.ts";
 
 const readyKind = "ready for review";
 const questionKind = "question";
@@ -133,7 +132,6 @@ export class Inbox extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const github = yield* GitHub;
       const go = yield* GoNotices;
-      const goSocket = yield* GoSocket;
 
       const getItem = SqlSchema.findOneOption({
         Request: Schema.Int,
@@ -241,6 +239,23 @@ export class Inbox extends Context.Service<
           UPDATE inbox_items SET merging = ${row.merging}, merge_refusal = ${row.reason} WHERE id = ${row.id}`,
       });
 
+      const insertMessage = SqlSchema.findOne({
+        Request: Schema.Struct({
+          organization: Schema.String,
+          repository: Schema.String,
+          workstream: Schema.Int,
+          text: Schema.String,
+          time: Schema.String,
+        }),
+        Result: Id,
+        execute: (row) => sql`
+          INSERT INTO chat_messages (organization, repository, workstream, author, time, text, browser_id,
+                                     inbox_items, voice, voice_seconds, selections, display_only, links)
+          VALUES (${row.organization}, ${row.repository}, ${row.workstream}, 'question', ${row.time}, ${row.text},
+                  NULL, '[]', 0, 0, '[]', 0, '[]')
+          RETURNING id`,
+      });
+
       const addChange = SqlSchema.findOne({
         Request: Schema.Struct({
           repository: Schema.String,
@@ -289,19 +304,24 @@ export class Inbox extends Context.Service<
       const addQuestion = Effect.fn("Inbox.addQuestion")(function* (
         item: typeof NewInboxItem.Type,
       ) {
-        const key = {
-          organization: item.organization,
-          repository: item.workstreamRepository,
-          workstream: item.workstream,
-        };
-        const message = yield* goSocket.addReplyMessage({
-          ...key,
-          author: "question",
-          text: item.text,
-        });
         const time = yield* now;
-        const { id } = yield* database(insertItem({ ...item, chatMessage: message, time }));
-        const stored = yield* database(require(id));
+        const added = yield* database(
+          sql.withTransaction(
+            Effect.gen(function* () {
+              const message = yield* insertMessage({
+                organization: item.organization,
+                repository: item.workstreamRepository,
+                workstream: item.workstream,
+                text: item.text,
+                time,
+              });
+              const { id } = yield* insertItem({ ...item, chatMessage: message.id, time });
+              return { id, message: message.id };
+            }),
+          ),
+        );
+        const stored = yield* database(require(added.id));
+        const message = added.message;
         yield* announceQuestion(stored, message);
         return stored;
       });
@@ -316,17 +336,17 @@ export class Inbox extends Context.Service<
       });
 
       const ask = Effect.fn("Inbox.ask")(function* (question: typeof AskedQuestion.Type) {
-        const message = yield* goSocket.addReplyMessage({
-          organization: question.organization,
-          repository: question.workstreamRepository,
-          workstream: question.workstream,
-          author: "question",
-          text: question.text,
-        });
         const at = yield* now;
         const stored = yield* database(
           sql.withTransaction(
             Effect.gen(function* () {
+              const message = (yield* insertMessage({
+                organization: question.organization,
+                repository: question.workstreamRepository,
+                workstream: question.workstream,
+                text: question.text,
+                time: at,
+              })).id;
               const replaced = yield* issueItems({
                 repository: question.repository,
                 issue: question.issue,
@@ -370,7 +390,7 @@ export class Inbox extends Context.Service<
                 text: null,
                 at,
               });
-              return { dismissed, id, comment: comment.id, labels: labels.id };
+              return { dismissed, id, message, comment: comment.id, labels: labels.id };
             }),
           ),
         );
@@ -378,7 +398,7 @@ export class Inbox extends Context.Service<
           yield* go.publishInbox(id);
         }
         const item = yield* database(require(stored.id));
-        yield* announceQuestion(item, message);
+        yield* announceQuestion(item, stored.message);
         return { comment: stored.comment, labels: stored.labels };
       });
 

@@ -6,7 +6,6 @@ import { Effect, Layer, Option, Ref } from "effect";
 import { SqlClient } from "effect/sql";
 import { GitHub, type Repository } from "../src/GitHub.ts";
 import { GoNotices } from "../src/GoNotices.ts";
-import { GoSocket } from "../src/GoSocket.ts";
 import { Inbox } from "../src/Inbox.ts";
 import { testDatabase } from "./testDatabase.ts";
 
@@ -15,7 +14,6 @@ const shop = "acme/shop";
 const calls = Ref.makeUnsafe<ReadonlyArray<string>>([]);
 const issueStates = new Map<number, number>();
 const issueGone = new Set<number>();
-let messages = 0;
 
 const fakeFetch = async (url: string | URL | Request) => {
   const pathname = new URL(String(url)).pathname;
@@ -59,14 +57,6 @@ const services = Inbox.layer.pipe(
       withMergeLock: (request) =>
         record(`lock ${request.repository}#${request.issue}:${request.merging}:${request.reason}`),
     }),
-    Layer.mock(GoSocket)({
-      addReplyMessage: (message) => {
-        messages += 1;
-        return record(`reply ${message.author} ${message.repository}#${message.workstream}`).pipe(
-          Effect.as(messages),
-        );
-      },
-    }),
   ]),
   Layer.provideMerge(
     Layer.unwrap(
@@ -78,13 +68,12 @@ const services = Inbox.layer.pipe(
 
 const reset = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  for (const table of ["inbox_items", "tasks", "outgoing_changes"]) {
+  for (const table of ["inbox_items", "chat_messages", "tasks", "outgoing_changes"]) {
     yield* sql.unsafe(`DELETE FROM ${table}`);
   }
   yield* Ref.set(calls, []);
   issueStates.clear();
   issueGone.clear();
-  messages = 0;
 });
 
 const newItem = (kind: string, fields: Partial<Parameters<Inbox["Service"]["add"]>[0]> = {}) => ({
@@ -159,11 +148,20 @@ describe("the Inbox", () => {
 
       const item = yield* inbox.addQuestion(newItem("question"));
 
-      assert.strictEqual(item.chatMessage, 1);
+      const sql = yield* SqlClient.SqlClient;
+      const rows = yield* sql<{
+        id: number;
+        author: string;
+        text: string;
+      }>`SELECT id, author, text FROM chat_messages`;
+      assert.deepStrictEqual(
+        rows.map((row) => [row.author, row.text]),
+        [["question", "Text"]],
+      );
+      assert.strictEqual(item.chatMessage, rows[0]?.id);
       assert.deepStrictEqual(yield* Ref.get(calls), [
-        "reply question acme/shop#20",
         `item ${item.id}`,
-        "message 1",
+        `message ${item.chatMessage}`,
         "unread acme acme/shop#20",
       ]);
     }).pipe(Effect.provide(services)),
@@ -199,11 +197,44 @@ describe("the Inbox", () => {
       const open = yield* inbox.openIssueItems(shop, 41, ["question"]);
       assert.deepStrictEqual(
         open.map((item) => [item.text, item.reason, item.chatMessage]),
-        [["Cents?", "The Lead asks a question", 1]],
+        [["Cents?", "The Lead asks a question", open[0]?.chatMessage]],
       );
-      const calls1 = yield* Ref.get(calls);
-      assert.strictEqual(calls1[0], "reply question acme/shop#20");
-      assert.include(calls1, `item ${old.id}`);
+      assert.include(yield* Ref.get(calls), `item ${old.id}`);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("asks in one transaction: a failed write leaves no message and no item", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      const inbox = yield* Inbox;
+      yield* sql.unsafe(
+        "CREATE TRIGGER fail_change BEFORE INSERT ON outgoing_changes BEGIN SELECT RAISE(ABORT, 'no'); END",
+      );
+
+      const failure = yield* inbox
+        .ask({
+          organization: "acme",
+          repository: shop,
+          workstreamRepository: shop,
+          workstream: 20,
+          issue: 41,
+          title: "Fix the footer",
+          text: "Cents?",
+          questions: "",
+          link: "",
+          comment: "The comment",
+        })
+        .pipe(
+          Effect.flip,
+          Effect.ensuring(sql.unsafe("DROP TRIGGER fail_change").pipe(Effect.orDie)),
+        );
+
+      assert.strictEqual(failure._tag, "DatabaseError");
+      const rows = yield* sql<{
+        n: number;
+      }>`SELECT (SELECT count(*) FROM chat_messages) + (SELECT count(*) FROM inbox_items) AS n`;
+      assert.strictEqual(rows[0]?.n, 0);
     }).pipe(Effect.provide(services)),
   );
 
