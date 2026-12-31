@@ -15,18 +15,6 @@ var memoryRoleFiles = []string{"lead", "implementer", "reviewer", "judge", "rese
 // memoryFileNames are the names of each memory file of a repository.
 var memoryFileNames = slices.Concat([]string{MemoryFileShared}, memoryRoleFiles)
 
-// SaveMemory writes text to the memory file of the repository with the name file and adds a version with author and
-// reason.
-func (e *Engine) SaveMemory(ctx context.Context, repository, file, author, reason, text string) error {
-	return e.bunCall(ctx, http.MethodPost, "/internal/memory/save", map[string]any{
-		"repository": repository,
-		"file":       file,
-		"author":     author,
-		"reason":     reason,
-		"text":       text,
-	}, nil)
-}
-
 func (e *Engine) curatorEditMemory(ctx context.Context, repository, file, oldText, newText, reason string) (string, error) {
 	var answer struct {
 		Text    string `json:"text"`

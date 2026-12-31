@@ -111,14 +111,6 @@ export class MemoryApiGroup extends HttpApiGroup.make("memory")
   .middleware(QueryErrors) {}
 
 // Temporary routes for the Go Curator and Changelog until their tasks move to Bun.
-export const SaveInternalMemoryRequest = Schema.Struct({
-  repository: Schema.String,
-  file: Schema.String,
-  author: Schema.String,
-  reason: Schema.String,
-  text: Schema.String,
-});
-
 export const EditInternalMemoryRequest = Schema.Struct({
   repository: Schema.String,
   file: Schema.String,
@@ -152,14 +144,7 @@ export const MemoryPathsResponse = Schema.Struct({
   paths: Schema.Array(Schema.String),
 });
 
-const done = Schema.Struct({});
-
 export class MemoryControlApiGroup extends HttpApiGroup.make("memoryControl").add(
-  HttpApiEndpoint.post("saveInternalMemory", "/internal/memory/save", {
-    payload: SaveInternalMemoryRequest,
-    success: done,
-    error: [MemoryTooLongBody, DatabaseError],
-  }),
   HttpApiEndpoint.post("editInternalMemory", "/internal/memory/edit", {
     payload: EditInternalMemoryRequest,
     success: EditInternalMemoryResponse,

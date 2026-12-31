@@ -38,11 +38,6 @@ export const MemoryControlHandlers = HttpApiBuilder.group(
     const memory = yield* Memory;
 
     return handlers
-      .handle("saveInternalMemory", ({ payload }) =>
-        memory
-          .save(payload.repository, payload.file, payload.author, payload.reason, payload.text)
-          .pipe(Effect.as({})),
-      )
       .handle("editInternalMemory", ({ payload }) => memory.curatorEdit(payload))
       .handle("memorySizes", ({ payload }) =>
         memory.sizesSection(payload.repository).pipe(Effect.map((section) => ({ section }))),
