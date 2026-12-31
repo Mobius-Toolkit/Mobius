@@ -60,7 +60,7 @@ type bucketFill struct {
 // work. The sub-issues of a bucket count as no direct sub-issue of the Workstream. A failed write ends the work for its
 // Workstream, and the next poll tries again.
 func (e *Engine) fillBuckets(ctx context.Context, repository github.Repository) {
-	if !e.copied[repository.FullName] {
+	if !e.isCopied(ctx, repository.FullName) {
 		return
 	}
 	pending, err := e.queries.ListPendingBuckets(ctx, repository.FullName)

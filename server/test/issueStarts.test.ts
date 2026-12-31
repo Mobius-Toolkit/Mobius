@@ -83,7 +83,7 @@ const repository = (fullName: string): Repository => {
   };
 };
 
-const services = IssueStarts.layer.pipe(
+const startsLayer = IssueStarts.layer.pipe(
   Layer.provide([
     Layer.mock(GitHub)({
       repository: (fullName) =>
@@ -93,17 +93,17 @@ const services = IssueStarts.layer.pipe(
     }),
     Layer.mock(GoSocket)({ publishWorkstreams: Ref.update(publishes, (count) => count + 1) }),
   ]),
-  Layer.provideMerge(
-    Layer.unwrap(
-      testDatabase.pipe(Effect.map(({ file }) => SqliteClient.layer({ filename: file }))),
-    ),
-  ),
-  Layer.provideMerge(BunServices.layer),
 );
+
+const database = Layer.unwrap(
+  testDatabase.pipe(Effect.map(({ file }) => SqliteClient.layer({ filename: file }))),
+).pipe(Layer.provideMerge(BunServices.layer));
+
+const services = startsLayer.pipe(Layer.provideMerge(database));
 
 const reset = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  for (const table of ["incoming_changes", "sync_cursors", "issues"]) {
+  for (const table of ["incoming_changes", "sync_cursors", "issues", "copied_repositories"]) {
     yield* sql.unsafe(`DELETE FROM ${table}`);
   }
   issues.clear();
@@ -230,6 +230,19 @@ describe("clearStart", () => {
 
 const ready = (id: number, actor: string | null) => ({ id, label: "mobius:ready", actor });
 
+describe("start", () => {
+  it.effect("clears the copied repositories", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO copied_repositories (repository) VALUES (${shop})`;
+
+      yield* Effect.void.pipe(Effect.provide(startsLayer));
+
+      assert.lengthOf(yield* sql`SELECT 1 FROM copied_repositories`, 0);
+    }).pipe(Effect.provide(database)),
+  );
+});
+
 describe("upgradeReadyStarts", () => {
   it.effect(
     "records the last add of mobius:ready as an incoming start change and deletes the cursor",
@@ -250,7 +263,7 @@ describe("upgradeReadyStarts", () => {
         });
         addIssue({ ...open(44), events: [ready(15, "owner")] });
 
-        yield* (yield* IssueStarts).upgradeReadyStarts(shop, false);
+        yield* (yield* IssueStarts).upgradeReadyStarts(shop);
 
         assert.deepStrictEqual(yield* incoming(sql), [
           {
@@ -269,9 +282,10 @@ describe("upgradeReadyStarts", () => {
     Effect.gen(function* () {
       yield* reset;
       const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO copied_repositories (repository) VALUES (${shop})`;
       addIssue({ ...open(41, ["mobius:ready"]), events: [ready(9, "owner")] });
 
-      yield* (yield* IssueStarts).upgradeReadyStarts(shop, true);
+      yield* (yield* IssueStarts).upgradeReadyStarts(shop);
 
       assert.lengthOf(yield* incoming(sql), 1);
     }).pipe(Effect.provide(services)),
@@ -283,9 +297,10 @@ describe("upgradeReadyStarts", () => {
       const sql = yield* SqlClient.SqlClient;
       addIssue({ ...open(41, ["mobius:ready"]), events: [ready(9, "owner")] });
 
-      yield* (yield* IssueStarts).upgradeReadyStarts(shop, false);
+      yield* (yield* IssueStarts).upgradeReadyStarts(shop);
+      yield* sql`INSERT INTO copied_repositories (repository) VALUES (${shop})`;
       yield* sql`INSERT INTO sync_cursors (repository, endpoint) VALUES (${shop}, 'issues')`;
-      yield* (yield* IssueStarts).upgradeReadyStarts(shop, true);
+      yield* (yield* IssueStarts).upgradeReadyStarts(shop);
 
       assert.deepStrictEqual(requests, []);
       assert.lengthOf(yield* incoming(sql), 0);
@@ -301,7 +316,7 @@ describe("upgradeReadyStarts", () => {
         VALUES ('github', '9', ${shop}, 41, 'start', 'labeled', 'owner', '{}', 'done', '2026-12-01T10:00:00Z')`;
       addIssue({ ...open(41, ["mobius:ready"]), events: [ready(9, "owner")] });
 
-      yield* (yield* IssueStarts).upgradeReadyStarts(shop, false);
+      yield* (yield* IssueStarts).upgradeReadyStarts(shop);
 
       assert.deepStrictEqual(
         (yield* incoming(sql)).map((row) => row.status),

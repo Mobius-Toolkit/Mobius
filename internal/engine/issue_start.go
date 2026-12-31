@@ -35,7 +35,7 @@ func (e *Engine) clearStart(ctx context.Context, repositoryName string, number i
 // upgradeReadyStarts asks the Bun server program to convert the open issues with mobius:ready into incoming start
 // changes, one time on the first poll of a repository or after an upgrade.
 func (e *Engine) upgradeReadyStarts(ctx context.Context, repository github.Repository) error {
-	return e.bunCall(ctx, http.MethodPost, "/internal/issues/upgrade-ready-starts", map[string]any{"repository": repository.FullName, "copied": e.copied[repository.FullName]}, nil)
+	return e.bunCall(ctx, http.MethodPost, "/internal/issues/upgrade-ready-starts", map[string]any{"repository": repository.FullName}, nil)
 }
 
 func isStartEvent(event *gh.IssueEvent) bool {
