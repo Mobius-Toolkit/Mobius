@@ -96,7 +96,6 @@ func (e *Engine) continuePausedMerges(ctx context.Context, repository github.Rep
 	return nil
 }
 
-// continuePausedMerge is the step of continuePausedMerges for one item. It holds levelMu from the read of the level.
 func (e *Engine) continuePausedMerge(ctx context.Context, repository github.Repository, item store.InboxItem, off bool) error {
 	e.levelMu.Lock()
 	defer e.levelMu.Unlock()
