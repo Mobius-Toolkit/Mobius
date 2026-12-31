@@ -58,8 +58,17 @@ type goTranscriptRow struct {
 	JSON    string `json:"json"`
 }
 
+type goPublishUnread struct {
+	Organization string `json:"organization"`
+	Repository   string `json:"repository"`
+	Workstream   int64  `json:"workstream"`
+}
+
 type goPublish struct {
 	Workstreams   bool             `json:"workstreams"`
+	Inbox         int64            `json:"inbox"`
+	Message       int64            `json:"message"`
+	Unread        *goPublishUnread `json:"unread"`
 	Pauses        bool             `json:"pauses"`
 	Switches      bool             `json:"switches"`
 	TranscriptRow *goTranscriptRow `json:"transcriptRow"`
@@ -135,18 +144,6 @@ type goRolesCheckRequest struct {
 	Changed []string                 `json:"changed"`
 }
 
-type goInboxOpenRequest struct {
-	Kind string `json:"kind"`
-}
-
-type goInboxAddAccessRequest struct {
-	Organization string `json:"organization"`
-	Title        string `json:"title"`
-	Reason       string `json:"reason"`
-	Text         string `json:"text"`
-	Link         string `json:"link"`
-}
-
 type goInboxDismissRequest struct {
 	ID int64 `json:"id"`
 }
@@ -159,12 +156,6 @@ type goLeadEvent struct {
 	Kind                 string            `json:"kind"`
 	Text                 string            `json:"text"`
 	Links                []engine.ChatLink `json:"links"`
-}
-
-type goDismissIssueItemsRequest struct {
-	Repository string `json:"repository"`
-	Issue      int64  `json:"issue"`
-	Kind       string `json:"kind"`
 }
 
 type goStopEventRequest struct {
@@ -235,10 +226,11 @@ type goApproveWaitingTaskRequest struct {
 // skill repository of an organization, POST /internal/skills/names gives the skill names that its history ever had, POST /internal/memory/read gives a memory file, POST
 // /internal/issue-bindings/store checks and stores a setting, and POST
 // /internal/repositories/known tells if the Mobius App has access to a repository, POST /internal/roles/check
-// runs the checks of a Role change, POST /internal/clock gives the time of the engine, POST /internal/inbox/open, /internal/inbox/add-access and /internal/inbox/dismiss
-// read, add and dismiss the Inbox items of the access check, POST /internal/roles/applied wakes the sessions that
-// wait for a check slot, POST /internal/lead-events adds a Lead event, and POST
-// /internal/inbox/add, /internal/inbox/publish, /internal/inbox/publish-ready, /internal/inbox/merge-items, /internal/inbox/dismiss-issue-items, /internal/inbox/withdraw-question, /internal/inbox/add-question,
+// runs the checks of a Role change, POST /internal/clock gives the time of the engine, POST /internal/roles/applied
+// wakes the sessions that wait for a check slot, POST /internal/lead-events adds a Lead event, and POST
+// /internal/inbox/with-merge-lock sets the merge state of the ready for review items while Go holds its merge lock. POST
+// /internal/outgoing/send-labels sends the change of the state labels of an issue, and POST /internal/publish also sends an
+// Inbox item, a chat message or an unread count to the clients. POST
 // /internal/actions/withdraw, /internal/tasks/approve-waiting, /internal/lead-events/stop, /internal/comments/post and /internal/maintenance give the stop
 // notices, the missing Workstream check, the todo close and the withdraw of the Bun server program their writes and reads, and POST
 // /internal/triager/stop, /internal/triager/restart, /internal/triager/triaging and /internal/outgoing/send give the
@@ -258,6 +250,24 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		if body.Switches {
 			e.PublishSwitches()
+		}
+		if body.Inbox != 0 {
+			if err := e.PublishInboxItem(r.Context(), body.Inbox); err != nil {
+				writeGoSocketError(w, err)
+				return
+			}
+		}
+		if body.Message != 0 {
+			if err := e.PublishMessage(r.Context(), body.Message); err != nil {
+				writeGoSocketError(w, err)
+				return
+			}
+		}
+		if body.Unread != nil {
+			if err := e.PublishUnread(r.Context(), engine.ChatKey{Organization: body.Unread.Organization, Repository: body.Unread.Repository, Workstream: body.Unread.Workstream}); err != nil {
+				writeGoSocketError(w, err)
+				return
+			}
 		}
 		if body.TranscriptRow != nil {
 			if err := e.PublishTranscriptRow(store.Transcript{
@@ -531,40 +541,6 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 	mux.HandleFunc("POST /internal/clock", func(w http.ResponseWriter, _ *http.Request) {
 		writeGoSocketJSON(w, map[string]string{"now": e.Now().UTC().Format(time.RFC3339Nano)})
 	})
-	mux.HandleFunc("POST /internal/inbox/open", func(w http.ResponseWriter, r *http.Request) {
-		var body goInboxOpenRequest
-		if !readGoSocketBody(w, r, &body) {
-			return
-		}
-		items, err := e.OpenInboxItems(r.Context(), body.Kind)
-		if err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
-		writeGoSocketJSON(w, map[string]any{"items": items})
-	})
-	mux.HandleFunc("POST /internal/inbox/add-access", func(w http.ResponseWriter, r *http.Request) {
-		var body goInboxAddAccessRequest
-		if !readGoSocketBody(w, r, &body) {
-			return
-		}
-		if err := e.AddAccessInboxItem(r.Context(), body.Organization, body.Title, body.Reason, body.Text, body.Link); err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("POST /internal/inbox/dismiss", func(w http.ResponseWriter, r *http.Request) {
-		var body goInboxDismissRequest
-		if !readGoSocketBody(w, r, &body) {
-			return
-		}
-		if err := e.Dismiss(r.Context(), body.ID); err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
 	mux.HandleFunc("POST /internal/lead-events", func(w http.ResponseWriter, r *http.Request) {
 		var body goLeadEvent
 		if !readGoSocketBody(w, r, &body) {
@@ -576,49 +552,23 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("POST /internal/inbox/add", func(w http.ResponseWriter, r *http.Request) {
-		var body engine.InboxItemSpec
-		if !readGoSocketBody(w, r, &body) {
-			return
-		}
-		if err := e.AddInboxItem(r.Context(), body); err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("POST /internal/inbox/publish", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			ID int64 `json:"id"`
-		}
-		if !readGoSocketBody(w, r, &body) {
-			return
-		}
-		if err := e.PublishInboxItem(r.Context(), body.ID); err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("POST /internal/inbox/publish-ready", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Task int64 `json:"task"`
-		}
-		if !readGoSocketBody(w, r, &body) {
-			return
-		}
-		if err := e.PublishReadyItems(r.Context(), body.Task); err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("POST /internal/inbox/merge-items", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /internal/inbox/with-merge-lock", func(w http.ResponseWriter, r *http.Request) {
 		var body goMergeItemsRequest
 		if !readGoSocketBody(w, r, &body) {
 			return
 		}
-		if err := e.SetMergeItems(r.Context(), body.Repository, body.Issue, body.Merging, body.Reason); err != nil {
+		if err := e.SetMergeItemsLocked(r.Context(), body.Repository, body.Issue, body.Merging, body.Reason); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/outgoing/send-labels", func(w http.ResponseWriter, r *http.Request) {
+		var body goSendOutgoingRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.SendLabels(r.Context(), body.Repository, body.ID); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}
@@ -630,40 +580,6 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		if err := e.ApproveWaitingTask(r.Context(), body.Task); err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("POST /internal/inbox/add-question", func(w http.ResponseWriter, r *http.Request) {
-		var body engine.QuestionSpec
-		if !readGoSocketBody(w, r, &body) {
-			return
-		}
-		id, err := e.AddQuestion(r.Context(), body)
-		if err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
-		writeGoSocketJSON(w, map[string]int64{"id": id})
-	})
-	mux.HandleFunc("POST /internal/inbox/dismiss-issue-items", func(w http.ResponseWriter, r *http.Request) {
-		var body goDismissIssueItemsRequest
-		if !readGoSocketBody(w, r, &body) {
-			return
-		}
-		if err := e.DismissIssueItems(r.Context(), body.Repository, body.Issue, body.Kind); err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("POST /internal/inbox/withdraw-question", func(w http.ResponseWriter, r *http.Request) {
-		var body goInboxDismissRequest
-		if !readGoSocketBody(w, r, &body) {
-			return
-		}
-		if err := e.WithdrawQuestion(r.Context(), body.ID); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}

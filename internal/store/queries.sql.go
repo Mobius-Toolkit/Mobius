@@ -2334,47 +2334,6 @@ func (q *Queries) DetachIssue(ctx context.Context, id int64) error {
 	return err
 }
 
-const dismissInboxItem = `-- name: DismissInboxItem :one
-UPDATE inbox_items SET dismissed_at = ? WHERE id = ?
-RETURNING id, kind, repository, workstream, issue, text, link, time, dismissed_at, organization, title, reason, pull_request, report_link, chat_message, merging, merge_refusal, workstream_repository, questions, answer, withdrawn, metadata, answered_in_chat
-`
-
-type DismissInboxItemParams struct {
-	DismissedAt sql.NullString
-	ID          int64
-}
-
-func (q *Queries) DismissInboxItem(ctx context.Context, arg DismissInboxItemParams) (InboxItem, error) {
-	row := q.db.QueryRowContext(ctx, dismissInboxItem, arg.DismissedAt, arg.ID)
-	var i InboxItem
-	err := row.Scan(
-		&i.ID,
-		&i.Kind,
-		&i.Repository,
-		&i.Workstream,
-		&i.Issue,
-		&i.Text,
-		&i.Link,
-		&i.Time,
-		&i.DismissedAt,
-		&i.Organization,
-		&i.Title,
-		&i.Reason,
-		&i.PullRequest,
-		&i.ReportLink,
-		&i.ChatMessage,
-		&i.Merging,
-		&i.MergeRefusal,
-		&i.WorkstreamRepository,
-		&i.Questions,
-		&i.Answer,
-		&i.Withdrawn,
-		&i.Metadata,
-		&i.AnsweredInChat,
-	)
-	return i, err
-}
-
 const dropLeadFindings = `-- name: DropLeadFindings :exec
 UPDATE tasks SET lead_findings = substr(lead_findings, length(?1) + 1)
 WHERE id = ?2 AND substr(lead_findings, 1, length(?1)) = ?1
@@ -7701,63 +7660,6 @@ func (q *Queries) ListIssueBindings(ctx context.Context) ([]IssueBinding, error)
 	return items, nil
 }
 
-const listIssueInboxItems = `-- name: ListIssueInboxItems :many
-SELECT id, kind, repository, workstream, issue, text, link, time, dismissed_at, organization, title, reason, pull_request, report_link, chat_message, merging, merge_refusal, workstream_repository, questions, answer, withdrawn, metadata, answered_in_chat FROM inbox_items WHERE repository = ? AND issue = ? AND kind = ? ORDER BY id
-`
-
-type ListIssueInboxItemsParams struct {
-	Repository string
-	Issue      int64
-	Kind       string
-}
-
-func (q *Queries) ListIssueInboxItems(ctx context.Context, arg ListIssueInboxItemsParams) ([]InboxItem, error) {
-	rows, err := q.db.QueryContext(ctx, listIssueInboxItems, arg.Repository, arg.Issue, arg.Kind)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []InboxItem
-	for rows.Next() {
-		var i InboxItem
-		if err := rows.Scan(
-			&i.ID,
-			&i.Kind,
-			&i.Repository,
-			&i.Workstream,
-			&i.Issue,
-			&i.Text,
-			&i.Link,
-			&i.Time,
-			&i.DismissedAt,
-			&i.Organization,
-			&i.Title,
-			&i.Reason,
-			&i.PullRequest,
-			&i.ReportLink,
-			&i.ChatMessage,
-			&i.Merging,
-			&i.MergeRefusal,
-			&i.WorkstreamRepository,
-			&i.Questions,
-			&i.Answer,
-			&i.Withdrawn,
-			&i.Metadata,
-			&i.AnsweredInChat,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listIssuesNeedingHuman = `-- name: ListIssuesNeedingHuman :many
 SELECT w.repository, CAST(w.number AS INTEGER) AS workstream, CAST(i.number AS INTEGER) AS number, i.repository AS issue_repository,
     i.title, i.state, i.author,
@@ -8111,63 +8013,6 @@ func (q *Queries) ListMergeQueueTasks(ctx context.Context, repository string) ([
 			&i.ReviewHead,
 			&i.ReviewBody,
 			&i.ReviewReport,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listMergingReadyItems = `-- name: ListMergingReadyItems :many
-SELECT id, kind, repository, workstream, issue, text, link, time, dismissed_at, organization, title, reason, pull_request, report_link, chat_message, merging, merge_refusal, workstream_repository, questions, answer, withdrawn, metadata, answered_in_chat FROM inbox_items
-WHERE inbox_items.repository = ? AND inbox_items.kind = 'ready for review' AND inbox_items.merging != 0 AND EXISTS (
-  SELECT 1 FROM tasks
-  WHERE tasks.repository = inbox_items.repository AND tasks.issue = inbox_items.issue
-    AND tasks.pull_request = inbox_items.pull_request AND tasks.state = 'ready_for_review'
-)
-ORDER BY id
-`
-
-func (q *Queries) ListMergingReadyItems(ctx context.Context, repository string) ([]InboxItem, error) {
-	rows, err := q.db.QueryContext(ctx, listMergingReadyItems, repository)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []InboxItem
-	for rows.Next() {
-		var i InboxItem
-		if err := rows.Scan(
-			&i.ID,
-			&i.Kind,
-			&i.Repository,
-			&i.Workstream,
-			&i.Issue,
-			&i.Text,
-			&i.Link,
-			&i.Time,
-			&i.DismissedAt,
-			&i.Organization,
-			&i.Title,
-			&i.Reason,
-			&i.PullRequest,
-			&i.ReportLink,
-			&i.ChatMessage,
-			&i.Merging,
-			&i.MergeRefusal,
-			&i.WorkstreamRepository,
-			&i.Questions,
-			&i.Answer,
-			&i.Withdrawn,
-			&i.Metadata,
-			&i.AnsweredInChat,
 		); err != nil {
 			return nil, err
 		}
@@ -10498,42 +10343,6 @@ func (q *Queries) ReleaseChangelogSent(ctx context.Context, arg ReleaseChangelog
 	return exists, err
 }
 
-const reopenInboxItem = `-- name: ReopenInboxItem :one
-UPDATE inbox_items SET dismissed_at = NULL WHERE id = ?
-RETURNING id, kind, repository, workstream, issue, text, link, time, dismissed_at, organization, title, reason, pull_request, report_link, chat_message, merging, merge_refusal, workstream_repository, questions, answer, withdrawn, metadata, answered_in_chat
-`
-
-func (q *Queries) ReopenInboxItem(ctx context.Context, id int64) (InboxItem, error) {
-	row := q.db.QueryRowContext(ctx, reopenInboxItem, id)
-	var i InboxItem
-	err := row.Scan(
-		&i.ID,
-		&i.Kind,
-		&i.Repository,
-		&i.Workstream,
-		&i.Issue,
-		&i.Text,
-		&i.Link,
-		&i.Time,
-		&i.DismissedAt,
-		&i.Organization,
-		&i.Title,
-		&i.Reason,
-		&i.PullRequest,
-		&i.ReportLink,
-		&i.ChatMessage,
-		&i.Merging,
-		&i.MergeRefusal,
-		&i.WorkstreamRepository,
-		&i.Questions,
-		&i.Answer,
-		&i.Withdrawn,
-		&i.Metadata,
-		&i.AnsweredInChat,
-	)
-	return i, err
-}
-
 const reopenWorkstream = `-- name: ReopenWorkstream :execrows
 UPDATE workstreams SET state = 'open', close_pending = 0, finished_at = NULL WHERE repository = ? AND number = CAST(?2 AS INTEGER) AND state = 'closed'
 `
@@ -11114,15 +10923,6 @@ func (q *Queries) SetInboxItemReportLink(ctx context.Context, arg SetInboxItemRe
 		&i.AnsweredInChat,
 	)
 	return i, err
-}
-
-const setInboxItemWithdrawn = `-- name: SetInboxItemWithdrawn :exec
-UPDATE inbox_items SET withdrawn = 1 WHERE id = ?
-`
-
-func (q *Queries) SetInboxItemWithdrawn(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, setInboxItemWithdrawn, id)
-	return err
 }
 
 const setIncomingChangeDone = `-- name: SetIncomingChangeDone :exec

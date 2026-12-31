@@ -40,7 +40,7 @@ func (e *Engine) checkTasks(ctx context.Context, repository github.Repository, w
 	if err != nil {
 		return err
 	}
-	merging, err := e.mergingPullRequests(ctx, repository)
+	merging, err := e.mergingPullRequests(ctx, repository.FullName)
 	if err != nil {
 		return err
 	}

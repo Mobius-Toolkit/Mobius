@@ -127,27 +127,6 @@ func TestAQuestionItemStaysOpenAndTheSendWritesTheLabelBackAfterAnUntrustedUserR
 	}
 }
 
-func TestAQuestionItemClosesAfterTheCloseOfTheIssue(t *testing.T) {
-	t.Parallel()
-	fake := testkit.NewFakeGitHub(t)
-	server := askedServer(t, fake)
-
-	fake.CloseIssue(shop, 41)
-
-	waitForNoItem(t, server, "question")
-}
-
-func TestAQuestionItemClosesAndThePollGoesOnWhenGitHubGivesGoneForTheIssue(t *testing.T) {
-	t.Parallel()
-	fake := testkit.NewFakeGitHub(t)
-	server := askedServer(t, fake)
-
-	fake.GoneIssue(shop, 41)
-
-	waitForNoItem(t, server, "question")
-	waitForPolls(t, fake)
-}
-
 func resume(t *testing.T, server *testserver.Server) {
 	t.Helper()
 	if status, body := send(t, server, http.MethodPost, "/api/repositories/owner/shop/issues/41/resume", ""); status != http.StatusOK {
@@ -166,21 +145,6 @@ func TestAStoppedItemOfAStalePullRequestClosesAfterResume(t *testing.T) {
 	resume(t, server)
 
 	assertDismissed(t, server, item.ID)
-}
-
-func TestAStoppedItemOfAStalePullRequestClosesAfterTheCloseOfTheIssue(t *testing.T) {
-	t.Parallel()
-	fake := testkit.NewFakeGitHub(t)
-	server := staleConflictInNeedsHuman(t, fake, commits)
-	waitForItem(t, server, "stopped")
-	waitForPolls(t, fake)
-	if got := itemsOf(t, server, "stopped"); len(got) != 1 {
-		t.Fatalf("stopped items = %+v", got)
-	}
-
-	fake.CloseIssue(shop, 41)
-
-	waitForNoItem(t, server, "stopped")
 }
 
 func TestAStoppedItemOfAHungTaskStaysOpenAfterThePollsThatFollowTheStop(t *testing.T) {
@@ -209,18 +173,6 @@ func TestAStoppedItemOfAHungTaskClosesAfterResume(t *testing.T) {
 	resume(t, server)
 
 	assertDismissed(t, server, item.ID)
-}
-
-func TestAStoppedItemOfAHungTaskClosesAfterTheCloseOfTheIssue(t *testing.T) {
-	shortHang(t)
-	fake := testkit.NewFakeGitHub(t)
-	server, _ := connectTask(t, fake, leadStarts, strings.Repeat(hang, 5), noChange)
-	fake.AddLabel(shop, 41, "mobius:ready", "owner")
-	waitForItem(t, server, "stopped")
-
-	fake.CloseIssue(shop, 41)
-
-	waitForNoItem(t, server, "stopped")
 }
 
 func lostServer(t *testing.T, fake *testkit.FakeGitHub) *testserver.Server {
@@ -277,16 +229,6 @@ func TestALostItemClosesWhenTheIssueGetsALiveTask(t *testing.T) {
 	}
 }
 
-func TestALostItemClosesAfterTheCloseOfTheIssue(t *testing.T) {
-	t.Parallel()
-	fake := testkit.NewFakeGitHub(t)
-	server := lostServer(t, fake)
-
-	fake.CloseIssue(shop, 41)
-
-	waitForNoItem(t, server, "lost")
-}
-
 func readyForReviewServer(t *testing.T, fake *testkit.FakeGitHub) *testserver.Server {
 	t.Helper()
 	server, _ := connectTask(t, fake, leadApproves+leadStarts, commits, noChange)
@@ -329,21 +271,5 @@ func TestAReadyForReviewItemClosesAfterTheCloseOfThePullRequestWithNoMerge(t *te
 	waitForNoItem(t, server, "ready for review")
 	if state, _ := fake.State(shop, 41); state != "open" {
 		t.Errorf("state of the issue = %s", state)
-	}
-}
-
-func TestAReadyForReviewItemStaysOpenAfterTheCloseOfTheIssueWhileThePullRequestIsOpen(t *testing.T) {
-	t.Parallel()
-	fake := testkit.NewFakeGitHub(t)
-	server := readyForReviewServer(t, fake)
-
-	fake.CloseIssue(shop, 41)
-	waitForPolls(t, fake)
-
-	if got := itemsOf(t, server, "ready for review"); len(got) != 1 {
-		t.Errorf("ready for review items = %+v", got)
-	}
-	if state := taskState(t, server); state != "ready_for_review" {
-		t.Errorf("task state = %s", state)
 	}
 }

@@ -11,6 +11,7 @@ import { GitHub } from "./GitHub.ts";
 import { GitLock } from "./GitLock.ts";
 import { GoSession } from "./GoSession.ts";
 import { GoNotices } from "./GoNotices.ts";
+import { Inbox } from "./Inbox.ts";
 import { IssueCreate } from "./IssueCreate.ts";
 import { WorkstreamCreate } from "./WorkstreamCreate.ts";
 import { IssueStarts } from "./IssueStarts.ts";
@@ -77,6 +78,7 @@ const KeptLive = KeptSessions.layer.pipe(
   Layer.provide([AcpRunner.layer, McpHost.layer, TurnUsage.layer, GoSession.layer]),
 );
 const HarnessLive = HarnessChoices.layer.pipe(Layer.provide(AcpRunner.layer));
+const InboxLive = Inbox.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer, GoSocket.layer]));
 const AccessLive = Access.layer.pipe(
   Layer.provide([
     AcpRunner.layer,
@@ -85,6 +87,7 @@ const AccessLive = Access.layer.pipe(
     Slots.layer,
     RoleReads.layer,
     GitHub.layer,
+    InboxLive,
   ]),
 );
 const RolesLive = Roles.layer.pipe(
@@ -140,6 +143,7 @@ const Application = Layer.mergeAll(
       SessionBindingLive,
       RolesLive,
       AccessLive,
+      InboxLive,
       Access.schedule.pipe(Layer.provide(AccessLive)),
       McpHost.layer,
       Slots.layer,
@@ -163,11 +167,11 @@ const Application = Layer.mergeAll(
       KeptLive,
       SkillCopyLive,
       Switches.layer.pipe(Layer.provide([GoSocket.layer, Slots.layer])),
-      StopNotices.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer])),
-      MissingWorkstreams.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer])),
+      StopNotices.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer, InboxLive])),
+      MissingWorkstreams.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer, InboxLive])),
       OpenRequests.layer,
       DeploymentTodos.layer.pipe(
-        Layer.provide([GitHub.layer, GoNotices.layer, GoSocket.layer, GoSession.layer]),
+        Layer.provide([GitHub.layer, GoNotices.layer, GoSocket.layer, GoSession.layer, InboxLive]),
       ),
       IssueStarts.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
       IssueTriage.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
@@ -179,8 +183,8 @@ const Application = Layer.mergeAll(
         Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer, Slots.layer]),
       ),
       WorkstreamCreate.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer])),
-      Withdraw.layer.pipe(Layer.provide(GoNotices.layer)),
-      CoordinatorAsk.layer.pipe(Layer.provide(GoNotices.layer)),
+      Withdraw.layer.pipe(Layer.provide([GoNotices.layer, InboxLive])),
+      CoordinatorAsk.layer.pipe(Layer.provide(InboxLive)),
     ]),
     Layer.provide(
       Hangs.layer.pipe(

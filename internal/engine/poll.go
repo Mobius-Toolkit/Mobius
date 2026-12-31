@@ -190,7 +190,7 @@ func (e *Engine) pollRepository(ctx context.Context, repository github.Repositor
 		{"createCIFailureIssues", func() error { return e.createCIFailureIssues(ctx, repository) }},
 		{"endCIFailures", func() error { return e.endCIFailures(ctx, repository) }},
 		{"dispatchSteps", func() error { return e.dispatchSteps(ctx, repository) }},
-		{"closeInboxItems", func() error { return e.closeInboxItems(ctx, repository) }},
+		{"closeInboxItems", func() error { return e.closeInboxItems(ctx, repository.FullName) }},
 		{"continuePausedMerges", func() error { return e.continuePausedMerges(ctx, repository) }},
 		{"freeClosedQuestionHolds", func() error { return e.freeClosedQuestionHolds(ctx, repository.FullName) }},
 		{"retryFailedChats", func() error { return e.retryFailedChats(ctx, repository.FullName, repository.Owner()) }},

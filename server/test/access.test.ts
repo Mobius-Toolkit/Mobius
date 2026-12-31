@@ -10,9 +10,11 @@ import { AcpRunner } from "../src/AcpRunner.ts";
 import { SessionFailed } from "../src/api/Sessions.ts";
 import { GitHub } from "../src/GitHub.ts";
 import { GoRoles } from "../src/GoRoles.ts";
+import { Inbox } from "../src/Inbox.ts";
 import { Pauses } from "../src/Pauses.ts";
 import { RoleReads } from "../src/RoleReads.ts";
 import { Slots } from "../src/Slots.ts";
+import { inboxItem } from "./inboxKit.ts";
 import { testDatabase } from "./testDatabase.ts";
 
 const key = { harness: "devin", model: "sonnet", effort: "" };
@@ -58,11 +60,22 @@ const services = Access.layer.pipe(
           Effect.flatMap((failed) => (failed === undefined ? Effect.void : Effect.fail(failed))),
         ),
     }),
-    Layer.mock(GoRoles)({
-      now: DateTime.now,
-      openInboxItems: () => Ref.get(items),
-      addAccessInboxItem: (item) => Ref.update(added, (all) => [...all, item]),
-      dismissInboxItem: (id) => Ref.update(dismissed, (all) => [...all, id]),
+    Layer.mock(GoRoles)({ now: DateTime.now }),
+    Layer.mock(Inbox)({
+      openOfKind: () =>
+        Ref.get(items).pipe(Effect.map((all) => all.map((item) => inboxItem(item)))),
+      add: (item) =>
+        Ref.update(added, (all) => [
+          ...all,
+          {
+            organization: item.organization,
+            title: item.title,
+            reason: item.reason,
+            text: item.text,
+            link: item.link,
+          },
+        ]).pipe(Effect.as(inboxItem(item))),
+      dismiss: (id) => Ref.update(dismissed, (all) => [...all, id]),
     }),
     Layer.mock(RoleReads)({
       base: [],

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
-	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
 // accessHold gives the wait of a session with binding, or the zero queueWait when the access check of its key passed.
@@ -47,38 +46,4 @@ func (e *Engine) checkChange(ctx context.Context, current, next config.RoleBindi
 // Now gives the time of the engine that the retry of a failed access key counts from.
 func (e *Engine) Now() time.Time {
 	return e.timeNow()
-}
-
-// OpenInboxItemSpec is the JSON form of an open Inbox item in the routes between the Go host and the Bun server program.
-type OpenInboxItemSpec struct {
-	ID           int64  `json:"id"`
-	Organization string `json:"organization"`
-	Title        string `json:"title"`
-}
-
-// OpenInboxItems gives the Inbox items of kind that the Owner did not dismiss, the oldest first.
-func (e *Engine) OpenInboxItems(ctx context.Context, kind string) ([]OpenInboxItemSpec, error) {
-	items, err := e.Inbox(ctx)
-	if err != nil {
-		return nil, err
-	}
-	open := []OpenInboxItemSpec{}
-	for _, item := range items {
-		if item.Kind == kind {
-			open = append(open, OpenInboxItemSpec{item.ID, item.Organization, item.Title})
-		}
-	}
-	return open, nil
-}
-
-// AddAccessInboxItem adds an Inbox item of the access check.
-func (e *Engine) AddAccessInboxItem(ctx context.Context, organization, title, reason, text, link string) error {
-	return e.addInboxItem(ctx, store.AddInboxItemParams{
-		Kind:         accessCheckKind,
-		Organization: organization,
-		Title:        title,
-		Reason:       reason,
-		Text:         text,
-		Link:         link,
-	})
 }
