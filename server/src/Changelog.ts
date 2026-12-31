@@ -160,7 +160,10 @@ export class Changelog extends Context.Service<
           }
           yield* setLastRelease(release);
         },
-        (effect) => effect.pipe(Effect.catch((error) => Effect.logWarning("The changelog step failed", error))),
+        (effect) =>
+          effect.pipe(
+            Effect.catch((error) => Effect.logWarning("The changelog step failed", error)),
+          ),
       );
 
       return Changelog.of({ send });
