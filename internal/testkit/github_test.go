@@ -913,8 +913,8 @@ func TestTheRequestLogShowsAnOKAnswerAndANotModifiedAnswerOfTheIssueList(t *test
 	_ = second.Body.Close()
 
 	want := []Request{
-		{Method: http.MethodGet, Path: "/repos/owner/shop/issues", Query: "state=open", Status: http.StatusOK},
-		{Method: http.MethodGet, Path: "/repos/owner/shop/issues", Query: "state=open", Status: http.StatusNotModified},
+		{Method: http.MethodGet, Path: "/repos/owner/shop/issues", Query: "state=open", UserAgent: "Go-http-client/1.1", Status: http.StatusOK},
+		{Method: http.MethodGet, Path: "/repos/owner/shop/issues", Query: "state=open", UserAgent: "Go-http-client/1.1", Status: http.StatusNotModified},
 	}
 	if got := untimed(t, github.Requests()[start:]); !reflect.DeepEqual(got, want) {
 		t.Errorf("requests = %+v, want %+v", got, want)
@@ -981,7 +981,7 @@ func TestTheRequestLogShowsTheStatusOfARequestThatGetsNotFound(t *testing.T) {
 
 	reply := send(t, http.MethodGet, github.URL+"/repos/owner/shop/issues/99", token, "", nil)
 
-	want := []Request{{Method: http.MethodGet, Path: "/repos/owner/shop/issues/99", Status: http.StatusNotFound}}
+	want := []Request{{Method: http.MethodGet, Path: "/repos/owner/shop/issues/99", UserAgent: "Go-http-client/1.1", Status: http.StatusNotFound}}
 	if got := untimed(t, github.Requests()[start:]); reply.StatusCode != http.StatusNotFound || !reflect.DeepEqual(got, want) {
 		t.Errorf("status = %d, requests = %+v, want %+v", reply.StatusCode, got, want)
 	}

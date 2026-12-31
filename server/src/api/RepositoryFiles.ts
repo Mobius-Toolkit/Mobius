@@ -12,7 +12,11 @@ export const RepositoryFilesFailedBody = errorBody(
   502,
 );
 
-export const FetchRequest = Schema.Struct({ repository: Schema.String });
+export const FetchRequest = Schema.Struct({
+  repository: Schema.String,
+  cloneUrl: Schema.optional(Schema.String),
+  token: Schema.optional(Schema.String),
+});
 
 // fetchTimeoutMillis is the time that the fetch can take before the sections come from the last fetch, or 0 for no
 // limit. Only the Lead gets that fallback.
@@ -20,6 +24,9 @@ export const SectionsRequest = Schema.Struct({
   repository: Schema.String,
   role: Schema.String,
   defaultBranch: Schema.String,
+  cloneUrl: Schema.optional(Schema.String),
+  token: Schema.optional(Schema.String),
+  fetchError: Schema.optional(Schema.String),
   fetchTimeoutMillis: Schema.Int,
 });
 

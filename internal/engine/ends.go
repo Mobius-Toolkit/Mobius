@@ -341,14 +341,15 @@ func (e *Engine) continueNeedsHuman(ctx context.Context, repository github.Repos
 		return task, false, err
 	}
 	moved, err := e.setTaskState(ctx, store.SetTaskStateParams{State: "checks", ID: task.ID, FromState: "needs_human"})
-	if err != nil || moved == 0 {
+	if moved == 0 {
 		return task, false, err
+	}
+	dismissErr := e.dismissIssueItems(ctx, task.Repository, task.Issue, stoppedKind)
+	if err != nil {
+		return task, false, errors.Join(err, dismissErr)
 	}
 	task, err = e.queries.GetLiveTask(ctx, store.GetLiveTaskParams{Repository: task.Repository, Issue: task.Issue})
-	if err != nil {
-		return task, false, err
-	}
-	return task, false, e.dismissIssueItems(ctx, task.Repository, task.Issue, stoppedKind)
+	return task, false, errors.Join(err, dismissErr)
 }
 
 // afterReview tells if the state is one of the states of a task whose Reviewer has no open finding: the task waits for

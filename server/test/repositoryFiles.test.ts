@@ -15,12 +15,13 @@ import {
 import { TestClock } from "effect/testing";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { Git } from "../src/Git.ts";
-import { GitHub } from "../src/GitHub.ts";
+import { GitHub, UnknownRepository } from "../src/GitHub.ts";
 import { GitLock } from "../src/GitLock.ts";
 import { GoSocket } from "../src/GoSocket.ts";
 import { RepositoryFiles } from "../src/RepositoryFiles.ts";
 
 const shop = "acme/shop";
+const missing = "acme/missing";
 
 const makeDirectory = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -59,6 +60,7 @@ const memory = new Map<string, string>([
   [`${shop}/lead`, "the lead lesson\n"],
   [`${shop}/judge`, "the judge lesson\n"],
   [`${shop}/curator`, "  \n"],
+  [`${missing}/shared`, "the missing lesson\n"],
 ]);
 
 const repository = (cloneUrl: string) => ({
@@ -81,7 +83,10 @@ const services = Layer.unwrap(
       Layer.provideMerge(Layer.mergeAll(Git.layer, GitLock.layer)),
       Layer.provide([
         Layer.mock(GitHub)({
-          repository: () => Effect.succeed(repository(directory.remote)),
+          repository: (fullName) =>
+            fullName === shop
+              ? Effect.succeed(repository(directory.remote))
+              : Effect.fail(new UnknownRepository({ fullName })),
         }),
         Layer.mock(GoSocket)({
           readMemory: (name, file) => Effect.succeed(memory.get(`${name}/${file}`) ?? ""),
@@ -164,7 +169,7 @@ layer(services)("RepositoryFiles", (it) => {
       const directory = yield* TestDirectory;
       const fs = yield* FileSystem.FileSystem;
       const files = yield* RepositoryFiles;
-      yield* files.fetch(shop);
+      yield* files.fetch({ repository: shop });
       yield* fs.remove(directory.remote, { recursive: true });
       const lead = yield* files.sections({
         repository: shop,
@@ -183,6 +188,52 @@ layer(services)("RepositoryFiles", (it) => {
         })
         .pipe(Effect.flip);
       assert.strictEqual(failure._tag, "RepositoryFilesFailed");
+    }),
+  );
+
+  it.effect("sections fetch with the clone URL and token of the request when GitHub fails", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const files = yield* RepositoryFiles;
+      const remote = yield* fs.makeTempDirectoryScoped({ prefix: "mobius-files-remote-" });
+      const git = (...args: ReadonlyArray<string>) =>
+        spawner
+          .string(
+            ChildProcess.make(
+              "git",
+              ["-c", "user.name=test", "-c", "user.email=test@example.com", ...args],
+              { cwd: remote },
+            ),
+          )
+          .pipe(Effect.orDie);
+      yield* git("init", "-b", "main");
+      yield* fs.writeFileString(path.join(remote, "AGENTS.md"), "direct facts\n");
+      yield* git("add", "-A");
+      yield* git("commit", "-m", "start");
+
+      const missingFailure = yield* files
+        .sections({
+          repository: missing,
+          role: "lead",
+          fetchTimeoutMillis: 0,
+          defaultBranch: "main",
+        })
+        .pipe(Effect.flip);
+      assert.strictEqual(missingFailure._tag, "RepositoryFilesFailed");
+
+      const lead = yield* files.sections({
+        repository: missing,
+        role: "lead",
+        fetchTimeoutMillis: 0,
+        defaultBranch: "main",
+        cloneUrl: remote,
+        token: "cached-token",
+      });
+      assert.isTrue(lead.fetched);
+      assert.include(lead.text, "# Repository facts\n\ndirect facts\n\n");
+      assert.include(lead.text, "# Memory\n\nthe missing lesson\n\n");
     }),
   );
 });
