@@ -1,4 +1,5 @@
 import { Option, Schema } from "effect";
+import { InboxEntry } from "server/api/inbox";
 import { Pause as PauseSchema } from "server/api/pauses";
 import { Switches as SwitchesSchema } from "server/api/switches";
 import {
@@ -7,7 +8,6 @@ import {
   GetNetworkResponse,
   ListCIStopsResponse,
   ListGitHubAppsResponse,
-  ListInboxResponse,
   ListNeedsHumanResponse,
   ListUnreadResponse,
   ListWorkstreamsResponse,
@@ -60,7 +60,7 @@ export type WorkstreamAutopilot = typeof WorkstreamAutopilot.Type;
 export const Workstream = ListWorkstreamsResponse.fields.data.value;
 export type Workstream = typeof Workstream.Type;
 
-export const InboxItem = ListInboxResponse.fields.data.value;
+export const InboxItem = InboxEntry;
 export type InboxItem = typeof InboxItem.Type;
 
 export const NeedsHuman = ListNeedsHumanResponse.fields.data.value;

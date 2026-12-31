@@ -1,14 +1,19 @@
 import { BunHttpClient } from "@effect/platform-bun";
 import { Config, Context, Effect, Layer, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { PendingAction } from "./api/Inbox.ts";
 import { GoSocketError } from "./GoSocket.ts";
 
 const Withdrawn = Schema.Struct({ withdrawn: Schema.Boolean });
 const HasMaintenance = Schema.Struct({ has: Schema.Boolean });
+const MergeQueuePlace = Schema.Struct({ place: Schema.NullOr(Schema.Int), size: Schema.Int });
+const ItemAction = Schema.Struct({ action: Schema.NullOr(PendingAction) });
 const ErrorBody = Schema.Struct({ error: Schema.String });
 
 const decodeWithdrawn = HttpClientResponse.schemaBodyJson(Withdrawn);
 const decodeHasMaintenance = HttpClientResponse.schemaBodyJson(HasMaintenance);
+const decodeMergeQueuePlace = HttpClientResponse.schemaBodyJson(MergeQueuePlace);
+const decodeItemAction = HttpClientResponse.schemaBodyJson(ItemAction);
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 
 export class GoNotFound extends Schema.TaggedError<GoNotFound>()("GoNotFound", {
@@ -45,6 +50,15 @@ export class GoNotices extends Context.Service<
       readonly merging: number;
       readonly reason: string;
     }) => Effect.Effect<void, GoSocketError>;
+    // mergeQueuePlace gives the place from 1 and the size of the merge queue of the task of the ready for review item.
+    // The place is null when the task is not in the queue.
+    readonly mergeQueuePlace: (
+      id: number,
+    ) => Effect.Effect<typeof MergeQueuePlace.Type, GoSocketError>;
+    // actionOfItem gives the action of the approval item, or null when the call stopped before it linked the item.
+    readonly actionOfItem: (
+      id: number,
+    ) => Effect.Effect<typeof PendingAction.Type | null, GoSocketError>;
     // addStopEvent adds the Lead event of the stop notice of the task, with the links of the names that text has.
     readonly addStopEvent: (event: {
       readonly task: number;
@@ -121,6 +135,17 @@ export class GoNotices extends Context.Service<
         post("/internal/outgoing/send-labels", { repository, id }).pipe(Effect.asVoid),
       withMergeLock: (request) =>
         post("/internal/inbox/with-merge-lock", request).pipe(Effect.asVoid),
+      mergeQueuePlace: (id) =>
+        post("/internal/inbox/merge-queue-place", { id }).pipe(
+          Effect.flatMap((response) =>
+            decodeMergeQueuePlace(response).pipe(Effect.mapError(failed)),
+          ),
+        ),
+      actionOfItem: (id) =>
+        post("/internal/inbox/action", { id }).pipe(
+          Effect.flatMap((response) => decodeItemAction(response).pipe(Effect.mapError(failed))),
+          Effect.map((answer) => answer.action),
+        ),
       addStopEvent: (event) => post("/internal/lead-events/stop", event).pipe(Effect.asVoid),
       postComment,
       hasMaintenance: (organization) =>

@@ -17,7 +17,7 @@ import type { GitHubError, UnknownRepository } from "./GitHub.ts";
 import { GoNotices } from "./GoNotices.ts";
 import { Inbox } from "./Inbox.ts";
 import { GoSession } from "./GoSession.ts";
-import { GoSocket, type GoSocketError } from "./GoSocket.ts";
+import { type ChatLink, GoSocket, type GoSocketError } from "./GoSocket.ts";
 
 export const Todo = Schema.Struct({
   task: Schema.Int,
@@ -127,6 +127,11 @@ const LiveTaskRow = Schema.Struct({
   approvedReview: Schema.NullOr(Schema.String),
   refusedReview: Schema.NullOr(Schema.String),
 });
+
+export type RecordedItem = Pick<
+  typeof InboxItemRow.Type,
+  "repository" | "workstreamRepository" | "workstream" | "issue" | "pullRequest"
+>;
 
 const openTodosReason = "Mobius merges after you close the open todos.";
 const mergePausedReason = "Autopilot paused: no automatic merge.";
@@ -258,6 +263,12 @@ export class DeploymentTodos extends Context.Service<
       typeof TodoActionResult.Type,
       DatabaseError | GitHubError | UnknownRepository | GoSocketError
     >;
+    // itemObject gives the name and the links of the object of an Inbox item for a Record: its pull request, else its
+    // issue. The name and the links are empty when the item has neither.
+    readonly itemObject: (item: RecordedItem) => Effect.Effect<{
+      readonly name: string;
+      readonly links: ReadonlyArray<typeof ChatLink.Type>;
+    }>;
     // closeTodoTool closes the open todo of the Workstream of the Lead as the Owner does, with the note of the Lead.
     // It adds no todos_closed event, and adds a Record to the chat of the Inbox item.
     readonly closeTodoTool: (
@@ -912,9 +923,7 @@ export class DeploymentTodos extends Context.Service<
         return okResult;
       });
 
-      const itemObject = Effect.fn("DeploymentTodos.itemObject")(function* (
-        item: typeof InboxItemRow.Type,
-      ) {
+      const itemObject = Effect.fn("DeploymentTodos.itemObject")(function* (item: RecordedItem) {
         const title = yield* issueTitle({ repository: item.repository, number: item.issue }).pipe(
           Effect.map((found) => (found._tag === "Some" ? found.value.title : "")),
           Effect.catch((cause) =>
@@ -1041,6 +1050,7 @@ export class DeploymentTodos extends Context.Service<
         openSection: (repository, workstream) => database(openSection(repository, workstream)),
         doneTodo: (id, note) => doneTodo(id, note),
         dismissTodo: (id) => dismissTodo(id),
+        itemObject: (item) => itemObject(item),
         closeTodoTool: (request) => closeTodoTool(request),
         clearBlockReason: (repository, issue) => clearBlockReason(repository, issue),
       });

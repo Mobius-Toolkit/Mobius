@@ -16,7 +16,7 @@ import { McpServersHandlers, OperatorServersHandlers } from "./api/McpServersHan
 import { IssueCreateHandlers } from "./api/IssueCreateHandlers.ts";
 import { WorkstreamCreateHandlers } from "./api/WorkstreamCreateHandlers.ts";
 import { IssueStartsHandlers } from "./api/IssueStartsHandlers.ts";
-import { InboxHandlers } from "./api/InboxHandlers.ts";
+import { InboxHandlers, InboxItemsHandlers } from "./api/InboxHandlers.ts";
 import { DeploymentTodosHandlers } from "./api/DeploymentTodosHandlers.ts";
 import { IssueTriageHandlers } from "./api/IssueTriageHandlers.ts";
 import { LabelsHandlers } from "./api/LabelsHandlers.ts";
@@ -97,6 +97,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     SwitchesHandlers,
     SwitchControlHandlers,
     InboxHandlers,
+    InboxItemsHandlers,
     NoticesHandlers,
     DeploymentTodosHandlers,
     IssueStartsHandlers,
