@@ -66,6 +66,14 @@ export const SendCreateAnswer = Schema.Struct({
   record: Schema.Boolean,
 });
 
+// issue is the row of the issue with a number, and change is the id of its parent change. waiting means that the change
+// stays pending. Else the change is sent or refused.
+export const SendParent = Schema.Struct({
+  repository: Schema.String,
+  issue: Schema.Int,
+  change: Schema.Int,
+});
+
 export class IssueCreateApiGroup extends HttpApiGroup.make("issueCreate").add(
   HttpApiEndpoint.post("addToCreate", "/internal/issues/add-to-create", {
     payload: AddToCreate,
@@ -76,5 +84,10 @@ export class IssueCreateApiGroup extends HttpApiGroup.make("issueCreate").add(
     payload: SendCreate,
     success: SendCreateAnswer,
     error: [GitHubError, UnknownRepository, DatabaseError],
+  }),
+  HttpApiEndpoint.post("sendParent", "/internal/issues/send-parent", {
+    payload: SendParent,
+    success: Schema.Struct({ waiting: Schema.Boolean }),
+    error: [UnknownRepository, DatabaseError],
   }),
 ) {}

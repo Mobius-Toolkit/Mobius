@@ -8265,43 +8265,6 @@ func (q *Queries) ListOpenBlockersOfIssue(ctx context.Context, arg ListOpenBlock
 	return items, nil
 }
 
-const listOpenBuckets = `-- name: ListOpenBuckets :many
-SELECT CAST(json_extract(b.value, '$.number') AS INTEGER) AS number
-FROM workstreams w, json_each(w.metadata, '$.github.buckets') b
-WHERE w.repository = ?1 AND w.number = CAST(?2 AS INTEGER)
-  AND json_extract(b.value, '$.state') = 'open' AND json_extract(b.value, '$.number') IS NOT NULL
-  AND coalesce(json_extract(b.value, '$.pending'), 0) = 0
-ORDER BY json_extract(b.value, '$.number') DESC
-`
-
-type ListOpenBucketsParams struct {
-	Repository string
-	Workstream int64
-}
-
-func (q *Queries) ListOpenBuckets(ctx context.Context, arg ListOpenBucketsParams) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, listOpenBuckets, arg.Repository, arg.Workstream)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []int64
-	for rows.Next() {
-		var number int64
-		if err := rows.Scan(&number); err != nil {
-			return nil, err
-		}
-		items = append(items, number)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listOpenCIBreaks = `-- name: ListOpenCIBreaks :many
 SELECT id, repository, workflow_id, workflow_name, run_id, run_url, run_attempt, rerun_at, result, ended_run_id, ended_at, issue, started_at, run_event, issue_row FROM ci_breaks WHERE repository = ? AND ended_at = '' ORDER BY id
 `

@@ -3,9 +3,7 @@ package engine
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"log"
 	"net/http"
 	"slices"
 
@@ -16,20 +14,10 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
-type issueMetadata struct {
-	GitHub issueGitHub `json:"github"`
-}
-
 type parentToAdd struct {
 	id    int64
 	at    issueAt
 	issue *gh.Issue
-}
-
-func parseIssueMetadata(metadata string) (issueMetadata, error) {
-	var parsed issueMetadata
-	err := json.Unmarshal([]byte(metadata), &parsed)
-	return parsed, err
 }
 
 // recordRef names the row of a record of Mobius: the kind is ci_break, ci_failure, check_timeout or init_failure.
@@ -207,101 +195,15 @@ func (e *Engine) sendNewIssue(ctx context.Context, repository github.Repository,
 	return false, nil
 }
 
-// sendIssueParent links row as a sub-issue of its parent issue, or of the Workstream issue when row has no parent row.
-// It waits for the next poll if the parent row has no number yet.
+// sendIssueParent asks the Bun server program to link row as a sub-issue of its parent issue, or of the Workstream
+// issue, and to mark the change sent or refused. It tells if the change waits for the next poll.
 func (e *Engine) sendIssueParent(ctx context.Context, repository github.Repository, change store.OutgoingChange, row store.GetIssueByIDRow) (bool, error) {
-	var parentRepo github.Repository
-	var parentNumber int64
-	if row.Parent.Valid {
-		parentRow, err := e.queries.GetIssueByID(ctx, row.Parent.Int64)
-		if errors.Is(err, sql.ErrNoRows) {
-			log.Printf("write the parent of %s#%d: the parent row is gone", change.Repository, row.Number.Int64)
-			return false, e.refuse(ctx, change)
-		}
-		if err != nil {
-			return false, err
-		}
-		if !parentRow.Number.Valid {
-			return true, nil
-		}
-		var ok bool
-		if parentRepo, ok = e.namedRepository(parentRow.Repository, repository); !ok {
-			return false, e.refuse(ctx, change)
-		}
-		parentNumber = parentRow.Number.Int64
-	} else {
-		var ok bool
-		if parentRepo, ok = e.namedRepository(row.WorkstreamRepository.String, repository); !ok {
-			return false, e.refuse(ctx, change)
-		}
-		parentNumber = row.WorkstreamNumber.Int64
+	var answer struct {
+		Waiting bool `json:"waiting"`
 	}
-	meta, err := parseIssueMetadata(row.Metadata)
-	if err != nil {
+	request := map[string]any{"repository": repository.FullName, "issue": row.ID, "change": change.ID}
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/issues/send-parent", request, &answer); err != nil {
 		return false, err
 	}
-	if meta.GitHub.ID == 0 {
-		found, err := repository.Issue(ctx, row.Number.Int64)
-		if err != nil {
-			return e.failed(ctx, repository, change, err)
-		}
-		if found == nil {
-			return false, e.refuse(ctx, change)
-		}
-		meta.GitHub.ID = found.GetID()
-	}
-	ownWrite, err := addParentOwnWrite(ctx, e.queries, change.Repository, row.Number.Int64, parentRepo.FullName, parentNumber, addedChange)
-	if err != nil {
-		return false, err
-	}
-	if _, _, err := parentRepo.Client.SubIssue.Add(ctx, parentRepo.Owner(), parentRepo.Name(), parentNumber, gh.SubIssueRequest{SubIssueID: meta.GitHub.ID, ReplaceParent: new(true)}); err != nil {
-		if delErr := e.queries.DeleteOwnWrite(ctx, ownWrite); delErr != nil {
-			return false, delErr
-		}
-		if !row.Parent.Valid && refusedByGitHub(err) {
-			return e.sendIssueToBucket(ctx, repository, change, row, parentRepo, parentNumber, meta.GitHub.ID, err)
-		}
-		return e.failed(ctx, repository, change, err)
-	}
-	return false, e.markSent(ctx, change)
-}
-
-// sendIssueToBucket links row as a sub-issue of an open bucket of the Workstream, after GitHub refused the link to the
-// Workstream issue, and stores the bucket in the row. The row keeps the Workstream as its parent. When no open bucket
-// takes the issue and the Workstream issue is full, the change waits for the buckets that fillBuckets makes. Else the
-// refusal of GitHub is the result.
-func (e *Engine) sendIssueToBucket(ctx context.Context, repository github.Repository, change store.OutgoingChange, row store.GetIssueByIDRow, workstream github.Repository, number, githubID int64, refusal error) (bool, error) {
-	buckets, err := e.queries.ListOpenBuckets(ctx, store.ListOpenBucketsParams{Repository: workstream.FullName, Workstream: number})
-	if err != nil {
-		return false, err
-	}
-	for _, bucket := range buckets {
-		own, err := addOwnWrite(ctx, e.queries, change.Repository, row.Number.Int64, bucketField, "", addedChange)
-		if err != nil {
-			return false, err
-		}
-		_, _, err = workstream.Client.SubIssue.Add(ctx, workstream.Owner(), workstream.Name(), bucket, gh.SubIssueRequest{SubIssueID: githubID, ReplaceParent: new(true)})
-		if err != nil {
-			if delErr := e.queries.DeleteOwnWrite(ctx, own); delErr != nil {
-				return false, delErr
-			}
-			if !refusedByGitHub(err) {
-				return e.failed(ctx, repository, change, err)
-			}
-			log.Printf("write the parent of %s#%d below %s#%d: %v", change.Repository, row.Number.Int64, workstream.FullName, bucket, err)
-			continue
-		}
-		if err := e.queries.SetIssueBucket(ctx, store.SetIssueBucketParams{Bucket: bucket, ID: row.ID}); err != nil {
-			return false, err
-		}
-		return false, e.markSent(ctx, change)
-	}
-	direct, err := workstream.SubIssues(ctx, number)
-	if err != nil {
-		return e.failed(ctx, repository, change, err)
-	}
-	if len(direct) >= bucketCapacity {
-		return true, nil
-	}
-	return e.failed(ctx, repository, change, refusal)
+	return answer.Waiting, nil
 }
