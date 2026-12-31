@@ -38,6 +38,8 @@ const groupC = inGroup("c");
 const serverCommand = {
   // A cached test result ends at once and serves nothing, so -count=1 runs the server each time.
   command: "go test -count=1 -timeout=0 -run=^TestServer$ ./e2e",
+  stdout: "pipe",
+  stderr: "pipe",
   gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },
   timeout: 120_000,
 } as const;
