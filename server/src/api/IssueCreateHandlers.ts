@@ -13,6 +13,7 @@ export const IssueCreateHandlers = HttpApiBuilder.group(
       .handle("addToCreate", ({ payload }) => create.addToCreate(payload))
       .handle("sendCreate", ({ payload }) =>
         create.sendCreate(payload).pipe(Effect.catchTag("GoSocketError", Effect.die)),
-      );
+      )
+      .handle("sendParent", ({ payload }) => create.sendParent(payload));
   }),
 );

@@ -1963,14 +1963,6 @@ SET metadata = json_remove(metadata, '$.github.buckets[' || (
 WHERE repository = sqlc.arg(repository) AND number = CAST(sqlc.arg(workstream) AS INTEGER)
   AND EXISTS (SELECT 1 FROM json_each(workstreams.metadata, '$.github.buckets') b WHERE json_extract(b.value, '$.number') = CAST(sqlc.arg(number) AS INTEGER));
 
--- name: ListOpenBuckets :many
-SELECT CAST(json_extract(b.value, '$.number') AS INTEGER) AS number
-FROM workstreams w, json_each(w.metadata, '$.github.buckets') b
-WHERE w.repository = sqlc.arg(repository) AND w.number = CAST(sqlc.arg(workstream) AS INTEGER)
-  AND json_extract(b.value, '$.state') = 'open' AND json_extract(b.value, '$.number') IS NOT NULL
-  AND coalesce(json_extract(b.value, '$.pending'), 0) = 0
-ORDER BY json_extract(b.value, '$.number') DESC;
-
 -- name: GetIssueBinding :one
 SELECT * FROM issue_bindings WHERE repository = ? AND issue = ? AND role = ?;
 
