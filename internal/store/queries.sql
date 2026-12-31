@@ -1285,17 +1285,6 @@ WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER);
 UPDATE issues SET start_requested_at = sqlc.arg(start_requested_at), start_requested_by = sqlc.arg(start_requested_by)
 WHERE repository = sqlc.arg(repository) AND number = CAST(sqlc.arg(number) AS INTEGER) AND state = 'open';
 
--- A row that exists keeps its fields, and only its Start changes.
--- name: AddStartIssue :exec
-INSERT INTO issues (repository, number, title, body, state, author, kind, triage, start_requested_at, start_requested_by, metadata)
-VALUES (sqlc.arg(repository), CAST(sqlc.arg(number) AS INTEGER), sqlc.arg(title), sqlc.arg(body), sqlc.arg(state), sqlc.arg(author),
-        sqlc.arg(kind), EXISTS (SELECT 1 FROM json_each(CAST(sqlc.arg(github) AS TEXT), '$.labels') l WHERE l.value = 'mobius:triage'),
-        sqlc.arg(start_requested_at), sqlc.arg(start_requested_by), json_object('github', json(CAST(sqlc.arg(github) AS TEXT))))
-ON CONFLICT (repository, number) DO UPDATE SET
-    start_requested_at = excluded.start_requested_at,
-    start_requested_by = excluded.start_requested_by
-WHERE issues.state = 'open';
-
 -- name: ClearIssueStart :execrows
 UPDATE issues SET start_requested_at = NULL, start_requested_by = ''
 WHERE repository = sqlc.arg(repository) AND number = CAST(sqlc.arg(number) AS INTEGER)
