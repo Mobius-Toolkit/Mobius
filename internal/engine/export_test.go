@@ -532,7 +532,7 @@ func (e *Engine) WriteTreeReadBefore(ctx context.Context, repositoryName string,
 		return err
 	}
 	between()
-	issue := &gh.Issue{Number: gh.Ptr(int(number)), State: gh.Ptr("open")}
+	issue := &gh.Issue{Number: new(int(number)), State: new("open")}
 	tree := copiedTree{issues: []copiedIssue{{issue: issue, repository: repositoryName}}}
 	return e.writeRead(ctx, before, []copiedTree{tree}, func(q *store.Queries) error {
 		return q.SetCopiedIssueLabels(ctx, store.SetCopiedIssueLabelsParams{Labels: labelsJSON(issue), Repository: repositoryName, Number: number})
@@ -547,7 +547,7 @@ func (e *Engine) UpdateCopiedIssueReadBefore(ctx context.Context, repositoryName
 		return err
 	}
 	between()
-	_, err = e.updateCopiedIssue(ctx, &gh.Issue{Number: gh.Ptr(int(number))}, repositoryName, counts)
+	_, err = e.updateCopiedIssue(ctx, &gh.Issue{Number: new(int(number))}, repositoryName, counts)
 	return err
 }
 
