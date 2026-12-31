@@ -27,6 +27,20 @@ export const DeploymentTodosHandlers = HttpApiBuilder.group(
         todos
           .openSection(payload.workstreamRepository, payload.workstream)
           .pipe(Effect.map((section) => ({ section }))),
+      )
+      .handle("doneTodo", ({ payload }) =>
+        todos.doneTodo(payload.id, payload.note).pipe(Effect.catchTag("GoSocketError", Effect.die)),
+      )
+      .handle("dismissTodo", ({ payload }) =>
+        todos.dismissTodo(payload.id).pipe(Effect.catchTag("GoSocketError", Effect.die)),
+      )
+      .handle("closeTodoTool", ({ payload }) =>
+        todos.closeTodoTool(payload).pipe(Effect.catchTag("GoSocketError", Effect.die)),
+      )
+      .handle("clearBlockReason", ({ payload }) =>
+        todos
+          .clearBlockReason(payload.repository, payload.issue)
+          .pipe(Effect.catchTag("GoSocketError", Effect.die), Effect.as({})),
       );
   }),
 );
