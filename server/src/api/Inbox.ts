@@ -245,6 +245,11 @@ export class InboxItemsApiGroup extends HttpApiGroup.make("inboxItems")
       success: RecordBody,
       error: [BadRequestBody, InboxRefusedBody, GitHubError, UnknownRepository, DatabaseError],
     }),
+    HttpApiEndpoint.post("sendInboxItemAgain", "/api/inbox/:id/send", {
+      params: { id: Schema.NumberFromString.pipe(Schema.decodeTo(Schema.Int)) },
+      success: RecordBody,
+      error: [BadRequestBody, InboxRefusedBody, GitHubError, UnknownRepository, DatabaseError],
+    }),
     HttpApiEndpoint.post("formatInboxItem", "/internal/inbox/format", {
       payload: Schema.Struct({ id: Schema.Int }),
       success: InboxEntry,

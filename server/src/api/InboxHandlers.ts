@@ -70,6 +70,9 @@ export const InboxItemsHandlers = HttpApiBuilder.group(
       .handle("dismissInboxItemByOwner", ({ params }) =>
         items.dismissByOwner(params.id).pipe(Effect.map((record) => ({ record }))),
       )
+      .handle("sendInboxItemAgain", ({ params }) =>
+        items.sendAgain(params.id).pipe(Effect.map((record) => ({ record }))),
+      )
       .handle("formatInboxItem", ({ payload }) => items.format(payload.id));
   }),
 );

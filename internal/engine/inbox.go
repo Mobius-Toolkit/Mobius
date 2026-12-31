@@ -44,49 +44,46 @@ func (e *Engine) Inbox(ctx context.Context) ([]store.InboxItem, error) {
 	return e.queries.ListOpenInboxItems(ctx)
 }
 
-// SendAgain cancels the waiting message of the open Lead failed item id and closes the item. Then it adds a copy of
-// the message at the end of the chat, with its text, images and Inbox items, and the agent gets the copy at once. The
-// copy has a browser id, so a restart of Mobius gives it again. A message that is already delivered only closes the
-// item and gets no copy. Its Record is for the chat of the item.
-func (e *Engine) SendAgain(ctx context.Context, id int64) (Record, error) {
-	item, err := e.queries.GetInboxItem(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Record{}, refuse("This item has no message to send again.")
-	}
-	if err != nil {
-		return Record{}, err
-	}
-	if item.Kind != leadFailedKind || item.DismissedAt.Valid || !item.ChatMessage.Valid {
-		return Record{}, refuse("This item has no message to send again.")
-	}
+// The outcomes of SendAgainCopy.
+const (
+	sendAgainSent   = "sent"
+	sendAgainClosed = "closed"
+	sendAgainSealed = "sealed"
+)
+
+// SendAgainCopy cancels the waiting chat message id. Then it adds a copy of the message at the end of the chat, with
+// its text, images and Inbox items, and the agent gets the copy at once. The copy has a browser id, so a restart of
+// Mobius gives it again. It gives sendAgainSealed while Mobius restarts for an upgrade, and sendAgainClosed for a
+// message that is already delivered or cancelled, which gets no copy.
+func (e *Engine) SendAgainCopy(ctx context.Context, id int64) (string, error) {
 	if e.sealed() {
-		return Record{}, refuse("Mobius restarts for an upgrade. Send the message after the restart.")
+		return sendAgainSealed, nil
 	}
-	message, err := e.queries.GetChatMessage(ctx, item.ChatMessage.Int64)
+	message, err := e.queries.GetChatMessage(ctx, id)
 	if err != nil {
-		return Record{}, err
+		return "", err
 	}
 	if message.DeliveredAt.Valid {
-		return e.dismissWithRecord(ctx, item)
+		return sendAgainClosed, nil
 	}
 	images, err := e.messageImages(message.ID)
 	if err != nil {
-		return Record{}, err
+		return "", err
 	}
 	inboxItems, err := inboxItemsOf(message)
 	if err != nil {
-		return Record{}, err
+		return "", err
 	}
 	selections, err := selectionsOf(message)
 	if err != nil {
-		return Record{}, err
+		return "", err
 	}
 	cancelled, err := e.queries.CancelChatMessage(ctx, store.CancelChatMessageParams{CancelledAt: sql.NullString{String: now(), Valid: true}, ID: message.ID})
 	if errors.Is(err, sql.ErrNoRows) {
-		return e.dismissWithRecord(ctx, item)
+		return sendAgainClosed, nil
 	}
 	if err != nil {
-		return Record{}, err
+		return "", err
 	}
 	if cancelled.Author != approvalAuthor {
 		e.publish(Change{Message: &cancelled})
@@ -97,25 +94,10 @@ func (e *Engine) SendAgain(ctx context.Context, id int64) (Record, error) {
 		if undoErr == nil && restored.Author != approvalAuthor {
 			e.publish(Change{Message: &restored})
 		}
-		return Record{}, errors.Join(err, undoErr)
+		return "", errors.Join(err, undoErr)
 	}
 	e.forgetChatMessage(key, message.ID)
-	if err := e.Dismiss(ctx, id); err != nil {
-		return Record{}, err
-	}
-	return recordIn(sendAgainRecord(item), inboxChat(item)), nil
-}
-
-// dismissWithRecord dismisses the Lead failed item and gives the Record of the dismissal for its chat.
-func (e *Engine) dismissWithRecord(ctx context.Context, item store.InboxItem) (Record, error) {
-	if err := e.Dismiss(ctx, item.ID); err != nil {
-		return Record{}, err
-	}
-	start := failedMessageStart(item.Text)
-	if start == "" {
-		return recordIn("You dismissed a failed message.", inboxChat(item)), nil
-	}
-	return recordIn(fmt.Sprintf("You dismissed the failed message \"%s\".", start), inboxChat(item)), nil
+	return sendAgainSent, nil
 }
 
 // ErrNoInboxItem is the error of an Inbox item that does not exist.
@@ -401,14 +383,6 @@ func failedMessageStart(text string) string {
 		return start
 	}
 	return string([]rune(start)[:failedMessageStartLength]) + "…"
-}
-
-func sendAgainRecord(item store.InboxItem) string {
-	start := failedMessageStart(item.Text)
-	if start == "" {
-		return "You sent a failed message again."
-	}
-	return fmt.Sprintf("You sent the failed message \"%s\" again.", start)
 }
 
 // itemRecord gives the Record "You <verb> <item> of <object>." for the chat of item. The object is its pull request or its
