@@ -225,6 +225,23 @@ describe("sendParent", () => {
     }).pipe(Effect.provide(services)),
   );
 
+  it.effect("refuses the change when the issue has no parent row and no Workstream", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE issues SET workstream = NULL, parent = NULL WHERE id = 3`;
+
+      const answer = yield* (yield* IssueCreate).sendParent({
+        repository: shop,
+        issue: 3,
+        change: 11,
+      });
+
+      assert.deepStrictEqual(answer, { waiting: false });
+      assert.deepStrictEqual((yield* status)[1], { id: 11, status: "refused" });
+    }).pipe(Effect.provide(services)),
+  );
+
   it.effect(
     "refuses the change when GitHub refuses a link below a parent row, and deletes the own write",
     () =>

@@ -69,8 +69,8 @@ const IssueToLink = Schema.Struct({
   parentRow: Schema.NullOr(Schema.Int),
   parentRepository: Schema.NullOr(Schema.String),
   parentNumber: Schema.NullOr(Schema.Int),
-  workstreamRepository: Schema.String,
-  workstreamNumber: Schema.Int,
+  workstreamRepository: Schema.NullOr(Schema.String),
+  workstreamNumber: Schema.NullOr(Schema.Int),
 });
 
 const GitHubIdOfMetadata = Schema.fromJsonString(
@@ -762,7 +762,7 @@ export class IssueCreate extends Context.Service<
           SELECT i.number, i.metadata, i.parent, p.id AS parentRow, p.repository AS parentRepository,
                  p.number AS parentNumber, w.repository AS workstreamRepository, w.number AS workstreamNumber
           FROM issues i
-          JOIN workstreams w ON w.id = i.workstream
+          LEFT JOIN workstreams w ON w.id = i.workstream
           LEFT JOIN issues p ON p.id = i.parent
           WHERE i.id = ${row.id}`,
       });
@@ -843,6 +843,9 @@ export class IssueCreate extends Context.Service<
           }
           parentName = row.parentRepository;
           parentNumber = row.parentNumber;
+        }
+        if (parentName === null || parentNumber === null) {
+          return yield* refuse();
         }
         const parentRepository = yield* named(parentName, repository);
         if (parentRepository === undefined) {
