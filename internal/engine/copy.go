@@ -1285,7 +1285,7 @@ func (e *Engine) updateCopiedIssue(ctx context.Context, issue *gh.Issue, reposit
 // changeCopiedLabels asks the Bun server program to add and remove labels on the copied row of the issue number of
 // repositoryName, and to count the change.
 func (e *Engine) changeCopiedLabels(ctx context.Context, repositoryName string, number int64, add, remove []string) error {
-	request := map[string]any{"repository": repositoryName, "number": number, "add": slices.Concat([]string{}, add), "remove": slices.Concat([]string{}, remove)}
+	request := map[string]any{"repository": repositoryName, "number": number, "add": append([]string{}, add...), "remove": append([]string{}, remove...)}
 	return e.bunCall(ctx, http.MethodPost, "/internal/copy/change-labels", request, nil)
 }
 
