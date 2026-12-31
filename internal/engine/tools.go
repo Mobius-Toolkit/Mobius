@@ -2524,7 +2524,7 @@ func (e *Engine) moveTask(ctx context.Context, c caller, workstream github.Repos
 	if err != nil {
 		return "", err
 	}
-	ownWrite, err := addParentOwnWrite(ctx, e.queries, repository.FullName, input.N, workstream.FullName, input.Workstream, addedChange)
+	ownWrite, err := e.addParentOwnWrite(ctx, repository.FullName, input.N, workstream.FullName, input.Workstream, addedChange)
 	if err != nil {
 		return "", err
 	}
@@ -2566,7 +2566,7 @@ func (e *Engine) moveIssue(ctx context.Context, c caller, workstreams github.Rep
 	if err != nil {
 		return "", err
 	}
-	ownWrite, err := addParentOwnWrite(ctx, e.queries, repository.FullName, input.N, workstreams.FullName, input.Workstream, addedChange)
+	ownWrite, err := e.addParentOwnWrite(ctx, repository.FullName, input.N, workstreams.FullName, input.Workstream, addedChange)
 	if err != nil {
 		return "", err
 	}

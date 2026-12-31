@@ -257,7 +257,7 @@ func (e *Engine) mergeApproved(ctx context.Context, repository github.Repository
 	if err := e.markMergeHead(ctx, task); err != nil {
 		return false, err
 	}
-	ownWrite, err := addOwnWrite(ctx, e.queries, task.Repository, task.Issue, stateField, "", closedChange)
+	ownWrite, err := e.addOwnWrite(ctx, task.Repository, task.Issue, stateField, "", closedChange)
 	if err != nil {
 		return false, err
 	}

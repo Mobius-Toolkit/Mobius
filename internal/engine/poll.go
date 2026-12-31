@@ -335,8 +335,8 @@ func (e *Engine) changedIssues(ctx context.Context, repository github.Repository
 		return err
 	}
 	listChanged := false
-	var changeEvents []changeEvent
-	var bodyChanges []store.AddIncomingChangeParams
+	var changeEvents []eventItem
+	var bodyChanges []bodyChange
 	readAgain := false
 	stateIssues, statePulls, err := e.stateLabelItems(ctx, repository.FullName)
 	if err != nil {
@@ -393,15 +393,16 @@ func (e *Engine) changedIssues(ctx context.Context, repository github.Repository
 				return err
 			}
 		}
-		for _, event := range events {
-			if event.Actor == nil || event.GetCreatedAt().Before(since) {
-				continue
+		if !firstPoll {
+			item := eventItem{Number: number, Changing: changing, Triaging: triaging, HasReady: hasReady, StateIssue: stateIssues[number], Events: []incomingEvent{}}
+			for _, event := range events {
+				// The cursor has a precision of one second, so an event in the second of the cursor can be new. An incoming
+				// change keeps the id of each event that the poll read, so a second read does nothing.
+				if event.Actor != nil && !event.GetCreatedAt().Before(since) {
+					item.Events = append(item.Events, incomingEventOf(event))
+				}
 			}
-			// The cursor has a precision of one second, so an event in the second of the cursor can be new. An incoming
-			// change keeps the id of each event that the poll read, so a second read does nothing.
-			if !firstPoll && (changing || triaging && isTriageEvent(event) || hasReady && isStartEvent(event) || stateIssues[number] && isStateLabelEvent(event)) {
-				changeEvents = append(changeEvents, changeEvent{number, event})
-			}
+			changeEvents = append(changeEvents, item)
 		}
 		if !firstPoll {
 			var change *store.AddIncomingChangeParams
@@ -416,7 +417,7 @@ func (e *Engine) changedIssues(ctx context.Context, repository github.Repository
 			}
 			readAgain = readAgain || waiting
 			if change != nil {
-				bodyChanges = append(bodyChanges, *change)
+				bodyChanges = append(bodyChanges, bodyChangeOf(*change))
 			}
 		}
 		// After a failed update, the next poll copies the repository again.
@@ -450,48 +451,15 @@ func (e *Engine) changedIssues(ctx context.Context, repository github.Repository
 			}
 		}
 	}
-	app := appLogin(repository.AppSlug)
-	return e.inTx(ctx, func(q *store.Queries) error {
-		if err := addEventChanges(ctx, q, repository, changeEvents); err != nil {
-			return err
-		}
-		for _, change := range bodyChanges {
-			if change.Metadata == "{}" {
-				known, err := q.HasIncomingChange(ctx, change.ExternalID)
-				if err != nil {
-					return err
-				}
-				if known {
-					continue
-				}
-				if strings.EqualFold(change.Actor, app) {
-					own, err := q.DeleteOldestOwnWrite(ctx, store.DeleteOldestOwnWriteParams{
-						Repository: repository.FullName,
-						Number:     change.Number,
-						Field:      bodyField,
-						Label:      "",
-						Change:     editedChange,
-					})
-					if err != nil {
-						return err
-					}
-					if own > 0 {
-						change.Status = "done"
-					}
-				}
-			}
-			if err := q.AddIncomingChange(ctx, change); err != nil {
-				return err
-			}
-		}
-		return q.SetSyncCursor(ctx, store.SetSyncCursorParams{
-			Repository: repository.FullName,
-			Endpoint:   issuesEndpoint,
-			// The rows of the Rust version have the same format.
-			Since: sql.NullString{String: since.UTC().Format(time.RFC3339), Valid: !since.IsZero()},
-			Etag:  sql.NullString{String: page.ETag, Valid: page.ETag != "" && !readAgain},
-		})
-	})
+	var cursorSince, cursorEtag *string
+	if !since.IsZero() {
+		text := since.UTC().Format(time.RFC3339)
+		cursorSince = &text
+	}
+	if page.ETag != "" && !readAgain {
+		cursorEtag = &page.ETag
+	}
+	return e.readEvents(ctx, repository, changeEvents, bodyChanges, cursorSince, cursorEtag)
 }
 
 // routeComments gives the new comments of the issue or the pull request to the code that acts on them.

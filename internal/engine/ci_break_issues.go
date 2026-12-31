@@ -174,7 +174,7 @@ func (e *Engine) closeCIBreakIssue(ctx context.Context, repository github.Reposi
 	}
 	if err == nil {
 		var ownWrite int64
-		ownWrite, err = addOwnWrite(ctx, e.queries, repository.FullName, number, stateField, "", closedChange)
+		ownWrite, err = e.addOwnWrite(ctx, repository.FullName, number, stateField, "", closedChange)
 		if err != nil {
 			return false, err
 		}
