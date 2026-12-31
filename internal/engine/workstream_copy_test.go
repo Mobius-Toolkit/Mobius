@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"reflect"
@@ -1417,4 +1418,37 @@ func TestANewLabelAndANewTitleOfASubIssueOfAnotherRepositoryChangeTheCopy(t *tes
 	testkit.WaitFor(t, func() bool {
 		return copiedTitle(t, server, 77) == "A renamed task" && slices.Equal(copiedLabels(t, server, 77), []string{"enhancement"})
 	})
+}
+
+func TestALabelChangeAfterTheReadOfGitHubKeepsTheNewLabelInTheCopiedRow(t *testing.T) {
+	t.Parallel()
+	for name, write := range map[string]func(*engine.Engine, context.Context, func()) error{
+		"the write of a tree": func(e *engine.Engine, ctx context.Context, between func()) error {
+			return e.WriteTreeReadBefore(ctx, shop, 41, between)
+		},
+		"the update of an issue": func(e *engine.Engine, ctx context.Context, between func()) error {
+			return e.UpdateCopiedIssueReadBefore(ctx, shop, 41, between)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fake := testkit.NewFakeGitHub(t)
+			server := startWithTasks(t, fake)
+			// GitHub also has the label, so a later poll agrees with the row.
+			change := func() {
+				fake.AddLabel(shop, 41, "enhancement", "owner")
+				if err := server.Engine.ChangeCopiedLabels(t.Context(), shop, 41, []string{"enhancement"}, nil); err != nil {
+					t.Error(err)
+				}
+			}
+
+			if err := write(server.Engine, t.Context(), change); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := copiedLabels(t, server, 41); !slices.Contains(got, "enhancement") {
+				t.Errorf("labels of #41 = %v", got)
+			}
+		})
+	}
 }
