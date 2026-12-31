@@ -93,6 +93,8 @@ type Agent struct {
 	scratch string
 	// keep runs in SessionEnded of the end that has it. mu holds it.
 	keep func()
+	// bunRuns tells that the Bun server program runs the session, so only SessionEnded removes the agent.
+	bunRuns bool
 
 	mu sync.Mutex
 	// account is the label and the detail of the last account notification that is not the Claude subscription, or ""
@@ -551,26 +553,6 @@ func (a *Agent) pushDetails(text string) bool {
 	return true
 }
 
-// receiveDetails takes the new details that wait for the session old.
-func (a *Agent) receiveDetails(old *Agent) {
-	ctx := context.Background()
-	details, err := old.detailsCall(ctx, "take", "", nil)
-	if err != nil {
-		log.Printf("take the new details of the session %d: %v", old.id, err)
-		return
-	}
-	if _, err := a.detailsCall(ctx, "set", "", details); err != nil {
-		log.Printf("set the new details of the session %d: %v", a.id, err)
-	}
-}
-
-// restoreDetails puts taken before the new details that wait.
-func (a *Agent) restoreDetails(taken string) {
-	if _, err := a.detailsCall(context.Background(), "restore", taken, nil); err != nil {
-		log.Printf("restore the new details of the session %d: %v", a.id, err)
-	}
-}
-
 // setCannotDo gives the reason of the cannot_do call to the Bun server program, which also ends the background state.
 func (a *Agent) setCannotDo(ctx context.Context, reason string) error {
 	return a.session.CannotDo(ctx, reason)
@@ -683,6 +665,9 @@ func (e *Engine) SessionEnded(ctx context.Context, session string, waited bool) 
 		if err := e.startCuratorAfterEnds(ctx, spec.Repository); err != nil {
 			log.Printf("start a Curator of %s: %v", spec.Repository, err)
 		}
+	}
+	if a.bunRuns {
+		a.forget()
 	}
 	return nil
 }
