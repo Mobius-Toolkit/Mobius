@@ -1,13 +1,12 @@
 import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
-import { GitHub, issue, issueEvents, openIssuesWithLabel } from "./GitHub.ts";
+import { GitHub, issue, issueEvents, issueFields, openIssuesWithLabel } from "./GitHub.ts";
 import type { GitHubError, UnknownRepository } from "./GitHub.ts";
 import { GoSocket } from "./GoSocket.ts";
 
 const readyLabel = "mobius:ready";
 const triageLabel = "mobius:triage";
-const projectLabel = "mobius:project";
 const readyUpgradeEndpoint = "ready_upgrade";
 const issuesEndpoint = "issues";
 const startField = "start";
@@ -142,23 +141,9 @@ export class IssueStarts extends Context.Service<
           if (Option.isNone(found) || found.value.state !== "open") {
             return false;
           }
-          const labels = found.value.labels
-            .map((label) => (typeof label === "string" ? label : (label.name ?? "")))
-            .toSorted();
           yield* database(
             sql.withTransaction(
-              addStartIssue({
-                repository,
-                number,
-                title: found.value.title,
-                body: found.value.body ?? "",
-                state: found.value.state,
-                author: found.value.user?.login ?? "",
-                kind: labels.includes(projectLabel) ? "project" : "task",
-                github: JSON.stringify({ id: found.value.id, labels }),
-                at,
-                by,
-              }),
+              addStartIssue({ repository, number, ...issueFields(found.value), at, by }),
             ),
           );
         }
