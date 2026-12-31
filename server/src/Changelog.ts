@@ -8,9 +8,6 @@ const pullRequestSuffix = / \(#(\d+)\)$/;
 
 const Sent = Schema.Struct({ organization: Schema.String, tag: Schema.String });
 
-const logged = (message: string) => (error: unknown) =>
-  Effect.logWarning(message).pipe(Effect.annotateLogs({ error: String(error) }));
-
 export class Changelog extends Context.Service<
   Changelog,
   {
@@ -123,7 +120,7 @@ export class Changelog extends Context.Service<
         (effect) =>
           effect.pipe(
             Effect.catch((error) =>
-              logged("The changelog was not sent")(error).pipe(Effect.as(false)),
+              Effect.logWarning("The changelog was not sent", error).pipe(Effect.as(false)),
             ),
           ),
       );
@@ -163,7 +160,7 @@ export class Changelog extends Context.Service<
           }
           yield* setLastRelease(release);
         },
-        (effect) => effect.pipe(Effect.catch(logged("The changelog step failed"))),
+        (effect) => effect.pipe(Effect.catch((error) => Effect.logWarning("The changelog step failed", error))),
       );
 
       return Changelog.of({ send });

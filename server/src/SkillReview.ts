@@ -23,6 +23,10 @@ const manyCopies = 20;
 const fewUsesPercent = 10;
 const oftenUsed = 3;
 
+export class TimeError extends Schema.TaggedError<TimeError>()("TimeError", {
+  time: Schema.String,
+}) {}
+
 type Usage = typeof SkillUsageAnswer.Type;
 type RoleCount = Usage["roles"][number];
 
@@ -158,7 +162,7 @@ export class SkillReview extends Context.Service<
         }
         const to = yield* DateTime.make(request.now).pipe(
           Option.match({
-            onNone: () => Effect.fail(`The time ${request.now} is not valid.`),
+            onNone: () => Effect.fail(new TimeError({ time: request.now })),
             onSome: Effect.succeed,
           }),
         );
@@ -169,7 +173,7 @@ export class SkillReview extends Context.Service<
         if (Option.isSome(last)) {
           const at = DateTime.make(last.value.time);
           if (Option.isNone(at)) {
-            return yield* Effect.fail(`The time ${last.value.time} is not valid.`);
+            return yield* Effect.fail(new TimeError({ time: last.value.time }));
           }
           if (
             DateTime.toEpochMillis(to) - DateTime.toEpochMillis(at.value) <
