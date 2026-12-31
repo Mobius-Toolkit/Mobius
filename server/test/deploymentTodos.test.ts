@@ -38,8 +38,6 @@ const repository: Repository = {
   readToken: () => Effect.succeed(""),
 };
 
-const nextItem = Ref.makeUnsafe(100);
-const added = Ref.makeUnsafe<ReadonlyArray<string>>([]);
 const published = Ref.makeUnsafe<ReadonlyArray<string>>([]);
 
 const services = DeploymentTodos.layer.pipe(
@@ -51,10 +49,6 @@ const services = DeploymentTodos.layer.pipe(
           : Effect.fail(new UnknownRepository({ fullName })),
     }),
     Layer.mock(GoNotices)({
-      addInboxItem: (item) =>
-        Ref.update(added, (all) => [...all, `${item.title} | ${item.reason} | ${item.text}`]).pipe(
-          Effect.andThen(Ref.updateAndGet(nextItem, (id) => id + 1)),
-        ),
       publishInboxItem: (id) => Ref.update(published, (all) => [...all, `item ${id}`]),
       publishReadyItems: (task) => Ref.update(published, (all) => [...all, `ready ${task}`]),
     }),
@@ -78,8 +72,6 @@ const reset = Effect.gen(function* () {
   ]) {
     yield* sql.unsafe(`DELETE FROM ${table}`);
   }
-  yield* Ref.set(nextItem, 100);
-  yield* Ref.set(added, []);
   yield* Ref.set(published, []);
   pullBody.text = "";
   pullBody.requests.length = 0;
@@ -257,22 +249,35 @@ describe("the todo writes", () => {
       const first = yield* todos.addTodos(1, 9);
 
       assert.deepStrictEqual(first, { names: ["a", "b"], failed: "" });
-      assert.deepStrictEqual(yield* Ref.get(added), [
-        "a | mandatory · Launch | secret: a\nwhy\na:1",
-        "b | optional · Launch | secret: b\nwhy\na:1",
+      const items = yield* sql<{
+        id: number;
+        title: string;
+        reason: string;
+        text: string;
+      }>`SELECT id, title, reason, text FROM inbox_items ORDER BY id`;
+      assert.deepStrictEqual(
+        items.map((item) => `${item.title} | ${item.reason} | ${item.text}`),
+        [
+          "a | mandatory · Launch | secret: a\nwhy\na:1",
+          "b | optional · Launch | secret: b\nwhy\na:1",
+        ],
+      );
+      const [first1, first2] = items;
+      assert.deepStrictEqual(yield* Ref.get(published), [
+        `item ${first1?.id}`,
+        `item ${first2?.id}`,
+        "ready 1",
       ]);
-      assert.deepStrictEqual(yield* Ref.get(published), ["ready 1"]);
       assert.deepStrictEqual(
         (yield* todoRows(sql)).map((row) => [row.name, row.inbox_item, row.mandatory]),
         [
-          ["a", 101, 1],
-          ["b", 102, 0],
+          ["a", first1?.id, 1],
+          ["b", first2?.id, 0],
         ],
       );
 
       assert.deepStrictEqual(yield* todos.addTodos(1, 9), { names: [], failed: "" });
-      assert.strictEqual((yield* Ref.get(added)).length, 2);
-      assert.deepStrictEqual(yield* Ref.get(published), ["ready 1"]);
+      assert.strictEqual((yield* Ref.get(published)).length, 3);
     }).pipe(Effect.provide(services)),
   );
 
@@ -307,7 +312,9 @@ describe("the todo writes", () => {
 
       assert.deepStrictEqual(result, { names: ["a"], failed: "" });
       const [row] = yield* todoRows(sql);
-      assert.deepStrictEqual([row?.inbox_item, row?.mandatory, row?.dismissed_at], [101, 1, null]);
+      assert.deepStrictEqual([row?.mandatory, row?.dismissed_at], [1, null]);
+      assert.notStrictEqual(row?.inbox_item, 5);
+      assert.deepStrictEqual(yield* Ref.get(published), [`item ${row?.inbox_item}`, "ready 1"]);
     }).pipe(Effect.provide(services)),
   );
 

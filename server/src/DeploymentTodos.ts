@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, DateTime, Effect, Layer, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
 import { GitHub, pullRequestBody, setPullRequestBody } from "./GitHub.ts";
@@ -157,7 +157,6 @@ export class DeploymentTodos extends Context.Service<
     // marks tells if the todo is mandatory and if it is an after-merge todo. The need of the same kind and name in the
     // current need list of its task decides. When the list has no such need, the marks of the todo decide.
     readonly marks: (todo: typeof Todo.Type) => Effect.Effect<typeof Marks.Type, DatabaseError>;
-    // openSection gives the section "# Open todos" of the Lead prompt: a line for each open todo of the Workstream.
     // addTodos adds an Inbox todo item and a deployment_todos row for each stored deployment need of the task that has
     // no todo yet. A todo exists for each (kind, name) of a task, so a later approval adds a todo only for a new need.
     // For a todo with another mandatory value than its need, it sets the value of the need on the row and on the
@@ -176,6 +175,7 @@ export class DeploymentTodos extends Context.Service<
       repository: string,
       pullRequest: number,
     ) => Effect.Effect<void, DatabaseError | GitHubError | UnknownRepository>;
+    // openSection gives the section "# Open todos" of the Lead prompt: a line for each open todo of the Workstream.
     readonly openSection: (
       workstreamRepository: string,
       workstream: number,
@@ -243,6 +243,29 @@ export class DeploymentTodos extends Context.Service<
         Result: Schema.Struct({ dismissed: Schema.Int }),
         execute: (id) =>
           sql`SELECT dismissed_at IS NOT NULL AS dismissed FROM inbox_items WHERE id = ${id}`,
+      });
+
+      const addItem = SqlSchema.findAll({
+        Request: Schema.Struct({
+          organization: Schema.String,
+          repository: Schema.String,
+          workstreamRepository: Schema.String,
+          workstream: Schema.Int,
+          issue: Schema.Int,
+          pullRequest: Schema.Int,
+          title: Schema.String,
+          reason: Schema.String,
+          text: Schema.String,
+          link: Schema.String,
+          time: Schema.String,
+        }),
+        Result: Schema.Struct({ id: Schema.Int }),
+        execute: (row) => sql`
+          INSERT INTO inbox_items (kind, organization, repository, workstream_repository, workstream, issue, title,
+                                   reason, text, link, pull_request, time)
+          VALUES ('todo', ${row.organization}, ${row.repository}, ${row.workstreamRepository}, ${row.workstream},
+                  ${row.issue}, ${row.title}, ${row.reason}, ${row.text}, ${row.link}, ${row.pullRequest}, ${row.time})
+          RETURNING id`,
       });
 
       const addTodo = SqlSchema.void({
@@ -389,25 +412,35 @@ export class DeploymentTodos extends Context.Service<
           const reason = todoReason(need.mandatory, title);
           let item = todo?.inboxItem ?? 0;
           if (todo === undefined || reopen) {
-            item = yield* go.addInboxItem({
-              kind: "todo",
-              organization: task.repository.split("/")[0] ?? "",
-              repository: task.repository,
-              workstreamRepository: task.workstreamRepository,
-              workstream: task.workstream,
-              issue: task.issue,
-              pullRequest,
-              title: need.name,
-              reason,
-              text: `${need.kind}: ${need.name}\n${need.reason}\n${need.path}:${need.line}`,
-              link: `https://github.com/${task.repository}/issues/${task.issue}`,
-            });
-            progress.changed = true;
-            yield* database(
-              todo === undefined
-                ? addTodo({ task: taskId, item, ...need })
-                : reopenTodo({ mandatory: need.mandatory, item, id: todo.id }),
+            const time = DateTime.formatIso(yield* DateTime.now);
+            item = yield* database(
+              sql.withTransaction(
+                Effect.gen(function* () {
+                  const [added] = yield* addItem({
+                    organization: task.repository.split("/")[0] ?? "",
+                    repository: task.repository,
+                    workstreamRepository: task.workstreamRepository,
+                    workstream: task.workstream,
+                    issue: task.issue,
+                    pullRequest,
+                    title: need.name,
+                    reason,
+                    text: `${need.kind}: ${need.name}\n${need.reason}\n${need.path}:${need.line}`,
+                    link: `https://github.com/${task.repository}/issues/${task.issue}`,
+                    time,
+                  });
+                  if (added === undefined) {
+                    return yield* Effect.die("the insert of an Inbox item gave no row");
+                  }
+                  yield* todo === undefined
+                    ? addTodo({ task: taskId, item: added.id, ...need })
+                    : reopenTodo({ mandatory: need.mandatory, item: added.id, id: todo.id });
+                  return added.id;
+                }),
+              ),
             );
+            progress.changed = true;
+            yield* go.publishInboxItem(item);
           } else {
             const [state] = yield* database(itemDismissed(item));
             yield* database(

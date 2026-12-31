@@ -570,12 +570,11 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		if !readGoSocketBody(w, r, &body) {
 			return
 		}
-		id, err := e.AddInboxItem(r.Context(), body)
-		if err != nil {
+		if err := e.AddInboxItem(r.Context(), body); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}
-		writeGoSocketJSON(w, map[string]int64{"id": id})
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /internal/inbox/publish", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
