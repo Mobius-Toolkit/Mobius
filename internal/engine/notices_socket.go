@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
+	gh "github.com/google/go-github/v93/github"
 )
 
 // InboxItemSpec is the JSON form of a new Inbox item in the route between the Go host and the Bun server program.
@@ -119,4 +120,45 @@ func (e *Engine) WithdrawAction(ctx context.Context, id int64) (bool, error) {
 	}
 	e.publish(Change{Action: &action})
 	return true, nil
+}
+
+// StopTriager stops the Triager of the issue number of the repository, and ends its turn in the database.
+func (e *Engine) StopTriager(ctx context.Context, repository string, number int64) error {
+	found, err := e.repository(repository)
+	if err != nil {
+		return err
+	}
+	return e.stopTriager(ctx, found, number)
+}
+
+// RestartTriager starts the Triager of the issue number of the repository again.
+func (e *Engine) RestartTriager(ctx context.Context, repository string, number int64) error {
+	found, err := e.repository(repository)
+	if err != nil {
+		return err
+	}
+	return e.restartTriager(ctx, found, number)
+}
+
+// Triaging tells if the issue with the state and the labels is open, is no bucket, and has the triage state and no
+// Workstream in issues.
+func (e *Engine) Triaging(ctx context.Context, repository string, number int64, state string, labels []string) (bool, error) {
+	found, err := e.repository(repository)
+	if err != nil {
+		return false, err
+	}
+	issue := &gh.Issue{Number: new(int(number)), State: &state}
+	for _, label := range labels {
+		issue.Labels = append(issue.Labels, &gh.Label{Name: label})
+	}
+	return e.triaging(ctx, found, issue)
+}
+
+// SendOutgoing sends the outgoing change id of the repository.
+func (e *Engine) SendOutgoing(ctx context.Context, repository string, id int64) error {
+	found, err := e.repository(repository)
+	if err != nil {
+		return err
+	}
+	return e.sendNow(ctx, found, id)
 }

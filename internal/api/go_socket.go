@@ -174,6 +174,22 @@ type goStopEventRequest struct {
 	Text  string `json:"text"`
 }
 
+type goTriagerRequest struct {
+	Repository string `json:"repository"`
+	Number     int64  `json:"number"`
+}
+
+type goTriagingRequest struct {
+	goTriagerRequest
+	State  string   `json:"state"`
+	Labels []string `json:"labels"`
+}
+
+type goSendOutgoingRequest struct {
+	Repository string `json:"repository"`
+	ID         int64  `json:"id"`
+}
+
 type goPostCommentRequest struct {
 	Repository string `json:"repository"`
 	Number     int64  `json:"number"`
@@ -213,7 +229,9 @@ type goSlotTakenRequest struct {
 // wait for a check slot, POST /internal/lead-events adds a Lead event, and POST
 // /internal/inbox/add, /internal/inbox/dismiss-issue-items, /internal/inbox/withdraw-question, /internal/inbox/add-question,
 // /internal/actions/withdraw, /internal/lead-events/stop, /internal/comments/post and /internal/maintenance give the stop
-// notices, the missing Workstream check and the withdraw of the Bun server program their writes and reads.
+// notices, the missing Workstream check and the withdraw of the Bun server program their writes and reads, and POST
+// /internal/triager/stop, /internal/triager/restart, /internal/triager/triaging and /internal/outgoing/send give the
+// triage state of the Bun server program the Triager and the send of its change.
 func GoSocketHandler(e *engine.Engine) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /internal/publish", func(w http.ResponseWriter, r *http.Request) {
@@ -625,6 +643,51 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 				writeError(w, http.StatusNotFound, err.Error())
 				return
 			}
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/triager/stop", func(w http.ResponseWriter, r *http.Request) {
+		var body goTriagerRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.StopTriager(r.Context(), body.Repository, body.Number); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/triager/restart", func(w http.ResponseWriter, r *http.Request) {
+		var body goTriagerRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.RestartTriager(r.Context(), body.Repository, body.Number); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/triager/triaging", func(w http.ResponseWriter, r *http.Request) {
+		var body goTriagingRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		triaging, err := e.Triaging(r.Context(), body.Repository, body.Number, body.State, body.Labels)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]bool{"triaging": triaging})
+	})
+	mux.HandleFunc("POST /internal/outgoing/send", func(w http.ResponseWriter, r *http.Request) {
+		var body goSendOutgoingRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.SendOutgoing(r.Context(), body.Repository, body.ID); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}

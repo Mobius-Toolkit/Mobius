@@ -1255,46 +1255,6 @@ func (q *Queries) AddTranscriptRow(ctx context.Context, arg AddTranscriptRowPara
 	return i, err
 }
 
-const addTriageIssue = `-- name: AddTriageIssue :exec
-INSERT INTO issues (repository, number, title, body, state, author, kind, triage, metadata)
-VALUES (?1, CAST(?2 AS INTEGER), ?3, ?4, ?5, ?6,
-        ?7, CAST(?8 AS BOOLEAN), json_object('github', json(CAST(?9 AS TEXT))))
-ON CONFLICT (repository, number) DO UPDATE SET
-    triage = excluded.triage,
-    title = CASE WHEN issues.workstream IS NULL THEN excluded.title ELSE issues.title END,
-    body = CASE WHEN issues.workstream IS NULL THEN excluded.body ELSE issues.body END,
-    state = CASE WHEN issues.workstream IS NULL THEN excluded.state ELSE issues.state END,
-    author = CASE WHEN issues.workstream IS NULL THEN excluded.author ELSE issues.author END
-`
-
-type AddTriageIssueParams struct {
-	Repository string
-	Number     int64
-	Title      string
-	Body       string
-	State      string
-	Author     string
-	Kind       string
-	Triage     bool
-	Github     string
-}
-
-// A row in a tree keeps its text. A row in no tree gets the text of the issue.
-func (q *Queries) AddTriageIssue(ctx context.Context, arg AddTriageIssueParams) error {
-	_, err := q.db.ExecContext(ctx, addTriageIssue,
-		arg.Repository,
-		arg.Number,
-		arg.Title,
-		arg.Body,
-		arg.State,
-		arg.Author,
-		arg.Kind,
-		arg.Triage,
-		arg.Github,
-	)
-	return err
-}
-
 const addTriagerTurn = `-- name: AddTriagerTurn :exec
 INSERT INTO triager_turns (repository, issue) VALUES (?, ?)
 ON CONFLICT (repository, issue) DO NOTHING
@@ -11941,22 +11901,6 @@ func (q *Queries) SetIssueTitle(ctx context.Context, arg SetIssueTitleParams) (i
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const setIssueTriage = `-- name: SetIssueTriage :exec
-UPDATE issues SET triage = CAST(?1 AS BOOLEAN)
-WHERE repository = ?2 AND number = CAST(?3 AS INTEGER)
-`
-
-type SetIssueTriageParams struct {
-	Triage     bool
-	Repository string
-	Number     int64
-}
-
-func (q *Queries) SetIssueTriage(ctx context.Context, arg SetIssueTriageParams) error {
-	_, err := q.db.ExecContext(ctx, setIssueTriage, arg.Triage, arg.Repository, arg.Number)
-	return err
 }
 
 const setIssueWorkstream = `-- name: SetIssueWorkstream :exec

@@ -35,6 +35,10 @@ const recordingGoSocket = Layer.effect(
     return GoSocket.of({
       skillRepository: () => Effect.die("unused"),
       skillNamesEver: () => Effect.die("unused"),
+      stopTriager: () => Effect.die("unused"),
+      restartTriager: () => Effect.die("unused"),
+      triaging: () => Effect.die("unused"),
+      sendOutgoing: () => Effect.die("unused"),
       readMemory: () => Effect.die("unused"),
       publishWorkstreams: Effect.void,
       publishPauses: Ref.update(state.publishes, (count) => count + 1),
