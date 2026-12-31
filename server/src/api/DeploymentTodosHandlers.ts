@@ -17,6 +17,12 @@ export const DeploymentTodosHandlers = HttpApiBuilder.group(
         todos.blockingOfItem(payload).pipe(Effect.map((items) => ({ items }))),
       )
       .handle("todoMarks", ({ payload }) => todos.marks(payload))
+      .handle("addDeploymentTodos", ({ payload }) =>
+        todos.addTodos(payload.task, payload.pullRequest),
+      )
+      .handle("writeDeploymentTodos", ({ payload }) =>
+        todos.writeTodos(payload.task, payload.repository, payload.pullRequest).pipe(Effect.as({})),
+      )
       .handle("openTodosSection", ({ payload }) =>
         todos
           .openSection(payload.workstreamRepository, payload.workstream)

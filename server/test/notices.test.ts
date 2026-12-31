@@ -73,7 +73,10 @@ const record = (call: string) => Ref.update(calls, (all) => [...all, call]);
 const go = Layer.mock(GoNotices)({
   openInboxItems: () => Ref.get(open),
   addInboxItem: (item) =>
-    Ref.update(added, (all) => [...all, item]).pipe(Effect.andThen(record(`add ${item.kind}`))),
+    Ref.update(added, (all) => [...all, item]).pipe(
+      Effect.andThen(record(`add ${item.kind}`)),
+      Effect.as(1),
+    ),
   dismissInboxItem: (id) => record(`dismiss ${id}`),
   dismissIssueItems: (repo, issue, kind) => record(`dismiss ${kind} ${repo}#${issue}`),
   addStopEvent: (event) => record(`event ${event.kind} ${event.text}`),

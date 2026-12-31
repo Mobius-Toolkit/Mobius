@@ -1,14 +1,64 @@
 import { BunServices } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Octokit } from "@octokit/core";
+import { Effect, Layer, Ref } from "effect";
 import { SqlClient } from "effect/sql";
 import { DeploymentTodos } from "../src/DeploymentTodos.ts";
+import { GitHub, type Repository, UnknownRepository } from "../src/GitHub.ts";
+import { GoNotices } from "../src/GoNotices.ts";
 import { testDatabase } from "./testDatabase.ts";
 
 const shop = "acme/shop";
 
+const pullBody = { text: "", requests: new Array<string>() };
+
+const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
+  const method = init?.method ?? "GET";
+  pullBody.requests.push(`${method} ${new URL(String(url)).pathname}`);
+  if (method === "PATCH") {
+    pullBody.text = JSON.parse(String(init?.body)).body;
+  }
+  return new Response(JSON.stringify({ number: 9, body: pullBody.text }), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+};
+
+const repository: Repository = {
+  fullName: shop,
+  owner: "acme",
+  name: "shop",
+  defaultBranch: "main",
+  cloneUrl: "",
+  appId: 1,
+  appSlug: "mobius",
+  octokit: new Octokit({ request: { fetch: fakeFetch } }),
+  token: () => Effect.succeed(""),
+  readToken: () => Effect.succeed(""),
+};
+
+const nextItem = Ref.makeUnsafe(100);
+const added = Ref.makeUnsafe<ReadonlyArray<string>>([]);
+const published = Ref.makeUnsafe<ReadonlyArray<string>>([]);
+
 const services = DeploymentTodos.layer.pipe(
+  Layer.provide([
+    Layer.mock(GitHub)({
+      repository: (fullName) =>
+        fullName === shop
+          ? Effect.succeed(repository)
+          : Effect.fail(new UnknownRepository({ fullName })),
+    }),
+    Layer.mock(GoNotices)({
+      addInboxItem: (item) =>
+        Ref.update(added, (all) => [...all, `${item.title} | ${item.reason} | ${item.text}`]).pipe(
+          Effect.andThen(Ref.updateAndGet(nextItem, (id) => id + 1)),
+        ),
+      publishInboxItem: (id) => Ref.update(published, (all) => [...all, `item ${id}`]),
+      publishReadyItems: (task) => Ref.update(published, (all) => [...all, `ready ${task}`]),
+    }),
+  ]),
   Layer.provideMerge(
     Layer.unwrap(
       testDatabase.pipe(Effect.map(({ file }) => SqliteClient.layer({ filename: file }))),
@@ -19,9 +69,20 @@ const services = DeploymentTodos.layer.pipe(
 
 const reset = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  for (const table of ["deployment_needs", "deployment_todos", "inbox_items", "tasks"]) {
+  for (const table of [
+    "deployment_needs",
+    "deployment_todos",
+    "inbox_items",
+    "tasks",
+    "workstreams",
+  ]) {
     yield* sql.unsafe(`DELETE FROM ${table}`);
   }
+  yield* Ref.set(nextItem, 100);
+  yield* Ref.set(added, []);
+  yield* Ref.set(published, []);
+  pullBody.text = "";
+  pullBody.requests.length = 0;
 });
 
 const addTask = (sql: SqlClient.SqlClient, state = "ready_for_review") =>
@@ -174,6 +235,136 @@ describe("the open todos section", () => {
         yield* (yield* DeploymentTodos).openSection(shop, 20),
         "# Open todos\n\n- todo 1: a (mandatory), PR #9\n- todo 2: b (optional, after merge), PR #9\n\n",
       );
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+const todoRows = (sql: SqlClient.SqlClient) =>
+  sql<{ name: string; inbox_item: number; mandatory: number; dismissed_at: string | null }>`
+    SELECT name, inbox_item, mandatory, dismissed_at FROM deployment_todos ORDER BY id`;
+
+describe("the todo writes", () => {
+  it.effect("add a todo for each new need and publish the ready items once", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addTask(sql);
+      yield* sql`INSERT INTO workstreams (repository, number, title, state) VALUES (${shop}, 20, 'Launch', 'open')`;
+      yield* addNeed(sql, "a", 1, 0);
+      yield* addNeed(sql, "b", 0, 1);
+      const todos = yield* DeploymentTodos;
+
+      const first = yield* todos.addTodos(1, 9);
+
+      assert.deepStrictEqual(first, { names: ["a", "b"], failed: "" });
+      assert.deepStrictEqual(yield* Ref.get(added), [
+        "a | mandatory · Launch | secret: a\nwhy\na:1",
+        "b | optional · Launch | secret: b\nwhy\na:1",
+      ]);
+      assert.deepStrictEqual(yield* Ref.get(published), ["ready 1"]);
+      assert.deepStrictEqual(
+        (yield* todoRows(sql)).map((row) => [row.name, row.inbox_item, row.mandatory]),
+        [
+          ["a", 101, 1],
+          ["b", 102, 0],
+        ],
+      );
+
+      assert.deepStrictEqual(yield* todos.addTodos(1, 9), { names: [], failed: "" });
+      assert.strictEqual((yield* Ref.get(added)).length, 2);
+      assert.deepStrictEqual(yield* Ref.get(published), ["ready 1"]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("set the mandatory value of the need on the row and the reason of the open item", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addTask(sql);
+      yield* sql`INSERT INTO workstreams (repository, number, title, state) VALUES (${shop}, 20, 'Launch', 'open')`;
+      yield* addNeed(sql, "a", 1, 0);
+      yield* addTodo(sql, 5, "a", 0, "open");
+
+      const result = yield* (yield* DeploymentTodos).addTodos(1, 9);
+
+      assert.deepStrictEqual(result, { names: [], failed: "" });
+      assert.strictEqual((yield* todoRows(sql))[0]?.mandatory, 1);
+      const items = yield* sql<{ reason: string }>`SELECT reason FROM inbox_items WHERE id = 5`;
+      assert.strictEqual(items[0]?.reason, "mandatory · Launch");
+      assert.deepStrictEqual(yield* Ref.get(published), ["item 5", "ready 1"]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("open a dismissed todo of a mandatory need again with a new item", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addTask(sql);
+      yield* addNeed(sql, "a", 1, 0);
+      yield* addTodo(sql, 5, "a", 0, "dismissed");
+
+      const result = yield* (yield* DeploymentTodos).addTodos(1, 9);
+
+      assert.deepStrictEqual(result, { names: ["a"], failed: "" });
+      const [row] = yield* todoRows(sql);
+      assert.deepStrictEqual([row?.inbox_item, row?.mandatory, row?.dismissed_at], [101, 1, null]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("leave a done todo as it is", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addTask(sql);
+      yield* addNeed(sql, "a", 1, 0);
+      yield* addTodo(sql, 5, "a", 0, "done");
+
+      const result = yield* (yield* DeploymentTodos).addTodos(1, 9);
+
+      assert.deepStrictEqual(result, { names: [], failed: "" });
+      assert.strictEqual((yield* todoRows(sql))[0]?.mandatory, 0);
+      assert.deepStrictEqual(yield* Ref.get(published), []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("write the section before the screenshots section, and write nothing twice", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addTask(sql);
+      yield* addNeed(sql, "a", 1, 0);
+      yield* addNeed(sql, "b", 0, 1);
+      yield* addTodo(sql, 1, "a", 1, "open");
+      yield* addTodo(sql, 2, "b", 0, "done");
+      pullBody.text = "Text\n\n<!-- screenshots -->\nShots\n<!-- /screenshots -->";
+      const todos = yield* DeploymentTodos;
+
+      yield* todos.writeTodos(1, shop, 9);
+
+      assert.strictEqual(
+        pullBody.text,
+        "Text\n\n<!-- todos -->\n### Deployment todos\n\n- [ ] a (mandatory, open)\n- [x] b (optional, after merge, done)\n<!-- /todos -->\n\n<!-- screenshots -->\nShots\n<!-- /screenshots -->",
+      );
+      const writes = pullBody.requests.filter((one) => one.startsWith("PATCH")).length;
+      yield* todos.writeTodos(1, shop, 9);
+      assert.strictEqual(pullBody.requests.filter((one) => one.startsWith("PATCH")).length, writes);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("remove the section when no todo has a need, and touch nothing with no todo", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addTask(sql);
+      const todos = yield* DeploymentTodos;
+      yield* todos.writeTodos(1, shop, 9);
+      assert.deepStrictEqual(pullBody.requests, []);
+
+      yield* addTodo(sql, 1, "a", 1, "open");
+      pullBody.text = "Text\n\n<!-- todos -->\nold\n<!-- /todos -->\n\nTail";
+      yield* todos.writeTodos(1, shop, 9);
+
+      assert.strictEqual(pullBody.text, "Text\n\nTail");
     }).pipe(Effect.provide(services)),
   );
 });

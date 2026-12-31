@@ -24,9 +24,9 @@ type InboxItemSpec struct {
 	Link                 string `json:"link"`
 }
 
-// AddInboxItem adds an Inbox item for the Bun server program.
-func (e *Engine) AddInboxItem(ctx context.Context, spec InboxItemSpec) error {
-	return e.addInboxItem(ctx, store.AddInboxItemParams{
+// AddInboxItem adds an Inbox item for the Bun server program, and gives its id.
+func (e *Engine) AddInboxItem(ctx context.Context, spec InboxItemSpec) (int64, error) {
+	params := store.AddInboxItemParams{
 		Kind:                 spec.Kind,
 		Organization:         spec.Organization,
 		Repository:           spec.Repository,
@@ -38,7 +38,35 @@ func (e *Engine) AddInboxItem(ctx context.Context, spec InboxItemSpec) error {
 		Reason:               spec.Reason,
 		Text:                 spec.Text,
 		Link:                 spec.Link,
-	})
+		Time:                 now(),
+	}
+	item, err := e.queries.AddInboxItem(ctx, params)
+	if err != nil {
+		return 0, err
+	}
+	e.publish(Change{Inbox: &item})
+	return item.ID, nil
+}
+
+// PublishInboxItem sends the Inbox item to the listeners again, unless the Owner dismissed it.
+func (e *Engine) PublishInboxItem(ctx context.Context, id int64) error {
+	item, err := e.queries.GetInboxItem(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !item.DismissedAt.Valid {
+		e.publish(Change{Inbox: &item})
+	}
+	return nil
+}
+
+// PublishReadyItems sends each open ready for review Inbox item of the task to the listeners again.
+func (e *Engine) PublishReadyItems(ctx context.Context, taskID int64) error {
+	task, err := e.queries.GetTask(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	return e.publishReadyItems(ctx, task)
 }
 
 // QuestionSpec is the JSON form of a new question item of the Coordinator in the route between the Go host and the Bun

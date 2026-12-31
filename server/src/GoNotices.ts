@@ -24,10 +24,12 @@ const OpenItems = Schema.Struct({
 });
 const Withdrawn = Schema.Struct({ withdrawn: Schema.Boolean });
 const AddedQuestion = Schema.Struct({ id: Schema.Int });
+const AddedItem = Schema.Struct({ id: Schema.Int });
 const HasMaintenance = Schema.Struct({ has: Schema.Boolean });
 const ErrorBody = Schema.Struct({ error: Schema.String });
 
 const decodeOpenItems = HttpClientResponse.schemaBodyJson(OpenItems);
+const decodeAddedItem = HttpClientResponse.schemaBodyJson(AddedItem);
 const decodeAddedQuestion = HttpClientResponse.schemaBodyJson(AddedQuestion);
 const decodeWithdrawn = HttpClientResponse.schemaBodyJson(Withdrawn);
 const decodeHasMaintenance = HttpClientResponse.schemaBodyJson(HasMaintenance);
@@ -53,7 +55,12 @@ export class GoNotices extends Context.Service<
     readonly openInboxItems: (
       kind: string,
     ) => Effect.Effect<(typeof OpenItems.Type)["items"], GoSocketError>;
-    readonly addInboxItem: (item: typeof NewInboxItem.Type) => Effect.Effect<void, GoSocketError>;
+    // addInboxItem gives the id of the new item.
+    readonly addInboxItem: (item: typeof NewInboxItem.Type) => Effect.Effect<number, GoSocketError>;
+    // publishInboxItem sends the item to the listeners again, unless the Owner dismissed it.
+    readonly publishInboxItem: (id: number) => Effect.Effect<void, GoSocketError>;
+    // publishReadyItems sends each open ready for review item of the task to the listeners again.
+    readonly publishReadyItems: (task: number) => Effect.Effect<void, GoSocketError>;
     readonly dismissInboxItem: (id: number) => Effect.Effect<void, GoSocketError>;
     // dismissIssueItems dismisses each open Inbox item of the kind on the issue.
     readonly dismissIssueItems: (
@@ -132,7 +139,14 @@ export class GoNotices extends Context.Service<
           Effect.flatMap((response) => decodeOpenItems(response).pipe(Effect.mapError(failed))),
           Effect.map((answer) => answer.items),
         ),
-      addInboxItem: (item) => post("/internal/inbox/add", item).pipe(Effect.asVoid),
+      addInboxItem: (item) =>
+        post("/internal/inbox/add", item).pipe(
+          Effect.flatMap((response) => decodeAddedItem(response).pipe(Effect.mapError(failed))),
+          Effect.map((answer) => answer.id),
+        ),
+      publishInboxItem: (id) => post("/internal/inbox/publish", { id }).pipe(Effect.asVoid),
+      publishReadyItems: (task) =>
+        post("/internal/inbox/publish-ready", { task }).pipe(Effect.asVoid),
       dismissInboxItem: (id) => post("/internal/inbox/dismiss", { id }).pipe(Effect.asVoid),
       dismissIssueItems: (repository, issue, kind) =>
         post("/internal/inbox/dismiss-issue-items", { repository, issue, kind }).pipe(
