@@ -210,8 +210,8 @@ func (e *Engine) DoneInboxItem(ctx context.Context, id int64, note string, attac
 	return done, recordIn(fmt.Sprintf("You marked the todo \"%s\" of %s as done.", item.Title, name), inboxChat(item)).withLinks(links...), nil
 }
 
-// TodoMarks tells if the todo is mandatory and if it is an after-merge todo, and gives the text of the marks. The Bun
-// server program reads the need list of the task.
+// TodoMarks tells if the todo is mandatory and if it is an after-merge todo. The Bun server program reads the need list
+// of the task.
 func (e *Engine) TodoMarks(ctx context.Context, todo store.DeploymentTodo) (mandatory, afterMerge bool, err error) {
 	marks, err := e.todoMarks(ctx, todo)
 	return marks.Mandatory, marks.AfterMerge, err
