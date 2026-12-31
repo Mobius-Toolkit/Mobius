@@ -1349,10 +1349,7 @@ func (e *Engine) redispatch(ctx context.Context, issue *gh.Issue, task store.Tas
 // moved.
 func (e *Engine) continueTask(ctx context.Context, repository github.Repository, title string, task store.Task, pullRequest *gh.PullRequest, from string) (bool, error) {
 	conflict := pullRequest.Mergeable != nil && !pullRequest.GetMergeable()
-	to := "working"
-	if conflict {
-		to = "checks"
-	}
+	const to = "working"
 	parent, err := e.newestSession(ctx, task)
 	if err != nil {
 		return false, err
@@ -1388,6 +1385,7 @@ func (e *Engine) continueTask(ctx context.Context, repository github.Repository,
 	if startErr != nil && !errors.Is(startErr, sql.ErrNoRows) {
 		return false, startErr
 	}
+	defer e.holdWorker(task.ID)()
 	moved, err := e.setTaskStateClearStart(ctx, store.SetTaskStateParams{State: to, ID: task.ID, FromState: from}, task.Repository, task.Issue)
 	if err != nil || moved == 0 {
 		return false, err

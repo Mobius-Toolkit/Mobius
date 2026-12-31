@@ -1,6 +1,8 @@
 package engine_test
 
 import (
+	"io"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -316,4 +318,84 @@ func TestAnEditOfAnOldCommentDoesNotHideANewCommentThatContinuesATaskInNeedsHuma
 	fake.EditComment(shop, oldComment, "Use cents, please.")
 
 	testkit.WaitFor(t, func() bool { return implementers(t, server) == before+1 })
+}
+
+func TestAResumeOfAStalePullRequestWithAConflictDoesNotStopAgainDuringPoll(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	fake.AddUserCode(testkit.AppID, "user-code", "owner")
+	server := staleConflictInNeedsHuman(t, fake, mergesCents)
+	authorize(t, server)
+	waitForItem(t, server, "stopped")
+
+	actions := fake.HoldNextOf("GET /repos/{owner}/{repo}/actions/runs", "/repos/owner/shop/actions/runs")
+	testkit.WaitFor(t, func() bool {
+		return slices.ContainsFunc(fake.Requests(), func(r testkit.Request) bool {
+			return r.Method == http.MethodGet && r.Path == "/repos/owner/shop/actions/runs" && r.Status == 0
+		})
+	})
+	closePoll := fake.HoldNextOf("GET /repos/{owner}/{repo}/issues/{number}", "/repos/owner/shop/issues/41")
+	actions()
+	testkit.WaitFor(t, func() bool {
+		return slices.ContainsFunc(fake.Requests(), func(r testkit.Request) bool {
+			return r.Method == http.MethodGet && r.Path == "/repos/owner/shop/issues/41" && r.Status == 0
+		})
+	})
+
+	release := fake.HoldNextOf("GET /repos/{owner}/{repo}/issues/{number}/comments", "/repos/owner/shop/issues/42/comments")
+	type result struct {
+		status int
+		body   string
+		err    error
+	}
+	resumed := make(chan result, 1)
+	go func() {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+"/api/repositories/owner/shop/issues/41/resume", nil)
+		if err != nil {
+			resumed <- result{err: err}
+			return
+		}
+		response, err := server.Client.Do(request)
+		if err != nil {
+			resumed <- result{err: err}
+			return
+		}
+		defer func() { _ = response.Body.Close() }()
+		body, err := io.ReadAll(response.Body)
+		resumed <- result{status: response.StatusCode, body: string(body), err: err}
+	}()
+	testkit.WaitFor(t, func() bool {
+		return slices.ContainsFunc(fake.Requests(), func(r testkit.Request) bool {
+			return r.Method == http.MethodGet && r.Path == "/repos/owner/shop/issues/42/comments" && r.Status == 0
+		})
+	})
+	issuePolls := func() int {
+		n := 0
+		for _, r := range fake.Requests() {
+			if r.Method == http.MethodGet && r.Path == "/repos/owner/shop/issues" {
+				n++
+			}
+		}
+		return n
+	}
+	before := issuePolls()
+	closePoll()
+	testkit.WaitFor(t, func() bool { return issuePolls() > before })
+	release()
+	got := <-resumed
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	if got.status != http.StatusOK {
+		t.Fatalf("status = %d: %s", got.status, got.body)
+	}
+
+	testkit.WaitFor(t, func() bool { return taskState(t, server) == "approval" && !hasLabel(fake, "mobius:needs-human") })
+	var staleEvents int
+	if err := server.DB.QueryRow("SELECT count(*) FROM lead_events WHERE kind = 'stale_pull_request' AND issue = 41").Scan(&staleEvents); err != nil {
+		t.Fatal(err)
+	}
+	if staleEvents != 1 {
+		t.Errorf("stale_pull_request events = %d, want 1", staleEvents)
+	}
 }
