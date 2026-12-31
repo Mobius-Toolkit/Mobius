@@ -931,48 +931,18 @@ func (e *Engine) ask(ctx context.Context, c caller, repository github.Repository
 	if err != nil {
 		return "", err
 	}
-	var asked store.InboxItem
-	var message store.ChatMessage
-	var change, labels int64
-	var dismissed []store.InboxItem
-	err = e.inTx(ctx, func(q *store.Queries) error {
-		for _, item := range replaced {
-			dismissedItem, err := q.DismissInboxItem(ctx, store.DismissInboxItemParams{DismissedAt: sql.NullString{String: now(), Valid: true}, ID: item.ID})
-			if err != nil {
-				return err
-			}
-			dismissed = append(dismissed, dismissedItem)
-		}
-		var err error
-		if change, err = e.addOutgoingChange(ctx, q, repository.FullName, input.N, 0, questionField, comment); err != nil {
-			return err
-		}
-		asked, message, err = e.storeQuestion(ctx, q, store.AddInboxItemParams{
-			Kind:                 questionKind,
-			Organization:         repository.Owner(),
-			Repository:           repository.FullName,
-			WorkstreamRepository: c.repository,
-			Workstream:           c.workstream,
-			Issue:                input.N,
-			Title:                issue.GetTitle(),
-			Reason:               "The Lead asks a question",
-			Text:                 input.Text,
-			Questions:            questions,
-			Link:                 issue.GetHTMLURL(),
-		})
-		if err != nil {
-			return err
-		}
-		labels, err = addStateLabelsChange(ctx, q, repository.FullName, input.N)
-		return err
-	})
+	change, labels, err := e.askQuestion(ctx, store.AddInboxItemParams{
+		Organization:         repository.Owner(),
+		Repository:           repository.FullName,
+		WorkstreamRepository: c.repository,
+		Workstream:           c.workstream,
+		Issue:                input.N,
+		Title:                issue.GetTitle(),
+		Text:                 input.Text,
+		Questions:            questions,
+		Link:                 issue.GetHTMLURL(),
+	}, comment)
 	if err != nil {
-		return "", err
-	}
-	for _, item := range dismissed {
-		e.publish(Change{Inbox: &item})
-	}
-	if err := e.announceQuestion(ctx, asked, message); err != nil {
 		return "", err
 	}
 	if err := e.sendNow(ctx, repository, change); err != nil {
@@ -1328,7 +1298,12 @@ func (e *Engine) resume(ctx context.Context, repository github.Repository, issue
 	if err != nil || !moved {
 		return err
 	}
-	return e.dismissItems(ctx, stopped)
+	for _, item := range stopped {
+		if err := e.Dismiss(ctx, item.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // restoreIssueStart puts back a Start that setTaskStateClearStart cleared when the step after the move fails and rolls

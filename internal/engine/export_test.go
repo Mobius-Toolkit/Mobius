@@ -180,11 +180,7 @@ func (e *Engine) PollEnded() bool {
 
 // MergingPullRequests gives mergingPullRequests of the repository name.
 func (e *Engine) MergingPullRequests(ctx context.Context, name string) ([]int64, error) {
-	repository, err := e.repository(name)
-	if err != nil {
-		return nil, err
-	}
-	return e.mergingPullRequests(ctx, repository)
+	return e.mergingPullRequests(ctx, name)
 }
 
 // Listeners gives the number of channels that wait for changes.

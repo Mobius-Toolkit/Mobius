@@ -2,6 +2,7 @@ import { Context, Effect, Layer, Ref, Schema, Semaphore } from "effect";
 import { SqlClient, type SqlError, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
 import { GoNotices } from "./GoNotices.ts";
+import { Inbox } from "./Inbox.ts";
 import type { GoSocketError } from "./GoSocket.ts";
 
 const maintenanceKind = "missing maintenance";
@@ -44,6 +45,7 @@ export class MissingWorkstreams extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const go = yield* GoNotices;
+      const inbox = yield* Inbox;
       const lock = yield* Semaphore.make(1);
       const checked = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
 
@@ -94,14 +96,14 @@ export class MissingWorkstreams extends Context.Service<
         }
         const covered = new Set<string>();
         for (const kind of kinds) {
-          for (const item of yield* go.openInboxItems(kind)) {
+          for (const item of yield* inbox.openOfKind(kind)) {
             if (item.organization !== organization) {
               continue;
             }
             if (missing.get(kind) === true) {
               covered.add(kind);
             } else {
-              yield* go.dismissInboxItem(item.id);
+              yield* inbox.dismiss(item.id);
             }
           }
         }
@@ -112,7 +114,7 @@ export class MissingWorkstreams extends Context.Service<
         }
         const add = (kind: string, title: string, text: string) =>
           missing.get(kind) === true && !covered.has(kind)
-            ? go.addInboxItem({
+            ? inbox.add({
                 kind,
                 organization,
                 repository: "",
@@ -124,6 +126,8 @@ export class MissingWorkstreams extends Context.Service<
                 reason: "",
                 text,
                 link: "",
+                merging: 0,
+                questions: "",
               })
             : Effect.void;
         yield* add(maintenanceKind, "Maintenance Workstream is missing", maintenanceText);
