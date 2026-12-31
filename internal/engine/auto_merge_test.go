@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
@@ -389,6 +390,40 @@ func TestAWorkstreamWithNoMergeLevelAfterAServerErrorOfTheApprovalLosesTheReason
 	retryItem(t, server)
 
 	setWorkstreamAutopilot(t, server, "off")
+
+	testkit.WaitFor(t, func() bool {
+		items := itemsOf(t, server, "ready for review")
+		return len(items) == 1 && !items[0].Merging && items[0].MergeRefusal == ""
+	})
+	fake.FailReviews(0, 0)
+	waitForPolls(t, fake)
+	if state, calls, count := taskState(t, server), fake.MergeCalls(), approvals(fake); state != "ready_for_review" || calls != 0 || count != 0 {
+		t.Errorf("state = %s, merge calls = %d, approvals = %d", state, calls, count)
+	}
+}
+
+func TestAChangeOfTheMergeLevelWaitsForAPollStepThatReadTheLevelBeforeIt(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server := approvable(t, fake, "merge", true)
+	fake.FailReviews(http.StatusInternalServerError, 1000)
+	sendChat(t, server, leadChat, "Approve #41")
+	retryItem(t, server)
+
+	reached, release := fake.HoldPullRequest(shop, 42)
+	<-reached
+	changed := make(chan struct{})
+	go func() {
+		defer close(changed)
+		setWorkstreamAutopilot(t, server, "off")
+	}()
+	select {
+	case <-changed:
+		fake.FailReviews(0, 0)
+	case <-time.After(500 * time.Millisecond):
+	}
+	release()
+	<-changed
 
 	testkit.WaitFor(t, func() bool {
 		items := itemsOf(t, server, "ready for review")

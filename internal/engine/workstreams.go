@@ -1069,6 +1069,8 @@ func (e *Engine) SetAutopilot(ctx context.Context, repositoryName string, number
 	if err != nil {
 		return Record{}, err
 	}
+	e.levelMu.Lock()
+	defer e.levelMu.Unlock()
 	if err := e.changeLevel(ctx, repository, number, copied.Title, level, "the Owner"); err != nil {
 		return Record{}, err
 	}
