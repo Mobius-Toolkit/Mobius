@@ -63,7 +63,6 @@ const services = Access.layer.pipe(
       openInboxItems: () => Ref.get(items),
       addAccessInboxItem: (item) => Ref.update(added, (all) => [...all, item]),
       dismissInboxItem: (id) => Ref.update(dismissed, (all) => [...all, id]),
-      applied: Effect.void,
     }),
     Layer.mock(RoleReads)({
       base: [],

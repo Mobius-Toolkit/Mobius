@@ -69,15 +69,10 @@ var (
 	BeforeSendNowLock        = &beforeSendNowLock
 	BackgroundTimeout        = &backgroundTimeout
 	BackgroundCheckInterval  = &backgroundCheckInterval
-	LoadAverage              = &loadAverage
-	CheckGap                 = &checkGap
-	LoadPoll                 = &loadPoll
-	LoadWaitEvent            = &loadWaitEvent
 	FirstPromptTimeout       = &firstPromptTimeout
 	BeforeFirstPrompt        = &beforeFirstPrompt
 	LeadFetchTimeout         = &leadFetchTimeout
 	AfterContinue            = &afterContinue
-	Cores                    = cores
 	FailedRetry              = failedRetry
 )
 

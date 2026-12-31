@@ -151,6 +151,16 @@ type goInboxDismissRequest struct {
 	ID int64 `json:"id"`
 }
 
+type goLeadEvent struct {
+	WorkstreamRepository string            `json:"workstreamRepository"`
+	Workstream           int64             `json:"workstream"`
+	Repository           string            `json:"repository"`
+	Issue                int64             `json:"issue"`
+	Kind                 string            `json:"kind"`
+	Text                 string            `json:"text"`
+	Links                []engine.ChatLink `json:"links"`
+}
+
 type goDismissIssueItemsRequest struct {
 	Repository string `json:"repository"`
 	Issue      int64  `json:"issue"`
@@ -200,7 +210,8 @@ type goSlotTakenRequest struct {
 // /internal/repositories/known tells if the Mobius App has access to a repository, POST /internal/roles/check
 // runs the checks of a Role change, POST /internal/clock gives the time of the engine, POST /internal/inbox/open, /internal/inbox/add-access and /internal/inbox/dismiss
 // read, add and dismiss the Inbox items of the access check, POST /internal/roles/applied wakes the sessions that
-// wait for a check slot, and POST /internal/inbox/add, /internal/inbox/dismiss-issue-items, /internal/inbox/withdraw-question, /internal/inbox/add-question,
+// wait for a check slot, POST /internal/lead-events adds a Lead event, and POST
+// /internal/inbox/add, /internal/inbox/dismiss-issue-items, /internal/inbox/withdraw-question, /internal/inbox/add-question,
 // /internal/actions/withdraw, /internal/lead-events/stop, /internal/comments/post and /internal/maintenance give the stop
 // notices, the missing Workstream check and the withdraw of the Bun server program their writes and reads.
 func GoSocketHandler(e *engine.Engine) http.Handler {
@@ -525,6 +536,17 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("POST /internal/lead-events", func(w http.ResponseWriter, r *http.Request) {
+		var body goLeadEvent
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.AddLeadEvent(r.Context(), body.WorkstreamRepository, body.Workstream, body.Repository, body.Issue, body.Kind, body.Text, body.Links...); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("POST /internal/inbox/add", func(w http.ResponseWriter, r *http.Request) {
 		var body engine.InboxItemSpec
 		if !readGoSocketBody(w, r, &body) {
@@ -619,10 +641,6 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		writeGoSocketJSON(w, map[string]bool{"has": has})
-	})
-	mux.HandleFunc("POST /internal/roles/applied", func(w http.ResponseWriter, _ *http.Request) {
-		e.WakeCheckSlots()
-		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /internal/repositories/known", func(w http.ResponseWriter, r *http.Request) {
 		var body goRepositoryRequest

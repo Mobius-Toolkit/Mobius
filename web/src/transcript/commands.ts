@@ -3,9 +3,8 @@ import { Command } from "foldkit";
 import { FetchHttpClient } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { Api } from "server/api";
-import { startCheck } from "@/api/api.gen";
 import { failureOf, unavailable, unreadable } from "@/lib/apiFailure";
-import { answer } from "@/lib/effects";
+import { showRecord } from "@/lib/notice";
 import { Message } from "./message";
 
 const fetchPage = (id: number, before?: number) =>
@@ -71,9 +70,27 @@ export const StartCheck = Command.define("StartCheck", {
   args: { id: Schema.Number },
   messages: [Message.StartedCheck, Message.LoginRequired, Message.StartCheckFailed],
   execute: ({ id }) =>
-    answer(() => startCheck(id), {
-      done: Message.StartedCheck,
-      login: Message.LoginRequired,
-      failed: (error) => Message.StartCheckFailed({ error }),
-    }),
+    HttpApiClient.make(Api).pipe(
+      Effect.flatMap((client) => client.startCheck.startCheck({ params: { id } })),
+      Effect.map((res) => {
+        showRecord(res.record);
+        return Message.StartedCheck();
+      }),
+      Effect.catchTags({
+        CheckNotWaiting: ({ error }) => Effect.succeed(Message.StartCheckFailed({ error })),
+        CheckFailed: ({ error }) => Effect.succeed(Message.StartCheckFailed({ error })),
+        DatabaseError: () =>
+          Effect.succeed(Message.StartCheckFailed({ error: "The server cannot start the check." })),
+        HttpClientError: (error) =>
+          failureOf(error).pipe(
+            Effect.map(({ status, error: text }) =>
+              status === 401
+                ? Message.LoginRequired()
+                : Message.StartCheckFailed({ error: text || unavailable(status) }),
+            ),
+          ),
+        SchemaError: () => Effect.succeed(Message.StartCheckFailed({ error: unreadable })),
+      }),
+      Effect.provide(FetchHttpClient.layer),
+    ),
 });

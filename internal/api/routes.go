@@ -19,7 +19,7 @@ const maxMessageBody = 4*5*1024*1024 + 1024*1024
 
 // Routes registers the API routes below /api/ on mux.
 // Each route but POST /api/login needs the cookie of a device login.
-// The routes below /api/usage, /api/devices, /api/voice, /api/pauses and /api/switches, GET /api/agents, GET /api/agents/{id}/transcript, GET /api/harnesses, the routes of the issue settings, the routes of the Roles, the routes of the MCP
+// The routes below /api/usage, /api/devices, /api/voice, /api/pauses and /api/switches, GET /api/agents, POST /api/agents/{id}/start-check, GET /api/agents/{id}/transcript, GET /api/harnesses, the routes of the issue settings, the routes of the Roles, the routes of the MCP
 // servers and GET /api/mcp-oauth/callback and /api/mcp-oauth/client are routes of the Bun server program on the Unix
 // socket bunSocket. GET /api/mcp-oauth/client needs no device login, because an authorization server reads it.
 func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github.GitHub, e *engine.Engine, bunSocket string) *stdlib.Router {
@@ -47,7 +47,6 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	r.Get("/api/events", h.StreamEvents, loggedIn("events")...)
 	r.Get("/api/workstreams/{owner}/{name}/{number}/agents", h.ListAgents, loggedIn("agents")...)
 	r.Get("/api/agents/{id}/transcript/events", h.StreamTranscript, loggedIn("agents")...)
-	ownerActionNoBody(e, r.Post, "/api/agents/{id}/start-check", h.StartCheck, append(loggedIn("agents"), api.WithErrorResponses(http.StatusConflict))...)
 	r.Get("/api/workstreams/{owner}/{name}/{number}/tasks", h.ListTasks, append(loggedIn("tasks"), api.WithErrorResponses(http.StatusNotFound))...)
 	r.Get("/api/workstreams/{owner}/{name}/{number}/tasks/{taskOwner}/{taskName}/{issue}", h.GetTask, append(loggedIn("tasks"), api.WithErrorResponses(http.StatusNotFound))...)
 	r.Get("/api/needs-human", h.ListNeedsHuman, loggedIn("tasks")...)
@@ -103,6 +102,7 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 		mux.Handle(path+"/", bun)
 	}
 	mux.Handle("GET /api/agents", bun)
+	mux.Handle("POST /api/agents/{id}/start-check", bun)
 	mux.Handle("GET /api/harnesses", bun)
 	for _, pattern := range []string{
 		"/api/repositories/{owner}/{name}/issues/{number}/implementer",

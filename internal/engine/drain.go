@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"log"
 	"net/http"
-	"strconv"
 	"sync"
 	"time"
 )
@@ -264,26 +263,6 @@ func (e *Engine) closePaused() {
 		}
 		a.closeHarness()
 	}
-}
-
-// Count modes of the route /internal/sessions/{id}/count of the Bun server program.
-const (
-	countAgain = "count"
-	countNever = "uncount"
-)
-
-// countSession changes the count of the session in the drain with mode. It gives false when the session must count
-// again after seal, and when the change fails.
-func (a *Agent) countSession(mode string) bool {
-	var answer struct {
-		Counted bool `json:"counted"`
-	}
-	err := a.engine.bunCall(context.Background(), http.MethodPost, "/internal/sessions/"+strconv.FormatInt(a.id, 10)+"/count", map[string]string{"mode": mode}, &answer)
-	if err != nil {
-		log.Printf("change the count of the session %d in the drain: %v", a.id, err)
-		return mode == countNever
-	}
-	return answer.Counted
 }
 
 // uncountedAgents gives the live sessions that wait for the end of a pause. The Bun server program knows which they are.

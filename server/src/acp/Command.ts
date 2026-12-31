@@ -61,8 +61,13 @@ export interface AgentCommand {
   readonly env: Record<string, string | undefined>;
 }
 
-// agentCommand gives the arguments and the environment of the Harness process. Its PATH is path.
-export const agentCommand = (input: CommandInput, path: string, agentEnv: string): AgentCommand => {
+// scriptEnv gives the environment of a process that an agent session starts: the names that it never inherits, the
+// agent environment, and the URLs of the session. Its PATH is path.
+export const scriptEnv = (
+  input: Pick<CommandInput, "ghTokenUrl" | "ghMark" | "portUrl">,
+  path: string,
+  agentEnv: string,
+) => {
   const env: Record<string, string | undefined> = Object.fromEntries(
     dropped.map((name) => [name, undefined]),
   );
@@ -79,6 +84,12 @@ export const agentCommand = (input: CommandInput, path: string, agentEnv: string
   if (input.portUrl !== "") {
     env[portUrlEnv] = input.portUrl;
   }
+  return env;
+};
+
+// agentCommand gives the arguments and the environment of the Harness process. Its PATH is path.
+export const agentCommand = (input: CommandInput, path: string, agentEnv: string): AgentCommand => {
+  const env = scriptEnv(input, path, agentEnv);
   const args: string[] = [];
   switch (input.harness) {
     case "devin":

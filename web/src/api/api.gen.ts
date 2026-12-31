@@ -2502,69 +2502,6 @@ if(rejectActionBody.voiceSeconds !== undefined) {
 
 
 
-export type startCheckResponse200 = {
-  data: RecordBody
-  status: 200
-}
-
-export type startCheckResponse400 = {
-  data: BadRequestResponse
-  status: 400
-}
-
-export type startCheckResponse401 = {
-  data: ErrorResponse
-  status: 401
-}
-
-export type startCheckResponse409 = {
-  data: ErrorResponse
-  status: 409
-}
-
-export type startCheckResponse422 = {
-  data: UnprocessableEntityResponse
-  status: 422
-}
-
-export type startCheckResponse500 = {
-  data: InternalServerErrorResponse
-  status: 500
-}
-
-export type startCheckResponseSuccess = (startCheckResponse200) & {
-  headers: Headers;
-};
-export type startCheckResponseError = (startCheckResponse400 | startCheckResponse401 | startCheckResponse409 | startCheckResponse422 | startCheckResponse500) & {
-  headers: Headers;
-};
-
-export type startCheckResponse = (startCheckResponseSuccess | startCheckResponseError)
-
-export const getStartCheckUrl = (id: number,) => {
-
-
-
-
-  return `/api/agents/${id}/start-check`
-}
-
-/**
- * StartCheck starts the local check of a session that waits for a low load at once. The check ignores the load for this run. It returns 409 when the session does not wait for a low load.
- */
-export const startCheck = async (id: number, ): Promise<startCheckResponse> => {
-
-  return customFetch<startCheckResponse>(getStartCheckUrl(id),
-  {
-
-    method: 'POST'
-
-
-  }
-);}
-
-
-
 export type getChatResponse200 = {
   data: EnvelopeChat
   status: 200

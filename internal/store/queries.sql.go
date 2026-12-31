@@ -1103,47 +1103,6 @@ func (q *Queries) AddSkillRejection(ctx context.Context, arg AddSkillRejectionPa
 	return err
 }
 
-const addStartIssue = `-- name: AddStartIssue :exec
-INSERT INTO issues (repository, number, title, body, state, author, kind, triage, start_requested_at, start_requested_by, metadata)
-VALUES (?1, CAST(?2 AS INTEGER), ?3, ?4, ?5, ?6,
-        ?7, EXISTS (SELECT 1 FROM json_each(CAST(?8 AS TEXT), '$.labels') l WHERE l.value = 'mobius:triage'),
-        ?9, ?10, json_object('github', json(CAST(?8 AS TEXT))))
-ON CONFLICT (repository, number) DO UPDATE SET
-    start_requested_at = excluded.start_requested_at,
-    start_requested_by = excluded.start_requested_by
-WHERE issues.state = 'open'
-`
-
-type AddStartIssueParams struct {
-	Repository       string
-	Number           int64
-	Title            string
-	Body             string
-	State            string
-	Author           string
-	Kind             string
-	Github           string
-	StartRequestedAt sql.NullString
-	StartRequestedBy string
-}
-
-// A row that exists keeps its fields, and only its Start changes.
-func (q *Queries) AddStartIssue(ctx context.Context, arg AddStartIssueParams) error {
-	_, err := q.db.ExecContext(ctx, addStartIssue,
-		arg.Repository,
-		arg.Number,
-		arg.Title,
-		arg.Body,
-		arg.State,
-		arg.Author,
-		arg.Kind,
-		arg.Github,
-		arg.StartRequestedAt,
-		arg.StartRequestedBy,
-	)
-	return err
-}
-
 const addStopNotice = `-- name: AddStopNotice :exec
 INSERT INTO stop_notices (task, title, reason, text, output, next, lead_kind, lead_text, check_title, check_summary, check_create, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `

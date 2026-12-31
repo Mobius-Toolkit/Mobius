@@ -197,11 +197,6 @@ type Created struct {
 	Number     int64
 }
 
-var (
-	checkRunsWait = queueWait{waitLocalCheck, "runs .mobius/check"}
-	initRunsWait  = queueWait{waitInit, "runs .mobius/init"}
-)
-
 func now() string {
 	return time.Now().UTC().Format(time.RFC3339Nano)
 }

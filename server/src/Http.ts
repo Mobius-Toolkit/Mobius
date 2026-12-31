@@ -6,12 +6,14 @@ import { Database } from "./Database.ts";
 import { AccessHandlers } from "./api/AccessHandlers.ts";
 import { AgentsHandlers } from "./api/AgentsHandlers.ts";
 import { Api, HealthResponse } from "./api/Api.ts";
+import { ChecksHandlers, StartCheckHandlers } from "./api/ChecksHandlers.ts";
 import { DevicesHandlers } from "./api/DevicesHandlers.ts";
 import { HarnessesHandlers, HarnessReadsHandlers } from "./api/HarnessesHandlers.ts";
 import { IssueBindingsHandlers, IssueSettingsHandlers } from "./api/IssueSettingsHandlers.ts";
 import { RolesHandlers, RoleReadsHandlers } from "./api/RolesHandlers.ts";
 import { McpHostHandlers } from "./api/McpHostHandlers.ts";
 import { McpServersHandlers, OperatorServersHandlers } from "./api/McpServersHandlers.ts";
+import { IssueStartsHandlers } from "./api/IssueStartsHandlers.ts";
 import { NoticesHandlers } from "./api/NoticesHandlers.ts";
 import { SwitchControlHandlers, SwitchesHandlers } from "./api/SwitchesHandlers.ts";
 import { PauseControlHandlers, PausesHandlers } from "./api/PausesHandlers.ts";
@@ -71,6 +73,8 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     PauseControlHandlers,
     TurnUsageHandlers,
     StepsHandlers,
+    ChecksHandlers,
+    StartCheckHandlers,
     RepositoryFilesHandlers,
     DrainHandlers,
     TranscriptRowsHandlers,
@@ -85,6 +89,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     SwitchesHandlers,
     SwitchControlHandlers,
     NoticesHandlers,
+    IssueStartsHandlers,
   ]),
   Layer.provide([QueryErrorsLayer, RequestLimitsLayer]),
 );

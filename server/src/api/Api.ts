@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { AccessApiGroup } from "./Access.ts";
 import { AgentsApiGroup } from "./Agents.ts";
+import { ChecksApiGroup, StartCheckApiGroup } from "./Checks.ts";
 import { DatabaseError } from "./DatabaseError.ts";
 import { DevicesApiGroup } from "./Devices.ts";
 import { HarnessesApiGroup, HarnessReadsApiGroup } from "./Harnesses.ts";
@@ -23,6 +24,7 @@ import { DrainApiGroup } from "./Drain.ts";
 import { StepsApiGroup } from "./Steps.ts";
 import { TranscriptRowsApiGroup } from "./TranscriptRows.ts";
 import { TurnUsageApiGroup } from "./TurnUsage.ts";
+import { IssueStartsApiGroup } from "./IssueStarts.ts";
 import { NoticesApiGroup } from "./Notices.ts";
 import { SwitchControlApiGroup, SwitchesApiGroup } from "./Switches.ts";
 import { UsageApiGroup } from "./Usage.ts";
@@ -58,6 +60,8 @@ export class Api extends HttpApi.make("mobius")
   .add(PauseControlApiGroup)
   .add(TurnUsageApiGroup)
   .add(StepsApiGroup)
+  .add(ChecksApiGroup)
+  .add(StartCheckApiGroup)
   .add(RepositoryFilesApiGroup)
   .add(DrainApiGroup)
   .add(TranscriptRowsApiGroup)
@@ -72,4 +76,5 @@ export class Api extends HttpApi.make("mobius")
   .add(AccessApiGroup)
   .add(SwitchesApiGroup)
   .add(SwitchControlApiGroup)
-  .add(NoticesApiGroup) {}
+  .add(NoticesApiGroup)
+  .add(IssueStartsApiGroup) {}

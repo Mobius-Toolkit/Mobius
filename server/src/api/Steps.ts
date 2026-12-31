@@ -3,10 +3,8 @@ import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { DatabaseError } from "./DatabaseError.ts";
 
 // The values of group are the values of the session of the step. task is 0 when the step has no task. effort is empty
-// when the binding has none, and result is empty after success.
-export const AddStep = Schema.Struct({
-  kind: Schema.String,
-  session: Schema.Int,
+// when the binding has none.
+export const StepGroup = Schema.Struct({
   task: Schema.Int,
   issue: Schema.NullOr(Schema.Int),
   workstream: Schema.Int,
@@ -16,6 +14,13 @@ export const AddStep = Schema.Struct({
   harness: Schema.String,
   model: Schema.String,
   effort: Schema.String,
+});
+
+// result is empty after success.
+export const AddStep = Schema.Struct({
+  kind: Schema.String,
+  session: Schema.Int,
+  ...StepGroup.fields,
   startedAt: Schema.String,
   endedAt: Schema.String,
   attempt: Schema.NullOr(Schema.Int),

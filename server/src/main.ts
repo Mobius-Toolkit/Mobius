@@ -3,6 +3,7 @@ import { Layer } from "effect";
 import { AcpRunner } from "./AcpRunner.ts";
 import { Access } from "./Access.ts";
 import { Agents } from "./Agents.ts";
+import { Checks } from "./Checks.ts";
 import { Database } from "./Database.ts";
 import { Devices } from "./Devices.ts";
 import { Git } from "./Git.ts";
@@ -10,6 +11,7 @@ import { GitHub } from "./GitHub.ts";
 import { GitLock } from "./GitLock.ts";
 import { GoSession } from "./GoSession.ts";
 import { GoNotices } from "./GoNotices.ts";
+import { IssueStarts } from "./IssueStarts.ts";
 import { GoSocket } from "./GoSocket.ts";
 import { GoIssueBindings } from "./GoIssueBindings.ts";
 import { GoRoles } from "./GoRoles.ts";
@@ -19,6 +21,7 @@ import { Housekeeper } from "./Housekeeper.ts";
 import { IssueBindings } from "./IssueBindings.ts";
 import { SessionBinding } from "./SessionBinding.ts";
 import { KeptSessions } from "./KeptSessions.ts";
+import { Load } from "./Load.ts";
 import { McpHost } from "./McpHost.ts";
 import { McpOAuth } from "./McpOAuth.ts";
 import { McpServers } from "./McpServers.ts";
@@ -134,6 +137,17 @@ const Application = Layer.mergeAll(
       Slots.layer,
       TurnUsage.layer,
       Steps.layer,
+      Checks.layer.pipe(
+        Layer.provide([
+          Slots.layer,
+          Drain.layer,
+          Holds,
+          Steps.layer,
+          GoSession.layer,
+          McpHost.layer,
+          Load.layer,
+        ]),
+      ),
       FilesLive,
       Drain.layer,
       SessionEnd.layer.pipe(Layer.provide([Slots.layer, TurnUsage.layer, Drain.layer, Holds])),
@@ -144,6 +158,7 @@ const Application = Layer.mergeAll(
       StopNotices.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer])),
       MissingWorkstreams.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer])),
       OpenRequests.layer,
+      IssueStarts.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
       Withdraw.layer.pipe(Layer.provide(GoNotices.layer)),
       CoordinatorAsk.layer.pipe(Layer.provide(GoNotices.layer)),
     ]),
