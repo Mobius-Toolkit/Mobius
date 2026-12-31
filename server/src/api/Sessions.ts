@@ -131,8 +131,6 @@ export const PromptedTurn = Schema.Struct({
 });
 
 // running tells that a turn sends a prompt. A steer while no turn sends a prompt changes nothing.
-export const SteerTurn = Schema.Struct({ text: Schema.String, startTimeout: Schema.Int });
-
 export const SteeredTurn = Schema.Struct({ running: Schema.Boolean, injected: Schema.Boolean });
 
 // The route answers never: Go ends the request to end the loop. row is the session row of the new details.
@@ -274,12 +272,6 @@ export class SessionsApiGroup extends HttpApiGroup.make("sessions").add(
     params: id,
     payload: PromptTurn,
     success: PromptedTurn,
-    error: turnErrors,
-  }),
-  HttpApiEndpoint.post("steerSession", "/internal/sessions/:id/steer", {
-    params: id,
-    payload: SteerTurn,
-    success: SteeredTurn,
     error: turnErrors,
   }),
   HttpApiEndpoint.post("resendDetailsSession", "/internal/sessions/:id/resend-details", {
