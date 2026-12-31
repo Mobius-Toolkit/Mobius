@@ -5,108 +5,74 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
+	"net/http"
 	"slices"
-	"strings"
-	"time"
-
-	gh "github.com/google/go-github/v93/github"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
-// addWorkstreamToCreate is the Create handler. In one transaction, it adds the row of the new Workstream with no number,
-// adds the outgoing create change, and sets created_workstream of the approved action. A run again of the action finds
-// created_workstream, so it adds no second row. It gives the id of the row and the id of its create change.
+// addWorkstreamToCreate asks the Bun server program for the Create handler: it adds the row of the new Workstream with
+// no number and its outgoing create change. For an approved action, it also sets created_workstream of the action. It
+// gives the id of the row and the id of its create change.
 func (e *Engine) addWorkstreamToCreate(ctx context.Context, repository github.Repository, input workstreamInput, action int64, approved bool) (int64, int64, error) {
-	var workstream, change int64
-	err := e.inTx(ctx, func(q *store.Queries) error {
-		var creator sql.NullInt64
-		if approved {
-			row, err := q.GetPendingAction(ctx, action)
-			if err != nil {
-				return err
-			}
-			if row.CreatedWorkstream.Valid {
-				workstream = row.CreatedWorkstream.Int64
-				change, err = q.GetCreateChange(ctx, sql.NullInt64{Int64: workstream, Valid: true})
-				return err
-			}
-			if row.Role == "lead" {
-				creator = sql.NullInt64{Int64: row.Workstream, Valid: true}
-			}
-		}
-		maintenance := slices.Contains(input.Labels, maintenanceLabel)
-		var err error
-		workstream, err = q.AddWorkstreamToCreate(ctx, store.AddWorkstreamToCreateParams{
-			Repository:        repository.FullName,
-			Title:             input.Title,
-			Body:              input.Brief,
-			CreatedAt:         now(),
-			Evergreen:         slices.Contains(input.Labels, evergreenLabel) || maintenance,
-			Maintenance:       maintenance,
-			Skills:            slices.Contains(input.Labels, skillsLabel),
-			CreatorWorkstream: creator,
-		})
-		if err != nil {
-			return err
-		}
-		if change, err = addCreateChange(ctx, q, repository.FullName, workstream); err != nil {
-			return err
-		}
-		if !approved {
-			return nil
-		}
-		return q.SetPendingActionCreatedWorkstream(ctx, store.SetPendingActionCreatedWorkstreamParams{CreatedWorkstream: sql.NullInt64{Int64: workstream, Valid: true}, ID: action})
-	})
-	if err == nil {
-		e.publish(Change{Workstreams: true})
+	if !approved {
+		action = 0
 	}
-	return workstream, change, err
+	maintenance := slices.Contains(input.Labels, maintenanceLabel)
+	request := map[string]any{
+		"repository":  repository.FullName,
+		"title":       input.Title,
+		"brief":       input.Brief,
+		"evergreen":   slices.Contains(input.Labels, evergreenLabel) || maintenance,
+		"maintenance": maintenance,
+		"skills":      slices.Contains(input.Labels, skillsLabel),
+		"action":      action,
+	}
+	var answer struct {
+		Workstream int64 `json:"workstream"`
+		Change     int64 `json:"change"`
+	}
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/workstreams/add-to-create", request, &answer); err != nil {
+		return 0, 0, err
+	}
+	return answer.Workstream, answer.Change, nil
 }
 
-// sendCreate creates the issue of the Workstream row of the change, writes its number to the row, and does the steps
-// that need the number. A row that has a number has its issue, so a send again does only the steps after the create.
-// The issue gets the title and the Brief with the marker of the change. A send again finds an issue that an earlier
-// send made, by its marker. The labels, the Brief with the link line of the Lead chat, and the creation event for the
-// Lead come after the number.
+// sendCreate asks the Bun server program to create the issue of the Workstream row of the change and to write its
+// number to the row. Then it sends the pending changes of the new number, ends the steps of the caller of the approved
+// action, and marks the change sent.
 func (e *Engine) sendCreate(ctx context.Context, repository github.Repository, change store.OutgoingChange) (bool, error) {
-	row, err := e.queries.GetWorkstreamToCreate(ctx, change.Workstream.Int64)
-	if errors.Is(err, sql.ErrNoRows) {
-		log.Printf("create the Workstream %d of %s: the row is gone", change.Workstream.Int64, change.Repository)
-		return false, e.refuse(ctx, change)
+	var answer struct {
+		Status string `json:"status"`
+		Number int64  `json:"number"`
+		Filled bool   `json:"filled"`
 	}
-	if err != nil {
+	request := map[string]any{"repository": repository.FullName, "workstream": change.Workstream.Int64, "change": change.ID}
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/workstreams/send-create", request, &answer); err != nil {
 		return false, err
 	}
-	number := row.Number.Int64
-	if !row.Number.Valid {
-		issue, err := e.findOrCreateIssue(ctx, repository, writeMarker(change.ID), row.Title, row.Body, nil)
-		if permanentRefusal(err) {
-			log.Printf("create the Workstream %d of %s: %v", change.Workstream.Int64, change.Repository, err)
-			err := e.dropCreate(ctx, change)
-			if errors.Is(err, errActionNotDone) {
-				return true, nil
-			}
-			return false, err
+	switch answer.Status {
+	case "gone":
+		return false, e.refuse(ctx, change)
+	case "waiting":
+		return true, nil
+	case "refused":
+		err := e.dropCreate(ctx, change)
+		if errors.Is(err, errActionNotDone) {
+			return true, nil
 		}
-		if err != nil {
-			return e.failed(ctx, repository, change, err)
-		}
-		number = int64(issue.GetNumber())
-		if err := e.addCreatedNumber(ctx, repository, change, row, number); err != nil {
-			return false, err
-		}
-		e.publish(Change{Workstreams: true})
+		return false, err
+	}
+	if answer.Filled {
 		if err := e.syncMissingWorkstreams(ctx, true); err != nil {
 			return false, err
 		}
 	}
-	if err := e.sendNewWorkstream(ctx, repository, number); err != nil {
+	if err := e.sendNewWorkstream(ctx, repository, answer.Number); err != nil {
 		return false, err
 	}
-	if err := e.endCreate(ctx, repository, change.Workstream.Int64, number); err != nil {
+	if err := e.endCreate(ctx, repository, change.Workstream.Int64, answer.Number); err != nil {
 		return e.failed(ctx, repository, change, err)
 	}
 	return false, e.markSent(ctx, change)
@@ -114,26 +80,16 @@ func (e *Engine) sendCreate(ctx context.Context, repository github.Repository, c
 
 var errActionNotDone = errors.New("the action that created the Workstream is not done")
 
-// dropCreate marks the refused create change refused, deletes the row of the Workstream that has no issue, and clears
-// created_workstream of the action, so that a new approval of the action adds a new row and a new change. When the
-// result of the action told that the number comes later, the caller first gets the refusal one time.
+// dropCreate gives the caller of the action the refusal, and asks the Bun server program to mark the refused create
+// change refused, to delete the row of the Workstream that has no issue, and to clear created_workstream of the action,
+// so that a new approval of the action adds a new row and a new change. When the result of the action told that the
+// number comes later, the caller first gets the refusal one time.
 func (e *Engine) dropCreate(ctx context.Context, change store.OutgoingChange) error {
 	if err := e.endRefusedCreate(ctx, change.Workstream.Int64); err != nil {
 		return err
 	}
-	err := e.inTx(ctx, func(q *store.Queries) error {
-		if err := q.SetOutgoingChangeStatus(ctx, store.SetOutgoingChangeStatusParams{Status: "refused", ID: change.ID}); err != nil {
-			return err
-		}
-		if err := q.DeleteWorkstreamToCreate(ctx, change.Workstream.Int64); err != nil {
-			return err
-		}
-		return q.ClearPendingActionCreatedWorkstream(ctx, change.Workstream)
-	})
-	if err == nil {
-		e.publish(Change{Workstreams: true})
-	}
-	return err
+	request := map[string]any{"workstream": change.Workstream.Int64, "change": change.ID}
+	return e.bunCall(ctx, http.MethodPost, "/internal/workstreams/drop-create", request, nil)
 }
 
 // endRefusedCreate gives the caller of the action that created the Workstream row the refusal of GitHub, when the
@@ -168,53 +124,6 @@ func (e *Engine) endRefusedCreate(ctx context.Context, workstream int64) error {
 		return err
 	}
 	return e.commentToTriager(ctx, triaged, c.issue, text)
-}
-
-// findOrCreateIssue gives the issue of the App that has the marker, or a new issue with the marker at the end of its body.
-func (e *Engine) findOrCreateIssue(ctx context.Context, repository github.Repository, marker, title, brief string, labels []string) (*gh.Issue, error) {
-	issues, err := repository.NewestIssues(ctx)
-	if err != nil {
-		return nil, err
-	}
-	app := appLogin(repository.AppSlug)
-	for _, issue := range issues {
-		if strings.EqualFold(issue.GetUser().GetLogin(), app) && strings.Contains(issue.GetBody(), marker) {
-			return issue, nil
-		}
-	}
-	body := brief + "\n\n" + marker
-	issue, _, err := repository.Client.Issues.Create(ctx, repository.Owner(), repository.Name(), gh.CreateIssueRequest{Title: title, Body: &body, Labels: labels})
-	return issue, err
-}
-
-// addCreatedNumber writes the number of the new issue to the Workstream row. In the same transaction, it adds the
-// outgoing changes that write the label, the settings and the Brief to the issue, and the creation event for the Lead.
-func (e *Engine) addCreatedNumber(ctx context.Context, repository github.Repository, change store.OutgoingChange, row store.GetWorkstreamToCreateRow, number int64) error {
-	fields := []string{workstreamField}
-	if row.Evergreen {
-		fields = append(fields, evergreenField)
-	}
-	if row.Maintenance {
-		fields = append(fields, maintenanceField)
-	}
-	if row.Skills {
-		fields = append(fields, skillsField)
-	}
-	fields = append(fields, bodyField)
-	text := eventText(time.Now(), "creation of Workstream", fmt.Sprintf("#%d", number), &gh.Issue{Title: &row.Title}, appLogin(repository.AppSlug), row.Body)
-	_, workstream := eventName(repository.FullName, repository.FullName, number, row.Title, workstreamLink)
-	return e.addLeadEventWith(ctx, repository.FullName, number, "", sql.NullInt64{}, "creation", text, []ChatLink{workstream}, func(q *store.Queries) error {
-		err := q.SetWorkstreamNumber(ctx, store.SetWorkstreamNumberParams{Number: sql.NullInt64{Int64: number, Valid: true}, ID: change.Workstream.Int64})
-		if err != nil {
-			return err
-		}
-		for _, field := range fields {
-			if _, err := addFieldChange(ctx, q, repository.FullName, number, field); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
 }
 
 // sendNewWorkstream sends the pending outgoing changes of the new Workstream number in the order of the rows. A change
