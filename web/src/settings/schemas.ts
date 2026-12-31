@@ -1,19 +1,19 @@
 import { Schema } from "effect";
 import { HarnessChoices as HarnessChoicesSchema } from "server/api/harnesses";
+import {
+  MemoryFile as MemoryFileSchema,
+  MemoryVersion as MemoryVersionSchema,
+} from "server/api/memory";
 import { RoleName as RoleNameSchema } from "server/api/roles";
 import { Devices as DevicesSchema } from "server/api/devices";
 import { VoiceLanguage as VoiceLanguageSchema } from "server/api/voice";
-import {
-  ListGitHubAppsResponse,
-  ListMemoryFilesResponse,
-  ListMemoryVersionsResponse,
-} from "@/api/schemas.gen";
+import { ListGitHubAppsResponse } from "@/api/schemas.gen";
 
 export const GitHubApp = ListGitHubAppsResponse.fields.data.value;
 export const Devices = DevicesSchema;
 export const VoiceLanguage = VoiceLanguageSchema;
-export const MemoryFile = ListMemoryFilesResponse.fields.data.value;
-export const MemoryVersion = ListMemoryVersionsResponse.fields.data.fields.versions.value;
+export const MemoryFile = MemoryFileSchema;
+export const MemoryVersion = MemoryVersionSchema;
 export const HarnessChoices = HarnessChoicesSchema;
 export const RoleName = RoleNameSchema;
 

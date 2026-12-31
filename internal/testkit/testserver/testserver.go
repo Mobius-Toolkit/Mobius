@@ -327,3 +327,25 @@ func (s *Server) WaitForFirstPoll(t testing.TB, repository string) {
 		return since.Valid
 	})
 }
+
+// SaveMemory writes text to the memory file of the repository with the name file, and adds a version with author and
+// reason, as the Bun server does.
+func (s *Server) SaveMemory(ctx context.Context, repository, file, author, reason, text string) error {
+	var databaseFile string
+	if err := s.DB.QueryRowContext(ctx, "SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&databaseFile); err != nil {
+		return err
+	}
+	target := filepath.Join(filepath.Dir(databaseFile), "memory", repository+".md")
+	if file != "shared" {
+		target = filepath.Join(filepath.Dir(databaseFile), "memory", repository, file+".md")
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
+		return err
+	}
+	if err := os.WriteFile(target, []byte(text), 0o600); err != nil {
+		return err
+	}
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO memory_versions (repository, file, time, author, reason, text)
+		VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?, ?, ?)`, repository, file, author, reason, text)
+	return err
+}

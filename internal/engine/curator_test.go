@@ -197,7 +197,7 @@ func TestTheCloseOfAWorkstreamStartsACurator(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(lead, "MEMORY.md"), []byte(leadNote+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if err := server.Engine.SaveMemory(t.Context(), shop, "shared", "owner", "", lesson+"\n"); err != nil {
+			if err := server.SaveMemory(t.Context(), shop, "shared", "owner", "", lesson+"\n"); err != nil {
 				t.Fatal(err)
 			}
 
@@ -275,7 +275,7 @@ func TestAnEditMemoryCallRefusesTheSameEditAgainInTheSameSession(t *testing.T) {
 func TestAnEditMemoryCallRefusesAnOldTextThatDoesNotOccurOneTimeAndAResultOfMoreThan200Lines(t *testing.T) {
 	t.Parallel()
 	server, _ := connect(t, testkit.NewFakeGitHub(t), curatorScript)
-	if err := server.Engine.SaveMemory(t.Context(), shop, "shared", "owner", "", "Same.\nSame.\n"+strings.Repeat("A lesson.\n", 198)); err != nil {
+	if err := server.SaveMemory(t.Context(), shop, "shared", "owner", "", "Same.\nSame.\n"+strings.Repeat("A lesson.\n", 198)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -462,10 +462,10 @@ func TestTheDescriptionOfEditMemoryNamesTheByteLimits(t *testing.T) {
 func TestThePromptOfTheCuratorHasTheLastVersionsWithTheirAuthorAndReason(t *testing.T) {
 	t.Parallel()
 	server, _ := connect(t, testkit.NewFakeGitHub(t), curatorScript)
-	if err := server.Engine.SaveMemory(t.Context(), shop, "shared", "owner", "", lesson+"\n"); err != nil {
+	if err := server.SaveMemory(t.Context(), shop, "shared", "owner", "", lesson+"\n"); err != nil {
 		t.Fatal(err)
 	}
-	if err := server.Engine.SaveMemory(t.Context(), shop, "shared", "curator", "Add: issue 41.", lesson+"\nA second lesson.\n"); err != nil {
+	if err := server.SaveMemory(t.Context(), shop, "shared", "curator", "Add: issue 41.", lesson+"\nA second lesson.\n"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1200,10 +1200,10 @@ func TestThePromptOfTheCuratorGivesTheSizesOfEachMemoryFile(t *testing.T) {
 	if err := os.WriteFile(sharedPath, []byte(strings.Repeat("A", 17000)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := server.Engine.SaveMemory(t.Context(), shop, engine.ImplementerRole, "owner", "", strings.Repeat("B", 100)); err != nil {
+	if err := server.SaveMemory(t.Context(), shop, engine.ImplementerRole, "owner", "", strings.Repeat("B", 100)); err != nil {
 		t.Fatal(err)
 	}
-	if err := server.Engine.SaveMemory(t.Context(), shop, engine.ReviewerRole, "owner", "", strings.Repeat("C", 4096)); err != nil {
+	if err := server.SaveMemory(t.Context(), shop, engine.ReviewerRole, "owner", "", strings.Repeat("C", 4096)); err != nil {
 		t.Fatal(err)
 	}
 
