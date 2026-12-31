@@ -95,6 +95,9 @@ type Engine struct {
 	// mergeMu makes MergeInboxItem, and the write of a merge refusal on an Inbox item, take turns. Else a refusal that
 	// the poll writes between the approval and the mark of the item can leave the item in the merging state.
 	mergeMu sync.Mutex
+	// levelMu makes SetAutopilot, and the part of continuePausedMerges from the read of the merge level to the approval,
+	// take turns. Else an approval can follow the change of the level to a level with no merge.
+	levelMu sync.Mutex
 	// approvalMu makes the approval of a task head (finishApproval), and the call of mergeApproved in a poll, take turns. Else
 	// a poll between the steps of the approval can remove the task from the merge queue. A poll does not wait for it. It
 	// is taken before mergeMu.

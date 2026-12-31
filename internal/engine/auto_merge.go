@@ -89,53 +89,60 @@ func (e *Engine) continuePausedMerges(ctx context.Context, repository github.Rep
 		if item.Repository != repository.FullName || item.Kind != readyForReviewKind || (item.MergeRefusal != mergePausedReason && item.MergeRefusal != mergeRetryReason) {
 			continue
 		}
-		task, err := e.queries.GetLiveTask(ctx, store.GetLiveTaskParams{Repository: item.Repository, Issue: item.Issue})
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if task.AutoMerge == 0 && awaitsMerge(task) {
-			if err := e.clearBlockReason(ctx, task); err != nil {
-				return err
-			}
-			continue
-		}
-		if off {
-			if item.MergeRefusal == mergeRetryReason {
-				if err := e.holdMerge(ctx, task); err != nil {
-					return err
-				}
-			}
-			continue
-		}
-		level, err := e.workstreamLevel(ctx, task.WorkstreamRepository, task.Workstream)
-		if err != nil {
-			return err
-		}
-		if !mergesPullRequests(level) {
-			if err := e.clearBlockReason(ctx, task); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := e.readPullRequests(ctx, repository, []int64{task.PullRequest.Int64}); err != nil {
-			return err
-		}
-		if task, err = e.keepApproval(ctx, repository, task); err != nil {
-			return err
-		}
-		if task.AutoMerge == 0 && awaitsMerge(task) {
-			err = e.clearBlockReason(ctx, task)
-		} else {
-			err = e.approveWaitingTask(ctx, task)
-		}
-		if err != nil {
+		if err := e.continuePausedMerge(ctx, repository, item, off); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// continuePausedMerge is the step of continuePausedMerges for one item. It holds levelMu from the read of the level.
+func (e *Engine) continuePausedMerge(ctx context.Context, repository github.Repository, item store.InboxItem, off bool) error {
+	e.levelMu.Lock()
+	defer e.levelMu.Unlock()
+	task, err := e.queries.GetLiveTask(ctx, store.GetLiveTaskParams{Repository: item.Repository, Issue: item.Issue})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if task.AutoMerge == 0 && awaitsMerge(task) {
+		if err := e.clearBlockReason(ctx, task); err != nil {
+			return err
+		}
+		return nil
+	}
+	if off {
+		if item.MergeRefusal == mergeRetryReason {
+			if err := e.holdMerge(ctx, task); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	level, err := e.workstreamLevel(ctx, task.WorkstreamRepository, task.Workstream)
+	if err != nil {
+		return err
+	}
+	if !mergesPullRequests(level) {
+		if err := e.clearBlockReason(ctx, task); err != nil {
+			return err
+		}
+		return nil
+	}
+	if err := e.readPullRequests(ctx, repository, []int64{task.PullRequest.Int64}); err != nil {
+		return err
+	}
+	if task, err = e.keepApproval(ctx, repository, task); err != nil {
+		return err
+	}
+	if task.AutoMerge == 0 && awaitsMerge(task) {
+		err = e.clearBlockReason(ctx, task)
+	} else {
+		err = e.approveWaitingTask(ctx, task)
+	}
+	return err
 }
 
 // approveAsOwner writes no review when an open ready for review Inbox item of the task is merging, because the Owner
