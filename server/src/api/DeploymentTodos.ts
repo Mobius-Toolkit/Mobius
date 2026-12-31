@@ -36,6 +36,38 @@ export const WriteTodosRequest = Schema.Struct({
   pullRequest: Schema.Int,
 });
 
+export const DoneTodoRequest = Schema.Struct({
+  id: Schema.Int,
+  note: Schema.String,
+});
+
+export const DismissTodoRequest = Schema.Struct({
+  id: Schema.Int,
+});
+
+export const CloseTodoToolRequest = Schema.Struct({
+  repository: Schema.String,
+  workstream: Schema.Int,
+  todo: Schema.Int,
+  action: Schema.String,
+  note: Schema.String,
+});
+
+export const ClearBlockReasonRequest = Schema.Struct({
+  repository: Schema.String,
+  issue: Schema.Int,
+});
+
+export const TodoActionResult = Schema.Struct({
+  status: Schema.Literals(["ok", "not_found", "refused"]),
+  refused: Schema.String,
+});
+
+export const CloseTodoToolResult = Schema.Struct({
+  text: Schema.String,
+  refused: Schema.String,
+});
+
 export class DeploymentTodosApiGroup extends HttpApiGroup.make("deploymentTodos").add(
   HttpApiEndpoint.post("blockingTodoItems", "/internal/deployment-todos/blocking", {
     payload: BlockingRequest,
@@ -68,6 +100,26 @@ export class DeploymentTodosApiGroup extends HttpApiGroup.make("deploymentTodos"
   HttpApiEndpoint.post("openTodosSection", "/internal/deployment-todos/open-section", {
     payload: OpenTodosRequest,
     success: Schema.Struct({ section: Schema.String }),
+    error: DatabaseError,
+  }),
+  HttpApiEndpoint.post("doneTodo", "/internal/deployment-todos/done", {
+    payload: DoneTodoRequest,
+    success: TodoActionResult,
+    error: [GitHubError, UnknownRepository, DatabaseError],
+  }),
+  HttpApiEndpoint.post("dismissTodo", "/internal/deployment-todos/dismiss", {
+    payload: DismissTodoRequest,
+    success: TodoActionResult,
+    error: [GitHubError, UnknownRepository, DatabaseError],
+  }),
+  HttpApiEndpoint.post("closeTodoTool", "/internal/deployment-todos/close-tool", {
+    payload: CloseTodoToolRequest,
+    success: CloseTodoToolResult,
+    error: [GitHubError, UnknownRepository, DatabaseError],
+  }),
+  HttpApiEndpoint.post("clearBlockReason", "/internal/deployment-todos/clear-block-reason", {
+    payload: ClearBlockReasonRequest,
+    success: Schema.Struct({}),
     error: DatabaseError,
   }),
 ) {}

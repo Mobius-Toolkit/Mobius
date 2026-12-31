@@ -213,6 +213,17 @@ type goSlotTakenRequest struct {
 	Binding int64 `json:"binding"`
 }
 
+type goMergeItemsRequest struct {
+	Repository string `json:"repository"`
+	Issue      int64  `json:"issue"`
+	Merging    int64  `json:"merging"`
+	Reason     string `json:"reason"`
+}
+
+type goApproveWaitingTaskRequest struct {
+	Task int64 `json:"task"`
+}
+
 // GoSocketHandler serves the internal API of the Go host for the Bun server program: POST /internal/publish tells the
 // clients that the Workstreams, the pauses, the switches or a Transcript row changed, POST /internal/poll/wake starts the poll at once, POST /internal/records adds a Record line to the chats of
 // the Record, POST /internal/tools/list and POST /internal/tools/call serve the tools of the Go roles, POST
@@ -227,9 +238,9 @@ type goSlotTakenRequest struct {
 // runs the checks of a Role change, POST /internal/clock gives the time of the engine, POST /internal/inbox/open, /internal/inbox/add-access and /internal/inbox/dismiss
 // read, add and dismiss the Inbox items of the access check, POST /internal/roles/applied wakes the sessions that
 // wait for a check slot, POST /internal/lead-events adds a Lead event, and POST
-// /internal/inbox/add, /internal/inbox/publish, /internal/inbox/publish-ready, /internal/inbox/dismiss-issue-items, /internal/inbox/withdraw-question, /internal/inbox/add-question,
-// /internal/actions/withdraw, /internal/lead-events/stop, /internal/comments/post and /internal/maintenance give the stop
-// notices, the missing Workstream check and the withdraw of the Bun server program their writes and reads, and POST
+// /internal/inbox/add, /internal/inbox/publish, /internal/inbox/publish-ready, /internal/inbox/merge-items, /internal/inbox/dismiss-issue-items, /internal/inbox/withdraw-question, /internal/inbox/add-question,
+// /internal/actions/withdraw, /internal/tasks/approve-waiting, /internal/lead-events/stop, /internal/comments/post and /internal/maintenance give the stop
+// notices, the missing Workstream check, the todo close and the withdraw of the Bun server program their writes and reads, and POST
 // /internal/triager/stop, /internal/triager/restart, /internal/triager/triaging and /internal/outgoing/send give the
 // triage state of the Bun server program the Triager and the send of its change.
 func GoSocketHandler(e *engine.Engine) http.Handler {
@@ -597,6 +608,28 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		if err := e.PublishReadyItems(r.Context(), body.Task); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/inbox/merge-items", func(w http.ResponseWriter, r *http.Request) {
+		var body goMergeItemsRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.SetMergeItems(r.Context(), body.Repository, body.Issue, body.Merging, body.Reason); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/tasks/approve-waiting", func(w http.ResponseWriter, r *http.Request) {
+		var body goApproveWaitingTaskRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.ApproveWaitingTask(r.Context(), body.Task); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}

@@ -1,10 +1,22 @@
 import { Context, DateTime, Effect, Layer, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
-import { GitHub, pullRequestBody, setPullRequestBody } from "./GitHub.ts";
+import type {
+  CloseTodoToolRequest,
+  CloseTodoToolResult,
+  TodoActionResult,
+} from "./api/DeploymentTodos.ts";
+import {
+  GitHub,
+  markReadyForReview,
+  pullRequest as getPullRequest,
+  pullRequestBody,
+  setPullRequestBody,
+} from "./GitHub.ts";
 import type { GitHubError, UnknownRepository } from "./GitHub.ts";
 import { GoNotices } from "./GoNotices.ts";
-import type { GoSocketError } from "./GoSocket.ts";
+import { GoSession } from "./GoSession.ts";
+import { GoSocket, type GoSocketError } from "./GoSocket.ts";
 
 export const Todo = Schema.Struct({
   task: Schema.Int,
@@ -78,6 +90,52 @@ const TaskRow = Schema.Struct({
   issue: Schema.Int,
   workstream: Schema.Int,
   workstreamRepository: Schema.String,
+});
+
+const InboxItemRow = Schema.Struct({
+  id: Schema.Int,
+  kind: Schema.String,
+  organization: Schema.String,
+  repository: Schema.String,
+  workstreamRepository: Schema.String,
+  workstream: Schema.Int,
+  issue: Schema.Int,
+  pullRequest: Schema.Int,
+  title: Schema.String,
+  dismissed: Schema.BooleanFromBit,
+});
+
+const StoredTodo = Schema.Struct({
+  id: Schema.Int,
+  task: Schema.Int,
+  inboxItem: Schema.Int,
+  kind: Schema.String,
+  name: Schema.String,
+  mandatory: Schema.Int,
+  afterMerge: Schema.Int,
+});
+
+const LiveTaskRow = Schema.Struct({
+  id: Schema.Int,
+  repository: Schema.String,
+  issue: Schema.Int,
+  workstream: Schema.Int,
+  workstreamRepository: Schema.String,
+  state: Schema.String,
+  pullRequest: Schema.NullOr(Schema.Int),
+  approvedReview: Schema.NullOr(Schema.String),
+  refusedReview: Schema.NullOr(Schema.String),
+});
+
+const openTodosReason = "Mobius merges after you close the open todos.";
+const mergePausedReason = "Autopilot paused: no automatic merge.";
+const mergeRetryReason = "GitHub gave a server error. Mobius tries the approval again.";
+
+const okResult: typeof TodoActionResult.Type = { status: "ok", refused: "" };
+const notFoundResult: typeof TodoActionResult.Type = { status: "not_found", refused: "" };
+const refusedResult = (refused: string): typeof TodoActionResult.Type => ({
+  status: "refused",
+  refused,
 });
 
 // sectionBounds gives the position of the start marker and the position after the end marker of the section of body, or
@@ -180,6 +238,39 @@ export class DeploymentTodos extends Context.Service<
       workstreamRepository: string,
       workstream: number,
     ) => Effect.Effect<string, DatabaseError>;
+    // doneTodo stores the note and the time on the todo of the open todo Inbox item id, writes the todos section, runs
+    // closeTodoStep, sends the open ready for review Inbox items to the listeners again, dismisses the item, and adds
+    // the todos_closed Lead event when all tasks of the Workstream are closed.
+    readonly doneTodo: (
+      id: number,
+      note: string,
+    ) => Effect.Effect<
+      typeof TodoActionResult.Type,
+      DatabaseError | GitHubError | UnknownRepository | GoSocketError
+    >;
+    // dismissTodo stores the time on the todo of the open optional todo Inbox item id, writes the todos section, runs
+    // closeTodoStep, sends the open ready for review Inbox items to the listeners again, dismisses the item, and adds
+    // the todos_closed Lead event when all tasks of the Workstream are closed.
+    readonly dismissTodo: (
+      id: number,
+    ) => Effect.Effect<
+      typeof TodoActionResult.Type,
+      DatabaseError | GitHubError | UnknownRepository | GoSocketError
+    >;
+    // closeTodoTool closes the open todo of the Workstream of the Lead as the Owner does, with the note of the Lead.
+    // It adds no todos_closed event, and adds a Record to the chat of the Inbox item.
+    readonly closeTodoTool: (
+      request: typeof CloseTodoToolRequest.Type,
+    ) => Effect.Effect<
+      typeof CloseTodoToolResult.Type,
+      DatabaseError | GitHubError | UnknownRepository | GoSocketError
+    >;
+    // clearBlockReason removes openTodosReason, mergePausedReason or mergeRetryReason from the open ready for review
+    // Inbox items of the issue of the repository.
+    readonly clearBlockReason: (
+      repository: string,
+      issue: number,
+    ) => Effect.Effect<void, DatabaseError | GoSocketError>;
   }
 >()("mobius/server/DeploymentTodos") {
   static readonly layer = Layer.effect(
@@ -188,6 +279,8 @@ export class DeploymentTodos extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const github = yield* GitHub;
       const go = yield* GoNotices;
+      const goSocket = yield* GoSocket;
+      const goSession = yield* GoSession;
 
       const needs = SqlSchema.findAll({
         Request: Schema.Int,
@@ -522,6 +615,421 @@ export class DeploymentTodos extends Context.Service<
         }
       });
 
+      const inboxItemById = SqlSchema.findOneOption({
+        Request: Schema.Int,
+        Result: InboxItemRow,
+        execute: (id) => sql`
+          SELECT id, kind, organization, repository, workstream_repository AS workstreamRepository,
+            workstream, issue, pull_request AS pullRequest, title, dismissed_at IS NOT NULL AS dismissed
+          FROM inbox_items WHERE id = ${id}`,
+      });
+
+      const todoByItem = SqlSchema.findOneOption({
+        Request: Schema.Int,
+        Result: StoredTodo,
+        execute: (item) => sql`
+          SELECT id, task, inbox_item AS inboxItem, kind, name, mandatory, after_merge AS afterMerge
+          FROM deployment_todos WHERE inbox_item = ${item}`,
+      });
+
+      const todoById = SqlSchema.findOneOption({
+        Request: Schema.Int,
+        Result: StoredTodo,
+        execute: (id) => sql`
+          SELECT id, task, inbox_item AS inboxItem, kind, name, mandatory, after_merge AS afterMerge
+          FROM deployment_todos WHERE id = ${id}`,
+      });
+
+      const setTodoDone = SqlSchema.void({
+        Request: Schema.Struct({ note: Schema.String, doneAt: Schema.String, id: Schema.Int }),
+        execute: (row) => sql`
+          UPDATE deployment_todos SET note = ${row.note}, done_at = ${row.doneAt} WHERE id = ${row.id}`,
+      });
+
+      const setTodoDismissed = SqlSchema.void({
+        Request: Schema.Struct({ note: Schema.String, dismissedAt: Schema.String, id: Schema.Int }),
+        execute: (row) => sql`
+          UPDATE deployment_todos SET note = ${row.note}, dismissed_at = ${row.dismissedAt} WHERE id = ${row.id}`,
+      });
+
+      const liveTaskOfIssue = SqlSchema.findOneOption({
+        Request: Schema.Struct({ repository: Schema.String, issue: Schema.Int }),
+        Result: LiveTaskRow,
+        execute: (key) => sql`
+          SELECT id, repository, issue, workstream, workstream_repository AS workstreamRepository,
+            state, pull_request AS pullRequest, approved_review AS approvedReview,
+            refused_review AS refusedReview
+          FROM tasks
+          WHERE repository = ${key.repository} AND issue = ${key.issue} AND state <> 'ended'`,
+      });
+
+      const workstreamAutoMerge = SqlSchema.findOneOption({
+        Request: Schema.Struct({ repository: Schema.String, number: Schema.Int }),
+        Result: Schema.Struct({ autoMerge: Schema.BooleanFromBit }),
+        execute: (key) => sql`
+          SELECT CAST(auto_merge AS BOOLEAN) AS autoMerge FROM workstreams
+          WHERE repository = ${key.repository} AND number = ${key.number} AND state = 'open'`,
+      });
+
+      const hasBlockedReadyItem = SqlSchema.findOne({
+        Request: Schema.Struct({ repository: Schema.String, issue: Schema.Int }),
+        Result: Schema.Struct({ has: Schema.BooleanFromBit }),
+        execute: (key) => sql`
+          SELECT EXISTS (
+            SELECT 1 FROM inbox_items
+            WHERE repository = ${key.repository} AND issue = ${key.issue}
+              AND kind = 'ready for review' AND dismissed_at IS NULL
+              AND merge_refusal IN (${openTodosReason}, ${mergePausedReason}, ${mergeRetryReason})
+          ) AS has`,
+      });
+
+      const openTodoCount = SqlSchema.findOne({
+        Request: Schema.Struct({ workstreamRepository: Schema.String, workstream: Schema.Int }),
+        Result: Schema.Struct({ count: Schema.Int }),
+        execute: (key) => sql`
+          SELECT COUNT(*) AS count FROM inbox_items
+          WHERE kind = 'todo' AND workstream_repository = ${key.workstreamRepository}
+            AND workstream = ${key.workstream} AND dismissed_at IS NULL`,
+      });
+
+      const workstreamTodoCloseState = SqlSchema.findOneOption({
+        Request: Schema.Struct({ repository: Schema.String, number: Schema.Int }),
+        Result: Schema.Struct({
+          evergreen: Schema.BooleanFromBit,
+          allTasksClosed: Schema.BooleanFromBit,
+          reportedFinished: Schema.BooleanFromBit,
+        }),
+        execute: (key) => sql`
+          SELECT CAST(w.evergreen AS BOOLEAN) AS evergreen,
+            CAST(((SELECT COUNT(*) FROM issues i WHERE i.workstream = w.id AND i.parent IS NULL AND json_extract(i.metadata, '$.github.bucket') IS NULL)
+                  + (SELECT COUNT(*) FROM json_each(w.metadata, '$.github.buckets'))
+                  + (SELECT COUNT(*) FROM json_each(w.metadata, '$.github.nested'))) > 0
+            AND ((SELECT COUNT(*) FROM issues i WHERE i.workstream = w.id AND i.parent IS NULL AND json_extract(i.metadata, '$.github.bucket') IS NULL AND i.state != 'closed')
+                 + (SELECT COUNT(*) FROM json_each(w.metadata, '$.github.buckets') b WHERE json_extract(b.value, '$.state') != 'closed')
+                 + (SELECT COUNT(*) FROM json_each(w.metadata, '$.github.nested') n WHERE json_extract(n.value, '$.state') != 'closed')) = 0 AS BOOLEAN) AS allTasksClosed,
+            CAST(w.finished_at IS NOT NULL
+            AND ((SELECT COUNT(*) FROM issues i WHERE i.workstream = w.id AND i.parent IS NULL AND json_extract(i.metadata, '$.github.bucket') IS NULL)
+                 + (SELECT COUNT(*) FROM json_each(w.metadata, '$.github.buckets'))
+                 + (SELECT COUNT(*) FROM json_each(w.metadata, '$.github.nested'))) = 0 AS BOOLEAN) AS reportedFinished
+          FROM workstreams w
+          WHERE w.repository = ${key.repository} AND w.number = ${key.number}
+            AND w.state = 'open' AND w.number IS NOT NULL`,
+      });
+
+      const issueTitle = SqlSchema.findOneOption({
+        Request: Schema.Struct({ repository: Schema.String, number: Schema.Int }),
+        Result: Schema.Struct({ title: Schema.String }),
+        execute: (key) => sql`
+          SELECT title FROM issues WHERE repository = ${key.repository} AND number = ${key.number}`,
+      });
+
+      const clearBlockReason = Effect.fn("DeploymentTodos.clearBlockReason")(function* (
+        repository: string,
+        issue: number,
+      ) {
+        const { has } = yield* database(hasBlockedReadyItem({ repository, issue }));
+        if (has) {
+          yield* go.setMergeItems(repository, issue, 0, "");
+        }
+      });
+
+      const closeTodoStep = Effect.fn("DeploymentTodos.closeTodoStep")(function* (
+        item: typeof InboxItemRow.Type,
+        todo: typeof StoredTodo.Type,
+      ) {
+        const step = yield* database(
+          sql.withTransaction(
+            Effect.gen(function* () {
+              const foundTask = yield* liveTaskOfIssue(item);
+              if (foundTask._tag === "None") {
+                return undefined;
+              }
+              const task = foundTask.value;
+              if (
+                task.id !== todo.task ||
+                task.state !== "ready_for_review" ||
+                task.pullRequest === null
+              ) {
+                return undefined;
+              }
+              const current = yield* needs(task.id);
+              if (
+                !current.some(
+                  (need) =>
+                    need.afterMerge === 0 && need.kind === todo.kind && need.name === todo.name,
+                )
+              ) {
+                return undefined;
+              }
+              if ((yield* blockingItems(task.id)).length > 0) {
+                return undefined;
+              }
+              const ws = yield* workstreamAutoMerge({
+                repository: task.workstreamRepository,
+                number: task.workstream,
+              });
+              return {
+                taskId: task.id,
+                repository: task.repository,
+                issue: task.issue,
+                pullRequest: task.pullRequest,
+                awaitsMerge:
+                  task.approvedReview !== null && task.approvedReview !== task.refusedReview,
+                mergesPullRequests: ws._tag === "Some" && ws.value.autoMerge,
+              };
+            }),
+          ),
+        );
+        if (step === undefined) {
+          return;
+        }
+        const repository = yield* github.repository(step.repository);
+        const pr = yield* getPullRequest(repository, step.pullRequest);
+        if (pr.state !== "open") {
+          return;
+        }
+        if (pr.draft) {
+          yield* markReadyForReview(repository, pr.node_id);
+        }
+        yield* clearBlockReason(step.repository, step.issue);
+        if (step.awaitsMerge) {
+          yield* go.setMergeItems(step.repository, step.issue, 1, "");
+          return;
+        }
+        if (step.mergesPullRequests) {
+          yield* go.approveWaitingTask(step.taskId);
+        }
+      });
+
+      const publishReadyItemsOfTodo = Effect.fn("DeploymentTodos.publishReadyItemsOfTodo")(
+        function* (item: typeof InboxItemRow.Type) {
+          const [task] = yield* database(liveTask(item));
+          if (task !== undefined) {
+            yield* go.publishReadyItems(task.id);
+          }
+        },
+      );
+
+      const finishTodo = Effect.fn("DeploymentTodos.finishTodo")(function* (
+        item: typeof InboxItemRow.Type,
+        todo: typeof StoredTodo.Type,
+      ) {
+        yield* writeTodos(todo.task, item.repository, item.pullRequest);
+        yield* closeTodoStep(item, todo);
+        yield* publishReadyItemsOfTodo(item);
+        yield* go.dismissInboxItem(item.id);
+      });
+
+      const tryAddTodosClosedEvent = Effect.fn("DeploymentTodos.tryAddTodosClosedEvent")(function* (
+        item: typeof InboxItemRow.Type,
+      ) {
+        const { count } = yield* database(openTodoCount(item));
+        if (count > 0) {
+          return;
+        }
+        const ws = yield* database(
+          workstreamTodoCloseState({
+            repository: item.workstreamRepository,
+            number: item.workstream,
+          }),
+        );
+        if (ws._tag === "None") {
+          return;
+        }
+        const { evergreen, allTasksClosed, reportedFinished } = ws.value;
+        if (evergreen || (!allTasksClosed && !reportedFinished)) {
+          return;
+        }
+        yield* goSession.leadEvent({
+          workstreamRepository: item.workstreamRepository,
+          workstream: item.workstream,
+          repository: "",
+          issue: 0,
+          kind: "todos_closed",
+          text: "The Owner closed the last open todo of the Workstream. All tasks of the Workstream are closed.",
+          links: [],
+        });
+      });
+
+      const addTodosClosedEvent = (item: typeof InboxItemRow.Type) =>
+        tryAddTodosClosedEvent(item).pipe(
+          Effect.catch((error) =>
+            Effect.logError("todos_closed event failed").pipe(
+              Effect.annotateLogs({
+                workstreamRepository: item.workstreamRepository,
+                workstream: item.workstream,
+                error: failureText(error),
+              }),
+            ),
+          ),
+        );
+
+      const doneTodo = Effect.fn("DeploymentTodos.doneTodo")(function* (id: number, note: string) {
+        const foundItem = yield* database(inboxItemById(id));
+        if (foundItem._tag === "None") {
+          return notFoundResult;
+        }
+        const item = foundItem.value;
+        if (item.kind !== "todo" || item.dismissed) {
+          return refusedResult("This item is not an open todo or an open action of the Owner.");
+        }
+        const foundTodo = yield* database(todoByItem(id));
+        if (foundTodo._tag === "None") {
+          return yield* new DatabaseError({ cause: `no deployment todo for inbox item ${id}` });
+        }
+        const todo = foundTodo.value;
+        const doneAt = DateTime.formatIso(yield* DateTime.now);
+        yield* database(setTodoDone({ note, doneAt, id: todo.id }));
+        yield* finishTodo(item, todo);
+        yield* addTodosClosedEvent(item);
+        return okResult;
+      });
+
+      const dismissTodo = Effect.fn("DeploymentTodos.dismissTodo")(function* (id: number) {
+        const foundItem = yield* database(inboxItemById(id));
+        if (foundItem._tag === "None") {
+          return notFoundResult;
+        }
+        const item = foundItem.value;
+        if (item.kind !== "todo" || item.dismissed) {
+          return refusedResult("This item is not an open todo.");
+        }
+        const foundTodo = yield* database(todoByItem(id));
+        if (foundTodo._tag === "None") {
+          return yield* new DatabaseError({ cause: `no deployment todo for inbox item ${id}` });
+        }
+        const todo = foundTodo.value;
+        const { mandatory } = yield* database(marks(todo));
+        if (mandatory) {
+          return refusedResult("A mandatory todo cannot be dismissed. Mark it as done.");
+        }
+        const dismissedAt = DateTime.formatIso(yield* DateTime.now);
+        yield* database(setTodoDismissed({ note: "", dismissedAt, id: todo.id }));
+        yield* finishTodo(item, todo);
+        yield* addTodosClosedEvent(item);
+        return okResult;
+      });
+
+      const itemObject = Effect.fn("DeploymentTodos.itemObject")(function* (
+        item: typeof InboxItemRow.Type,
+      ) {
+        const title = yield* issueTitle({ repository: item.repository, number: item.issue }).pipe(
+          Effect.map((found) => (found._tag === "Some" ? found.value.title : "")),
+          Effect.catch((cause) =>
+            Effect.logWarning("read the title of an issue for a record").pipe(
+              Effect.annotateLogs({
+                repository: item.repository,
+                issue: item.issue,
+                error: String(cause),
+              }),
+              Effect.as(""),
+            ),
+          ),
+        );
+        if (item.pullRequest !== 0) {
+          const name =
+            `PR ${eventRef(item.workstreamRepository, item.repository, item.pullRequest)} ${title}`.trim();
+          return {
+            name,
+            links: [
+              {
+                text: name,
+                kind: "pull_request",
+                repository: item.repository,
+                number: item.pullRequest,
+                name: "",
+              },
+            ],
+          };
+        }
+        if (item.issue === 0) {
+          return { name: "", links: [] };
+        }
+        const name =
+          `${eventRef(item.workstreamRepository, item.repository, item.issue)} ${title}`.trim();
+        const kind =
+          item.repository === item.workstreamRepository && item.issue === item.workstream
+            ? "workstream"
+            : "task";
+        return {
+          name,
+          links: [{ text: name, kind, repository: item.repository, number: item.issue, name: "" }],
+        };
+      });
+
+      const closeTodoTool = Effect.fn("DeploymentTodos.closeTodoTool")(function* (
+        request: typeof CloseTodoToolRequest.Type,
+      ) {
+        if (request.action !== "done" && request.action !== "dismiss") {
+          return { text: "", refused: "action must be done or dismiss." };
+        }
+        if (request.note.trim() === "") {
+          return { text: "", refused: "note must not be empty." };
+        }
+        const foundTodo = yield* database(todoById(request.todo));
+        if (foundTodo._tag === "None") {
+          return { text: "", refused: `No todo has the ID ${request.todo}.` };
+        }
+        const todo = foundTodo.value;
+        const foundItem = yield* database(inboxItemById(todo.inboxItem));
+        if (foundItem._tag === "None") {
+          return yield* new DatabaseError({ cause: `no inbox item ${todo.inboxItem}` });
+        }
+        const item = foundItem.value;
+        if (
+          item.workstreamRepository !== request.repository ||
+          item.workstream !== request.workstream
+        ) {
+          return {
+            text: "",
+            refused: `The todo ${request.todo} is not a todo of this Workstream.`,
+          };
+        }
+        if (item.dismissed) {
+          return { text: "", refused: `The todo ${request.todo} is closed.` };
+        }
+        const { mandatory } = yield* database(marks(todo));
+        if (request.action === "dismiss" && mandatory) {
+          return {
+            text: "",
+            refused: "A mandatory todo cannot be dismissed. Mark it as done.",
+          };
+        }
+        const closedAt = DateTime.formatIso(yield* DateTime.now);
+        const { name, links } = yield* itemObject(item);
+        const text =
+          request.action === "done"
+            ? `The Lead marked the todo "${item.title}" of ${name} as done: ${request.note}`
+            : `The Lead dismissed the todo "${item.title}" of ${name}: ${request.note}`;
+        yield* database(
+          request.action === "done"
+            ? setTodoDone({ note: request.note, doneAt: closedAt, id: todo.id })
+            : setTodoDismissed({ note: request.note, dismissedAt: closedAt, id: todo.id }),
+        );
+        yield* finishTodo(item, todo);
+        yield* goSocket.record({
+          text,
+          chats: [
+            {
+              organization: item.organization,
+              repository: item.workstreamRepository,
+              workstream: item.workstream,
+            },
+          ],
+          links,
+        });
+        const { count } = yield* database(
+          openTodoCount({
+            workstreamRepository: request.repository,
+            workstream: request.workstream,
+          }),
+        );
+        return {
+          text: `Closed the todo ${todo.id}.${count === 0 ? " No todo of the Workstream is open." : ""}`,
+          refused: "",
+        };
+      });
+
       return DeploymentTodos.of({
         addTodos: (task, pullRequest) => addTodos(task, pullRequest),
         writeTodos: (task, repository, pullRequest) => writeTodos(task, repository, pullRequest),
@@ -529,6 +1037,10 @@ export class DeploymentTodos extends Context.Service<
         blockingOfItem: (item) => database(blockingOfItem(item)),
         marks: (todo) => database(marks(todo)),
         openSection: (repository, workstream) => database(openSection(repository, workstream)),
+        doneTodo: (id, note) => doneTodo(id, note),
+        dismissTodo: (id) => dismissTodo(id),
+        closeTodoTool: (request) => closeTodoTool(request),
+        clearBlockReason: (repository, issue) => clearBlockReason(repository, issue),
       });
     }),
   );
