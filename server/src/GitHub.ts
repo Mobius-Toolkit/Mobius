@@ -449,3 +449,83 @@ export const issueEvents = Effect.fn("GitHub.issueEvents")(function* (
     ).pipe(Effect.map((response) => response.data)),
   );
 });
+
+const BodyEditPage = Schema.Struct({
+  repository: Schema.Struct({
+    issue: Schema.Struct({
+      page: Schema.Struct({
+        nodes: Schema.Array(Schema.Struct({ editedAt: Schema.String, diff: Schema.String })),
+        pageInfo: Schema.Struct({
+          hasNextPage: Schema.Boolean,
+          endCursor: Schema.NullOr(Schema.String),
+        }),
+      }),
+    }),
+  }),
+});
+
+const bodyEditsQuery = `query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      page: userContentEdits(first: 100, after: $after) {
+        nodes { editedAt diff }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}`;
+
+// issueBodyEdits gives the edits of the body of the issue number, the newest first. diff is the full body after the
+// edit. An issue with no edit has none.
+export const issueBodyEdits = Effect.fn("GitHub.issueBodyEdits")(function* (
+  repository: Repository,
+  number: number,
+) {
+  const edits: Array<{ readonly editedAt: string; readonly diff: string }> = [];
+  let after: string | null = null;
+  while (true) {
+    const cursor: string | null = after;
+    const data: unknown = yield* attempt(() =>
+      repository.octokit.graphql(bodyEditsQuery, {
+        owner: repository.owner,
+        name: repository.name,
+        number,
+        after: cursor,
+      }),
+    );
+    const { page } = (yield* Schema.decodeUnknownEffect(BodyEditPage)(data).pipe(
+      Effect.mapError((cause) => new GitHubError({ cause })),
+    )).repository.issue;
+    edits.push(...page.nodes);
+    if (!page.pageInfo.hasNextPage) {
+      return edits;
+    }
+    after = page.pageInfo.endCursor;
+  }
+});
+
+const projectLabel = "mobius:project";
+
+// issueFields gives the columns of the row of issues for the issue, and its sorted label names. github holds the id and
+// the label names.
+export const issueFields = (found: {
+  readonly id: number | bigint;
+  readonly title: string;
+  readonly body?: string | null;
+  readonly state: string;
+  readonly user?: { readonly login: string } | null;
+  readonly labels: ReadonlyArray<string | { readonly name?: string }>;
+}) => {
+  const labels = found.labels
+    .map((label) => (typeof label === "string" ? label : (label.name ?? "")))
+    .toSorted();
+  return {
+    title: found.title,
+    body: found.body ?? "",
+    state: found.state,
+    author: found.user?.login ?? "",
+    kind: labels.includes(projectLabel) ? "project" : "task",
+    github: JSON.stringify({ id: found.id, labels }),
+    labels,
+  };
+};
