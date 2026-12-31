@@ -39,8 +39,7 @@ func TestAPollWithNoChangeSendsAtMostTenRequestsThatCountAgainstTheLimit(t *test
 	requests := fake.Requests()
 	var starts []int
 	for i, request := range requests {
-		// The Bun access check also reads /installation/repositories, so only the issue list marks a poll of the engine.
-		if request.Method == http.MethodGet && request.Path == "/repos/"+shop+"/issues" {
+		if request.Method == http.MethodGet && request.Path == "/repos/"+shop+"/issues" && strings.HasPrefix(request.UserAgent, "go-github/") {
 			starts = append(starts, i)
 		}
 	}
