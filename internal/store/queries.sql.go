@@ -1281,42 +1281,6 @@ func (q *Queries) AddWorkstream(ctx context.Context, arg AddWorkstreamParams) (i
 	return result.RowsAffected()
 }
 
-const addWorkstreamToCreate = `-- name: AddWorkstreamToCreate :one
-INSERT INTO workstreams (repository, title, body, state, created_at, autopilot, auto_merge, evergreen, maintenance, skills, creator_workstream)
-VALUES (?1, ?2, ?3, 'open', ?4, 0, 0,
-        CAST(?5 AS BOOLEAN), CAST(?6 AS BOOLEAN), CAST(?7 AS BOOLEAN),
-        ?8)
-RETURNING id
-`
-
-type AddWorkstreamToCreateParams struct {
-	Repository        string
-	Title             string
-	Body              string
-	CreatedAt         string
-	Evergreen         bool
-	Maintenance       bool
-	Skills            bool
-	CreatorWorkstream sql.NullInt64
-}
-
-// The row has no number until the send of its create writes it.
-func (q *Queries) AddWorkstreamToCreate(ctx context.Context, arg AddWorkstreamToCreateParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, addWorkstreamToCreate,
-		arg.Repository,
-		arg.Title,
-		arg.Body,
-		arg.CreatedAt,
-		arg.Evergreen,
-		arg.Maintenance,
-		arg.Skills,
-		arg.CreatorWorkstream,
-	)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
 const advanceRecurringTask = `-- name: AdvanceRecurringTask :execrows
 UPDATE recurring_tasks SET checked_at = ?1, event = coalesce(?2, event)
 WHERE id = ?3 AND cron = ?4 AND checked_at = ?5 AND paused = 0
@@ -1489,15 +1453,6 @@ UPDATE pending_actions SET awaits_number = 0 WHERE id = ?
 
 func (q *Queries) ClearPendingActionAwaitsNumber(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, clearPendingActionAwaitsNumber, id)
-	return err
-}
-
-const clearPendingActionCreatedWorkstream = `-- name: ClearPendingActionCreatedWorkstream :exec
-UPDATE pending_actions SET created_workstream = NULL, awaits_number = 0 WHERE created_workstream = ?
-`
-
-func (q *Queries) ClearPendingActionCreatedWorkstream(ctx context.Context, createdWorkstream sql.NullInt64) error {
-	_, err := q.db.ExecContext(ctx, clearPendingActionCreatedWorkstream, createdWorkstream)
 	return err
 }
 
@@ -2226,15 +2181,6 @@ type DeleteWorkstreamRecurringTasksParams struct {
 
 func (q *Queries) DeleteWorkstreamRecurringTasks(ctx context.Context, arg DeleteWorkstreamRecurringTasksParams) error {
 	_, err := q.db.ExecContext(ctx, deleteWorkstreamRecurringTasks, arg.Repository, arg.Workstream)
-	return err
-}
-
-const deleteWorkstreamToCreate = `-- name: DeleteWorkstreamToCreate :exec
-DELETE FROM workstreams WHERE id = ? AND number IS NULL
-`
-
-func (q *Queries) DeleteWorkstreamToCreate(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, deleteWorkstreamToCreate, id)
 	return err
 }
 
@@ -3173,17 +3119,6 @@ func (q *Queries) GetCopiedWorkstream(ctx context.Context, arg GetCopiedWorkstre
 		&i.CreatedAt,
 	)
 	return i, err
-}
-
-const getCreateChange = `-- name: GetCreateChange :one
-SELECT id FROM outgoing_changes WHERE field = 'create' AND workstream = ?
-`
-
-func (q *Queries) GetCreateChange(ctx context.Context, workstream sql.NullInt64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, getCreateChange, workstream)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
 }
 
 const getDeploymentTodoOfItem = `-- name: GetDeploymentTodoOfItem :one
@@ -11452,20 +11387,6 @@ func (q *Queries) SetPendingActionAwaitsNumber(ctx context.Context, id int64) (i
 	return result.RowsAffected()
 }
 
-const setPendingActionCreatedWorkstream = `-- name: SetPendingActionCreatedWorkstream :exec
-UPDATE pending_actions SET created_workstream = ? WHERE id = ?
-`
-
-type SetPendingActionCreatedWorkstreamParams struct {
-	CreatedWorkstream sql.NullInt64
-	ID                int64
-}
-
-func (q *Queries) SetPendingActionCreatedWorkstream(ctx context.Context, arg SetPendingActionCreatedWorkstreamParams) error {
-	_, err := q.db.ExecContext(ctx, setPendingActionCreatedWorkstream, arg.CreatedWorkstream, arg.ID)
-	return err
-}
-
 const setPendingActionOldRecurring = `-- name: SetPendingActionOldRecurring :exec
 UPDATE pending_actions SET old_recurring_text = ?, old_recurring_cron = ? WHERE id = ?
 `
@@ -12198,20 +12119,6 @@ func (q *Queries) SetWorkstreamFinishedAt(ctx context.Context, arg SetWorkstream
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const setWorkstreamNumber = `-- name: SetWorkstreamNumber :exec
-UPDATE workstreams SET number = ? WHERE id = ? AND number IS NULL
-`
-
-type SetWorkstreamNumberParams struct {
-	Number sql.NullInt64
-	ID     int64
-}
-
-func (q *Queries) SetWorkstreamNumber(ctx context.Context, arg SetWorkstreamNumberParams) error {
-	_, err := q.db.ExecContext(ctx, setWorkstreamNumber, arg.Number, arg.ID)
-	return err
 }
 
 const setWorkstreamTitle = `-- name: SetWorkstreamTitle :execrows

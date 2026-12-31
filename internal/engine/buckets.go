@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strings"
 	"time"
 
 	gh "github.com/google/go-github/v93/github"
@@ -260,6 +261,23 @@ func (f *bucketFill) create(ctx context.Context, closed bool) (*bucket, error) {
 	f.buckets = slices.Insert(f.buckets, 0, created)
 	f.direct++
 	return created, nil
+}
+
+// findOrCreateIssue gives the issue of the App that has the marker, or a new issue with the marker at the end of its body.
+func (e *Engine) findOrCreateIssue(ctx context.Context, repository github.Repository, marker, title, brief string, labels []string) (*gh.Issue, error) {
+	issues, err := repository.NewestIssues(ctx)
+	if err != nil {
+		return nil, err
+	}
+	app := appLogin(repository.AppSlug)
+	for _, issue := range issues {
+		if strings.EqualFold(issue.GetUser().GetLogin(), app) && strings.Contains(issue.GetBody(), marker) {
+			return issue, nil
+		}
+	}
+	body := brief + "\n\n" + marker
+	issue, _, err := repository.Client.Issues.Create(ctx, repository.Owner(), repository.Name(), gh.CreateIssueRequest{Title: title, Body: &body, Labels: labels})
+	return issue, err
 }
 
 // makeIssue gives the bucket issue that has the marker, or makes it, and stores its number in the entry of the bucket.

@@ -658,9 +658,6 @@ SELECT DISTINCT repository, CAST(number AS INTEGER) AS number
 FROM outgoing_changes
 WHERE field = 'parent' AND status = 'pending' AND issue IS NULL AND number IS NOT NULL;
 
--- name: GetCreateChange :one
-SELECT id FROM outgoing_changes WHERE field = 'create' AND workstream = ?;
-
 -- name: GetNewestCommentChange :one
 SELECT * FROM outgoing_changes WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND field IN ('comment', 'question') ORDER BY id DESC LIMIT 1;
 
@@ -902,14 +899,6 @@ VALUES (sqlc.arg(repository), CAST(sqlc.arg(number) AS INTEGER), sqlc.arg(title)
         CAST(sqlc.arg(evergreen) AS BOOLEAN), CAST(sqlc.arg(maintenance) AS BOOLEAN), CAST(sqlc.arg(skills) AS BOOLEAN))
 ON CONFLICT (repository, number) DO NOTHING;
 
--- The row has no number until the send of its create writes it.
--- name: AddWorkstreamToCreate :one
-INSERT INTO workstreams (repository, title, body, state, created_at, autopilot, auto_merge, evergreen, maintenance, skills, creator_workstream)
-VALUES (sqlc.arg(repository), sqlc.arg(title), sqlc.arg(body), 'open', sqlc.arg(created_at), 0, 0,
-        CAST(sqlc.arg(evergreen) AS BOOLEAN), CAST(sqlc.arg(maintenance) AS BOOLEAN), CAST(sqlc.arg(skills) AS BOOLEAN),
-        sqlc.narg(creator_workstream))
-RETURNING id;
-
 -- name: GetOpenCreatorOfWorkstream :one
 SELECT CAST(creator.number AS INTEGER) AS number, child.title AS title
 FROM workstreams child
@@ -924,12 +913,6 @@ ORDER BY id DESC;
 -- name: GetWorkstreamToCreate :one
 SELECT number, title, body, CAST(evergreen AS BOOLEAN) AS evergreen, CAST(maintenance AS BOOLEAN) AS maintenance, CAST(skills AS BOOLEAN) AS skills
 FROM workstreams WHERE id = ?;
-
--- name: DeleteWorkstreamToCreate :exec
-DELETE FROM workstreams WHERE id = ? AND number IS NULL;
-
--- name: SetWorkstreamNumber :exec
-UPDATE workstreams SET number = ? WHERE id = ? AND number IS NULL;
 
 -- name: GetWorkstream :one
 SELECT title, body, state, created_at FROM workstreams WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER);
@@ -1705,12 +1688,6 @@ RETURNING *;
 UPDATE pending_actions SET state = 'rejected', message = ?, decided_at = ?
 WHERE id = ? AND state = 'pending' AND running = 0
 RETURNING *;
-
--- name: SetPendingActionCreatedWorkstream :exec
-UPDATE pending_actions SET created_workstream = ? WHERE id = ?;
-
--- name: ClearPendingActionCreatedWorkstream :exec
-UPDATE pending_actions SET created_workstream = NULL, awaits_number = 0 WHERE created_workstream = ?;
 
 -- The result of the action told that the number comes later. It gives 0 when the row already has its number.
 -- name: SetPendingActionAwaitsNumber :execrows
