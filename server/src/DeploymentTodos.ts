@@ -15,6 +15,7 @@ import {
 } from "./GitHub.ts";
 import type { GitHubError, UnknownRepository } from "./GitHub.ts";
 import { GoNotices } from "./GoNotices.ts";
+import { Inbox } from "./Inbox.ts";
 import { GoSession } from "./GoSession.ts";
 import { GoSocket, type GoSocketError } from "./GoSocket.ts";
 
@@ -279,6 +280,7 @@ export class DeploymentTodos extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const github = yield* GitHub;
       const go = yield* GoNotices;
+      const inbox = yield* Inbox;
       const goSocket = yield* GoSocket;
       const goSession = yield* GoSession;
 
@@ -533,7 +535,7 @@ export class DeploymentTodos extends Context.Service<
               ),
             );
             progress.changed = true;
-            yield* go.publishInboxItem(item);
+            yield* inbox.publishItem(item);
           } else {
             const [state] = yield* database(itemDismissed(item));
             yield* database(
@@ -545,7 +547,7 @@ export class DeploymentTodos extends Context.Service<
             );
             progress.changed = true;
             if (state?.dismissed !== 1) {
-              yield* go.publishInboxItem(item);
+              yield* inbox.publishItem(item);
             }
           }
           if (todo === undefined) {
@@ -575,7 +577,7 @@ export class DeploymentTodos extends Context.Service<
           Effect.catch((error) => Effect.succeed(failureText(error))),
         );
         const published = progress.changed
-          ? yield* go.publishReadyItems(taskId).pipe(
+          ? yield* inbox.publishReadyItems(taskId).pipe(
               Effect.as(""),
               Effect.catch((error) => Effect.succeed(failureText(error))),
             )
@@ -729,7 +731,7 @@ export class DeploymentTodos extends Context.Service<
       ) {
         const { has } = yield* database(hasBlockedReadyItem({ repository, issue }));
         if (has) {
-          yield* go.setMergeItems(repository, issue, 0, "");
+          yield* inbox.setMergeItemsLocked(repository, issue, 0, "");
         }
       });
 
@@ -793,7 +795,7 @@ export class DeploymentTodos extends Context.Service<
         }
         yield* clearBlockReason(step.repository, step.issue);
         if (step.awaitsMerge) {
-          yield* go.setMergeItems(step.repository, step.issue, 1, "");
+          yield* inbox.setMergeItemsLocked(step.repository, step.issue, 1, "");
           return;
         }
         if (step.mergesPullRequests) {
@@ -805,7 +807,7 @@ export class DeploymentTodos extends Context.Service<
         function* (item: typeof InboxItemRow.Type) {
           const [task] = yield* database(liveTask(item));
           if (task !== undefined) {
-            yield* go.publishReadyItems(task.id);
+            yield* inbox.publishReadyItems(task.id);
           }
         },
       );
@@ -817,7 +819,7 @@ export class DeploymentTodos extends Context.Service<
         yield* writeTodos(todo.task, item.repository, item.pullRequest);
         yield* closeTodoStep(item, todo);
         yield* publishReadyItemsOfTodo(item);
-        yield* go.dismissInboxItem(item.id);
+        yield* inbox.dismiss(item.id);
       });
 
       const tryAddTodosClosedEvent = Effect.fn("DeploymentTodos.tryAddTodosClosedEvent")(function* (

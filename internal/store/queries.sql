@@ -224,10 +224,6 @@ SELECT * FROM inbox_items WHERE id = ?;
 -- name: GetChatMessage :one
 SELECT * FROM chat_messages WHERE id = ?;
 
--- name: DismissInboxItem :one
-UPDATE inbox_items SET dismissed_at = ? WHERE id = ?
-RETURNING *;
-
 -- name: SetInboxItemReportLink :one
 UPDATE inbox_items SET report_link = ? WHERE id = ?
 RETURNING *;
@@ -238,15 +234,8 @@ UPDATE inbox_items SET answer = ? WHERE id = ?;
 -- name: SetInboxItemChatAnswer :exec
 UPDATE inbox_items SET answer = ?, answered_in_chat = 1 WHERE id = ?;
 
--- name: SetInboxItemWithdrawn :exec
-UPDATE inbox_items SET withdrawn = 1 WHERE id = ?;
-
 -- name: GetQuestionByChatMessage :one
 SELECT * FROM inbox_items WHERE chat_message = ? AND kind = 'question';
-
--- name: ReopenInboxItem :one
-UPDATE inbox_items SET dismissed_at = NULL WHERE id = ?
-RETURNING *;
 
 -- name: SetInboxItemMerge :one
 UPDATE inbox_items SET merging = ?, merge_refusal = ? WHERE id = ?
@@ -264,23 +253,11 @@ WHERE id = (
 -- name: GetNewestInboxItem :one
 SELECT * FROM inbox_items WHERE repository = ? AND issue = ? AND kind = ? ORDER BY id DESC LIMIT 1;
 
--- name: ListIssueInboxItems :many
-SELECT * FROM inbox_items WHERE repository = ? AND issue = ? AND kind = ? ORDER BY id;
-
 -- name: ListDismissedQuestionItems :many
 SELECT * FROM inbox_items WHERE workstream_repository = ? AND kind = 'question' AND dismissed_at IS NOT NULL ORDER BY id;
 
 -- name: ListOpenInboxItems :many
 SELECT * FROM inbox_items WHERE dismissed_at IS NULL ORDER BY id;
-
--- name: ListMergingReadyItems :many
-SELECT * FROM inbox_items
-WHERE inbox_items.repository = ? AND inbox_items.kind = 'ready for review' AND inbox_items.merging != 0 AND EXISTS (
-  SELECT 1 FROM tasks
-  WHERE tasks.repository = inbox_items.repository AND tasks.issue = inbox_items.issue
-    AND tasks.pull_request = inbox_items.pull_request AND tasks.state = 'ready_for_review'
-)
-ORDER BY id;
 
 -- name: AddChatMessage :one
 INSERT INTO chat_messages (organization, repository, workstream, author, time, text, browser_id, inbox_items, voice, voice_seconds, selections, display_only, links)

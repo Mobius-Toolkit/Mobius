@@ -3,6 +3,7 @@ import { SqlClient, type SqlError, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
 import { attempt, GitHub, type GitHubError, type Repository } from "./GitHub.ts";
 import { GoNotices } from "./GoNotices.ts";
+import { Inbox } from "./Inbox.ts";
 
 const checkRunName = "Mobius";
 const pageSize = 100;
@@ -61,6 +62,7 @@ export class StopNotices extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const github = yield* GitHub;
       const go = yield* GoNotices;
+      const inbox = yield* Inbox;
       const lock = yield* Semaphore.make(1);
 
       const listNotices = SqlSchema.findAll({
@@ -227,7 +229,7 @@ export class StopNotices extends Context.Service<
           added = added || (item.text === text && (yield* notBefore(item.time, createdAt)));
         }
         if (!added) {
-          yield* go.addInboxItem({
+          yield* inbox.add({
             kind: "stopped",
             organization: repository.split("/")[0] ?? "",
             repository,
@@ -239,10 +241,12 @@ export class StopNotices extends Context.Service<
             reason: notice.reason,
             text,
             link: `https://github.com/${repository}/issues/${notice.issue}`,
+            merging: 0,
+            questions: "",
           });
         }
         if (Option.isSome(yield* findOpenQuestion(key))) {
-          yield* go.dismissIssueItems(repository, notice.issue, "stopped");
+          yield* inbox.dismissIssueItems(repository, notice.issue, ["stopped"]);
         }
       });
 

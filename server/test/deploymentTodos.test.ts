@@ -7,6 +7,7 @@ import { SqlClient } from "effect/sql";
 import { DeploymentTodos } from "../src/DeploymentTodos.ts";
 import { GitHub, type Repository, UnknownRepository } from "../src/GitHub.ts";
 import { GoNotices } from "../src/GoNotices.ts";
+import { Inbox } from "../src/Inbox.ts";
 import { GoSession } from "../src/GoSession.ts";
 import { type ChatRecord, GoSocket } from "../src/GoSocket.ts";
 import { testDatabase } from "./testDatabase.ts";
@@ -97,18 +98,26 @@ const services = DeploymentTodos.layer.pipe(
     }),
     Layer.unwrap(
       Effect.map(SqlClient.SqlClient, (sql) =>
-        Layer.mock(GoNotices)({
-          publishInboxItem: (id) => Ref.update(published, (all) => [...all, `item ${id}`]),
-          publishReadyItems: (task) => Ref.update(published, (all) => [...all, `ready ${task}`]),
-          dismissInboxItem: (id) =>
-            sql`UPDATE inbox_items SET dismissed_at = '2026-12-03T00:00:00Z' WHERE id = ${id}`.pipe(
-              Effect.orDie,
-              Effect.andThen(Ref.update(published, (all) => [...all, `dismiss ${id}`])),
-            ),
-          setMergeItems: (repo, issue, merging, reason) =>
-            Ref.update(published, (all) => [...all, `merge ${repo}#${issue}:${merging}:${reason}`]),
-          approveWaitingTask: (task) => Ref.update(published, (all) => [...all, `approve ${task}`]),
-        }),
+        Layer.mergeAll(
+          Layer.mock(Inbox)({
+            publishItem: (id) => Ref.update(published, (all) => [...all, `item ${id}`]),
+            publishReadyItems: (task) => Ref.update(published, (all) => [...all, `ready ${task}`]),
+            dismiss: (id) =>
+              sql`UPDATE inbox_items SET dismissed_at = '2026-12-03T00:00:00Z' WHERE id = ${id}`.pipe(
+                Effect.orDie,
+                Effect.andThen(Ref.update(published, (all) => [...all, `dismiss ${id}`])),
+              ),
+            setMergeItemsLocked: (repo, issue, merging, reason) =>
+              Ref.update(published, (all) => [
+                ...all,
+                `merge ${repo}#${issue}:${merging}:${reason}`,
+              ]),
+          }),
+          Layer.mock(GoNotices)({
+            approveWaitingTask: (task) =>
+              Ref.update(published, (all) => [...all, `approve ${task}`]),
+          }),
+        ),
       ),
     ),
     Layer.mock(GoSocket)({

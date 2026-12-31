@@ -28,6 +28,7 @@ import { IssueStartsApiGroup } from "./IssueStarts.ts";
 import { DeploymentTodosApiGroup } from "./DeploymentTodos.ts";
 import { IssueCreateApiGroup } from "./IssueCreate.ts";
 import { IssueTriageApiGroup } from "./IssueTriage.ts";
+import { InboxApiGroup } from "./Inbox.ts";
 import { NoticesApiGroup } from "./Notices.ts";
 import { SwitchControlApiGroup, SwitchesApiGroup } from "./Switches.ts";
 import { UsageApiGroup } from "./Usage.ts";
@@ -79,6 +80,7 @@ export class Api extends HttpApi.make("mobius")
   .add(AccessApiGroup)
   .add(SwitchesApiGroup)
   .add(SwitchControlApiGroup)
+  .add(InboxApiGroup)
   .add(NoticesApiGroup)
   .add(DeploymentTodosApiGroup)
   .add(IssueStartsApiGroup)

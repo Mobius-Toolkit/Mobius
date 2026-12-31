@@ -2,7 +2,7 @@ import { Context, Effect, Layer, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
 import type { AskRequest, Withdrawn } from "./api/Notices.ts";
-import { GoNotices } from "./GoNotices.ts";
+import { Inbox } from "./Inbox.ts";
 import type { GoSocketError } from "./GoSocket.ts";
 
 const refused = (text: string) => ({ text: "", refused: text });
@@ -41,7 +41,7 @@ export class CoordinatorAsk extends Context.Service<
     CoordinatorAsk,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const go = yield* GoNotices;
+      const inbox = yield* Inbox;
 
       const openQuestions = SqlSchema.findAll({
         Request: Schema.String,
@@ -59,13 +59,21 @@ export class CoordinatorAsk extends Context.Service<
           return refused(refusal);
         }
         for (const item of yield* openQuestions(request.organization)) {
-          yield* go.dismissInboxItem(item.id);
+          yield* inbox.dismiss(item.id);
         }
         const first = request.questions[0];
         const [title = ""] = (first === undefined ? request.text : first.text).trim().split("\n");
-        const id = yield* go.addQuestion({
+        const { id } = yield* inbox.addQuestion({
+          kind: "question",
           organization: request.organization,
+          repository: "",
+          workstreamRepository: "",
+          workstream: 0,
+          issue: 0,
+          pullRequest: 0,
           title,
+          link: "",
+          merging: 0,
           reason: "The Coordinator asks a question",
           text: request.text,
           questions:
