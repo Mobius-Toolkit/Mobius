@@ -418,8 +418,8 @@ func TestSendAgainCancelsTheWaitingMessageAndPostsOneCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := server.Engine.SendAgain(t.Context(), item.ID); err != nil {
-		t.Fatal(err)
+	if status, body := send(t, server, http.MethodPost, fmt.Sprintf("/api/inbox/%d/send", item.ID), ""); status != http.StatusOK {
+		t.Fatalf("send: status %d: %s", status, body)
 	}
 
 	waitForNoFailedItems(t, server)
@@ -499,8 +499,8 @@ func TestSendAgainKeepsTheWaitingMessageWhenTheCopyFails(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(taken, "taken"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := server.Engine.SendAgain(t.Context(), item.ID); err == nil {
-		t.Fatal("Send again succeeded with a directory on the images of the copy")
+	if status, _ := send(t, server, http.MethodPost, fmt.Sprintf("/api/inbox/%d/send", item.ID), ""); status != http.StatusInternalServerError {
+		t.Fatalf("Send again with a directory on the images of the copy: status %d", status)
 	}
 
 	message, ok := chatMessageByText(t, server, leadChat, text)
@@ -653,8 +653,8 @@ func TestSendAgainWhileARetryChatWaitsForItsStartGivesTheTextOneTime(t *testing.
 	testkit.WaitFor(t, func() bool {
 		return len(chatSessions(t, server, leadChat, engine.LeadRole)) > before
 	})
-	if _, err := server.Engine.SendAgain(t.Context(), item.ID); err != nil {
-		t.Fatal(err)
+	if status, body := send(t, server, http.MethodPost, fmt.Sprintf("/api/inbox/%d/send", item.ID), ""); status != http.StatusOK {
+		t.Fatalf("send: status %d: %s", status, body)
 	}
 
 	waitForNoFailedItems(t, server)

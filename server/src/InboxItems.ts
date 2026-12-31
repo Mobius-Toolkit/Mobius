@@ -71,6 +71,13 @@ export class InboxItems extends Context.Service<
     readonly dismissByOwner: (
       id: number,
     ) => Effect.Effect<string, InboxRefused | DatabaseError | GitHubError | UnknownRepository>;
+    // sendAgain cancels the waiting message of the open Lead failed item id and closes the item. Then the chat gets a
+    // copy of the message with its text, images and Inbox items. A message that is already delivered only closes the
+    // item. It gives the text of the Record for the chat of the item, and it refuses an item with no message to send
+    // and a restart for an upgrade.
+    readonly sendAgain: (
+      id: number,
+    ) => Effect.Effect<string, InboxRefused | DatabaseError | GitHubError | UnknownRepository>;
   }
 >()("mobius/server/InboxItems") {
   static readonly layer = Layer.effect(
@@ -226,6 +233,45 @@ export class InboxItems extends Context.Service<
         return text;
       });
 
+      const sendAgain = Effect.fn("InboxItems.sendAgain")(function* (id: number) {
+        const found = yield* inbox.get(id);
+        const noMessage = new InboxRefused({ error: "This item has no message to send again." });
+        if (Option.isNone(found)) {
+          return yield* noMessage;
+        }
+        const item = found.value;
+        if (item.kind !== failedKind || item.dismissedAt !== null || item.chatMessage === null) {
+          return yield* noMessage;
+        }
+        const outcome = yield* dieOnGo(notices.sendAgainCopy(item.chatMessage));
+        if (outcome === "sealed") {
+          return yield* new InboxRefused({
+            error: "Mobius restarts for an upgrade. Send the message after the restart.",
+          });
+        }
+        if (outcome === "closed") {
+          return yield* dismissByOwner(id);
+        }
+        yield* dieOnGo(inbox.dismiss(id));
+        const start = failedMessageStart(item.text);
+        const text =
+          start === ""
+            ? "You sent a failed message again."
+            : `You sent the failed message "${start}" again.`;
+        yield* goSocket.record({
+          text,
+          chats: [
+            {
+              organization: item.organization,
+              repository: item.workstreamRepository,
+              workstream: item.workstream,
+            },
+          ],
+          links: [],
+        });
+        return text;
+      });
+
       const format = Effect.fn("InboxItems.format")(function* (id: number) {
         const found = yield* inbox.get(id);
         if (Option.isNone(found)) {
@@ -241,6 +287,7 @@ export class InboxItems extends Context.Service<
         }).pipe(Effect.withSpan("InboxItems.list")),
         format,
         dismissByOwner,
+        sendAgain,
       });
     }),
   );

@@ -14,7 +14,6 @@ import {
   rejectAction,
   resumeIssue,
   seeChat,
-  sendAgain,
   stopChat,
 } from "@/api/api.gen";
 import {
@@ -637,9 +636,13 @@ export const ResumeIssue = Command.define("ResumeIssue", {
     ),
 });
 
-const dismissItem = (id: number) =>
+const inboxItemAction = (
+  action: "dismissInboxItemByOwner" | "sendInboxItemAgain",
+  id: number,
+  failure: string,
+) =>
   HttpApiClient.make(Api).pipe(
-    Effect.flatMap((client) => client.inboxItems.dismissInboxItemByOwner({ params: { id } })),
+    Effect.flatMap((client) => client.inboxItems[action]({ params: { id } })),
     Effect.map(({ record }) => ({ status: 200, record, error: "" })),
     Effect.catchTags({
       BadRequest: (error) => Effect.succeed({ status: 400, record: "", error: error.error }),
@@ -648,8 +651,7 @@ const dismissItem = (id: number) =>
         Effect.succeed({ status: 404, record: "", error: "The repository is unknown." }),
       GitHubError: () =>
         Effect.succeed({ status: 502, record: "", error: "GitHub did not answer." }),
-      DatabaseError: () =>
-        Effect.succeed({ status: 500, record: "", error: "The server cannot dismiss the item." }),
+      DatabaseError: () => Effect.succeed({ status: 500, record: "", error: failure }),
       HttpClientError: (error) =>
         failureOf(error).pipe(
           Effect.map(({ status, error: text }) => ({
@@ -692,7 +694,11 @@ export const RunTrayAction = Command.define("RunTrayAction", {
           return done(res.status === 401 ? "" : res.data.error, res.status);
         }
         if (kind === "dismiss") {
-          const dismissed = yield* dismissItem(id);
+          const dismissed = yield* inboxItemAction(
+            "dismissInboxItemByOwner",
+            id,
+            "The server cannot dismiss the item.",
+          );
           if (dismissed.error === "") {
             if (item.todo !== null) {
               yield* Effect.sync(() =>
@@ -704,12 +710,16 @@ export const RunTrayAction = Command.define("RunTrayAction", {
           }
           return done(dismissed.status === 401 ? "" : dismissed.error, dismissed.status);
         }
-        const res = yield* request(() => sendAgain(id));
-        if (res.status === 200) {
-          yield* showRecordOf(res.data.record);
+        const sent = yield* inboxItemAction(
+          "sendInboxItemAgain",
+          id,
+          "The server cannot send the message again.",
+        );
+        if (sent.error === "") {
+          yield* showRecordOf(sent.record);
           return done("");
         }
-        return done(res.status === 401 ? "" : res.data.error, res.status);
+        return done(sent.status === 401 ? "" : sent.error, sent.status);
       }).pipe(
         Effect.catchTag("RequestFailed", (error) =>
           Effect.succeed({
