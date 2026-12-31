@@ -1,11 +1,18 @@
 import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
-import type { AddToCreate, CopiedIssue, SendCreate, SendCreateAnswer } from "./api/IssueCreate.ts";
+import type {
+  AddToCreate,
+  CopiedIssue,
+  SendCreate,
+  SendCreateAnswer,
+  SendParent,
+} from "./api/IssueCreate.ts";
 import {
   attempt,
   GitHub,
   type GitHubError,
+  issue as readIssue,
   issueFields,
   refusedByGitHub,
   type Repository,
@@ -54,6 +61,33 @@ const IssueToSend = Schema.Struct({
   workstreamRepository: Schema.NullOr(Schema.String),
   workstreamNumber: Schema.NullOr(Schema.Int),
 });
+
+const IssueToLink = Schema.Struct({
+  number: Schema.NullOr(Schema.Int),
+  metadata: Schema.String,
+  parent: Schema.NullOr(Schema.Int),
+  parentRow: Schema.NullOr(Schema.Int),
+  parentRepository: Schema.NullOr(Schema.String),
+  parentNumber: Schema.NullOr(Schema.Int),
+  workstreamRepository: Schema.String,
+  workstreamNumber: Schema.Int,
+});
+
+const GitHubIdOfMetadata = Schema.fromJsonString(
+  Schema.Struct({ github: Schema.Struct({ id: Schema.optional(Schema.Int) }) }),
+);
+
+const OwnWrite = Schema.Struct({
+  repository: Schema.String,
+  number: Schema.Int,
+  field: Schema.String,
+  metadata: Schema.String,
+  at: Schema.String,
+});
+
+const bucketCapacity = 100;
+const bucketField = "bucket";
+const addedChange = "added";
 
 const ErrorMessage = Schema.Struct({ message: Schema.String });
 
@@ -111,6 +145,14 @@ export class IssueCreate extends Context.Service<
       typeof SendCreateAnswer.Type,
       DatabaseError | GitHubError | UnknownRepository | GoSocketError
     >;
+    // sendParent links the issue as a sub-issue of its parent issue, or of the Workstream issue when the row has no
+    // parent row, and marks the change sent. GitHub can refuse the link to the Workstream issue: the issue then goes
+    // below an open bucket of the Workstream, and the row stores that bucket. The change waits while the parent row has
+    // no number, and while no bucket takes the issue and the Workstream issue is full. A refusal that no repeat fixes
+    // refuses the change. The caller holds the mutex of the item.
+    readonly sendParent: (
+      request: typeof SendParent.Type,
+    ) => Effect.Effect<{ waiting: boolean }, DatabaseError | UnknownRepository>;
   }
 >()("mobius/server/IssueCreate") {
   static readonly layer = Layer.effect(
@@ -713,7 +755,205 @@ export class IssueCreate extends Context.Service<
         return { status: "sent" as const, number, record };
       });
 
-      return IssueCreate.of({ addToCreate, sendCreate });
+      const getIssueToLink = SqlSchema.findAll({
+        Request: Id,
+        Result: IssueToLink,
+        execute: (row) => sql`
+          SELECT i.number, i.metadata, i.parent, p.id AS parentRow, p.repository AS parentRepository,
+                 p.number AS parentNumber, w.repository AS workstreamRepository, w.number AS workstreamNumber
+          FROM issues i
+          JOIN workstreams w ON w.id = i.workstream
+          LEFT JOIN issues p ON p.id = i.parent
+          WHERE i.id = ${row.id}`,
+      });
+
+      const addOwnWrite = SqlSchema.findAll({
+        Request: OwnWrite,
+        Result: Id,
+        execute: (row) => sql`
+          INSERT INTO own_writes (integration, repository, number, field, metadata, created_at)
+          VALUES ('github', ${row.repository}, ${row.number}, ${row.field}, ${row.metadata}, ${row.at})
+          RETURNING id`,
+      });
+
+      const deleteOwnWrite = SqlSchema.void({
+        Request: Id,
+        execute: (row) => sql`DELETE FROM own_writes WHERE id = ${row.id}`,
+      });
+
+      const listOpenBuckets = SqlSchema.findAll({
+        Request: Schema.Struct({ repository: Schema.String, workstream: Schema.Int }),
+        Result: Schema.Struct({ number: Schema.Int }),
+        execute: (row) => sql`
+          SELECT CAST(json_extract(b.value, '$.number') AS INTEGER) AS number
+          FROM workstreams w, json_each(w.metadata, '$.github.buckets') b
+          WHERE w.repository = ${row.repository} AND w.number = ${row.workstream}
+            AND json_extract(b.value, '$.state') = 'open' AND json_extract(b.value, '$.number') IS NOT NULL
+            AND coalesce(json_extract(b.value, '$.pending'), 0) = 0
+          ORDER BY json_extract(b.value, '$.number') DESC`,
+      });
+
+      const setBucket = SqlSchema.void({
+        Request: Schema.Struct({ id: Schema.Int, bucket: Schema.Int }),
+        execute: (row) => sql`
+          UPDATE issues SET metadata = json_set(metadata, '$.github.bucket', ${row.bucket}) WHERE id = ${row.id}`,
+      });
+
+      const sendParent = Effect.fn("IssueCreate.sendParent")(function* (
+        request: typeof SendParent.Type,
+      ) {
+        const [row] = yield* database(getIssueToLink({ id: request.issue }));
+        if (row === undefined || row.number === null) {
+          return yield* database(Effect.fail(new MissingRow({ message: "the issue has no row" })));
+        }
+        const number = row.number;
+        const refuse = Effect.fn("IssueCreate.refuse")(function* () {
+          yield* database(setChangeStatus({ id: request.change, status: "refused" }));
+          return { waiting: false };
+        });
+        const failed = Effect.fn("IssueCreate.failed")(function* (error: GitHubError) {
+          yield* Effect.logWarning("The send of the parent failed.").pipe(
+            Effect.annotateLogs({
+              repository: request.repository,
+              issue: number,
+              error: String(error),
+            }),
+          );
+          return refusedByGitHub(error) ? yield* refuse() : { waiting: true };
+        });
+        const named = (name: string, from: Repository) =>
+          name.toLowerCase() === from.fullName.toLowerCase()
+            ? Effect.succeed(from)
+            : github
+                .repository(name)
+                .pipe(Effect.catchTag("UnknownRepository", () => Effect.succeed(undefined)));
+
+        const repository = yield* github.repository(request.repository);
+        let parentName = row.workstreamRepository;
+        let parentNumber = row.workstreamNumber;
+        if (row.parent !== null) {
+          if (row.parentRow === null) {
+            yield* Effect.logWarning("The parent row is gone.").pipe(
+              Effect.annotateLogs({ repository: request.repository, issue: number }),
+            );
+            return yield* refuse();
+          }
+          if (row.parentNumber === null || row.parentRepository === null) {
+            return { waiting: true };
+          }
+          parentName = row.parentRepository;
+          parentNumber = row.parentNumber;
+        }
+        const parentRepository = yield* named(parentName, repository);
+        if (parentRepository === undefined) {
+          return yield* refuse();
+        }
+
+        const meta = yield* database(Schema.decodeEffect(GitHubIdOfMetadata)(row.metadata));
+        let githubId = meta.github.id ?? 0;
+        if (githubId === 0) {
+          const found = yield* readIssue(repository, number).pipe(Effect.result);
+          if (found._tag === "Failure") {
+            return yield* failed(found.failure);
+          }
+          if (Option.isNone(found.success)) {
+            return yield* refuse();
+          }
+          githubId = Number(found.success.value.id);
+        }
+
+        const link = Effect.fn("IssueCreate.link")(function* (
+          target: Repository,
+          parent: number,
+          field: string,
+          metadata: object,
+        ) {
+          const own = yield* database(
+            addOwnWrite({
+              repository: request.repository,
+              number,
+              field,
+              metadata: JSON.stringify(metadata),
+              at: DateTime.formatIso(yield* DateTime.now),
+            }),
+          );
+          const result = yield* attempt(() =>
+            target.octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/sub_issues", {
+              owner: target.owner,
+              repo: target.name,
+              issue_number: parent,
+              sub_issue_id: githubId,
+              replace_parent: true,
+            }),
+          ).pipe(Effect.result);
+          if (result._tag === "Failure") {
+            for (const added of own) {
+              yield* database(deleteOwnWrite({ id: added.id }));
+            }
+          }
+          return result;
+        });
+
+        const linked = yield* link(parentRepository, parentNumber, "parent", {
+          parent_repository: parentRepository.fullName,
+          parent: parentNumber,
+          change: addedChange,
+        });
+        if (linked._tag === "Success") {
+          yield* database(setChangeStatus({ id: request.change, status: "sent" }));
+          return { waiting: false };
+        }
+        if (row.parent !== null || !refusedByGitHub(linked.failure)) {
+          return yield* failed(linked.failure);
+        }
+
+        const buckets = yield* database(
+          listOpenBuckets({ repository: parentRepository.fullName, workstream: parentNumber }),
+        );
+        for (const bucket of buckets) {
+          const result = yield* link(parentRepository, bucket.number, bucketField, {
+            label: "",
+            change: addedChange,
+          });
+          if (result._tag === "Failure") {
+            if (!refusedByGitHub(result.failure)) {
+              return yield* failed(result.failure);
+            }
+            yield* Effect.logWarning("The bucket refused the parent.").pipe(
+              Effect.annotateLogs({
+                repository: request.repository,
+                issue: number,
+                bucket: bucket.number,
+                error: String(result.failure),
+              }),
+            );
+            continue;
+          }
+          yield* database(setBucket({ id: request.issue, bucket: bucket.number }));
+          yield* database(setChangeStatus({ id: request.change, status: "sent" }));
+          return { waiting: false };
+        }
+        const direct = yield* attempt(() =>
+          parentRepository.octokit.request(
+            "GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues",
+            {
+              owner: parentRepository.owner,
+              repo: parentRepository.name,
+              issue_number: parentNumber,
+              per_page: bucketCapacity,
+            },
+          ),
+        ).pipe(Effect.result);
+        if (direct._tag === "Failure") {
+          return yield* failed(direct.failure);
+        }
+        if (direct.success.data.length >= bucketCapacity) {
+          return { waiting: true };
+        }
+        return yield* failed(linked.failure);
+      });
+
+      return IssueCreate.of({ addToCreate, sendCreate, sendParent });
     }),
   );
 }
