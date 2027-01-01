@@ -69,12 +69,8 @@ type Engine struct {
 	labelChangeMu    sync.Mutex
 	blockerChanges   map[string]int
 	blockerChangedAt map[issueRef]int
-	// ownerAnswerMu makes AnswerInboxItem, which posts a comment and then stores its id, and the poll read of the new
-	// comments take turns. Else the poll can read the comment before its id is stored and ignore it.
-	ownerAnswerMu sync.Mutex
-	// ownerComment is the newest comment that OwnerComment posted. The answer step holds ownerAnswerMu from the post to
-	// AnswerCommentEvents, so no other answer replaces it in between.
-	ownerComment    *gh.IssueComment
+	// ownerComments holds the comments that OwnerComment posted, by id, until AnswerCommentEvents takes them.
+	ownerComments   map[int64]*gh.IssueComment
 	ownerCommentsMu sync.Mutex
 	// approvedResultMu makes ApproveAction, which marks an action done and then posts its result, and endCreate and
 	// endRefusedCreate take turns. Else a poll can post the second Approval message of a created Workstream before the

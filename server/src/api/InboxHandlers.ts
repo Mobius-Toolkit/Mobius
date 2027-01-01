@@ -90,9 +90,6 @@ export const InboxItemsHandlers = HttpApiBuilder.group(
           ? items.answer(params.id, payload)
           : Effect.die("The server decodes a multipart request to its fields."),
       )
-      .handle("runAnswerLocked", ({ payload }) =>
-        items.runLocked(payload.token).pipe(Effect.as({})),
-      )
       .handle("formatInboxItem", ({ payload }) => items.format(payload.id));
   }),
 );

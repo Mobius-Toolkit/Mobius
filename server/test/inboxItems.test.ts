@@ -32,8 +32,7 @@ const todoDones = Ref.makeUnsafe<ReadonlyArray<string>>([]);
 const copyOutcome = { value: "sent" as "sent" | "closed" | "sealed" };
 const goCalls = Ref.makeUnsafe<ReadonlyArray<string>>([]);
 const commentRefusal = { value: "" };
-// The mock of Go calls runLocked of the service that the test reads.
-const lock = { run: (_token: string): Effect.Effect<void, unknown> => Effect.void };
+const duringPost = { run: Effect.void as Effect.Effect<void> };
 
 const pullState = { state: "open" };
 const merges = Ref.makeUnsafe<ReadonlyArray<string>>([]);
@@ -142,13 +141,9 @@ const services = InboxItems.layer.pipe(
           mergeRefusal.value === ""
             ? Ref.update(merges, (all) => [...all, `approve ${id} ${commit}`])
             : Effect.fail(new GoSocketError({ message: mergeRefusal.value })),
-        withAnswerLock: (token) =>
-          Ref.update(goCalls, (all) => [...all, `lock ${token}`]).pipe(
-            Effect.andThen(lock.run(token)),
-            Effect.mapError((error) => new GoSocketError({ message: String(error) })),
-          ),
         ownerComment: (name, issue, body) =>
           Ref.update(goCalls, (all) => [...all, `comment ${name}#${issue} ${body}`]).pipe(
+            Effect.andThen(duringPost.run),
             Effect.as(
               commentRefusal.value === ""
                 ? { refused: "", id: 555, url: "https://github.com/acme/shop/issues/41#c555" }
@@ -767,12 +762,10 @@ const metadataOf = (sql: SqlClient.SqlClient, id: number) =>
 describe("the answer of the Owner", () => {
   const files = { images: [], inboxItems: [], selections: [] };
   const answerer = Effect.gen(function* () {
-    const items = yield* InboxItems;
-    lock.run = items.runLocked;
-    return items;
+    return yield* InboxItems;
   });
 
-  it.effect("comments, stores the comment, acts on it under the lock and gives the Record", () =>
+  it.effect("comments, stores the comment, acts on it and gives the Record", () =>
     Effect.gen(function* () {
       yield* reset;
       const sql = yield* SqlClient.SqlClient;
@@ -784,7 +777,6 @@ describe("the answer of the Owner", () => {
       assert.strictEqual(answered.data.url, "https://github.com/acme/shop/issues/41#c555");
       assert.strictEqual(answered.record, "You answered #41 Fix the footer.");
       assert.deepStrictEqual(yield* Ref.get(goCalls), [
-        "lock 1",
         "comment acme/shop#41 Cents.\nNow.",
         "events acme/shop#41 555",
         "close acme/shop#41",
@@ -825,7 +817,7 @@ describe("the answer of the Owner", () => {
       });
 
       assert.deepStrictEqual(
-        (yield* Ref.get(goCalls))[1],
+        (yield* Ref.get(goCalls))[0],
         [
           "comment acme/shop#41 Inbox item: #4 Plan (https://x/4)",
           "",
@@ -863,7 +855,7 @@ describe("the answer of the Owner", () => {
       });
 
       assert.strictEqual(
-        (yield* Ref.get(goCalls))[1],
+        (yield* Ref.get(goCalls))[0],
         "comment acme/shop#41 The images of my answer are in the Lead chat.",
       );
       assert.strictEqual(
@@ -887,7 +879,7 @@ describe("the answer of the Owner", () => {
         error instanceof InboxRefused && error.error,
         "This question is already answered or closed.",
       );
-      assert.deepStrictEqual(yield* Ref.get(goCalls), ["lock 1"]);
+      assert.deepStrictEqual(yield* Ref.get(goCalls), []);
     }).pipe(Effect.provide(services)),
   );
 
@@ -906,6 +898,28 @@ describe("the answer of the Owner", () => {
     }).pipe(Effect.provide(services)),
   );
 
+  it.effect("marks the item as answering from before the comment until its id is stored", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, { id: 3, kind: "question" });
+      const items = yield* answerer;
+      const seen = yield* Ref.make("");
+      duringPost.run = metadataOf(sql, 3).pipe(
+        Effect.flatMap((text) => Ref.set(seen, text)),
+        Effect.orDie,
+      );
+
+      yield* items.answer(3, { text: "Cents.", ...files });
+      duringPost.run = Effect.void;
+
+      assert.strictEqual(JSON.parse(yield* Ref.get(seen)).github.answering, 1);
+      const after = JSON.parse(yield* metadataOf(sql, 3)).github;
+      assert.strictEqual(after.answering, undefined);
+      assert.deepStrictEqual(after.answers, [555]);
+    }).pipe(Effect.provide(services)),
+  );
+
   it.effect("acts on no comment for an item that is no question", () =>
     Effect.gen(function* () {
       yield* reset;
@@ -915,7 +929,7 @@ describe("the answer of the Owner", () => {
 
       yield* items.answer(3, { text: "Continue.", ...files });
 
-      assert.deepStrictEqual(yield* Ref.get(goCalls), ["lock 1", "comment acme/shop#41 Continue."]);
+      assert.deepStrictEqual(yield* Ref.get(goCalls), ["comment acme/shop#41 Continue."]);
     }).pipe(Effect.provide(services)),
   );
 

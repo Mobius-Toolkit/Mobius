@@ -1485,6 +1485,13 @@ SELECT EXISTS (
         AND answer.value = CAST(sqlc.arg(comment) AS INTEGER)
 );
 
+-- name: IsAnsweringIssue :one
+SELECT EXISTS (
+    SELECT 1 FROM inbox_items
+    WHERE repository = sqlc.arg(repository) AND issue = CAST(sqlc.arg(issue) AS INTEGER)
+        AND coalesce(json_extract(metadata, '$.github.answering'), 0) > 0
+);
+
 -- name: SetTaskBreakWaitHead :exec
 UPDATE tasks SET break_wait_head = ? WHERE id = ?;
 

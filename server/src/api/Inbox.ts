@@ -357,11 +357,6 @@ export class InboxItemsApiGroup extends HttpApiGroup.make("inboxItems")
         DatabaseError,
       ],
     }),
-    HttpApiEndpoint.post("runAnswerLocked", "/internal/inbox/answer-locked", {
-      payload: Schema.Struct({ token: Schema.String }),
-      success: done,
-      error: DatabaseError,
-    }),
     HttpApiEndpoint.post("formatInboxItem", "/internal/inbox/format", {
       payload: Schema.Struct({ id: Schema.Int }),
       success: InboxEntry,

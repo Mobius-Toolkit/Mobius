@@ -97,14 +97,6 @@ func (e *Engine) SendAgainCopy(ctx context.Context, id int64) (string, error) {
 // ErrNoInboxItem is the error of an Inbox item that does not exist.
 var ErrNoInboxItem = errors.New("the Inbox has no such item")
 
-// WithAnswerLock calls the route answer-locked of the Bun server program for token while it holds ownerAnswerMu,
-// which the poll read of the new comments shares.
-func (e *Engine) WithAnswerLock(ctx context.Context, token string) error {
-	e.ownerAnswerMu.Lock()
-	defer e.ownerAnswerMu.Unlock()
-	return e.inboxCall(ctx, "answer-locked", map[string]any{"token": token}, nil)
-}
-
 // OwnerComment posts body as a comment on the issue of repository with the user token of the Owner. It returns a
 // refusal when the Mobius App has no access to the repository, and when the Owner did not authorize the Mobius App.
 func (e *Engine) OwnerComment(ctx context.Context, repository string, issue int64, body string) (*gh.IssueComment, error) {
@@ -122,7 +114,10 @@ func (e *Engine) OwnerComment(ctx context.Context, repository string, issue int6
 		return nil, err
 	}
 	e.ownerCommentsMu.Lock()
-	e.ownerComment = comment
+	if e.ownerComments == nil {
+		e.ownerComments = map[int64]*gh.IssueComment{}
+	}
+	e.ownerComments[comment.GetID()] = comment
 	e.ownerCommentsMu.Unlock()
 	return comment, nil
 }
@@ -131,10 +126,10 @@ func (e *Engine) OwnerComment(ctx context.Context, repository string, issue int6
 // comment: the Lead gets its event, and a task in asked continues.
 func (e *Engine) AnswerCommentEvents(ctx context.Context, repository string, issue, comment int64) error {
 	e.ownerCommentsMu.Lock()
-	posted := e.ownerComment
-	e.ownerComment = nil
+	posted := e.ownerComments[comment]
+	delete(e.ownerComments, comment)
 	e.ownerCommentsMu.Unlock()
-	if posted.GetID() != comment {
+	if posted == nil {
 		return fmt.Errorf("the comment %d of %s#%d is not known", comment, repository, issue)
 	}
 	found, err := e.repository(repository)

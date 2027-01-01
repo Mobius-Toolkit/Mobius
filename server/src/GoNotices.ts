@@ -84,9 +84,6 @@ export class GoNotices extends Context.Service<
     // of the Owner, and marks the item as merging. The mark fails when a concurrent merge or refusal changed the item. A refusal and a failure give
     // an error whose message is the text for the Owner.
     readonly approveMerge: (id: number, commit: string) => Effect.Effect<void, GoSocketError>;
-    // withAnswerLock calls runLocked of the Inbox items with the token while Go holds the lock of the answers of the
-    // Owner, which the poll read of the comments shares.
-    readonly withAnswerLock: (token: string) => Effect.Effect<void, GoSocketError>;
     // ownerComment posts the comment on the issue with the user token of the Owner. The refusal text is not empty when
     // the Mobius App cannot reach the repository, or when the Owner did not authorize it.
     readonly ownerComment: (
@@ -217,8 +214,6 @@ export class GoNotices extends Context.Service<
         ),
       approveMerge: (id, commit) =>
         post("/internal/inbox/approve-merge", { id, commit }).pipe(Effect.asVoid),
-      withAnswerLock: (token) =>
-        post("/internal/inbox/with-answer-lock", { token }).pipe(Effect.asVoid),
       ownerComment: (repository, issue, body) =>
         post("/internal/inbox/owner-comment", { repository, issue, body }).pipe(
           Effect.flatMap((response) => decodeOwnerComment(response).pipe(Effect.mapError(failed))),

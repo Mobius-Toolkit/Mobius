@@ -5133,6 +5133,26 @@ func (q *Queries) IsAnswerComment(ctx context.Context, arg IsAnswerCommentParams
 	return exists, err
 }
 
+const isAnsweringIssue = `-- name: IsAnsweringIssue :one
+SELECT EXISTS (
+    SELECT 1 FROM inbox_items
+    WHERE repository = ?1 AND issue = CAST(?2 AS INTEGER)
+        AND coalesce(json_extract(metadata, '$.github.answering'), 0) > 0
+)
+`
+
+type IsAnsweringIssueParams struct {
+	Repository string
+	Issue      int64
+}
+
+func (q *Queries) IsAnsweringIssue(ctx context.Context, arg IsAnsweringIssueParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isAnsweringIssue, arg.Repository, arg.Issue)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const isCIFixIssue = `-- name: IsCIFixIssue :one
 SELECT EXISTS (SELECT 1 FROM ci_fix_issues WHERE repository = ? AND issue = ?)
 `

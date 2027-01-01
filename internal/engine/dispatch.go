@@ -890,7 +890,30 @@ func (e *Engine) commentIsEvent(ctx context.Context, repository github.Repositor
 	if comment.GetPerformedViaGithubApp().GetSlug() != repository.AppSlug {
 		return true, nil
 	}
+	if err := e.waitForAnswer(ctx, repository.FullName, issueCommentNumber(comment)); err != nil {
+		return false, err
+	}
 	return e.queries.IsAnswerComment(ctx, store.IsAnswerCommentParams{Repository: repository.FullName, Issue: issueCommentNumber(comment), Comment: comment.GetID()})
+}
+
+// answerWait is the longest time that the poll waits for an answer of the Owner on an issue to store its comment id.
+const answerWait = time.Minute
+
+// waitForAnswer returns when no answer of the Owner on the issue is between its GitHub comment and the store of the
+// comment id in $.github.answers, which the Bun server program marks with $.github.answering.
+func (e *Engine) waitForAnswer(ctx context.Context, repository string, issue int64) error {
+	end := e.timeNow().Add(answerWait)
+	for {
+		answering, err := e.queries.IsAnsweringIssue(ctx, store.IsAnsweringIssueParams{Repository: repository, Issue: issue})
+		if err != nil || !answering || e.timeNow().After(end) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 }
 
 func issueCommentNumber(comment *gh.IssueComment) int64 {
