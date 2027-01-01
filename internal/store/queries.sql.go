@@ -289,22 +289,6 @@ func (q *Queries) AddCopiedIssue(ctx context.Context, arg AddCopiedIssueParams) 
 	return id, err
 }
 
-const addCuratorRequest = `-- name: AddCuratorRequest :one
-INSERT INTO curator_requests (repository, text) VALUES (?, ?) RETURNING id
-`
-
-type AddCuratorRequestParams struct {
-	Repository string
-	Text       string
-}
-
-func (q *Queries) AddCuratorRequest(ctx context.Context, arg AddCuratorRequestParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, addCuratorRequest, arg.Repository, arg.Text)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
 const addDeploymentNeed = `-- name: AddDeploymentNeed :exec
 INSERT INTO deployment_needs (task, head, kind, name, path, line, reason, mandatory, after_merge) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
@@ -1638,15 +1622,6 @@ DELETE FROM workstreams WHERE repository = ?
 
 func (q *Queries) DeleteCopiedWorkstreamsOf(ctx context.Context, repository string) error {
 	_, err := q.db.ExecContext(ctx, deleteCopiedWorkstreamsOf, repository)
-	return err
-}
-
-const deleteCuratorRequest = `-- name: DeleteCuratorRequest :exec
-DELETE FROM curator_requests WHERE id = ?
-`
-
-func (q *Queries) DeleteCuratorRequest(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, deleteCuratorRequest, id)
 	return err
 }
 

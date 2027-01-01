@@ -13,7 +13,7 @@ import { IssueBindingsHandlers, IssueSettingsHandlers } from "./api/IssueSetting
 import { RolesHandlers, RoleReadsHandlers } from "./api/RolesHandlers.ts";
 import { McpHostHandlers } from "./api/McpHostHandlers.ts";
 import { McpServersHandlers } from "./api/McpServersHandlers.ts";
-import { MemoryControlHandlers, MemoryHandlers } from "./api/MemoryHandlers.ts";
+import { MemoryHandlers } from "./api/MemoryHandlers.ts";
 import { IssueCreateHandlers } from "./api/IssueCreateHandlers.ts";
 import { WorkstreamCreateHandlers } from "./api/WorkstreamCreateHandlers.ts";
 import { IssueStartsHandlers } from "./api/IssueStartsHandlers.ts";
@@ -25,7 +25,6 @@ import { IncomingTreeChangesHandlers } from "./api/IncomingTreeChangesHandlers.t
 import { IssueTriageHandlers } from "./api/IssueTriageHandlers.ts";
 import { LabelsHandlers } from "./api/LabelsHandlers.ts";
 import { CommentsHandlers } from "./api/CommentsHandlers.ts";
-import { CuratorPromptHandlers } from "./api/CuratorPromptHandlers.ts";
 import { SkillsHandlers } from "./api/SkillsHandlers.ts";
 import { TrustHandlers } from "./api/TrustHandlers.ts";
 import { NoticesHandlers } from "./api/NoticesHandlers.ts";
@@ -81,7 +80,6 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     AgentsHandlers,
     McpServersHandlers,
     MemoryHandlers,
-    MemoryControlHandlers,
     SessionsHandlers,
     SessionOpenHandlers,
     SessionEndHandlers,
@@ -112,7 +110,6 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     RoleReadsHandlers,
     SkillUsageHandlers,
     SkillsHandlers,
-    CuratorPromptHandlers,
     SwitchesHandlers,
     SwitchControlHandlers,
     InboxHandlers,

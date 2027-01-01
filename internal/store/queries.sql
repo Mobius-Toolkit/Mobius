@@ -1347,12 +1347,6 @@ UPDATE tasks SET auto_merge = ? WHERE id = ?;
 -- name: ListTriagerTurns :many
 SELECT issue FROM triager_turns WHERE repository = ? ORDER BY issue;
 
--- name: AddCuratorRequest :one
-INSERT INTO curator_requests (repository, text) VALUES (?, ?) RETURNING id;
-
--- name: DeleteCuratorRequest :exec
-DELETE FROM curator_requests WHERE id = ?;
-
 -- name: IsCommentAnswered :one
 SELECT EXISTS (SELECT 1 FROM answered_comments WHERE repository = ? AND review = ? AND comment = ?);
 

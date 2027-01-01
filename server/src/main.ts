@@ -156,6 +156,10 @@ const TriagersLive = Triagers.layer.pipe(
   Layer.provide([HarnessRoleLive, GitHub.layer, Drain.layer, GoTriagers.layer]),
 );
 
+const IssueCreateLive = IssueCreate.layer.pipe(
+  Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer, Slots.layer]),
+);
+
 const CuratorsLive = Curators.layer.pipe(
   Layer.provide([
     HarnessRoleLive,
@@ -166,6 +170,7 @@ const CuratorsLive = Curators.layer.pipe(
     Git.layer,
     GitLock.layer,
     GoCurators.layer,
+    IssueCreateLive,
   ]),
 );
 
@@ -270,9 +275,7 @@ const Application = Layer.mergeAll(
       Labels.layer.pipe(Layer.provide(GitHub.layer)),
       Comments.layer.pipe(Layer.provide(GitHub.layer)),
       Trust.layer,
-      IssueCreate.layer.pipe(
-        Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer, Slots.layer]),
-      ),
+      IssueCreateLive,
       WorkstreamCreate.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer])),
       Withdraw.layer.pipe(Layer.provide([GoNotices.layer, InboxLive])),
       CoordinatorAsk.layer.pipe(Layer.provide(InboxLive)),
