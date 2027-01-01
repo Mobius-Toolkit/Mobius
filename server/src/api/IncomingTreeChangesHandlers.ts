@@ -19,6 +19,11 @@ export const IncomingTreeChangesHandlers = HttpApiBuilder.group(
       )
       .handle("applyParent", ({ payload }) =>
         tree.applyParent(payload.repository, payload.change, payload.trusted),
+      )
+      .handle("applyTreeIssue", ({ payload }) =>
+        tree
+          .applyTreeIssue(payload.repository, payload.change, payload.trusted)
+          .pipe(Effect.catchTag("GoSocketError", Effect.die)),
       );
   }),
 );

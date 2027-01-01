@@ -11,6 +11,7 @@ import { testDatabase } from "./testDatabase.ts";
 
 const publishes = Ref.makeUnsafe(0);
 const requests: Array<string> = [];
+const goCalls: Array<string> = [];
 
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -97,7 +98,18 @@ const services = IncomingTreeChanges.layer.pipe(
           ? Effect.succeed(repository(fullName))
           : Effect.fail(new UnknownRepository({ fullName })),
     }),
-    Layer.mock(GoSocket)({ publishWorkstreams: Ref.update(publishes, (count) => count + 1) }),
+    Layer.mock(GoSocket)({
+      publishWorkstreams: Ref.update(publishes, (count) => count + 1),
+      setCopiedIssueState: (name, number, state) =>
+        Effect.sync(() => {
+          goCalls.push(`state ${name}#${number} ${state}`);
+          return 1;
+        }),
+      sendOutgoing: (name, id) =>
+        Effect.sync(() => {
+          goCalls.push(`send ${name} ${id}`);
+        }),
+    }),
   ]),
   Layer.provideMerge(database),
 );
@@ -162,6 +174,7 @@ const reset = Effect.gen(function* () {
   yield* sql`DELETE FROM blockers`;
   yield* seed;
   requests.length = 0;
+  goCalls.length = 0;
   yield* Ref.set(publishes, 0);
 });
 
@@ -542,6 +555,159 @@ describe("IncomingTreeChanges.applyParent", () => {
       yield* tree.applyParent("owner/shop", parentChange(13, "added", 14), true);
 
       assert.deepStrictEqual(yield* rowOf(sql, "owner/shop", 13), []);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+const treeIssueChange = (
+  number: number,
+  field: string,
+  change: string,
+  metadata: object,
+  actor = "owner",
+) => ({
+  repository: "owner/shop",
+  number,
+  field,
+  change,
+  actor,
+  metadata: JSON.stringify(metadata),
+});
+
+const addProject = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO issues (id, repository, number, title, body, state, author, workstream, kind)
+    VALUES (30, 'owner/shop', 30, 'P', 'old', 'open', 'owner', 1, 'task')`;
+});
+
+describe("IncomingTreeChanges.applyTreeIssue", () => {
+  it.effect("renames an issue for a trusted actor and publishes the change", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const tree = yield* IncomingTreeChanges;
+      const sql = yield* SqlClient.SqlClient;
+
+      const answer = yield* tree.applyTreeIssue(
+        "owner/shop",
+        treeIssueChange(11, "title", "renamed", { title: "New" }),
+        true,
+      );
+
+      assert.deepStrictEqual(answer, { inTree: true });
+      const rows = yield* sql<{ title: string }>`SELECT title FROM issues WHERE id = 11`;
+      assert.strictEqual(rows[0]?.title, "New");
+      assert.strictEqual(yield* Ref.get(publishes), 1);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("reads the body of the issue with no write marker for a trusted actor", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      yield* addProject;
+      const tree = yield* IncomingTreeChanges;
+      const sql = yield* SqlClient.SqlClient;
+
+      yield* tree.applyTreeIssue("owner/shop", treeIssueChange(30, "body", "edited", {}), true);
+
+      const rows = yield* sql<{ body: string }>`SELECT body FROM issues WHERE id = 30`;
+      assert.strictEqual(rows[0]?.body, "text");
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("sets the state through Go for a trusted actor", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const tree = yield* IncomingTreeChanges;
+
+      yield* tree.applyTreeIssue("owner/shop", treeIssueChange(11, "state", "closed", {}), true);
+
+      assert.deepStrictEqual(goCalls, ["state owner/shop#11 closed"]);
+      assert.strictEqual(yield* Ref.get(publishes), 1);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("sets the project kind and the evergreen label from the issue on GitHub", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      yield* addProject;
+      const tree = yield* IncomingTreeChanges;
+      const sql = yield* SqlClient.SqlClient;
+
+      yield* tree.applyTreeIssue(
+        "owner/shop",
+        treeIssueChange(30, "kind", "labeled", { label: "mobius:project" }),
+        true,
+      );
+
+      const rows = yield* sql<{ kind: string; evergreen: number }>`
+        SELECT kind, evergreen FROM issues WHERE id = 30`;
+      assert.deepStrictEqual(
+        { kind: rows[0]?.kind, evergreen: rows[0]?.evergreen },
+        { kind: "project", evergreen: 1 },
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("writes the field back through Go and changes nothing for an actor that may not", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const tree = yield* IncomingTreeChanges;
+      const sql = yield* SqlClient.SqlClient;
+
+      const answer = yield* tree.applyTreeIssue(
+        "owner/shop",
+        treeIssueChange(11, "title", "renamed", { title: "New" }, "stranger"),
+        false,
+      );
+
+      assert.deepStrictEqual(answer, { inTree: true });
+      const issues = yield* sql<{ title: string }>`SELECT title FROM issues WHERE id = 11`;
+      assert.strictEqual(issues[0]?.title, "B");
+      const changes = yield* sql<{ id: number; issue: number; field: string; status: string }>`
+        SELECT id, issue, field, status FROM outgoing_changes WHERE issue = 11`;
+      assert.strictEqual(changes.length, 1);
+      assert.strictEqual(changes[0]?.field, "title");
+      assert.strictEqual(changes[0]?.status, "pending");
+      assert.deepStrictEqual(goCalls, [`send owner/shop ${changes[0]?.id}`]);
+      assert.strictEqual(yield* Ref.get(publishes), 0);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("lets the App change the state only", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const tree = yield* IncomingTreeChanges;
+
+      yield* tree.applyTreeIssue(
+        "owner/shop",
+        treeIssueChange(11, "state", "closed", {}, "mobius[bot]"),
+        false,
+      );
+      yield* tree.applyTreeIssue(
+        "owner/shop",
+        treeIssueChange(11, "title", "renamed", { title: "New" }, "mobius[bot]"),
+        false,
+      );
+
+      assert.strictEqual(goCalls[0], "state owner/shop#11 closed");
+      assert.strictEqual(goCalls.length, 2);
+      assert.match(goCalls[1] ?? "", /^send owner\/shop /);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("changes nothing for an issue in no tree", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const tree = yield* IncomingTreeChanges;
+
+      const answer = yield* tree.applyTreeIssue(
+        "owner/shop",
+        treeIssueChange(14, "title", "renamed", { title: "New" }),
+        true,
+      );
+
+      assert.deepStrictEqual(answer, { inTree: false });
+      assert.strictEqual(yield* Ref.get(publishes), 0);
     }).pipe(Effect.provide(services)),
   );
 });

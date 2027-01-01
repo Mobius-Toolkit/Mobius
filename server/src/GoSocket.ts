@@ -77,6 +77,7 @@ const decodeToolResult = HttpClientResponse.schemaBodyJson(GoToolResult);
 const decodeReplyMessage = HttpClientResponse.schemaBodyJson(ReplyMessageBody);
 const decodeToken = HttpClientResponse.schemaBodyJson(TokenBody);
 const decodeSkillRepository = HttpClientResponse.schemaBodyJson(SkillRepository);
+const decodeChanged = HttpClientResponse.schemaBodyJson(Schema.Struct({ changed: Schema.Int }));
 const decodeSkillNames = HttpClientResponse.schemaBodyJson(SkillNamesBody);
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 
@@ -149,6 +150,13 @@ export class GoSocket extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<string>, GoSocketError>;
     // sendOutgoing sends the outgoing change id and each older pending change of its item.
     readonly sendOutgoing: (repository: string, id: number) => Effect.Effect<void, GoSocketError>;
+    // setCopiedIssueState sets the state of the copied row of the issue, and gives the number of changed rows. Go adds
+    // the Lead event project_done when the change closes the last open sub-issue of a Project.
+    readonly setCopiedIssueState: (
+      repository: string,
+      number: number,
+      state: string,
+    ) => Effect.Effect<number, GoSocketError>;
   }
 >()("mobius/server/GoSocket") {
   static readonly make = Effect.gen(function* () {
@@ -294,6 +302,18 @@ export class GoSocket extends Context.Service<
       yield* postRaw("/internal/outgoing/send", { repository, id });
     });
 
+    const setCopiedIssueState = Effect.fn("GoSocket.setCopiedIssueState")(function* (
+      repository: string,
+      number: number,
+      state: string,
+    ) {
+      const response = yield* postRaw("/internal/issues/set-state", { repository, number, state });
+      const body = yield* decodeChanged(response).pipe(
+        Effect.mapError((cause) => new GoSocketError({ message: String(cause) })),
+      );
+      return body.changed;
+    });
+
     return GoSocket.of({
       publishWorkstreams: send(
         "/internal/publish",
@@ -346,6 +366,7 @@ export class GoSocket extends Context.Service<
       skillRepository,
       skillNamesEver,
       sendOutgoing,
+      setCopiedIssueState,
     });
   });
 
