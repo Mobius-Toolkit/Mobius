@@ -117,7 +117,17 @@ func (e *Engine) OwnerComment(ctx context.Context, repository string, issue int6
 		// The text tells the Owner how to authorize the Mobius App.
 		return nil, refusal(err.Error())
 	}
-	return asOwner.AddComment(context.WithoutCancel(ctx), issue, body)
+	comment, err := asOwner.AddComment(context.WithoutCancel(ctx), issue, body)
+	if err != nil {
+		return nil, err
+	}
+	e.ownerCommentsMu.Lock()
+	if e.ownerComments == nil {
+		e.ownerComments = map[int64]*gh.IssueComment{}
+	}
+	e.ownerComments[comment.GetID()] = comment
+	e.ownerCommentsMu.Unlock()
+	return comment, nil
 }
 
 // AnswerCommentEvents does for the comment of the Owner that OwnerComment posted what the poll does when it reads the
@@ -134,16 +144,14 @@ func (e *Engine) AnswerCommentEvents(ctx context.Context, repository string, iss
 	if issueRead == nil {
 		return nil
 	}
-	comments, err := found.Comments(ctx, issue)
-	if err != nil {
-		return err
+	e.ownerCommentsMu.Lock()
+	posted, ok := e.ownerComments[comment]
+	delete(e.ownerComments, comment)
+	e.ownerCommentsMu.Unlock()
+	if !ok {
+		return fmt.Errorf("the comment %d of %s#%d is not known", comment, repository, issue)
 	}
-	for _, read := range comments {
-		if read.GetID() == comment {
-			return e.commentEvents(ctx, found, issueRead, []*gh.IssueComment{read})
-		}
-	}
-	return fmt.Errorf("the comment %d is not on %s#%d", comment, repository, issue)
+	return e.commentEvents(ctx, found, issueRead, []*gh.IssueComment{posted})
 }
 
 // CloseQuestionItems dismisses the open question items of the issue.

@@ -19,6 +19,7 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
+	gh "github.com/google/go-github/v93/github"
 )
 
 // refusedRun is what Mobius did to a workflow run that stays queued with no job.
@@ -71,6 +72,9 @@ type Engine struct {
 	// ownerAnswerMu makes AnswerInboxItem, which posts a comment and then stores its id, and the poll read of the new
 	// comments take turns. Else the poll can read the comment before its id is stored and ignore it.
 	ownerAnswerMu sync.Mutex
+	// ownerComments holds each comment that OwnerComment posted, by its id, until AnswerCommentEvents takes it.
+	ownerComments   map[int64]*gh.IssueComment
+	ownerCommentsMu sync.Mutex
 	// approvedResultMu makes ApproveAction, which marks an action done and then posts its result, and endCreate and
 	// endRefusedCreate take turns. Else a poll can post the second Approval message of a created Workstream before the
 	// result that the number comes later.
