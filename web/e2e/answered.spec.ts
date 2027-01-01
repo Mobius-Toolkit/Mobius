@@ -144,7 +144,7 @@ test("an answered question leaves the Inbox before the response arrives", async 
   await expect(panel(page)).toHaveCount(0);
   await expect(rows(page)).toHaveCount(0);
   await expect(page.getByRole("main").getByText("Nothing waits for you.")).toBeVisible();
-  respond({ json: { data: { url: `${link}/issues/45#issuecomment-1` } } });
+  respond({ json: { data: { url: `${link}/issues/45#issuecomment-1` }, record: "" } });
   await expect(rows(page)).toHaveCount(0);
 });
 
@@ -179,7 +179,7 @@ test("the mark of a Workstream goes away at once with its last open issue", asyn
 
   await expect(rows(page)).toHaveCount(0);
   await expect(mark(page)).toHaveCount(0);
-  respond({ json: { data: { url: `${link}/issues/45#issuecomment-1` } } });
+  respond({ json: { data: { url: `${link}/issues/45#issuecomment-1` }, record: "" } });
 });
 
 test("the mark of a Workstream stays while another issue of it needs the Owner", async ({
@@ -199,7 +199,7 @@ test("the mark of a Workstream stays while another issue of it needs the Owner",
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page).first()).toContainText("Pick the plan names");
   await expect(mark(page)).toBeVisible();
-  respond({ json: { data: { url: `${link}/issues/45#issuecomment-1` } } });
+  respond({ json: { data: { url: `${link}/issues/45#issuecomment-1` }, record: "" } });
 });
 
 test("a failed answer brings the row and the mark back, and opens the panel with the error and the text", async ({

@@ -9161,20 +9161,6 @@ func (q *Queries) ListWorkstreamsWithReadyLeadEvents(ctx context.Context, reposi
 	return items, nil
 }
 
-const markAnswerHandled = `-- name: MarkAnswerHandled :exec
-UPDATE inbox_items SET metadata = json_patch(metadata, json_object('github', json_object('handledAnswer', CAST(?1 AS INTEGER)))) WHERE id = ?2
-`
-
-type MarkAnswerHandledParams struct {
-	Comment int64
-	ID      int64
-}
-
-func (q *Queries) MarkAnswerHandled(ctx context.Context, arg MarkAnswerHandledParams) error {
-	_, err := q.db.ExecContext(ctx, markAnswerHandled, arg.Comment, arg.ID)
-	return err
-}
-
 const markCommentAnswered = `-- name: MarkCommentAnswered :exec
 INSERT INTO answered_comments (repository, review, comment) VALUES (?, ?, ?)
 ON CONFLICT (repository, review, comment) DO NOTHING

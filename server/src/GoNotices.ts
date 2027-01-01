@@ -14,6 +14,11 @@ const DoneOwnerAction = Schema.Struct({
   action: Schema.String,
   next: Schema.String,
 });
+const OwnerComment = Schema.Struct({
+  refused: Schema.String,
+  id: Schema.Int,
+  url: Schema.String,
+});
 const ErrorBody = Schema.Struct({ error: Schema.String });
 
 const decodeWithdrawn = HttpClientResponse.schemaBodyJson(Withdrawn);
@@ -22,6 +27,7 @@ const decodeMergeQueuePlace = HttpClientResponse.schemaBodyJson(MergeQueuePlace)
 const decodeSendAgainOutcome = HttpClientResponse.schemaBodyJson(SendAgainOutcome);
 const decodeItemAction = HttpClientResponse.schemaBodyJson(ItemAction);
 const decodeDoneOwnerAction = HttpClientResponse.schemaBodyJson(DoneOwnerAction);
+const decodeOwnerComment = HttpClientResponse.schemaBodyJson(OwnerComment);
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 
 export const OwnerMessage = Schema.Struct({
@@ -86,6 +92,27 @@ export class GoNotices extends Context.Service<
     // of the Owner, and marks the item as merging, as one step under the merge lock of Go. A refusal and a failure give
     // an error whose message is the text for the Owner.
     readonly approveMerge: (id: number, commit: string) => Effect.Effect<void, GoSocketError>;
+    // withAnswerLock calls runLocked of the Inbox items with the token while Go holds the lock of the answers of the
+    // Owner, which the poll read of the comments shares.
+    readonly withAnswerLock: (token: string) => Effect.Effect<void, GoSocketError>;
+    // ownerComment posts the comment on the issue with the user token of the Owner. The refusal text is not empty when
+    // the Mobius App cannot reach the repository, or when the Owner did not authorize it.
+    readonly ownerComment: (
+      repository: string,
+      issue: number,
+      body: string,
+    ) => Effect.Effect<typeof OwnerComment.Type, GoSocketError>;
+    // answerCommentEvents gives the Lead and the task of the issue the comment as the poll does when it reads it.
+    readonly answerCommentEvents: (
+      repository: string,
+      issue: number,
+      comment: number,
+    ) => Effect.Effect<void, GoSocketError>;
+    // closeQuestionItems dismisses the open question items of the issue.
+    readonly closeQuestionItems: (
+      repository: string,
+      issue: number,
+    ) => Effect.Effect<void, GoSocketError>;
     // postOwnerMessage adds the message as a message of the Owner with the card of the Inbox item to its chat. The agent
     // of the chat gets it. The images have Base64 data.
     readonly postOwnerMessage: (
@@ -200,6 +227,18 @@ export class GoNotices extends Context.Service<
         ),
       approveMerge: (id, commit) =>
         post("/internal/inbox/approve-merge", { id, commit }).pipe(Effect.asVoid),
+      withAnswerLock: (token) =>
+        post("/internal/inbox/with-answer-lock", { token }).pipe(Effect.asVoid),
+      ownerComment: (repository, issue, body) =>
+        post("/internal/inbox/owner-comment", { repository, issue, body }).pipe(
+          Effect.flatMap((response) => decodeOwnerComment(response).pipe(Effect.mapError(failed))),
+        ),
+      answerCommentEvents: (repository, issue, comment) =>
+        post("/internal/inbox/answer-comment-events", { repository, issue, comment }).pipe(
+          Effect.asVoid,
+        ),
+      closeQuestionItems: (repository, issue) =>
+        post("/internal/inbox/close-question-items", { repository, issue }).pipe(Effect.asVoid),
       postOwnerMessage: (id, message) =>
         post("/internal/inbox/post-owner-message", { id, ...message }).pipe(Effect.asVoid),
       addDisplayOnlyOwnerMessage: (id, message) =>

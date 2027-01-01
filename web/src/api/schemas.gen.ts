@@ -637,48 +637,6 @@ export const GetHealthResponse = S.Struct({
 
 
 /**
- * AnswerInboxItem posts the text as a comment of the Owner on the issue of an Inbox item. The comment has the Inbox items and the selections of the request as Markdown before the text. Mobius treats the comment as a comment of a trusted user. Mobius posts it with the user token of the Owner, so the Owner must authorize the Mobius App first. GitHub has no image in a comment, so the images go to the chat of the item in a message of the Owner with the URL of the comment. For a question of the Coordinator, it instead adds the text with all parts to the Coordinator chat as a message of the Owner, and the URL is empty. It returns 404 for an unknown item, 400 for an item with no issue, for an empty text with no image, no Inbox item and no selection, and for a request that has more than 4 images or an image that is not PNG, JPEG, GIF or WebP, and 409 with the steps when the Owner did not authorize the App.
- */
-export const AnswerInboxItemParams = S.Struct({
-  "id": S.Number.annotate({ description: 'ID is the id of the Inbox item' })
-})
-
-export const answerInboxItemBodyVoiceSecondsMin = 0;
-
-
-
-export const AnswerInboxItemBody = S.Struct({
-  "images": S.optional(S.Array(S.instanceOf(File))).annotate({ description: 'Images are the images of the answer, PNG, JPEG, GIF or WebP, each at most 5 MB' }),
-  "inboxItems": S.optional(S.Array(S.Struct({
-  "link": S.String.annotate({ description: 'Link is the GitHub URL of the issue or the pull request, or empty' }),
-  "reason": S.String.annotate({ description: 'Reason is the reason of the Inbox item' }),
-  "reference": S.String.annotate({ description: 'Reference is #N or PR #N, or empty for an item with no issue' }),
-  "title": S.String.annotate({ description: 'Title is the title of the Inbox item' })
-}).annotate({ description: 'ChatInboxItem is an Inbox item that the Owner sends with a chat message.' }))).annotate({ description: 'InboxItems are the Inbox items of the answer. The request has one part inboxItems for each item, in order, and each part is one JSON object' }),
-  "selections": S.optional(S.Array(S.Struct({
-  "context": S.String.annotate({ description: 'Context is the full paragraph or list item of the selection, or the full blocks when the selection spans more than one block' }),
-  "link": S.String.annotate({ description: 'Link is the GitHub URL of the task issue for task, the GitHub URL of the Workstream issue for brief, the GitHub URL of the Inbox item or empty for inbox, or empty for message' }),
-  "messageAuthor": S.String.annotate({ description: 'MessageAuthor is the author of the quoted chat message for message, or empty for the other sources' }),
-  "messageId": S.Number.annotate({ description: 'MessageID is the id of the quoted chat message for message, or 0 for the other sources' }),
-  "part": S.String.annotate({ description: 'Part is the part of the view for task, the heading of the Brief section of the selection (or empty above the first heading) for brief, the part of the Inbox item for inbox (the argument name of an action, for example brief, or question, or todo), or empty for message' }),
-  "reference": S.String.annotate({ description: 'Reference is the reference of the task (#N, or owner\/name#N for a task in another repository) for task, the reference of the Workstream (#N) for brief, the reference of the Inbox item (#N or PR #N, as ChatInboxItem.Reference, or empty) for inbox, or empty for message' }),
-  "source": S.Literals(['task', 'message', 'brief', 'inbox']).annotate({ description: 'Source is the place of the selection' }),
-  "text": S.String.annotate({ description: 'Text is the selected text' })
-}).annotate({ description: 'ChatSelection is a text selection that the Owner sends with a chat message.' }))).annotate({ description: 'Selections are the text selections of the answer. The request has one part selections for each selection, in order, and each part is one JSON object' }),
-  "text": S.optional(S.String).annotate({ description: 'Text is the answer of the Owner. It can be empty when the answer has an image, an Inbox item or a selection' }),
-  "voice": S.optional(S.Boolean).annotate({ description: 'Voice is true when the answer came from a voice recording' }),
-  "voiceSeconds": S.optional(S.Number.check(S.isGreaterThanOrEqualTo(answerInboxItemBodyVoiceSecondsMin))).annotate({ description: 'VoiceSeconds is the length of the voice recording in seconds' })
-})
-
-export const AnswerInboxItemResponse = S.Struct({
-  "data": S.Struct({
-  "url": S.String.annotate({ description: 'URL is the GitHub URL of the comment' })
-}).annotate({ description: 'Data is the payload of the response' }),
-  "record": S.String.annotate({ description: 'Record is the text of the Record line that the action added to the chats. It is empty when the action added no line' })
-}).annotate({ description: 'ActionEnvelope is the body of the success response of an action route that has data.' })
-
-
-/**
  * Login makes a device login when the password is the access password, and sets the token of the device login in a cookie.
  */
 export const LoginHeader = S.Struct({

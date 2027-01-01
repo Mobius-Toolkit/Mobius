@@ -1600,100 +1600,6 @@
         ]
       }
     },
-    "/api/inbox/{id}/answer": {
-      "post": {
-        "description": "AnswerInboxItem posts the text as a comment of the Owner on the issue of an Inbox item. The comment has the Inbox items and the selections of the request as Markdown before the text. Mobius treats the comment as a comment of a trusted user. Mobius posts it with the user token of the Owner, so the Owner must authorize the Mobius App first. GitHub has no image in a comment, so the images go to the chat of the item in a message of the Owner with the URL of the comment. For a question of the Coordinator, it instead adds the text with all parts to the Coordinator chat as a message of the Owner, and the URL is empty. It returns 404 for an unknown item, 400 for an item with no issue, for an empty text with no image, no Inbox item and no selection, and for a request that has more than 4 images or an image that is not PNG, JPEG, GIF or WebP, and 409 with the steps when the Owner did not authorize the App.",
-        "operationId": "AnswerInboxItem",
-        "parameters": [
-          {
-            "description": "ID is the id of the Inbox item",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "encoding": {
-                "inboxItems": {
-                  "contentType": "application/json"
-                },
-                "selections": {
-                  "contentType": "application/json"
-                }
-              },
-              "schema": {
-                "$ref": "#/components/schemas/AnswerInboxItemBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ActionEnvelope_AnsweredComment"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          }
-        },
-        "security": [
-          {
-            "mobius_session": []
-          }
-        ],
-        "tags": [
-          "inbox"
-        ]
-      }
-    },
     "/api/login": {
       "post": {
         "description": "Login makes a device login when the password is the access password, and sets the token of the device login in a cookie.",
@@ -3817,25 +3723,6 @@
         ],
         "description": "ActionBrief is the current Brief and title of the Workstream of an edit_workstream action."
       },
-      "ActionEnvelope_AnsweredComment": {
-        "type": "object",
-        "title": "ActionEnvelope_AnsweredComment",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/AnsweredComment",
-            "description": "Data is the payload of the response"
-          },
-          "record": {
-            "type": "string",
-            "description": "Record is the text of the Record line that the action added to the chats. It is empty when the action added no line"
-          }
-        },
-        "required": [
-          "data",
-          "record"
-        ],
-        "description": "ActionEnvelope is the body of the success response of an action route that has data."
-      },
       "ActionEnvelope_Array_ToolCheck": {
         "type": "object",
         "title": "ActionEnvelope_Array_ToolCheck",
@@ -4174,63 +4061,6 @@
           "keptUntil"
         ],
         "description": "Agent is the session of an agent."
-      },
-      "AnswerInboxItemBody": {
-        "type": "object",
-        "title": "AnswerInboxItemBody",
-        "properties": {
-          "images": {
-            "type": "array",
-            "description": "Images are the images of the answer, PNG, JPEG, GIF or WebP, each at most 5 MB",
-            "items": {
-              "type": "string",
-              "contentMediaType": "application/octet-stream"
-            }
-          },
-          "inboxItems": {
-            "type": "array",
-            "title": "[]ChatInboxItem",
-            "description": "InboxItems are the Inbox items of the answer. The request has one part inboxItems for each item, in order, and each part is one JSON object",
-            "items": {
-              "$ref": "#/components/schemas/ChatInboxItem"
-            }
-          },
-          "selections": {
-            "type": "array",
-            "title": "[]ChatSelection",
-            "description": "Selections are the text selections of the answer. The request has one part selections for each selection, in order, and each part is one JSON object",
-            "items": {
-              "$ref": "#/components/schemas/ChatSelection"
-            }
-          },
-          "text": {
-            "type": "string",
-            "description": "Text is the answer of the Owner. It can be empty when the answer has an image, an Inbox item or a selection"
-          },
-          "voice": {
-            "type": "boolean",
-            "description": "Voice is true when the answer came from a voice recording"
-          },
-          "voiceSeconds": {
-            "type": "integer",
-            "description": "VoiceSeconds is the length of the voice recording in seconds",
-            "minimum": 0
-          }
-        }
-      },
-      "AnsweredComment": {
-        "type": "object",
-        "title": "AnsweredComment",
-        "properties": {
-          "url": {
-            "type": "string",
-            "description": "URL is the GitHub URL of the comment"
-          }
-        },
-        "required": [
-          "url"
-        ],
-        "description": "AnsweredComment is the comment that AnswerInboxItem posted."
       },
       "ApproveActionBody": {
         "type": "object",
