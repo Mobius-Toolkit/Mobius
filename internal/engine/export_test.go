@@ -63,7 +63,6 @@ var (
 	HangTimeout              = &hangTimeout
 	AfterActionRun           = &afterActionRun
 	AfterDownload            = &afterDownload
-	AfterTriagerStop         = &afterTriagerStop
 	AfterCopiedTasksTree     = &afterCopiedTasksTree
 	BeforeRecopyTrees        = &beforeRecopyTrees
 	BeforeLeadIssueWait      = &beforeLeadIssueWait
