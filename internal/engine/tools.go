@@ -2617,7 +2617,7 @@ func (e *Engine) moveTreeNodeToWorkstream(ctx context.Context, issueRepo string,
 		if err != nil {
 			return err
 		}
-		subtree, err := subtreeIDs(ctx, q, node.ID)
+		subtree, err := e.subtreeIDs(ctx, node.ID)
 		if err != nil {
 			return err
 		}

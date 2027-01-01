@@ -6362,33 +6362,6 @@ func (q *Queries) ListChatMessagesPage(ctx context.Context, arg ListChatMessages
 	return items, nil
 }
 
-const listChildIssueIDs = `-- name: ListChildIssueIDs :many
-SELECT id FROM issues WHERE parent = ?
-`
-
-func (q *Queries) ListChildIssueIDs(ctx context.Context, parent sql.NullInt64) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, listChildIssueIDs, parent)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listClosePendingWorkstreams = `-- name: ListClosePendingWorkstreams :many
 SELECT CAST(number AS INTEGER) AS number FROM workstreams WHERE repository = ? AND close_pending != 0 AND number IS NOT NULL ORDER BY number
 `
