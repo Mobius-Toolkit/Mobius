@@ -163,9 +163,9 @@ type Engine struct {
 
 	// stopsMu guards stops, live and closed.
 	stopsMu sync.Mutex
-	// stops holds the context of the Workers of each task, by the id of the task, of each Researcher, by its
-	// researcherKey, of each Operator, by its operatorKey, and of each Curator, by its curatorKey. A stop of the task,
-	// the Researcher, the Operator or the Curator ends the context.
+	// stops holds the context of the Workers of each task, by the id of the task, of each Operator, by its
+	// operatorKey, and of each Curator, by its curatorKey. A stop of the task, the Operator or the Curator ends the
+	// context.
 	stops map[any]stopper
 	// live counts the goroutines of the Workers of each key that run now, and the holds of the key. A goroutine counts
 	// from its start to its return, also after a stop of its key.
@@ -175,7 +175,7 @@ type Engine struct {
 	// running counts the Workers that run.
 	running sync.WaitGroup
 
-	// detailsMu guards implementers, researchers, operators, and the pending details of their sessions.
+	// detailsMu guards implementers, operators, and the pending details of their sessions.
 	detailsMu sync.Mutex
 	// implementers holds the open Implementer session of each task, by the id of the task.
 	implementers map[int64]*Agent
@@ -184,8 +184,6 @@ type Engine struct {
 	// keptReaders holds the update reader of the kept Harness session of each task, by the id of the task. The Bun server
 	// program keeps the session.
 	keptReaders map[int64]*bunSession
-	// researchers holds the session of each Researcher that runs, by the id of its session.
-	researchers map[int64]*Agent
 	// operators holds the session of each Operator that runs, by the id of its session.
 	operators map[int64]*Agent
 
@@ -310,7 +308,6 @@ func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engi
 		live:             map[any]int{},
 		implementers:     map[int64]*Agent{},
 		keptReaders:      map[int64]*bunSession{},
-		researchers:      map[int64]*Agent{},
 		operators:        map[int64]*Agent{},
 		curators:         map[string]bool{},
 		diagnosers:       map[string]bool{},
@@ -327,7 +324,7 @@ type stopper struct {
 	starts int
 }
 
-// startWorker runs work in the background with the context of key, a task id, a researcherKey or a curatorKey. The context
+// startWorker runs work in the background with the context of key, a task id, an operatorKey or a curatorKey. The context
 // ends at the next stop of key and at the end of Run. After the end of Run, startWorker does nothing and gives false.
 func (e *Engine) startWorker(key any, work func(context.Context)) bool {
 	return e.startNumberedWorker(key, func(ctx context.Context, _ int) { work(ctx) })

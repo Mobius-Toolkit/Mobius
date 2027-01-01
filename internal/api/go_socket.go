@@ -1,6 +1,8 @@
 package api
 
 import (
+	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net"
@@ -157,6 +159,50 @@ type goLeadEvent struct {
 	Kind                 string            `json:"kind"`
 	Text                 string            `json:"text"`
 	Links                []engine.ChatLink `json:"links"`
+}
+
+type goResearcherRegister struct {
+	Session int64 `json:"session"`
+	Spec    struct {
+		Role                 string `json:"role"`
+		Organization         string `json:"organization"`
+		Repository           string `json:"repository"`
+		WorkstreamRepository string `json:"workstreamRepository"`
+		Workstream           int64  `json:"workstream"`
+		Issue                *int64 `json:"issue"`
+		Parent               *int64 `json:"parent"`
+		Task                 int64  `json:"task"`
+		Dir                  string `json:"dir"`
+	} `json:"spec"`
+	Binding struct {
+		Harness string `json:"harness"`
+		Model   string `json:"model"`
+		Effort  string `json:"effort"`
+		Context int    `json:"context"`
+	} `json:"binding"`
+	Level string `json:"level"`
+}
+
+type goResearcherPrepare struct {
+	Session    int64  `json:"session"`
+	Repository string `json:"repository"`
+	Dir        string `json:"dir"`
+	Question   string `json:"question"`
+}
+
+type goResearcherImage struct {
+	MIMEType string `json:"mimeType"`
+	Data     string `json:"data"`
+}
+
+type goResearcherPrepared struct {
+	Prompt string              `json:"prompt"`
+	Images []goResearcherImage `json:"images"`
+}
+
+type goResearcherCopy struct {
+	Repository string `json:"repository"`
+	Dir        string `json:"dir"`
 }
 
 type goStopEventRequest struct {
@@ -544,6 +590,64 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		if err := e.AddLeadEvent(r.Context(), body.WorkstreamRepository, body.Workstream, body.Repository, body.Issue, body.Kind, body.Text, body.Links...); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/researchers/register", func(w http.ResponseWriter, r *http.Request) {
+		var body goResearcherRegister
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		spec := engine.OpenRequest{
+			Role: body.Spec.Role, Organization: body.Spec.Organization, Repository: body.Spec.Repository,
+			WorkstreamRepository: body.Spec.WorkstreamRepository, Workstream: body.Spec.Workstream, Task: body.Spec.Task,
+			Dir: body.Spec.Dir,
+		}
+		if body.Spec.Issue != nil {
+			spec.Issue = sql.NullInt64{Int64: *body.Spec.Issue, Valid: true}
+		}
+		if body.Spec.Parent != nil {
+			spec.Parent = sql.NullInt64{Int64: *body.Spec.Parent, Valid: true}
+		}
+		binding := config.RoleBinding{Harness: config.Harness(body.Binding.Harness), Model: body.Binding.Model, Effort: body.Binding.Effort, Context: body.Binding.Context}
+		e.RegisterResearcher(body.Session, spec, binding, body.Level)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/researchers/prepare", func(w http.ResponseWriter, r *http.Request) {
+		var body goResearcherPrepare
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		prompt, images, err := e.PrepareResearcher(r.Context(), body.Session, body.Repository, body.Dir, body.Question)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		encoded := make([]goResearcherImage, 0, len(images))
+		for _, image := range images {
+			encoded = append(encoded, goResearcherImage{MIMEType: image.MIMEType, Data: base64.StdEncoding.EncodeToString(image.Data)})
+		}
+		writeGoSocketJSON(w, goResearcherPrepared{Prompt: prompt, Images: encoded})
+	})
+	mux.HandleFunc("POST /internal/researchers/remove-copy", func(w http.ResponseWriter, r *http.Request) {
+		var body goResearcherCopy
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.RemoveResearcherCopy(r.Context(), body.Repository, body.Dir); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/researchers/deliver", func(w http.ResponseWriter, r *http.Request) {
+		var body engine.ResearcherReport
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.DeliverResearcherReport(r.Context(), body); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}

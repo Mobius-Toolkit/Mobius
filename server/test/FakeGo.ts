@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import { BunHttpServer } from "@effect/platform-bun";
 import { DateTime, Effect, Schema } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -71,7 +72,7 @@ const defaultSessionAnswers: Record<string, Schema.Json> = {
     paused: noWait,
     noAccess: noWait,
     queue: [],
-    maxes: { implementer: 5, reviewer: 5 },
+    maxes: { implementer: 5, reviewer: 5, researcher: 5 },
     slots: null,
   },
   "slot-taken": { inQueue: true, harness: "claude-code", model: "opus", effort: "" },
@@ -98,6 +99,7 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     readonly issueBindings: Array<typeof IssueSettingRequest.Type>;
     readonly roleChecks: Array<typeof RolesCheckRequest.Type>;
     readonly pollWakes: { count: number };
+    readonly researchers: Array<{ readonly route: string; readonly body: Schema.Json }>;
     readonly sessionCalls: Array<{
       readonly session: string;
       readonly route: string;
@@ -112,6 +114,7 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     issueBindings: [],
     roleChecks: [],
     pollWakes: { count: 0 },
+    researchers: [],
     sessionCalls: [],
   };
   const mergeQueues = new Map<number, { place: number | null; size: number }>();
@@ -151,6 +154,22 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
             ? HttpServerResponse.empty({ status: 204 })
             : yield* HttpServerResponse.json(answer);
         }
+      }
+      if (request.method === "POST" && request.url.startsWith("/internal/researchers/")) {
+        const name = request.url.slice("/internal/researchers/".length);
+        const body = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Json))(
+          yield* request.text,
+        );
+        calls.researchers.push({ route: name, body });
+        if (name === "prepare") {
+          const { dir } = yield* Schema.decodeUnknownEffect(Schema.Struct({ dir: Schema.String }))(
+            body,
+          );
+          mkdirSync(dir, { recursive: true });
+        }
+        return name === "prepare"
+          ? yield* HttpServerResponse.json({ prompt: "Where is the price?", images: [] })
+          : HttpServerResponse.empty({ status: 204 });
       }
       switch (route) {
         case "POST /internal/drain/changed":
