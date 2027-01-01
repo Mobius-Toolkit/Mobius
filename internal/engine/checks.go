@@ -65,6 +65,29 @@ func failedOf(runs []*gh.CheckRun) []*gh.CheckRun {
 	return failed
 }
 
+// workflowJobsOfFailedRuns gives the jobs of the newest failed workflow runs of the head, by the id of the job. The job
+// of GitHub Actions has the id of its check run. A run whose jobs GitHub refuses with a 4xx status gives no job.
+func workflowJobsOfFailedRuns(ctx context.Context, repository github.Repository, head string) (map[int64]*gh.WorkflowJob, error) {
+	workflows, err := repository.WorkflowRuns(ctx, head)
+	if err != nil {
+		return nil, err
+	}
+	found := map[int64]*gh.WorkflowJob{}
+	for _, run := range newestWorkflowRuns(workflows) {
+		if !failedWorkflowRun(run) {
+			continue
+		}
+		jobs, err := repository.RunAttemptJobs(ctx, run.GetID(), int64(max(run.GetRunAttempt(), 1)))
+		if err != nil && !refusedByGitHub(err) {
+			return nil, err
+		}
+		for _, job := range jobs {
+			found[job.GetID()] = job
+		}
+	}
+	return found, nil
+}
+
 // notStarted tells if GitHub never started any of the failed check runs. A check run of GitHub Actions is not started
 // when its job failed with no step. A check run of another App, and a check run whose job is not found, count as
 // started.

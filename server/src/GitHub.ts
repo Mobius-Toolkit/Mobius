@@ -14,6 +14,7 @@ import {
   Schema,
   Semaphore,
 } from "effect";
+import { HttpClient } from "effect/http";
 import { SqlClient, type SqlError, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
 import { GitHubError, UnknownRepository } from "./api/GitHubErrors.ts";
@@ -800,4 +801,115 @@ export const closingIssues = Effect.fn("GitHub.closingIssues")(function* (
     }
   }
   return closing;
+});
+
+// checkRuns gives the latest check run of each name on the commit sha.
+export const checkRuns = Effect.fn("GitHub.checkRuns")(function* (
+  repository: Repository,
+  sha: string,
+) {
+  return yield* listPages((page) =>
+    attempt(() =>
+      repository.octokit.request("GET /repos/{owner}/{repo}/commits/{ref}/check-runs", {
+        owner: repository.owner,
+        repo: repository.name,
+        ref: sha,
+        per_page: pageSize,
+        page,
+      }),
+    ).pipe(Effect.map((response) => response.data.check_runs)),
+  );
+});
+
+// workflowRuns gives the workflow runs of GitHub Actions on the commit sha.
+export const workflowRuns = Effect.fn("GitHub.workflowRuns")(function* (
+  repository: Repository,
+  sha: string,
+) {
+  return yield* listPages((page) =>
+    attempt(() =>
+      repository.octokit.request("GET /repos/{owner}/{repo}/actions/runs", {
+        owner: repository.owner,
+        repo: repository.name,
+        head_sha: sha,
+        per_page: pageSize,
+        page,
+      }),
+    ).pipe(Effect.map((response) => response.data.workflow_runs)),
+  );
+});
+
+// runAttemptJobs gives the first page of the jobs of the attempt of the workflow run.
+export const runAttemptJobs = Effect.fn("GitHub.runAttemptJobs")(function* (
+  repository: Repository,
+  run: number,
+  runAttempt: number,
+) {
+  const response = yield* attempt(() =>
+    repository.octokit.request(
+      "GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/jobs",
+      {
+        owner: repository.owner,
+        repo: repository.name,
+        run_id: run,
+        attempt_number: runAttempt,
+        per_page: pageSize,
+      },
+    ),
+  );
+  return response.data.jobs;
+});
+
+// checkRunAnnotations gives the annotations of the check run id.
+export const checkRunAnnotations = Effect.fn("GitHub.checkRunAnnotations")(function* (
+  repository: Repository,
+  id: number,
+) {
+  return yield* listPages((page) =>
+    attempt(() =>
+      repository.octokit.request(
+        "GET /repos/{owner}/{repo}/check-runs/{check_run_id}/annotations",
+        {
+          owner: repository.owner,
+          repo: repository.name,
+          check_run_id: id,
+          per_page: pageSize,
+          page,
+        },
+      ),
+    ).pipe(Effect.map((response) => response.data)),
+  );
+});
+
+// jobLog gives the log of the job of GitHub Actions with the id. The job of a check run of GitHub Actions has the id of
+// the check run. The log comes from a link of GitHub that needs no token, so the token does not go to that host. A 4xx
+// status of that host, for example for an expired log, is an error that refusedByGitHub accepts.
+export const jobLog = Effect.fn("GitHub.jobLog")(function* (repository: Repository, id: number) {
+  const link = yield* attempt(() =>
+    repository.octokit.request("GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs", {
+      owner: repository.owner,
+      repo: repository.name,
+      job_id: id,
+      request: { redirect: "manual" },
+    }),
+  );
+  const location = link.headers.location;
+  if (location === undefined) {
+    return yield* new GitHubError({ cause: `The job log of ${id} has no link.` });
+  }
+  const client = yield* HttpClient.HttpClient;
+  const response = yield* client.get(location).pipe(
+    Effect.mapError((cause) => new GitHubError({ cause })),
+    Effect.timeoutOrElse({
+      duration: callLimit,
+      orElse: () => Effect.fail(new GitHubError({ cause: "The call took more than 5 minutes." })),
+    }),
+  );
+  if (response.status >= 400 && response.status < 500) {
+    return yield* new GitHubError({ cause: { status: response.status } });
+  }
+  if (response.status !== 200) {
+    return yield* new GitHubError({ cause: `The job log of ${id}: status ${response.status}.` });
+  }
+  return yield* response.text.pipe(Effect.mapError((cause) => new GitHubError({ cause })));
 });

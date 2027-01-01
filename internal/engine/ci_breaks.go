@@ -118,8 +118,7 @@ func (e *Engine) diagnoseCIBreaks(ctx context.Context, repository github.Reposit
 	} else if err != nil {
 		return err
 	}
-	e.startDiagnoser(repository.FullName)
-	return nil
+	return e.startDiagnoser(ctx, repository.FullName)
 }
 
 // timeLimitPrefix starts the message of the annotation that GitHub adds to a job that passed its time limit. GitHub gives
