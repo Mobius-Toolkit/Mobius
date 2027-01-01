@@ -1,7 +1,11 @@
 import { Context, Effect, Layer, Option, Schema, Semaphore } from "effect";
+import { Base64 } from "effect/encoding";
+import { FileSystem } from "effect/FileSystem";
 import { SqlClient, SqlSchema } from "effect/sql";
+import { BadRequest } from "./api/Usage.ts";
 import { DatabaseError } from "./api/DatabaseError.ts";
 import {
+  type AttachmentParts,
   InboxEntry,
   type InboxItem,
   InboxKind,
@@ -11,14 +15,17 @@ import {
 } from "./api/Inbox.ts";
 import { DeploymentTodos, eventRef } from "./DeploymentTodos.ts";
 import { GitHub, pullRequest, type GitHubError, type UnknownRepository } from "./GitHub.ts";
-import { GoNotices } from "./GoNotices.ts";
+import { GoNotices, type OwnerMessage } from "./GoNotices.ts";
 import { GoSocket, type GoSocketError } from "./GoSocket.ts";
 import { Inbox } from "./Inbox.ts";
 import { MissingWorkstreams } from "./MissingWorkstreams.ts";
 
 const readyKind = "ready for review";
 const failedKind = "Lead failed";
+const todoKind = "todo";
 const ownerActionKind = "owner action";
+const imageTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const maxImages = 4;
 const missingKinds = ["missing maintenance", "missing skills"];
 const failedMessageStartLength = 40;
 
@@ -57,6 +64,17 @@ const pullRequestUrl = (item: typeof InboxItem.Type) => {
   return `${base}/pull/${item.pullRequest}`;
 };
 
+// A browser sends each new line of a multipart text field as CRLF.
+const unixLines = (text: string) => text.replaceAll("\r\n", "\n");
+
+const isEmpty = (text: string) => text.trim() === "";
+
+const inboxChat = (item: typeof InboxItem.Type) => ({
+  organization: item.organization,
+  repository: item.workstreamRepository,
+  workstream: item.workstream,
+});
+
 const dieOnGo = <A, E>(effect: Effect.Effect<A, E | GoSocketError>) =>
   effect.pipe(Effect.catchTag("GoSocketError", Effect.die));
 
@@ -85,6 +103,24 @@ export class InboxItems extends Context.Service<
     readonly sendAgain: (
       id: number,
     ) => Effect.Effect<string, InboxRefused | DatabaseError | GitHubError | UnknownRepository>;
+    // done marks the todo or the action of the Owner of the open Inbox item id as done with the note. A note with an
+    // image, an Inbox item or a selection goes to the chat of the item in a message that the agent gets. It gives the
+    // changed item and the text of the Record, and it refuses an item that is not an open todo or an open action of
+    // the Owner, and a task that does not wait for the action.
+    readonly done: (
+      id: number,
+      body: {
+        readonly note: string;
+        readonly images?: typeof AttachmentParts.images.Type;
+        readonly inboxItems?: typeof AttachmentParts.inboxItems.Type;
+        readonly selections?: typeof AttachmentParts.selections.Type;
+        readonly voice?: typeof AttachmentParts.voice.Type;
+        readonly voiceSeconds?: number | undefined;
+      },
+    ) => Effect.Effect<
+      { readonly data: typeof InboxEntry.Type; readonly record: string },
+      BadRequest | InboxNotFound | InboxRefused | DatabaseError | GitHubError | UnknownRepository
+    >;
     // merge approves the pull request of the open ready for review item id with the user token of the Owner, marks the
     // item as merging and starts a poll at once. The poll merges the pull request. It gives the changed item and the
     // text of the Record. It refuses an item that is not open, a task that is not ready for review with the pull
@@ -108,6 +144,7 @@ export class InboxItems extends Context.Service<
       const notices = yield* GoNotices;
       const goSocket = yield* GoSocket;
       const github = yield* GitHub;
+      const fs = yield* FileSystem;
       const mergeLock = yield* Semaphore.make(1);
 
       const todoOfItem = SqlSchema.findOneOption({
@@ -350,7 +387,99 @@ export class InboxItems extends Context.Service<
         return { data: yield* format(id), record };
       }, mergeLock.withPermits(1));
 
+      const done = Effect.fn("InboxItems.done")(function* (
+        id: number,
+        body: Parameters<(typeof InboxItems.Service)["done"]>[1],
+      ) {
+        const files = body.images ?? [];
+        if (
+          files.length > maxImages ||
+          files.some((file) => !imageTypes.includes(file.contentType))
+        ) {
+          return yield* new BadRequest({
+            error: "An image must be PNG, JPEG, GIF or WebP, and a request has at most 4 images.",
+          });
+        }
+        const found = yield* inbox.get(id);
+        if (Option.isNone(found)) {
+          return yield* new InboxNotFound({ error: "The Inbox has no such item." });
+        }
+        const item = found.value;
+        if (
+          (item.kind !== todoKind && item.kind !== ownerActionKind) ||
+          item.dismissedAt !== null
+        ) {
+          return yield* new InboxRefused({
+            error: "This item is not an open todo or an open action of the Owner.",
+          });
+        }
+        const note = unixLines(body.note);
+        const message: typeof OwnerMessage.Type = {
+          text: note,
+          images: yield* database(
+            Effect.forEach(files, (file) =>
+              fs
+                .readFile(file.path)
+                .pipe(
+                  Effect.map((data) => ({ mimeType: file.contentType, data: Base64.encode(data) })),
+                ),
+            ),
+          ),
+          inboxItems: (body.inboxItems ?? []).map((card) => ({ ...card })),
+          selections: (body.selections ?? []).map((selection) => ({ ...selection })),
+          voice: body.voice === "true",
+          voiceSeconds: body.voiceSeconds ?? 0,
+        };
+        const plain =
+          message.images.length === 0 &&
+          message.inboxItems.length === 0 &&
+          message.selections.length === 0;
+        const warn = (what: string, write: Effect.Effect<void, GoSocketError>) =>
+          write.pipe(
+            Effect.catchTag("GoSocketError", (error) =>
+              Effect.logWarning(`The ${what} of the Inbox item failed`).pipe(
+                Effect.annotateLogs({ item: id, error: error.message }),
+              ),
+            ),
+          );
+        // The action has succeeded, so a failed write of the message only goes to the log.
+        const addNote = () =>
+          plain
+            ? isEmpty(note)
+              ? Effect.void
+              : warn("display-only message", notices.addDisplayOnlyOwnerMessage(id, message))
+            : post();
+        const post = () => warn("message", notices.postOwnerMessage(id, message));
+        const chats = [inboxChat(item)];
+        if (item.kind === todoKind) {
+          const result = yield* dieOnGo(todos.doneTodo(id, note));
+          if (result.status === "refused") {
+            return yield* new InboxRefused({ error: result.refused });
+          }
+          if (result.status === "not_found") {
+            return yield* new InboxNotFound({ error: "The Inbox has no such item." });
+          }
+          yield* isEmpty(note) ? addNote() : post();
+          const { name, links } = yield* todos.itemObject(item);
+          const text = `You marked the todo "${item.title}" of ${name} as done.`;
+          yield* goSocket.record({ text, chats, links });
+          return { data: yield* format(id), record: text };
+        }
+        const action = yield* notices
+          .doneOwnerAction(id, note)
+          .pipe(Effect.catchTag("GoSocketError", Effect.die));
+        if (action.refused !== "") {
+          return yield* new InboxRefused({ error: action.refused });
+        }
+        yield* action.next !== "implementer" && !isEmpty(note) ? post() : addNote();
+        const { name, links } = yield* todos.itemObject(item);
+        const text = `You marked the action "${action.action}" of ${name} as done.`;
+        yield* goSocket.record({ text, chats, links });
+        return { data: yield* format(id), record: text };
+      });
+
       return InboxItems.of({
+        done,
         list: Effect.gen(function* () {
           const items = yield* inbox.open;
           return yield* dieOnGo(Effect.forEach(items, entry));

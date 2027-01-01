@@ -33,6 +33,16 @@ const Seeded = Layer.effect(
   }),
 ).pipe(Layer.provide(BunServices.layer));
 
+const doneForm = (parts: (form: FormData) => void) =>
+  Effect.gen(function* () {
+    const server = yield* TestServer;
+    const form = new FormData();
+    parts(form);
+    return yield* server.client.execute(
+      HttpClientRequest.bodyFormData(HttpClientRequest.post("/api/inbox/3/done"), form),
+    );
+  });
+
 const send = (method: "GET" | "POST", path: string, body?: Schema.Json) =>
   Effect.gen(function* () {
     const server = yield* TestServer;
@@ -129,6 +139,86 @@ layer(Seeded, { excludeTestServices: true })("the Inbox routes of the Bun proces
       assert.strictEqual(response.status, 409);
       const body = yield* HttpClientResponse.schemaBodyJson(ErrorBody)(response);
       assert.strictEqual(body.error, "This item has no message to send again.");
+    }),
+  );
+
+  it.effect("mark an owner action as done with a note and attachments", () =>
+    Effect.gen(function* () {
+      const server = yield* TestServer;
+      const response = yield* doneForm((form) => {
+        form.append("note", "Done.\r\nChecked.");
+        form.append(
+          "images",
+          new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" }),
+          "a.png",
+        );
+        form.append(
+          "inboxItems",
+          JSON.stringify({ reference: "#9", title: "B", reason: "Waits", link: "" }),
+        );
+        form.append("voice", "true");
+        form.append("voiceSeconds", "7");
+      });
+
+      assert.strictEqual(response.status, 200);
+      const body = yield* HttpClientResponse.schemaBodyJson(
+        Schema.Struct({ data: InboxEntry, record: Schema.String }),
+      )(response);
+      assert.strictEqual(body.data.id, 3);
+      assert.strictEqual(body.record, 'You marked the action "Check it" of #41 as done.');
+      assert.deepStrictEqual(server.go.doneOwnerActions, [{ id: 3, note: "Done.\nChecked." }]);
+      const [message] = server.go.ownerMessages;
+      assert.strictEqual(message?.route, "/internal/inbox/post-owner-message");
+      assert.strictEqual(message.body.text, "Done.\nChecked.");
+      assert.deepStrictEqual(message.body.images, [{ mimeType: "image/png", data: "AQID" }]);
+      assert.deepStrictEqual(
+        message.body.inboxItems.map((card) => card.reference),
+        ["#9"],
+      );
+      assert.strictEqual(message.body.voice, true);
+      assert.strictEqual(message.body.voiceSeconds, 7);
+    }),
+  );
+
+  it.effect("refuse an image that is not PNG, JPEG, GIF or WebP with 400", () =>
+    Effect.gen(function* () {
+      const response = yield* doneForm((form) => {
+        form.append("note", "");
+        form.append("images", new Blob([new Uint8Array([1])], { type: "image/bmp" }), "a.bmp");
+      });
+
+      assert.strictEqual(response.status, 400);
+    }),
+  );
+
+  it.effect("refuse the done of an item that is no todo or action with 409", () =>
+    Effect.gen(function* () {
+      const server = yield* TestServer;
+      const form = new FormData();
+      form.append("note", "");
+      const response = yield* server.client.execute(
+        HttpClientRequest.bodyFormData(HttpClientRequest.post("/api/inbox/1/done"), form),
+      );
+
+      assert.strictEqual(response.status, 409);
+      const body = yield* HttpClientResponse.schemaBodyJson(ErrorBody)(response);
+      assert.strictEqual(
+        body.error,
+        "This item is not an open todo or an open action of the Owner.",
+      );
+    }),
+  );
+
+  it.effect("answer 404 for an unknown item", () =>
+    Effect.gen(function* () {
+      const server = yield* TestServer;
+      const form = new FormData();
+      form.append("note", "");
+      const response = yield* server.client.execute(
+        HttpClientRequest.bodyFormData(HttpClientRequest.post("/api/inbox/99/done"), form),
+      );
+
+      assert.strictEqual(response.status, 404);
     }),
   );
 });

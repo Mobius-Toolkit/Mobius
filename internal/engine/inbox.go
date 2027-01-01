@@ -310,47 +310,25 @@ func (e *Engine) postInboxOwnerMessage(ctx context.Context, item store.InboxItem
 	}
 }
 
-// addInboxOwnerNote adds the note of a Done to the chat of item. A note with an image, an Inbox item or a selection is a
-// message that the agent gets. Else it is a display-only message.
-func (e *Engine) addInboxOwnerNote(ctx context.Context, item store.InboxItem, note string, attachments Attachments) {
-	if attachments.Empty() {
-		e.addInboxOwnerMessage(ctx, item, note, attachments)
-		return
+// PostOwnerMessage adds text with the images, the Inbox items and the selections of attachments as a message of the
+// Owner with the card of the Inbox item id to its chat. The agent of the chat gets it.
+func (e *Engine) PostOwnerMessage(ctx context.Context, id int64, text string, attachments Attachments) error {
+	item, err := e.queries.GetInboxItem(ctx, id)
+	if err != nil {
+		return err
 	}
-	e.postInboxOwnerMessage(ctx, item, note, attachments)
+	return e.postChat(ctx, inboxChat(item), ownerAuthor, rand.Text(), text, attachments.Images, cardFirst(item, attachments.InboxItems), attachments.Selections, attachments.Voice, attachments.VoiceSeconds)
 }
 
-// DoneInboxItem marks the todo or the action of the Owner of the open Inbox item id as done with note, and gives the
-// changed item and a Record for its chat.
-func (e *Engine) DoneInboxItem(ctx context.Context, id int64, note string, attachments Attachments) (store.InboxItem, Record, error) {
+// AddDisplayOnlyOwnerMessage adds text with the Inbox items, the selections and the voice of attachments as a
+// display-only message of the Owner with the card of the Inbox item id to its chat.
+func (e *Engine) AddDisplayOnlyOwnerMessage(ctx context.Context, id int64, text string, attachments Attachments) error {
 	item, err := e.queries.GetInboxItem(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return store.InboxItem{}, Record{}, ErrNoInboxItem
-	}
 	if err != nil {
-		return store.InboxItem{}, Record{}, err
+		return err
 	}
-	if item.Kind != todoKind && item.Kind != ownerActionKind || item.DismissedAt.Valid {
-		return store.InboxItem{}, Record{}, refuse("This item is not an open todo or an open action of the Owner.")
-	}
-	if item.Kind == ownerActionKind {
-		return e.doneOwnerAction(ctx, item, note, attachments)
-	}
-	ctx = context.WithoutCancel(ctx)
-	if err := e.doneTodo(ctx, id, note); err != nil {
-		return store.InboxItem{}, Record{}, err
-	}
-	if empty(note) {
-		e.addInboxOwnerNote(ctx, item, note, attachments)
-	} else {
-		e.postInboxOwnerMessage(ctx, item, note, attachments)
-	}
-	done, err := e.queries.GetInboxItem(ctx, id)
-	if err != nil {
-		return store.InboxItem{}, Record{}, err
-	}
-	name, links := e.itemObject(ctx, item)
-	return done, recordIn(fmt.Sprintf("You marked the todo \"%s\" of %s as done.", item.Title, name), inboxChat(item)).withLinks(links...), nil
+	_, err = e.addDisplayOnlyChatMessage(ctx, inboxChat(item), text, cardFirst(item, attachments.InboxItems), attachments.Selections, attachments.Voice, attachments.VoiceSeconds)
+	return err
 }
 
 const failedMessageStartLength = 40

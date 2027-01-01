@@ -1,5 +1,6 @@
-import { Schema } from "effect";
-import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
+import { Effect, Schema } from "effect";
+import { Multipart } from "effect/http";
+import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 import { DatabaseError } from "./DatabaseError.ts";
 import { GitHubError, UnknownRepository } from "./GitHubErrors.ts";
 import { BadRequestBody, QueryErrors } from "./Usage.ts";
@@ -239,6 +240,55 @@ export class InboxApiGroup extends HttpApiGroup.make("inbox").add(
 
 const RecordBody = Schema.Struct({ record: Schema.String });
 
+// A part that lacks a field has its empty value, as the Go program reads it.
+const text = Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed("")));
+const number = Schema.Int.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0)));
+
+export const ChatInboxItem = Schema.Struct({
+  reference: text,
+  title: text,
+  reason: text,
+  link: text,
+});
+
+export const ChatSelection = Schema.Struct({
+  source: Schema.Literals(["task", "message", "brief", "inbox"]),
+  text: Schema.String.check(Schema.isMinLength(1)),
+  context: text,
+  reference: text,
+  link: text,
+  part: text,
+  messageId: number,
+  messageAuthor: text,
+});
+
+const jsonParts = <S extends Schema.Top>(part: S) =>
+  Schema.toCodecArrayFromSingle(Schema.Array(Schema.fromJsonString(part)));
+
+export const maxImageSize = 5 * 1024 * 1024;
+export const maxImages = 4;
+
+// The fields of a multipart request with attachments. Each Inbox item and each selection is one part with a JSON
+// object, in order.
+export const AttachmentParts = {
+  images: Schema.optional(Multipart.FilesSchema),
+  inboxItems: Schema.optional(jsonParts(ChatInboxItem)),
+  selections: Schema.optional(jsonParts(ChatSelection)),
+  voice: Schema.optional(Schema.Literals(["true", "false"])),
+  voiceSeconds: Schema.optional(Schema.NumberFromString.pipe(Schema.decodeTo(Schema.Int))),
+};
+
+// A request has at most 4 images of 5 MB, and 1 MB for the text and the multipart headers.
+const DoneBody = Schema.Union([
+  Schema.Struct({ note: Schema.String, ...AttachmentParts }),
+  Schema.instanceOf(FormData),
+]).pipe(
+  HttpApiSchema.asMultipart({
+    maxFileSize: maxImageSize,
+    maxTotalSize: maxImages * maxImageSize + 1024 * 1024,
+  }),
+);
+
 export class InboxItemsApiGroup extends HttpApiGroup.make("inboxItems")
   .add(
     HttpApiEndpoint.get("listInbox", "/api/inbox", {
@@ -257,6 +307,19 @@ export class InboxItemsApiGroup extends HttpApiGroup.make("inboxItems")
     }),
     HttpApiEndpoint.post("mergeInboxItem", "/api/inbox/:id/merge", {
       params: { id: Schema.NumberFromString.pipe(Schema.decodeTo(Schema.Int)) },
+      success: Schema.Struct({ data: InboxEntry, record: Schema.String }),
+      error: [
+        BadRequestBody,
+        InboxNotFoundBody,
+        InboxRefusedBody,
+        GitHubError,
+        UnknownRepository,
+        DatabaseError,
+      ],
+    }),
+    HttpApiEndpoint.post("doneInboxItem", "/api/inbox/:id/done", {
+      params: { id: Schema.NumberFromString.pipe(Schema.decodeTo(Schema.Int)) },
+      payload: DoneBody,
       success: Schema.Struct({ data: InboxEntry, record: Schema.String }),
       error: [
         BadRequestBody,

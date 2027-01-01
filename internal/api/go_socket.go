@@ -21,6 +21,9 @@ import (
 
 const maxGoSocketBody = 1 << 20
 
+// maxGoSocketImagesBody is the size of 4 images of 5 MB as Base64 text, and 1 MB for the other fields.
+const maxGoSocketImagesBody = 4*(5*1024*1024*4/3+4) + 1<<20
+
 type goRecordChat struct {
 	Organization string `json:"organization"`
 	Repository   string `json:"repository"`
@@ -263,6 +266,34 @@ type goMergeItemsRequest struct {
 	Issue      int64  `json:"issue"`
 	Merging    int64  `json:"merging"`
 	Reason     string `json:"reason"`
+}
+
+type goOwnerMessageImage struct {
+	MIMEType string `json:"mimeType"`
+	Data     []byte `json:"data"`
+}
+
+type goOwnerMessageRequest struct {
+	ID           int64                  `json:"id"`
+	Text         string                 `json:"text"`
+	Images       []goOwnerMessageImage  `json:"images"`
+	InboxItems   []engine.ChatInboxItem `json:"inboxItems"`
+	Selections   []engine.ChatSelection `json:"selections"`
+	Voice        bool                   `json:"voice"`
+	VoiceSeconds int64                  `json:"voiceSeconds"`
+}
+
+func (r goOwnerMessageRequest) attachments() engine.Attachments {
+	attachments := engine.Attachments{InboxItems: r.InboxItems, Selections: r.Selections, Voice: r.Voice, VoiceSeconds: r.VoiceSeconds}
+	for _, image := range r.Images {
+		attachments.Images = append(attachments.Images, engine.Image{MIMEType: image.MIMEType, Data: image.Data})
+	}
+	return attachments
+}
+
+type goDoneOwnerActionRequest struct {
+	ID   int64  `json:"id"`
+	Note string `json:"note"`
 }
 
 type goApproveMergeRequest struct {
@@ -583,7 +614,7 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		err := e.StoreIssueSetting(r.Context(), body.IssueSettingSpec, config.RoleBinding{Harness: config.Harness(body.Current.Harness), Model: body.Current.Model, Effort: body.Current.Effort, Context: body.Current.Context, Max: body.Current.Max}, config.RoleBinding{Harness: config.Harness(body.Next.Harness), Model: body.Next.Model, Effort: body.Next.Effort, Context: body.Next.Context, Max: body.Next.Max}, config.Harness(body.Harness), body.Model, body.Effort)
 		if engine.Refused(err) {
-			writeGoSocketJSON(w, map[string]string{"refused": err.Error()})
+			writeGoSocketJSON(w, map[string]string{"refused": err.Error(), "action": "", "next": ""})
 			return
 		}
 		if err != nil {
@@ -734,6 +765,44 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		writeGoSocketJSON(w, map[string]string{"outcome": outcome})
+	})
+	mux.HandleFunc("POST /internal/inbox/post-owner-message", func(w http.ResponseWriter, r *http.Request) {
+		var body goOwnerMessageRequest
+		if !readGoSocketBodyLimited(w, r, &body, maxGoSocketImagesBody) {
+			return
+		}
+		if err := e.PostOwnerMessage(r.Context(), body.ID, body.Text, body.attachments()); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/inbox/add-display-only-owner-message", func(w http.ResponseWriter, r *http.Request) {
+		var body goOwnerMessageRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.AddDisplayOnlyOwnerMessage(r.Context(), body.ID, body.Text, body.attachments()); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/inbox/done-owner-action", func(w http.ResponseWriter, r *http.Request) {
+		var body goDoneOwnerActionRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		action, err := e.DoneOwnerAction(r.Context(), body.ID, body.Note)
+		if engine.Refused(err) {
+			writeGoSocketJSON(w, map[string]string{"refused": err.Error()})
+			return
+		}
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]string{"refused": "", "action": action.Action, "next": action.Next})
 	})
 	mux.HandleFunc("POST /internal/inbox/approve-merge", func(w http.ResponseWriter, r *http.Request) {
 		var body goApproveMergeRequest
@@ -924,7 +993,11 @@ func writeGoSocketJSON(w http.ResponseWriter, value any) {
 }
 
 func readGoSocketBody(w http.ResponseWriter, r *http.Request, body any) bool {
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxGoSocketBody)).Decode(body); err != nil {
+	return readGoSocketBodyLimited(w, r, body, maxGoSocketBody)
+}
+
+func readGoSocketBodyLimited(w http.ResponseWriter, r *http.Request, body any, limit int64) bool {
+	if err := json.NewDecoder(io.LimitReader(r.Body, limit)).Decode(body); err != nil {
 		writeError(w, http.StatusBadRequest, "The body is not valid.")
 		return false
 	}

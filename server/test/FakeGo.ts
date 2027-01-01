@@ -49,6 +49,16 @@ const RolesCheckRequest = Schema.Struct({
   roles: Schema.Array(Schema.Struct({ role: Schema.String, ...RoleBinding.fields })),
   changed: Schema.Array(Schema.String),
 });
+const OwnerMessageRequest = Schema.Struct({
+  id: Schema.Int,
+  text: Schema.String,
+  images: Schema.Array(Schema.Struct({ mimeType: Schema.String, data: Schema.String })),
+  inboxItems: Schema.Array(Schema.Struct({ reference: Schema.String, link: Schema.String })),
+  selections: Schema.Array(Schema.Struct({ source: Schema.String, text: Schema.String })),
+  voice: Schema.Boolean,
+  voiceSeconds: Schema.Int,
+});
+const DoneOwnerActionRequest = Schema.Struct({ id: Schema.Int, note: Schema.String });
 const ItemRequest = Schema.Struct({ id: Schema.Int });
 const RepositoryRequest = Schema.Struct({ repository: Schema.String });
 
@@ -99,6 +109,11 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     readonly issueBindings: Array<typeof IssueSettingRequest.Type>;
     readonly roleChecks: Array<typeof RolesCheckRequest.Type>;
     readonly pollWakes: { count: number };
+    readonly ownerMessages: Array<{
+      readonly route: string;
+      readonly body: typeof OwnerMessageRequest.Type;
+    }>;
+    readonly doneOwnerActions: Array<typeof DoneOwnerActionRequest.Type>;
     readonly researchers: Array<{ readonly route: string; readonly body: Schema.Json }>;
     readonly sessionCalls: Array<{
       readonly session: string;
@@ -114,10 +129,13 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     issueBindings: [],
     roleChecks: [],
     pollWakes: { count: 0 },
+    ownerMessages: [],
+    doneOwnerActions: [],
     researchers: [],
     sessionCalls: [],
   };
   const mergeQueues = new Map<number, { place: number | null; size: number }>();
+  let doneOwnerActionRefusal = "";
   let issueBindingRefusal = "";
   let roleCheckRefusal = "";
   let roleCheckGate: Effect.Effect<void> = Effect.void;
@@ -225,6 +243,27 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
             mergeQueues.get(body.id) ?? { place: null, size: 0 },
           );
         }
+        case "POST /internal/inbox/post-owner-message":
+        case "POST /internal/inbox/add-display-only-owner-message": {
+          calls.ownerMessages.push({
+            route: request.url,
+            body: yield* Schema.decodeEffect(Schema.fromJsonString(OwnerMessageRequest))(
+              yield* request.text,
+            ),
+          });
+          return HttpServerResponse.empty({ status: 204 });
+        }
+        case "POST /internal/inbox/done-owner-action": {
+          const body = yield* Schema.decodeEffect(Schema.fromJsonString(DoneOwnerActionRequest))(
+            yield* request.text,
+          );
+          calls.doneOwnerActions.push(body);
+          return yield* HttpServerResponse.json({
+            refused: doneOwnerActionRefusal,
+            action: "Check it",
+            next: "review",
+          });
+        }
         case "POST /internal/inbox/send-again":
           return yield* HttpServerResponse.json({ outcome: "sent" });
         case "POST /internal/inbox/action":
@@ -272,6 +311,9 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     },
     setMergeQueue(item: number, queue: { place: number | null; size: number }) {
       mergeQueues.set(item, queue);
+    },
+    setDoneOwnerActionRefusal(refusal: string) {
+      doneOwnerActionRefusal = refusal;
     },
     setIssueBindingRefusal(refusal: string) {
       issueBindingRefusal = refusal;
