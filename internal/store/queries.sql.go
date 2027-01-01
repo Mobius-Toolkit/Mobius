@@ -9067,7 +9067,7 @@ type RefreshCopiedTreeIssueParams struct {
 	Number     int64
 }
 
-// The labels in the metadata are a copy of GitHub. The change of the author gives the number of changed rows.
+// The labels in the metadata are a copy of GitHub.
 func (q *Queries) RefreshCopiedTreeIssue(ctx context.Context, arg RefreshCopiedTreeIssueParams) error {
 	_, err := q.db.ExecContext(ctx, refreshCopiedTreeIssue,
 		arg.Author,
