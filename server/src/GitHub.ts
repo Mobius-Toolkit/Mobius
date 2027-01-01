@@ -717,3 +717,87 @@ export const reviewCommentsSince = Effect.fn("GitHub.reviewCommentsSince")(funct
     ).pipe(Effect.map((response) => response.data)),
   );
 });
+
+const ClosingIssues = Schema.Struct({
+  repository: Schema.Record(
+    Schema.String,
+    Schema.NullOr(
+      Schema.Struct({
+        closingIssuesReferences: Schema.Struct({
+          nodes: Schema.Array(Schema.Struct({ number: Schema.Int })),
+        }),
+      }),
+    ),
+  ),
+});
+
+const PartialClosingIssues = Schema.Struct({
+  data: ClosingIssues,
+  errors: Schema.Array(
+    Schema.Struct({ type: Schema.optional(Schema.String), message: Schema.String }),
+  ),
+});
+
+// commitMessages gives the message of each commit of Mobius after the commit base up to the commit head, the oldest
+// first. The repository only gives the access.
+export const commitMessages = Effect.fn("GitHub.commitMessages")(function* (
+  repository: Repository,
+  base: string,
+  head: string,
+) {
+  const commits = yield* listPages((page) =>
+    attempt(() =>
+      repository.octokit.request("GET /repos/{owner}/{repo}/compare/{basehead}", {
+        owner: "Mobius-Toolkit",
+        repo: "Mobius",
+        basehead: `${base}...${head}`,
+        per_page: pageSize,
+        page,
+      }),
+    ).pipe(Effect.map((response) => response.data.commits)),
+  );
+  return commits.map((commit) => commit.commit.message);
+});
+
+// closingIssues gives the numbers of the issues that each pull request of Mobius in numbers closes, with one GraphQL
+// call. A number that is not a pull request has no closed issue. The repository only gives the access.
+export const closingIssues = Effect.fn("GitHub.closingIssues")(function* (
+  repository: Repository,
+  numbers: ReadonlyArray<number>,
+) {
+  const query = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {${numbers
+    .map(
+      (number) =>
+        ` pr${number}: pullRequest(number: ${number}) { closingIssuesReferences(first: 100) { nodes { number } } }`,
+    )
+    .join("")} } }`;
+  const answered = yield* attempt(() =>
+    repository.octokit.graphql(query, { owner: "Mobius-Toolkit", name: "Mobius" }),
+  ).pipe(
+    Effect.flatMap((data) =>
+      Schema.decodeUnknownEffect(ClosingIssues)(data).pipe(
+        Effect.mapError((cause) => new GitHubError({ cause })),
+      ),
+    ),
+    Effect.catchTag("GitHubError", (error) =>
+      Option.match(Schema.decodeUnknownOption(PartialClosingIssues)(error.cause), {
+        onNone: () => Effect.fail(error),
+        onSome: (partial) =>
+          partial.errors.every((failure) => failure.type === "NOT_FOUND")
+            ? Effect.succeed(partial.data)
+            : Effect.fail(error),
+      }),
+    ),
+  );
+  const closing = new Map<number, ReadonlyArray<number>>();
+  for (const number of numbers) {
+    const node = answered.repository[`pr${number}`];
+    if (node !== null && node !== undefined) {
+      closing.set(
+        number,
+        node.closingIssuesReferences.nodes.map((closed) => closed.number),
+      );
+    }
+  }
+  return closing;
+});

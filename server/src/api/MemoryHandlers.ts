@@ -44,9 +44,6 @@ export const MemoryControlHandlers = HttpApiBuilder.group(
       )
       .handle("newestMemory", ({ payload }) =>
         memory.newestVersionId(payload.repository).pipe(Effect.map((id) => ({ id }))),
-      )
-      .handle("memoryPaths", ({ payload }) =>
-        memory.paths(payload.repositories).pipe(Effect.map((paths) => ({ paths }))),
       );
   }),
 );

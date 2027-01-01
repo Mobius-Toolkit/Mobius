@@ -10,7 +10,9 @@ import { Git } from "./Git.ts";
 import { GitHub } from "./GitHub.ts";
 import { GitLock } from "./GitLock.ts";
 import { GoSession } from "./GoSession.ts";
+import { Changelog } from "./Changelog.ts";
 import { GoNotices } from "./GoNotices.ts";
+import { GoSkills } from "./GoSkills.ts";
 import { Inbox } from "./Inbox.ts";
 import { InboxItems } from "./InboxItems.ts";
 import { IssueCreate } from "./IssueCreate.ts";
@@ -51,6 +53,8 @@ import { SessionSkills } from "./SessionSkills.ts";
 import { SessionTurns } from "./SessionTurns.ts";
 import { Pauses } from "./Pauses.ts";
 import { HttpServerLayer } from "./Http.ts";
+import { SkillProposals } from "./SkillProposals.ts";
+import { SkillReview } from "./SkillReview.ts";
 import { SkillUsage } from "./SkillUsage.ts";
 import { Slots } from "./Slots.ts";
 import { Drain } from "./Drain.ts";
@@ -73,6 +77,7 @@ import { Voice } from "./Voice.ts";
 const Holds = SessionHolds.layer.pipe(Layer.provide([Drain.layer, GoSession.layer]));
 
 const MemoryLive = Memory.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer]));
+const SkillUsageLive = SkillUsage.layer.pipe(Layer.provide(GoSocket.layer));
 const FilesLive = RepositoryFiles.layer.pipe(
   Layer.provide([Git.layer, GitLock.layer, GitHub.layer, MemoryLive]),
 );
@@ -166,7 +171,7 @@ const Application = Layer.mergeAll(
         ]),
       ),
       HarnessLive,
-      SkillUsage.layer.pipe(Layer.provide(GoSocket.layer)),
+      SkillUsageLive,
       IssueBindings.layer.pipe(
         Layer.provide([
           GoIssueBindings.layer,
@@ -233,6 +238,9 @@ const Application = Layer.mergeAll(
       WorkstreamCreate.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer])),
       Withdraw.layer.pipe(Layer.provide([GoNotices.layer, InboxLive])),
       CoordinatorAsk.layer.pipe(Layer.provide(InboxLive)),
+      Changelog.layer.pipe(Layer.provide([GitHub.layer, GoSkills.layer, MemoryLive])),
+      SkillProposals.layer.pipe(Layer.provide([GitHub.layer, GoSkills.layer])),
+      SkillReview.layer.pipe(Layer.provide([GitHub.layer, GoSkills.layer, SkillUsageLive])),
     ]),
     Layer.provide(
       Hangs.layer.pipe(
