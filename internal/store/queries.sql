@@ -1014,7 +1014,7 @@ WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND state = 
 UPDATE workstreams SET autopilot = CAST(sqlc.arg(autopilot) AS BOOLEAN), auto_merge = CAST(sqlc.arg(auto_merge) AS BOOLEAN)
 WHERE repository = sqlc.arg(repository) AND number = CAST(sqlc.arg(number) AS INTEGER);
 
--- The labels in the metadata are a copy of GitHub. The change of the author gives the number of changed rows.
+-- The labels in the metadata are a copy of GitHub.
 -- name: RefreshCopiedTreeIssue :exec
 UPDATE issues
 SET author = sqlc.arg(author),
