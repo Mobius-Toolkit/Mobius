@@ -178,11 +178,6 @@ type parentMetadata struct {
 	Parent           int64  `json:"parent"`
 }
 
-type blockerMetadata struct {
-	BlockerRepository string `json:"blocker_repository"`
-	Blocker           int64  `json:"blocker"`
-}
-
 func (e *Engine) changeRepository(name string, fallback github.Repository) github.Repository {
 	if repo, ok := e.namedRepository(name, fallback); ok {
 		return repo
