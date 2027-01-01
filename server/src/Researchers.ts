@@ -33,7 +33,7 @@ import { Steps } from "./Steps.ts";
 
 const failedPrefix = "The Researcher failed: ";
 
-class TurnFailed extends Schema.TaggedError<TurnFailed>()("TurnFailed", {
+export class TurnFailed extends Schema.TaggedError<TurnFailed>()("TurnFailed", {
   error: Schema.String,
 }) {}
 
@@ -63,7 +63,7 @@ type Open = {
   fiber: Fiber.Fiber<void> | undefined;
 };
 
-const describe = (error: {
+export const describe = (error: {
   readonly _tag: string;
   readonly error?: string;
   readonly message?: string;
@@ -71,7 +71,7 @@ const describe = (error: {
 
 const imagesText = (count: number) => (count === 1 ? "1 image" : `${count} images`);
 
-const imagesNote = (text: string, count: number) => {
+export const imagesNote = (text: string, count: number) => {
   const note = `[The Owner attached ${imagesText(count)}. This agent cannot read images.]`;
   return text === "" ? note : `\n\n${note}`;
 };
@@ -91,7 +91,7 @@ const subjectOf = (job: Job, binding: typeof OpenBinding.Type, row: number) => (
   },
 });
 
-const logged = <A, E extends { readonly _tag: string }>(
+export const logged = <A, E extends { readonly _tag: string }>(
   what: string,
   effect: Effect.Effect<A, E>,
 ) =>
@@ -136,9 +136,9 @@ const promptTurn = (
   texts: job.request.settings.texts,
 });
 
-const hungError = "the agent had no activity after the last retry";
+export const hungError = "the agent had no activity after the last retry";
 
-const nanoseconds = Clock.currentTimeNanos.pipe(Effect.map((nanos) => nanos.toString()));
+export const nanoseconds = Clock.currentTimeNanos.pipe(Effect.map((nanos) => nanos.toString()));
 
 // A Researcher answers a question about the code of a repository in a worktree at its default branch, and gives its
 // report to the chat of the Workstream or to the issue of the Triager. The Go host keeps the worktree, the Brief with its

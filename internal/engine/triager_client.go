@@ -98,7 +98,7 @@ func (e *Engine) RegisterTriager(session int64, spec OpenRequest, binding config
 		return "", SessionSettings{}, err
 	}
 	e.addLiveAgent(&Agent{engine: e, id: session, spec: spec, dir: scratch, scratch: scratch, binding: binding, level: level, bunRuns: true})
-	return scratch, e.sessionSettings(), nil
+	return scratch, e.bunSettings(ResearcherRole, "question"), nil
 }
 
 // PrepareTriager reads the issue number and its comments, and gives the prompt of a turn of the Triager. It tells with

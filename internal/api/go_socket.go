@@ -223,6 +223,18 @@ type goResearcherPrepared struct {
 	Images []goResearcherImage `json:"images"`
 }
 
+type goOperatorPrepare struct {
+	Session   int64  `json:"session"`
+	Directory string `json:"directory"`
+	Text      string `json:"text"`
+}
+
+type goOperatorReport struct {
+	Repository string `json:"repository"`
+	Workstream int64  `json:"workstream"`
+	Text       string `json:"text"`
+}
+
 type goResearcherCopy struct {
 	Repository string `json:"repository"`
 	Dir        string `json:"dir"`
@@ -629,15 +641,17 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("POST /internal/researchers/register", func(w http.ResponseWriter, r *http.Request) {
+	registerSession := func(w http.ResponseWriter, r *http.Request) {
 		var body goResearcherRegister
 		if !readGoSocketBody(w, r, &body) {
 			return
 		}
 		spec, binding := body.engineValues()
-		e.RegisterResearcher(body.Session, spec, binding, body.Level)
+		e.RegisterBunSession(body.Session, spec, binding, body.Level)
 		w.WriteHeader(http.StatusNoContent)
-	})
+	}
+	mux.HandleFunc("POST /internal/researchers/register", registerSession)
+	mux.HandleFunc("POST /internal/operators/register", registerSession)
 	mux.HandleFunc("POST /internal/researchers/prepare", func(w http.ResponseWriter, r *http.Request) {
 		var body goResearcherPrepare
 		if !readGoSocketBody(w, r, &body) {
@@ -671,6 +685,33 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		if err := e.DeliverResearcherReport(r.Context(), body); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/operators/prepare", func(w http.ResponseWriter, r *http.Request) {
+		var body goOperatorPrepare
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		prompt, images, err := e.PrepareOperator(r.Context(), body.Session, body.Directory, body.Text)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		encoded := make([]goResearcherImage, 0, len(images))
+		for _, image := range images {
+			encoded = append(encoded, goResearcherImage{MIMEType: image.MIMEType, Data: base64.StdEncoding.EncodeToString(image.Data)})
+		}
+		writeGoSocketJSON(w, goResearcherPrepared{Prompt: prompt, Images: encoded})
+	})
+	mux.HandleFunc("POST /internal/operators/deliver", func(w http.ResponseWriter, r *http.Request) {
+		var body goOperatorReport
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.DeliverOperatorReport(r.Context(), body.Repository, body.Workstream, body.Text); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}

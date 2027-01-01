@@ -43,8 +43,8 @@ type researcherWait struct {
 	Note     string `json:"note"`
 }
 
-// SessionSettings are the limits and the texts that the Bun server program takes from Go for the session of a Researcher
-// or of a Triager. The times are in milliseconds.
+// SessionSettings are the limits and the texts that the Bun server program takes from Go for a Researcher, an Operator or a Triager.
+// The times are in milliseconds.
 type SessionSettings struct {
 	DataDir       string         `json:"dataDir"`
 	AgentsAddr    string         `json:"agentsAddr"`
@@ -57,7 +57,7 @@ type SessionSettings struct {
 	Wait          researcherWait `json:"wait"`
 }
 
-func (e *Engine) sessionSettings() SessionSettings {
+func (e *Engine) bunSettings(role, subject string) SessionSettings {
 	return SessionSettings{
 		DataDir:      e.config.DataDir,
 		AgentsAddr:   e.agents.Addr,
@@ -70,10 +70,10 @@ func (e *Engine) sessionSettings() SessionSettings {
 			"maxRetries": maxRetries,
 		},
 		Texts: map[string]any{
-			"retry": retryText(ResearcherRole), "hangFor": hangTimeout.String(), "backgroundFor": backgroundTimeout.String(),
+			"retry": retryText(role), "hangFor": hangTimeout.String(), "backgroundFor": backgroundTimeout.String(),
 			"absorbFor": absorbTimeout.String(),
 		},
-		DetailsPrefix: detailsPrompt("question", ""),
+		DetailsPrefix: detailsPrompt(subject, ""),
 		Wait: researcherWait{
 			Prompt: backgroundPrompt, Interval: backgroundCheckInterval.Milliseconds(),
 			Timeout: backgroundTimeout.Milliseconds(), Note: backgroundTimeoutNote(),
@@ -104,7 +104,7 @@ func (e *Engine) startResearcher(ctx context.Context, c caller, repository githu
 			Role: c.role, Organization: c.organization, WorkstreamRepository: c.repository, Workstream: c.workstream,
 			Issue: nullable(c.agent.spec.Issue), Parent: c.session,
 		},
-		"repository": repository.FullName, "question": input.Question, "settings": e.sessionSettings(),
+		"repository": repository.FullName, "question": input.Question, "settings": e.bunSettings(ResearcherRole, "question"),
 	}, &started)
 	if err != nil {
 		return "", err
@@ -119,15 +119,6 @@ func (e *Engine) startResearcher(ctx context.Context, c caller, repository githu
 // startRepositoryResearcher is startResearcher for a chat that names the repository of the code.
 func (e *Engine) startRepositoryResearcher(ctx context.Context, c caller, repository github.Repository, input repositoryQuestionInput) (string, error) {
 	return e.startResearcher(ctx, c, repository, input.questionInput)
-}
-
-// ownedLocked gives the session id of open that runs for the Workstream of c, or nil. The caller holds detailsMu.
-func ownedLocked(c caller, open map[int64]*Agent, id int64) *Agent {
-	a, ok := open[id]
-	if !ok || a.spec.WorkstreamRepository != c.repository || a.spec.Workstream != c.workstream {
-		return nil
-	}
-	return a
 }
 
 // stopResearcher stops the Researcher of the input with no report. The Lead chat gets a message that tells the stop.
@@ -170,9 +161,9 @@ func (e *Engine) messageResearcher(ctx context.Context, c caller, id int64, text
 	return answer.Found, err
 }
 
-// RegisterResearcher gives the Go roles the session row of a Researcher that the Bun server program added, so that the
-// routes of the session find it. The end of the session removes it again.
-func (e *Engine) RegisterResearcher(session int64, spec OpenRequest, binding config.RoleBinding, level string) {
+// RegisterBunSession gives the Go roles the session row of a Researcher or an Operator that the Bun server program added,
+// so that the routes of the session find it. The end of the session removes it again.
+func (e *Engine) RegisterBunSession(session int64, spec OpenRequest, binding config.RoleBinding, level string) {
 	e.addLiveAgent(&Agent{engine: e, id: session, spec: spec, dir: spec.Dir, binding: binding, level: level, bunRuns: true})
 }
 

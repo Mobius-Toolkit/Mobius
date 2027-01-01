@@ -937,7 +937,9 @@ func (e *Engine) stopLead(repository string, workstream int64) {
 	if err := e.stopResearchers(ctx, repository, workstream); err != nil {
 		log.Printf("stop the Researchers of %s#%d: %v", repository, workstream, err)
 	}
-	e.stopOperators(repository, workstream)
+	if err := e.stopOperators(ctx, repository, workstream); err != nil {
+		log.Printf("stop the Operators of %s#%d: %v", repository, workstream, err)
+	}
 	key := leadChat(repository, workstream)
 	e.chatsMu.Lock()
 	defer e.chatsMu.Unlock()
