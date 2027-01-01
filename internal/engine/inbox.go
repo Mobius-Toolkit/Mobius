@@ -143,7 +143,7 @@ func (e *Engine) AnswerCommentEvents(ctx context.Context, repository string, iss
 	if issueRead == nil {
 		return nil
 	}
-	return e.commentEvents(ctx, found, issueRead, []*gh.IssueComment{posted})
+	return e.commentEvents(context.WithValue(ctx, ownAnswerKey{}, true), found, issueRead, []*gh.IssueComment{posted})
 }
 
 // CloseQuestionItems dismisses the open question items of the issue.

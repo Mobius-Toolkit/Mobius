@@ -890,11 +890,16 @@ func (e *Engine) commentIsEvent(ctx context.Context, repository github.Repositor
 	if comment.GetPerformedViaGithubApp().GetSlug() != repository.AppSlug {
 		return true, nil
 	}
-	if err := e.waitForAnswer(ctx, repository.FullName, issueCommentNumber(comment)); err != nil {
-		return false, err
+	if ctx.Value(ownAnswerKey{}) == nil {
+		if err := e.waitForAnswer(ctx, repository.FullName, issueCommentNumber(comment)); err != nil {
+			return false, err
+		}
 	}
 	return e.queries.IsAnswerComment(ctx, store.IsAnswerCommentParams{Repository: repository.FullName, Issue: issueCommentNumber(comment), Comment: comment.GetID()})
 }
+
+// ownAnswerKey marks the context of AnswerCommentEvents, which runs inside the answer that the mark covers.
+type ownAnswerKey struct{}
 
 // waitForAnswer returns when no answer of the Owner on the issue is between its start and its end. The Bun server
 // program marks the answer with the SQLite time in $.github.answering, and the query ignores a mark older than a

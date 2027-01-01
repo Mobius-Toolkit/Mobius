@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Option, Ref, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 import { FileSystem } from "effect/FileSystem";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -505,9 +505,9 @@ export class InboxItems extends Context.Service<
         return message;
       });
 
-      // answering counts the answers of the item between their start and the store of their comment id, and it holds the
-      // SQLite time in seconds of the newest start. answerClaim holds the start time of the answer of a question until
-      // that answer ends. A mark older than a minute is stale: its answer ended with no clear.
+      // answering counts the answers of the item that run, and it holds the SQLite time in seconds of the newest start.
+      // answerClaim holds the start time of the answer of a question. A mark older than a minute is stale: its answer
+      // ended with no clear.
       const claimAnswering = (id: number, exclusive: boolean) =>
         database(
           sql<{
@@ -525,13 +525,11 @@ export class InboxItems extends Context.Service<
           ELSE json_remove(metadata, '$.github.answering') END
         WHERE id = ${id}`;
 
-      const endAnswering = (id: number, stored: Ref.Ref<boolean>) =>
+      const endAnswering = (id: number) =>
         Effect.ignore(
           database(
             Effect.gen(function* () {
-              if (!(yield* Ref.get(stored))) {
-                yield* releaseAnswering(id);
-              }
+              yield* releaseAnswering(id);
               yield* sql`UPDATE inbox_items SET metadata = json_remove(metadata, '$.github.answerClaim') WHERE id = ${id}`;
             }),
           ),
@@ -594,7 +592,6 @@ export class InboxItems extends Context.Service<
               error: "This question is already answered or closed.",
             });
           }
-          const stored = yield* Ref.make(false);
           return yield* Effect.gen(function* () {
             const comment = yield* dieOnGo(
               notices.ownerComment(latest.repository, latest.issue, written),
@@ -603,14 +600,8 @@ export class InboxItems extends Context.Service<
               return yield* new InboxRefused({ error: comment.refused });
             }
             yield* database(
-              sql.withTransaction(
-                Effect.gen(function* () {
-                  yield* sql`UPDATE inbox_items SET metadata = json_insert(metadata, '$.github.answers[#]', CAST(${comment.id} AS INTEGER)) WHERE id = ${id}`;
-                  yield* releaseAnswering(id);
-                }),
-              ),
+              sql`UPDATE inbox_items SET metadata = json_insert(metadata, '$.github.answers[#]', CAST(${comment.id} AS INTEGER)) WHERE id = ${id}`,
             );
-            yield* Ref.set(stored, true);
             if (
               !isEmpty(message.text) ||
               message.inboxItems.length > 0 ||
@@ -648,7 +639,7 @@ export class InboxItems extends Context.Service<
             const { text, links } = yield* itemRecordText("answered", latest);
             yield* goSocket.record({ text, chats: [inboxChat(latest)], links });
             return { data: { url: comment.url }, record: text };
-          }).pipe(Effect.ensuring(endAnswering(id, stored)));
+          }).pipe(Effect.ensuring(endAnswering(id)));
         });
       });
 
