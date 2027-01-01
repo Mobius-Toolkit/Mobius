@@ -1353,37 +1353,14 @@ UPDATE tasks SET auto_merge = ? WHERE id = ?;
 -- name: ListTriagerTurns :many
 SELECT issue FROM triager_turns WHERE repository = ? ORDER BY issue;
 
--- name: ListCuratorReasonsAfter :many
-SELECT file, reason FROM memory_versions WHERE repository = ? AND author = 'curator' AND id > ? ORDER BY id;
-
 -- name: AddCuratorRequest :one
 INSERT INTO curator_requests (repository, text) VALUES (?, ?) RETURNING id;
 
 -- name: ListCuratorRequests :many
 SELECT id, text FROM curator_requests WHERE repository = ? ORDER BY id;
 
--- name: DeleteCuratorRequestsUpTo :exec
-DELETE FROM curator_requests WHERE repository = ? AND id <= ?;
-
 -- name: DeleteCuratorRequest :exec
 DELETE FROM curator_requests WHERE id = ?;
-
--- name: CountSessionsEndedSinceCurator :one
-SELECT count(*) FROM sessions s
-WHERE s.repository = sqlc.arg(repository) AND s.role <> 'curator' AND s.ended_at IS NOT NULL
-  AND julianday(s.ended_at) > coalesce((
-      SELECT max(julianday(c.started_at)) FROM sessions c
-      WHERE c.repository = sqlc.arg(repository) AND c.role = 'curator' AND (c.ended_at IS NULL OR c.end_reason IN ('done', 'failed', 'hung'))
-  ), 0);
-
--- name: CountOrganizationSessionsEndedSinceCurator :one
-SELECT count(*) FROM sessions s
-WHERE substr(s.repository, 1, length(sqlc.arg(organization)) + 1) = sqlc.arg(organization) || '/'
-  AND s.role <> 'curator' AND s.ended_at IS NOT NULL
-  AND julianday(s.ended_at) > coalesce((
-      SELECT max(julianday(c.started_at)) FROM sessions c
-      WHERE c.repository = sqlc.arg(curator_repository) AND c.role = 'curator' AND (c.ended_at IS NULL OR c.end_reason IN ('done', 'failed', 'hung'))
-  ), 0);
 
 -- name: IsCommentAnswered :one
 SELECT EXISTS (SELECT 1 FROM answered_comments WHERE repository = ? AND review = ? AND comment = ?);

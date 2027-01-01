@@ -250,6 +250,16 @@ type goStopEventRequest struct {
 	Text  string `json:"text"`
 }
 
+type goCuratorPrepare struct {
+	Session    int64  `json:"session"`
+	Repository string `json:"repository"`
+}
+
+type goCuratorDeliver struct {
+	Organization string `json:"organization"`
+	Text         string `json:"text"`
+}
+
 type goTriagerPrepare struct {
 	Repository string `json:"repository"`
 	Number     int64  `json:"number"`
@@ -355,7 +365,8 @@ type goApproveWaitingTaskRequest struct {
 // notices, the missing Workstream check, the todo close and the withdraw of the Bun server program their writes and reads, and POST
 // /internal/outgoing/send gives the triage state of the Bun server program the send of its change, and POST
 // /internal/triagers/register, /internal/triagers/prepare and /internal/triagers/finish give the Triagers of the Bun
-// server program the reads and the writes of the Go roles.
+// server program the reads and the writes of the Go roles, and POST /internal/curators/register, /internal/curators/prepare
+// and /internal/curators/deliver give the same to the Curators of the Bun server program.
 func GoSocketHandler(e *engine.Engine) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /internal/publish", func(w http.ResponseWriter, r *http.Request) {
@@ -952,6 +963,42 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		if err := e.FinishTriager(r.Context(), body.Repository, body.Number, body.Text); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/curators/register", func(w http.ResponseWriter, r *http.Request) {
+		var body goResearcherRegister
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		spec, binding := body.engineValues()
+		dir, settings, err := e.RegisterCurator(body.Session, spec, binding, body.Level)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]any{"dir": dir, "settings": settings})
+	})
+	mux.HandleFunc("POST /internal/curators/prepare", func(w http.ResponseWriter, r *http.Request) {
+		var body goCuratorPrepare
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		prepared, err := e.PrepareCurator(r.Context(), body.Session, body.Repository)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, prepared)
+	})
+	mux.HandleFunc("POST /internal/curators/deliver", func(w http.ResponseWriter, r *http.Request) {
+		var body goCuratorDeliver
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.DeliverCuratorResult(r.Context(), body.Organization, body.Text); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}

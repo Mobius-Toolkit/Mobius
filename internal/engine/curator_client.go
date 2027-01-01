@@ -3,40 +3,106 @@ package engine
 import (
 	"context"
 	"net/http"
+	"os"
 	"strings"
 
-	"github.com/Mobius-Toolkit/Mobius/internal/store"
+	"github.com/Mobius-Toolkit/Mobius/internal/config"
+	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 )
 
 // retryPrefix is the first line of each retry prompt.
 var retryPrefix, _, _ = strings.Cut(retryPrompt, "\n")
 
-type curatorBunSections struct {
-	Maintenance string `json:"maintenance"`
-	Requests    string `json:"requests"`
-	Skills      string `json:"skills"`
-	Versions    string `json:"versions"`
-	Problems    string `json:"problems"`
-	Leads       string `json:"leads"`
+// CuratorSettings are the limits and the texts that the Bun server program takes from Go for a Curator.
+type CuratorSettings struct {
+	SessionSettings
+	Prompt       string `json:"prompt"`
+	SkillsPrompt string `json:"skillsPrompt"`
+	RetryPrefix  string `json:"retryPrefix"`
 }
 
-// curatorSections asks the Bun server program for the prompt sections of the Curator a that it builds.
-func (e *Engine) curatorSections(ctx context.Context, a *Agent, maintenance issueAt, requests []store.ListCuratorRequestsRow) (curatorBunSections, error) {
-	skills, ok := e.github.SkillRepository(a.spec.Organization)
-	texts := make([]string, len(requests))
-	for i, request := range requests {
-		texts[i] = request.Text
+// startCurator starts a Curator for repository in the Bun server program. While a Curator of repository runs, it makes one
+// more Curator wait for the end of the running Curator.
+func (e *Engine) startCurator(ctx context.Context, repository string) error {
+	var started struct {
+		Refused bool `json:"refused"`
 	}
-	var answer curatorBunSections
-	err := e.bunCall(ctx, http.MethodPost, "/internal/curator/prompt", map[string]any{
-		"session":         a.id,
-		"organization":    a.spec.Organization,
-		"repository":      a.spec.Repository,
-		"skillRepository": ok && skills.FullName == a.spec.Repository,
-		"skillsPrompt":    curatorSkillsPrompt,
-		"retryPrefix":     retryPrefix,
-		"maintenance":     map[string]any{"repository": maintenance.repository.FullName, "number": maintenance.number},
-		"requests":        texts,
-	}, &answer)
-	return answer, err
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/curators/start", map[string]any{"repository": repository}, &started); err != nil {
+		return err
+	}
+	if started.Refused {
+		return refuse("Mobius stops, so no Curator starts now.")
+	}
+	return nil
+}
+
+// startCuratorAfterEnds asks the Bun server program to start a Curator for repository when enough sessions of the
+// repository ended, and the Curator of the skill repository when enough sessions of the organization ended.
+func (e *Engine) startCuratorAfterEnds(ctx context.Context, repository string) error {
+	return e.bunCall(ctx, http.MethodPost, "/internal/curators/start-after-ends", map[string]any{"repository": repository}, nil)
+}
+
+// RegisterCurator gives the Go roles the session row of a Curator that the Bun server program added, so that the routes
+// of the session find it. It adds the scratch directory of the session, and gives the worktree directory and the settings
+// of the session. The end of the session removes the session again.
+func (e *Engine) RegisterCurator(session int64, spec OpenRequest, binding config.RoleBinding, level string) (string, CuratorSettings, error) {
+	scratch := curatorScratch(e.config.DataDir, session)
+	if err := os.MkdirAll(scratch, 0o750); err != nil {
+		return "", CuratorSettings{}, err
+	}
+	dir := runner.CuratorDir(e.config.DataDir, spec.Repository, session)
+	e.addLiveAgent(&Agent{engine: e, id: session, spec: spec, dir: dir, scratch: scratch, binding: binding, level: level, bunRuns: true})
+	settings := CuratorSettings{
+		SessionSettings: e.bunSettings(CuratorRole, "question"),
+		Prompt:          curatorPrompt,
+		SkillsPrompt:    curatorSkillsPrompt,
+		RetryPrefix:     retryPrefix,
+	}
+	return dir, settings, nil
+}
+
+// CuratorPrepared are the prompt sections of a Curator that the Go roles build.
+type CuratorPrepared struct {
+	Sections    string `json:"sections"`
+	Roles       string `json:"roles"`
+	Maintenance struct {
+		Repository string `json:"repository"`
+		Number     int64  `json:"number"`
+	} `json:"maintenance"`
+}
+
+// PrepareCurator adds the worktree of the Curator session at the default branch of the repository, writes the role files
+// to the scratch directory of the session, and gives the sections of the repository, the section of the role files and the
+// maintenance Workstream of the organization.
+func (e *Engine) PrepareCurator(ctx context.Context, session int64, repositoryName string) (CuratorPrepared, error) {
+	var prepared CuratorPrepared
+	a := e.liveAgent(session)
+	if a == nil {
+		return prepared, refuse("The session %d is not open.", session)
+	}
+	repository, err := e.repository(repositoryName)
+	if err != nil {
+		return prepared, err
+	}
+	if err := e.addCopy(ctx, repository, a.dir); err != nil {
+		return prepared, err
+	}
+	if prepared.Sections, _, err = e.repositorySections(ctx, repository, CuratorRole); err != nil {
+		return prepared, err
+	}
+	if prepared.Roles, err = e.curatorRolesSection(a); err != nil {
+		return prepared, err
+	}
+	inputs, err := e.toolInputsOf(ctx, a)
+	if err != nil {
+		return prepared, err
+	}
+	prepared.Maintenance.Repository = inputs.maintenance.repository.FullName
+	prepared.Maintenance.Number = inputs.maintenance.number
+	return prepared, nil
+}
+
+// DeliverCuratorResult gives the text to the Coordinator chat of the organization as a Curator message.
+func (e *Engine) DeliverCuratorResult(ctx context.Context, organization, text string) error {
+	return e.postChat(ctx, ChatKey{Organization: organization}, curatorAuthor, "", text, nil, nil, nil, false, 0)
 }

@@ -48,6 +48,7 @@ import { DiagnosersHandlers } from "./api/DiagnosersHandlers.ts";
 import { OperatorsHandlers } from "./api/OperatorsHandlers.ts";
 import { ResearchersHandlers } from "./api/ResearchersHandlers.ts";
 import { TriagersHandlers } from "./api/TriagersHandlers.ts";
+import { CuratorsHandlers } from "./api/CuratorsHandlers.ts";
 import { QueryErrorsLayer, UsageHandlers } from "./api/UsageHandlers.ts";
 import { RequestLimitsLayer, VoiceHandlers } from "./api/VoiceHandlers.ts";
 
@@ -87,6 +88,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     ResearchersHandlers,
     DiagnosersHandlers,
     TriagersHandlers,
+    CuratorsHandlers,
     OperatorsHandlers,
     SessionLimitsHandlers,
     SessionRepliesHandlers,
