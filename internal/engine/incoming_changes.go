@@ -424,19 +424,6 @@ func (e *Engine) applyBlockersChange(ctx context.Context, repository github.Repo
 	return e.writeBackTreeIssue(ctx, repository, *answer.WriteBack, change.Repository, change.Number, blockersField)
 }
 
-func (e *Engine) detachIssueSubtree(ctx context.Context, rootID int64) error {
-	err := e.inTx(ctx, func(q *store.Queries) error {
-		if err := e.detachIssueSubtreeTx(ctx, q, rootID); err != nil {
-			return err
-		}
-		return deleteUnusedIssues(ctx, q)
-	})
-	if err == nil {
-		e.publish(Change{Workstreams: true})
-	}
-	return err
-}
-
 func (e *Engine) detachIssueSubtreeTx(ctx context.Context, q *store.Queries, rootID int64) error {
 	ids, err := e.subtreeIDs(ctx, rootID)
 	if err != nil {
