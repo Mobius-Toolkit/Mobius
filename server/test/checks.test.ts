@@ -157,9 +157,6 @@ const fakes = Layer.mergeAll(
       return GoSocket.of({
         skillRepository: () => unused,
         skillNamesEver: () => unused,
-        stopTriager: () => unused,
-        restartTriager: () => unused,
-        triaging: () => unused,
         sendOutgoing: () => unused,
         publishWorkstreams: Effect.void,
         publishPauses: Effect.void,

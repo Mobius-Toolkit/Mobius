@@ -7,6 +7,7 @@ import { SqlClient } from "effect/sql";
 import { GitHub, type Repository, UnknownRepository } from "../src/GitHub.ts";
 import { GoSocket } from "../src/GoSocket.ts";
 import { IssueTriage } from "../src/IssueTriage.ts";
+import { Triagers } from "../src/Triagers.ts";
 import { testDatabase } from "./testDatabase.ts";
 
 const shop = "acme/shop";
@@ -115,11 +116,13 @@ const services = IssueTriage.layer.pipe(
           ? Effect.succeed(repository(fullName))
           : Effect.fail(new UnknownRepository({ fullName })),
     }),
-    Layer.mock(GoSocket)({
-      stopTriager: (repo, number) => record(`stop ${repo}#${number}`),
-      restartTriager: (repo, number) => record(`restart ${repo}#${number}`),
+    Layer.mock(Triagers)({
+      stop: (repo, number) => record(`stop ${repo}#${number}`),
+      restart: (repo, number) => record(`restart ${repo}#${number}`),
       triaging: (issue) =>
         record(`triaging ${issue.state} ${issue.labels.join(",")}`).pipe(Effect.as(triaging)),
+    }),
+    Layer.mock(GoSocket)({
       sendOutgoing: (repo, id) => record(`send ${repo} ${id}`),
     }),
   ]),

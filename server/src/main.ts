@@ -46,6 +46,8 @@ import { Diagnosers } from "./Diagnosers.ts";
 import { GoResearchers } from "./GoResearchers.ts";
 import { Operators } from "./Operators.ts";
 import { Researchers } from "./Researchers.ts";
+import { GoTriagers } from "./GoTriagers.ts";
+import { Triagers } from "./Triagers.ts";
 import { Session } from "./Session.ts";
 import { SessionEnd } from "./SessionEnd.ts";
 import { SessionOpen } from "./SessionOpen.ts";
@@ -147,6 +149,10 @@ const HarnessRoleLive = Layer.mergeAll(
   Steps.layer,
 );
 
+const TriagersLive = Triagers.layer.pipe(
+  Layer.provide([HarnessRoleLive, GitHub.layer, Drain.layer, GoTriagers.layer]),
+);
+
 const Application = Layer.mergeAll(
   HttpServerLayer.pipe(
     Layer.provide([
@@ -239,7 +245,8 @@ const Application = Layer.mergeAll(
         ]),
       ),
       IssueStarts.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
-      IssueTriage.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
+      TriagersLive,
+      IssueTriage.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, TriagersLive])),
       CopyState.layer.pipe(Layer.provide(GoSocket.layer)),
       IncomingEvents.layer,
       IncomingTreeChanges.layer,

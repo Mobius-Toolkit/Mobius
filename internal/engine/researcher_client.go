@@ -15,7 +15,6 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
-	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
 //go:embed prompts/researcher.md
@@ -44,9 +43,9 @@ type researcherWait struct {
 	Note     string `json:"note"`
 }
 
-// bunSettings are the limits and the texts that the Bun server program takes from Go for a Researcher or an Operator.
+// SessionSettings are the limits and the texts that the Bun server program takes from Go for a Researcher, an Operator or a Triager.
 // The times are in milliseconds.
-type bunSettings struct {
+type SessionSettings struct {
 	DataDir       string         `json:"dataDir"`
 	AgentsAddr    string         `json:"agentsAddr"`
 	ToolsTimeout  int64          `json:"toolsTimeout"`
@@ -58,8 +57,8 @@ type bunSettings struct {
 	Wait          researcherWait `json:"wait"`
 }
 
-func (e *Engine) bunSettings(role, subject string) bunSettings {
-	return bunSettings{
+func (e *Engine) bunSettings(role, subject string) SessionSettings {
+	return SessionSettings{
 		DataDir:      e.config.DataDir,
 		AgentsAddr:   e.agents.Addr,
 		ToolsTimeout: toolsTimeout.Milliseconds(),
@@ -279,7 +278,7 @@ func (e *Engine) commentToTriager(ctx context.Context, repository github.Reposit
 		return err
 	}
 	if change.Status == "pending" {
-		return e.queries.AddTriagerTurn(ctx, store.AddTriagerTurnParams{Repository: repository.FullName, Issue: number})
+		return e.addTriagerTurn(ctx, repository, number)
 	}
 	return e.restartTriager(ctx, repository, number)
 }
