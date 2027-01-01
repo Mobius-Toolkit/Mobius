@@ -180,6 +180,27 @@ layer(Seeded, { excludeTestServices: true })("the Inbox routes of the Bun proces
     }),
   );
 
+  it.effect("answer 400 for an answer of an item with no issue and for an empty answer", () =>
+    Effect.gen(function* () {
+      const server = yield* TestServer;
+      const answer = (id: number, text: string) => {
+        const form = new FormData();
+        form.append("text", text);
+        return server.client.execute(
+          HttpClientRequest.bodyFormData(HttpClientRequest.post(`/api/inbox/${id}/answer`), form),
+        );
+      };
+
+      const noIssue = yield* answer(4, "Cents.\r\nNow.");
+      const empty = yield* answer(4, " ");
+      const unknown = yield* answer(99, "Cents.");
+
+      assert.deepStrictEqual([noIssue.status, empty.status, unknown.status], [400, 400, 404]);
+      const body = yield* HttpClientResponse.schemaBodyJson(ErrorBody)(noIssue);
+      assert.strictEqual(body.error, "The Inbox item has no issue.");
+    }),
+  );
+
   it.effect("refuse an image that is not PNG, JPEG, GIF or WebP with 400", () =>
     Effect.gen(function* () {
       const response = yield* doneForm((form) => {

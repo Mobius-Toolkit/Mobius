@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { stubGlobal, unstubAllGlobals } from "@/testing/globals";
 import {
-  answerInboxItem,
   approveAction,
   rejectAction,
   sendChat,
@@ -77,10 +76,6 @@ const calls = [
   {
     name: "rejectAction",
     send: () => rejectAction(1, { inboxItems, selections }),
-  },
-  {
-    name: "answerInboxItem",
-    send: () => answerInboxItem(1, { inboxItems, selections }),
   },
 ];
 

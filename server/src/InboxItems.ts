@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Option, Schema, Semaphore } from "effect";
+import { Context, Deferred, Effect, Layer, Option, Ref, Schema, Semaphore } from "effect";
 import { Base64 } from "effect/encoding";
 import { FileSystem } from "effect/FileSystem";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -20,6 +20,7 @@ import { GoSocket, type GoSocketError } from "./GoSocket.ts";
 import { Inbox } from "./Inbox.ts";
 import { MissingWorkstreams } from "./MissingWorkstreams.ts";
 
+const questionKind = "question";
 const readyKind = "ready for review";
 const failedKind = "Lead failed";
 const todoKind = "todo";
@@ -79,8 +80,75 @@ const inboxChat = (item: typeof InboxItem.Type) => ({
 const dieOnGo = <A, E>(effect: Effect.Effect<A, E | GoSocketError>) =>
   effect.pipe(Effect.catchTag("GoSocketError", Effect.die));
 
+// warn runs a write after an action that has succeeded, so a failed write only goes to the log.
+const warn = (item: number, what: string, write: Effect.Effect<void, GoSocketError>) =>
+  write.pipe(
+    Effect.catchTag("GoSocketError", (error) =>
+      Effect.logWarning(`The ${what} of the Inbox item failed`).pipe(
+        Effect.annotateLogs({ item, error: error.message }),
+      ),
+    ),
+  );
+
 const itemName = (item: typeof InboxItem.Type) =>
   item.title === "" ? `the item "${item.reason}"` : `"${item.title}"`;
+
+interface Attachments {
+  readonly images?: typeof AttachmentParts.images.Type;
+  readonly inboxItems?: typeof AttachmentParts.inboxItems.Type;
+  readonly selections?: typeof AttachmentParts.selections.Type;
+  readonly voice?: typeof AttachmentParts.voice.Type;
+  readonly voiceSeconds?: number | undefined;
+}
+
+interface AnswerBody extends Attachments {
+  readonly text: string;
+}
+
+const inboxItemTitle = (card: (typeof OwnerMessage.Type.inboxItems)[number]) =>
+  card.reference === "" ? card.title : `${card.reference} ${card.title}`;
+
+const selectionSource = (selection: (typeof OwnerMessage.Type.selections)[number]) => {
+  const part = selection.part === "" ? "" : ` · ${selection.part}`;
+  switch (selection.source) {
+    case "task":
+      return selection.reference + part;
+    case "message":
+      return `${selection.messageAuthor} message`;
+    case "brief":
+      return `Brief of ${selection.reference}${part}`;
+    default:
+      return `Inbox item${selection.reference === "" ? "" : ` ${selection.reference}`}${part}`;
+  }
+};
+
+// The Markdown of the Inbox items and the selections, for a comment on GitHub, which has no image.
+const attachmentsMarkdown = (message: typeof OwnerMessage.Type) =>
+  [
+    ...message.inboxItems.map(
+      (card) => `Inbox item: ${inboxItemTitle(card)}${card.link === "" ? "" : ` (${card.link})`}`,
+    ),
+    ...message.selections.map((selection) => {
+      const source = `_${selectionSource(selection)}_${selection.link === "" ? "" : ` (${selection.link})`}`;
+      const quote = selection.text
+        .split("\n")
+        .map((line) => `> ${line}`)
+        .join("\n");
+      return `${source}\n\n${quote}`;
+    }),
+  ].join("\n\n");
+
+// The card of the item in a message, as itemReference in the web client gives it.
+const cardReference = (item: typeof InboxItem.Type) => {
+  if (item.issue === 0) {
+    return "";
+  }
+  const ofPullRequest =
+    item.kind === readyKind ||
+    item.kind === todoKind ||
+    (item.kind === ownerActionKind && item.pullRequest !== 0);
+  return ofPullRequest ? `PR #${item.pullRequest}` : `#${item.issue}`;
+};
 
 export class InboxItems extends Context.Service<
   InboxItems,
@@ -104,6 +172,21 @@ export class InboxItems extends Context.Service<
     readonly sendAgain: (
       id: number,
     ) => Effect.Effect<string, InboxRefused | DatabaseError | GitHubError | UnknownRepository>;
+    // answer posts the text as a comment of the Owner on the issue of the Inbox item id, with the user token of the
+    // Owner. The comment has the Inbox items and the selections as Markdown before the text. GitHub has no image in a
+    // comment, so the images go to the chat of the item in a message of the Owner with the URL of the comment. For a
+    // question of the Coordinator, it adds the message to the Coordinator chat, dismisses the item, and gives an empty
+    // URL. For a question of an issue, it also acts on the comment at once, so the poll treats it as handled. It
+    // gives the URL and the text of the Record.
+    readonly answer: (
+      id: number,
+      body: AnswerBody,
+    ) => Effect.Effect<
+      { readonly data: { readonly url: string }; readonly record: string },
+      BadRequest | InboxNotFound | InboxRefused | DatabaseError | GitHubError | UnknownRepository
+    >;
+    // runLocked runs the step of answer that Go calls while it holds the lock of the answers of the Owner.
+    readonly runLocked: (token: string) => Effect.Effect<void, DatabaseError>;
     // done marks the todo or the action of the Owner of the open Inbox item id as done with the note. A note with an
     // image, an Inbox item or a selection goes to the chat of the item in a message that the agent gets. It gives the
     // changed item and the text of the Record, and it refuses an item that is not an open todo or an open action of
@@ -223,16 +306,17 @@ export class InboxItems extends Context.Service<
       });
 
       const itemRecordText = Effect.fn("InboxItems.itemRecordText")(function* (
+        verb: string,
         item: typeof InboxItem.Type,
       ) {
         const { name, links } = yield* todos.itemObject(item);
         if (name === "") {
-          return { text: `You dismissed ${itemName(item)}.`, links };
+          return { text: `You ${verb} ${itemName(item)}.`, links };
         }
         if (item.pullRequest === 0 && item.title !== "" && name.endsWith(item.title)) {
-          return { text: `You dismissed ${name}.`, links };
+          return { text: `You ${verb} ${name}.`, links };
         }
-        return { text: `You dismissed ${itemName(item)} of ${name}.`, links };
+        return { text: `You ${verb} ${itemName(item)} of ${name}.`, links };
       });
 
       const dismissRecord = Effect.fn("InboxItems.dismissRecord")(function* (
@@ -248,7 +332,7 @@ export class InboxItems extends Context.Service<
             links: [],
           };
         }
-        return yield* itemRecordText(item);
+        return yield* itemRecordText("dismissed", item);
       });
 
       const dismissByOwner = Effect.fn("InboxItems.dismissByOwner")(function* (id: number) {
@@ -388,9 +472,9 @@ export class InboxItems extends Context.Service<
         return { data: yield* format(id), record };
       }, mergeLock.withPermits(1));
 
-      const done = Effect.fn("InboxItems.done")(function* (
-        id: number,
-        body: Parameters<(typeof InboxItems.Service)["done"]>[1],
+      const messageOf = Effect.fn("InboxItems.messageOf")(function* (
+        text: string,
+        body: Attachments,
       ) {
         const files = body.images ?? [];
         const sizes = yield* database(
@@ -405,22 +489,8 @@ export class InboxItems extends Context.Service<
             error: "An image must be PNG, JPEG, GIF or WebP, and a request has at most 4 images.",
           });
         }
-        const found = yield* inbox.get(id);
-        if (Option.isNone(found)) {
-          return yield* new InboxNotFound({ error: "The Inbox has no such item." });
-        }
-        const item = found.value;
-        if (
-          (item.kind !== todoKind && item.kind !== ownerActionKind) ||
-          item.dismissedAt !== null
-        ) {
-          return yield* new InboxRefused({
-            error: "This item is not an open todo or an open action of the Owner.",
-          });
-        }
-        const note = unixLines(body.note);
         const message: typeof OwnerMessage.Type = {
-          text: note,
+          text,
           images: yield* database(
             Effect.forEach(files, (file) =>
               fs
@@ -435,26 +505,172 @@ export class InboxItems extends Context.Service<
           voice: body.voice === "true",
           voiceSeconds: body.voiceSeconds ?? 0,
         };
+        return message;
+      });
+
+      const answerTokens = yield* Ref.make(0);
+      const waiting = new Map<string, Effect.Effect<void>>();
+
+      // locked runs effect while Go holds the lock of the answers of the Owner, which the poll read of the comments
+      // shares. Go calls runLocked with the token.
+      const locked = <A, E>(effect: Effect.Effect<A, E>) =>
+        Effect.gen(function* () {
+          const token = String(yield* Ref.updateAndGet(answerTokens, (count) => count + 1));
+          const result = yield* Deferred.make<A, E>();
+          waiting.set(
+            token,
+            Effect.exit(effect).pipe(
+              Effect.flatMap((exit) => Deferred.done(result, exit)),
+              Effect.asVoid,
+            ),
+          );
+          yield* dieOnGo(notices.withAnswerLock(token)).pipe(
+            Effect.ensuring(Effect.sync(() => waiting.delete(token))),
+          );
+          return yield* Deferred.await(result);
+        });
+
+      const runLocked = Effect.fn("InboxItems.runLocked")(function* (token: string) {
+        const run = waiting.get(token);
+        if (run === undefined) {
+          return yield* new DatabaseError({ cause: `no answer waits for the lock ${token}` });
+        }
+        yield* run;
+      });
+
+      const answer = Effect.fn("InboxItems.answer")(function* (id: number, body: AnswerBody) {
+        const message = yield* messageOf(unixLines(body.text), body);
+        if (
+          isEmpty(message.text) &&
+          message.images.length === 0 &&
+          message.inboxItems.length === 0 &&
+          message.selections.length === 0
+        ) {
+          return yield* new BadRequest({ error: "The text must not be empty." });
+        }
+        const found = yield* inbox.get(id);
+        if (Option.isNone(found)) {
+          return yield* new InboxNotFound({ error: "The Inbox has no such item." });
+        }
+        const item = found.value;
+        if (item.kind === questionKind && item.repository === "" && item.issue === 0) {
+          if (item.dismissedAt !== null) {
+            return yield* new InboxRefused({
+              error: "The Coordinator withdrew this question, or the Owner answered it.",
+            });
+          }
+          yield* dieOnGo(notices.postOwnerMessage(id, message));
+          yield* database(sql`UPDATE inbox_items SET answer = ${message.text} WHERE id = ${id}`);
+          yield* dieOnGo(inbox.dismiss(id));
+          const { text, links } = yield* itemRecordText("answered", item);
+          yield* goSocket.record({ text, chats: [inboxChat(item)], links });
+          return { data: { url: "" }, record: text };
+        }
+        if (item.issue === 0) {
+          return yield* new BadRequest({ error: "The Inbox item has no issue." });
+        }
+        return yield* locked(
+          Effect.gen(function* () {
+            const current = yield* inbox.get(id);
+            if (Option.isNone(current)) {
+              return yield* new DatabaseError({ cause: `the Inbox has no item ${id}` });
+            }
+            const latest = current.value;
+            if (latest.kind === questionKind && latest.dismissedAt !== null) {
+              return yield* new InboxRefused({
+                error: "This question is already answered or closed.",
+              });
+            }
+            const markdown = attachmentsMarkdown(message);
+            const joined =
+              markdown === ""
+                ? message.text
+                : isEmpty(message.text)
+                  ? markdown
+                  : `${markdown}\n\n${message.text}`;
+            const written = isEmpty(joined)
+              ? `The images of my answer are in the ${latest.workstream === 0 ? "Coordinator" : "Lead"} chat.`
+              : joined;
+            const comment = yield* dieOnGo(
+              notices.ownerComment(latest.repository, latest.issue, written),
+            );
+            if (comment.refused !== "") {
+              return yield* new InboxRefused({ error: comment.refused });
+            }
+            yield* database(
+              sql`UPDATE inbox_items SET metadata = json_insert(metadata, '$.github.answers[#]', CAST(${comment.id} AS INTEGER)) WHERE id = ${id}`,
+            );
+            if (
+              !isEmpty(message.text) ||
+              message.inboxItems.length > 0 ||
+              message.selections.length > 0
+            ) {
+              yield* warn(
+                id,
+                "display-only message",
+                notices.addDisplayOnlyOwnerMessage(id, message),
+              );
+            }
+            if (message.images.length > 0) {
+              yield* warn(
+                id,
+                "message",
+                notices.postOwnerMessage(id, {
+                  text: `Images of my answer on ${cardReference(latest)}: ${comment.url}`,
+                  images: message.images,
+                  inboxItems: [],
+                  selections: [],
+                  voice: false,
+                  voiceSeconds: 0,
+                }),
+              );
+            }
+            if (latest.kind === questionKind) {
+              yield* dieOnGo(
+                notices.answerCommentEvents(latest.repository, latest.issue, comment.id),
+              );
+              yield* dieOnGo(notices.closeQuestionItems(latest.repository, latest.issue));
+              yield* database(
+                sql`UPDATE inbox_items SET metadata = json_patch(metadata, json_object('github', json_object('handledAnswer', CAST(${comment.id} AS INTEGER)))) WHERE id = ${id}`,
+              );
+            }
+            const { text, links } = yield* itemRecordText("answered", latest);
+            yield* goSocket.record({ text, chats: [inboxChat(latest)], links });
+            return { data: { url: comment.url }, record: text };
+          }),
+        );
+      });
+
+      const done = Effect.fn("InboxItems.done")(function* (
+        id: number,
+        body: Parameters<(typeof InboxItems.Service)["done"]>[1],
+      ) {
+        const note = unixLines(body.note);
+        const message = yield* messageOf(note, body);
+        const found = yield* inbox.get(id);
+        if (Option.isNone(found)) {
+          return yield* new InboxNotFound({ error: "The Inbox has no such item." });
+        }
+        const item = found.value;
+        if (
+          (item.kind !== todoKind && item.kind !== ownerActionKind) ||
+          item.dismissedAt !== null
+        ) {
+          return yield* new InboxRefused({
+            error: "This item is not an open todo or an open action of the Owner.",
+          });
+        }
         const plain =
           message.images.length === 0 &&
           message.inboxItems.length === 0 &&
           message.selections.length === 0;
-        const warn = (what: string, write: Effect.Effect<void, GoSocketError>) =>
-          write.pipe(
-            Effect.catchTag("GoSocketError", (error) =>
-              Effect.logWarning(`The ${what} of the Inbox item failed`).pipe(
-                Effect.annotateLogs({ item: id, error: error.message }),
-              ),
-            ),
-          );
-        // The action has succeeded, so a failed write of the message only goes to the log.
         const addNote = () =>
           plain
             ? isEmpty(note)
               ? Effect.void
-              : warn("display-only message", notices.addDisplayOnlyOwnerMessage(id, message))
+              : warn(id, "display-only message", notices.addDisplayOnlyOwnerMessage(id, message))
             : post();
-        const post = () => warn("message", notices.postOwnerMessage(id, message));
+        const post = () => warn(id, "message", notices.postOwnerMessage(id, message));
         const chats = [inboxChat(item)];
         if (item.kind === todoKind) {
           const result = yield* dieOnGo(todos.doneTodo(id, note));
@@ -484,6 +700,8 @@ export class InboxItems extends Context.Service<
       });
 
       return InboxItems.of({
+        answer,
+        runLocked,
         done,
         list: Effect.gen(function* () {
           const items = yield* inbox.open;

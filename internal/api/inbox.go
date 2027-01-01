@@ -2,14 +2,9 @@ package api
 
 import (
 	"context"
-	"errors"
 	"net/http"
-	"strings"
 	"time"
 
-	"github.com/gork-labs/gork/pkg/api"
-
-	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
@@ -114,72 +109,6 @@ type QuestionOption struct {
 	Title string `gork:"title"`
 	// Details is the explanation of the option, or empty
 	Details string `gork:"details"`
-}
-
-// AnswerInboxItemRequest is the request of AnswerInboxItem.
-type AnswerInboxItemRequest struct {
-	Path struct {
-		// ID is the id of the Inbox item
-		ID int64 `gork:"id"`
-	}
-	Body struct {
-		// Text is the answer of the Owner. It can be empty when the answer has an image, an Inbox item or a selection
-		Text string `gork:"text"`
-		// Images are the images of the answer, PNG, JPEG, GIF or WebP, each at most 5 MB
-		Images []api.File `gork:"images" validate:"max=4,dive,max=5242880"`
-		// InboxItems are the Inbox items of the answer. The request has one part inboxItems for each item, in order,
-		// and each part is one JSON object
-		InboxItems []ChatInboxItem `gork:"inboxItems"`
-		// Selections are the text selections of the answer. The request has one part selections for each selection, in order,
-		// and each part is one JSON object
-		Selections []ChatSelection `gork:"selections" validate:"dive"`
-		// Voice is true when the answer came from a voice recording
-		Voice bool `gork:"voice"`
-		// VoiceSeconds is the length of the voice recording in seconds
-		VoiceSeconds int64 `gork:"voiceSeconds" validate:"min=0"`
-	}
-}
-
-// Validate checks the type of each image.
-func (r *AnswerInboxItemRequest) Validate() error {
-	return validateImages(r.Body.Images)
-}
-
-// AnsweredComment is the comment that AnswerInboxItem posted.
-type AnsweredComment struct {
-	// URL is the GitHub URL of the comment
-	URL string `gork:"url"`
-}
-
-// AnswerInboxItem posts the text as a comment of the Owner on the issue of an Inbox item. The comment has the Inbox
-// items and the selections of the request as Markdown before the text. Mobius treats the comment as a comment of a
-// trusted user. Mobius posts it with the user token of the Owner, so the Owner must authorize the Mobius App first.
-// GitHub has no image in a comment, so the images go to the chat of the item in a message of the Owner with the URL of
-// the comment. For a question of the Coordinator, it instead adds the text with all parts to the Coordinator chat as a
-// message of the Owner, and the URL is empty. It returns 404 for an unknown item, 400 for an item with no issue, for an
-// empty text with no image, no Inbox item and no selection, and for a request that has more than 4 images or an image
-// that is not PNG, JPEG, GIF or WebP, and 409 with the steps when the Owner did not authorize the App.
-func (h *handlers) AnswerInboxItem(ctx context.Context, req AnswerInboxItemRequest) (AnsweredComment, engine.Record, error) {
-	body := req.Body
-	text := unixLines(body.Text)
-	attachments := attachmentsOf(body.Images, body.InboxItems, body.Selections, body.Voice, body.VoiceSeconds)
-	if strings.TrimSpace(text) == "" && attachments.Empty() {
-		return AnsweredComment{}, engine.Record{}, api.NewHTTPError(http.StatusBadRequest, "The text must not be empty.")
-	}
-	url, record, err := h.engine.AnswerInboxItem(ctx, req.Path.ID, text, attachments)
-	if errors.Is(err, engine.ErrNoInboxItem) {
-		return AnsweredComment{}, engine.Record{}, api.NewHTTPError(http.StatusNotFound, "The Inbox has no such item.")
-	}
-	if errors.Is(err, engine.ErrNoInboxIssue) {
-		return AnsweredComment{}, engine.Record{}, api.NewHTTPError(http.StatusBadRequest, "The Inbox item has no issue.")
-	}
-	if engine.Refused(err) {
-		return AnsweredComment{}, engine.Record{}, api.NewHTTPError(http.StatusConflict, err.Error())
-	}
-	if err != nil {
-		return AnsweredComment{}, engine.Record{}, err
-	}
-	return AnsweredComment{URL: url}, record, nil
 }
 
 // inboxItemOf formats the Inbox item in the Bun server program, which reads its row.

@@ -1485,9 +1485,6 @@ SELECT EXISTS (
         AND answer.value = CAST(sqlc.arg(comment) AS INTEGER)
 );
 
--- name: MarkAnswerHandled :exec
-UPDATE inbox_items SET metadata = json_patch(metadata, json_object('github', json_object('handledAnswer', CAST(sqlc.arg(comment) AS INTEGER)))) WHERE id = sqlc.arg(id);
-
 -- name: SetTaskBreakWaitHead :exec
 UPDATE tasks SET break_wait_head = ? WHERE id = ?;
 
