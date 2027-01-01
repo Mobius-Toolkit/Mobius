@@ -36,6 +36,7 @@ const recordingGoSocket = Layer.effect(
       skillRepository: () => Effect.die("unused"),
       skillNamesEver: () => Effect.die("unused"),
       sendOutgoing: () => Effect.die("unused"),
+      setCopiedIssueState: () => Effect.die("unused"),
       publishWorkstreams: Effect.void,
       publishPauses: Ref.update(state.publishes, (count) => count + 1),
       publishSwitches: Effect.void,

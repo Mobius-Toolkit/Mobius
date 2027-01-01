@@ -75,7 +75,8 @@ func (e *Engine) applyIncomingChange(ctx context.Context, repository github.Repo
 		return false, e.applyBlockersChange(ctx, repository, change)
 	}
 	if change.Field == kindField {
-		return false, e.applyTreeIssueChange(ctx, repository, change)
+		_, err := e.applyTreeIssueChange(ctx, repository, change)
+		return false, err
 	}
 	if change.Field == triageField {
 		return false, e.applyTriageChange(ctx, repository, change)
@@ -92,12 +93,9 @@ func (e *Engine) applyIncomingChange(ctx context.Context, repository github.Repo
 			return false, err
 		}
 		if !stored {
-			row, inTree, err := e.treeIssueOf(ctx, change.Repository, change.Number)
-			if err != nil {
+			inTree, err := e.applyTreeIssueChange(ctx, repository, change)
+			if err != nil || inTree {
 				return false, err
-			}
-			if inTree {
-				return false, e.applyTreeIssueRowChange(ctx, repository, row, change)
 			}
 			if change.Field == stateField && change.Change == reopenedChange && e.mayChange(repository, change) {
 				return false, e.reopenWorkstreamFromChange(ctx, repository, change)
@@ -204,12 +202,9 @@ func (e *Engine) applySettingChange(ctx context.Context, repository github.Repos
 	copied, err := e.queries.GetCopiedWorkstream(ctx, store.GetCopiedWorkstreamParams{Repository: change.Repository, Number: change.Number})
 	if errors.Is(err, sql.ErrNoRows) {
 		if change.Field == evergreenField {
-			row, inTree, err := e.treeIssueOf(ctx, change.Repository, change.Number)
-			if err != nil {
+			inTree, err := e.applyTreeIssueChange(ctx, repository, change)
+			if err != nil || inTree {
 				return err
-			}
-			if inTree {
-				return e.applyTreeIssueRowChange(ctx, repository, row, change)
 			}
 		}
 		log.Printf("apply the %s of %s#%d: the Workstream has no copy", change.Field, change.Repository, change.Number)
@@ -270,113 +265,20 @@ func (e *Engine) writeBack(ctx context.Context, repository github.Repository, ch
 	return e.sendNow(ctx, repository, id)
 }
 
-func (e *Engine) applyTreeIssueChange(ctx context.Context, repository github.Repository, change store.IncomingChange) error {
-	row, inTree, err := e.treeIssueOf(ctx, change.Repository, change.Number)
-	if err != nil || !inTree {
-		return err
+// applyTreeIssueChange applies the change of a field of an issue in a Workstream tree, and tells if the issue is in a tree.
+func (e *Engine) applyTreeIssueChange(ctx context.Context, repository github.Repository, change store.IncomingChange) (bool, error) {
+	request := map[string]any{
+		"repository": repository.FullName,
+		"change":     map[string]any{"repository": change.Repository, "number": change.Number, "field": change.Field, "change": change.Change, "actor": change.Actor, "metadata": change.Metadata},
+		"trusted":    e.trustedUser(change.Actor),
 	}
-	return e.applyTreeIssueRowChange(ctx, repository, row, change)
-}
-
-// applyTreeIssueRowChange applies the change of a field of a tree issue from an actor that may change it to issues, or
-// adds an outgoing change that writes the field of the row back for another actor.
-func (e *Engine) applyTreeIssueRowChange(ctx context.Context, repository github.Repository, row store.GetTreeIssueRow, change store.IncomingChange) error {
-	if !e.mayChange(repository, change) {
-		return e.writeBackTreeIssue(ctx, repository, row.ID, change.Repository, change.Number, change.Field)
+	var answer struct {
+		InTree bool `json:"inTree"`
 	}
-	var changed int64
-	switch change.Field {
-	case titleField:
-		var meta struct{ Title string }
-		if err := json.Unmarshal([]byte(change.Metadata), &meta); err != nil {
-			return err
-		}
-		var err error
-		changed, err = e.queries.SetIssueTitle(ctx, store.SetIssueTitleParams{Title: meta.Title, ID: row.ID})
-		if err != nil {
-			return err
-		}
-	case bodyField:
-		found, err := e.changeRepository(change.Repository, repository).Issue(ctx, change.Number)
-		if err != nil || found == nil {
-			return err
-		}
-		body := e.WithoutChatLink(row.WorkstreamRepository.String, row.WorkstreamNumber.Int64, withoutWriteMarker(found.GetBody()))
-		changed, err = e.queries.SetIssueBody(ctx, store.SetIssueBodyParams{Body: body, ID: row.ID})
-		if err != nil {
-			return err
-		}
-	case stateField:
-		state := "open"
-		if change.Change == closedChange {
-			state = "closed"
-		}
-		var err error
-		changed, err = e.setCopiedIssueState(ctx, change.Repository, change.Number, state)
-		if err != nil {
-			return err
-		}
-	case kindField:
-		var meta struct{ Label string }
-		if err := json.Unmarshal([]byte(change.Metadata), &meta); err != nil {
-			return err
-		}
-		if meta.Label != projectLabel {
-			return nil
-		}
-		kind := "task"
-		evergreen := false
-		if change.Change == labeledChange {
-			kind = projectKind
-			found, err := e.changeRepository(change.Repository, repository).Issue(ctx, change.Number)
-			if err != nil || found == nil {
-				return err
-			}
-			evergreen = hasLabel(found, evergreenLabel)
-		}
-		err := e.inTx(ctx, func(q *store.Queries) error {
-			var err error
-			changed, err = q.SetIssueKind(ctx, store.SetIssueKindParams{Kind: kind, ID: row.ID})
-			if err == nil && evergreen {
-				var evergreenChanged int64
-				evergreenChanged, err = q.SetIssueEvergreen(ctx, store.SetIssueEvergreenParams{Evergreen: true, ID: row.ID})
-				changed += evergreenChanged
-			}
-			return err
-		})
-		if err != nil {
-			return err
-		}
-	case evergreenField:
-		if row.Kind != projectKind {
-			return nil
-		}
-		var err error
-		changed, err = e.queries.SetIssueEvergreen(ctx, store.SetIssueEvergreenParams{Evergreen: change.Change == labeledChange, ID: row.ID})
-		if err != nil {
-			return err
-		}
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/incoming/apply-tree-issue", request, &answer); err != nil {
+		return false, err
 	}
-	if changed > 0 {
-		e.publish(Change{Workstreams: true})
-	}
-	return nil
-}
-
-func (e *Engine) writeBackTreeIssue(ctx context.Context, repository github.Repository, issueID int64, targetRepo string, number int64, field string) error {
-	id, err := addIssueChange(ctx, e.queries, targetRepo, number, issueID, field)
-	if err != nil {
-		return err
-	}
-	return e.sendNow(ctx, e.changeRepository(targetRepo, repository), id)
-}
-
-func (e *Engine) writeBackDetachedParent(ctx context.Context, repository github.Repository, change store.IncomingChange) error {
-	id, err := e.addOutgoingChange(ctx, e.queries, change.Repository, change.Number, 0, parentField, change.Metadata)
-	if err != nil {
-		return err
-	}
-	return e.sendNow(ctx, e.changeRepository(change.Repository, repository), id)
+	return answer.InTree, nil
 }
 
 func (e *Engine) changeRepository(name string, fallback github.Repository) github.Repository {
@@ -393,18 +295,10 @@ func (e *Engine) applyParentChange(ctx context.Context, repository github.Reposi
 		"trusted":    e.trustedUser(change.Actor),
 	}
 	var answer struct {
-		Added             bool   `json:"added"`
-		TreeWriteBack     *int64 `json:"treeWriteBack"`
-		DetachedWriteBack bool   `json:"detachedWriteBack"`
+		Added bool `json:"added"`
 	}
 	if err := e.bunCall(ctx, http.MethodPost, "/internal/incoming/apply-parent", request, &answer); err != nil {
 		return false, err
-	}
-	if answer.TreeWriteBack != nil {
-		return false, e.writeBackTreeIssue(ctx, repository, *answer.TreeWriteBack, change.Repository, change.Number, parentField)
-	}
-	if answer.DetachedWriteBack {
-		return false, e.writeBackDetachedParent(ctx, repository, change)
 	}
 	return answer.Added, nil
 }
@@ -415,13 +309,7 @@ func (e *Engine) applyBlockersChange(ctx context.Context, repository github.Repo
 		"change":     map[string]any{"repository": change.Repository, "number": change.Number, "change": change.Change, "metadata": change.Metadata},
 		"trusted":    e.trustedUser(change.Actor),
 	}
-	var answer struct {
-		WriteBack *int64 `json:"writeBack"`
-	}
-	if err := e.bunCall(ctx, http.MethodPost, "/internal/incoming/apply-blockers", request, &answer); err != nil || answer.WriteBack == nil {
-		return err
-	}
-	return e.writeBackTreeIssue(ctx, repository, *answer.WriteBack, change.Repository, change.Number, blockersField)
+	return e.bunCall(ctx, http.MethodPost, "/internal/incoming/apply-blockers", request, nil)
 }
 
 func (e *Engine) detachIssueSubtreeTx(ctx context.Context, q *store.Queries, rootID int64) error {

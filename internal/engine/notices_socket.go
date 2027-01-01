@@ -84,6 +84,11 @@ func (e *Engine) SendOutgoing(ctx context.Context, repository string, id int64) 
 	return e.sendNow(ctx, found, id)
 }
 
+// SetCopiedIssueState sets the state of the copied row of the issue, and gives the number of changed rows.
+func (e *Engine) SetCopiedIssueState(ctx context.Context, repository string, number int64, state string) (int64, error) {
+	return e.setCopiedIssueState(ctx, repository, number, state)
+}
+
 // PublishMessage sends the chat message to the listeners.
 func (e *Engine) PublishMessage(ctx context.Context, id int64) error {
 	message, err := e.queries.GetChatMessage(ctx, id)
