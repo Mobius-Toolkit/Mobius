@@ -206,6 +206,8 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
             mergeQueues.get(body.id) ?? { place: null, size: 0 },
           );
         }
+        case "POST /internal/inbox/send-again":
+          return yield* HttpServerResponse.json({ outcome: "sent" });
         case "POST /internal/inbox/action":
           return yield* HttpServerResponse.json({ action: null });
         case "POST /internal/clock":
