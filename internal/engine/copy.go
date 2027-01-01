@@ -110,21 +110,9 @@ func issueKind(labels []string) string {
 }
 
 // copyRepairEndpoint is the endpoint in the sync_cursors table of the row that tells that an update of the copy of a
-// repository failed. syncCopy removes the row after it copies the trees again, and forgetCopies removes it with the
-// copy.
+// repository failed. breakCopy writes the row, syncCopy removes it after it copies the trees again, and forgetCopies
+// removes it with the copy.
 const copyRepairEndpoint = "copy_repair"
-
-// breakCopy tells that the copy of repository needs a repair after a failed update. The next poll calls syncCopy, also
-// after a restart.
-func (e *Engine) breakCopy(ctx context.Context, repository string) {
-	if err := e.queries.ClearRepositoryCopied(ctx, repository); err != nil {
-		log.Printf("clear the copy mark of %s: %v", repository, err)
-	}
-	err := e.queries.SetSyncCursor(ctx, store.SetSyncCursorParams{Repository: repository, Endpoint: copyRepairEndpoint})
-	if err != nil {
-		log.Printf("record the failed update of the copy of %s: %v", repository, err)
-	}
-}
 
 func clearCopyRepair(ctx context.Context, q *store.Queries, repository string) error {
 	return q.DeleteSyncCursor(ctx, store.DeleteSyncCursorParams{Repository: repository, Endpoint: copyRepairEndpoint})
@@ -316,45 +304,6 @@ func refreshCopiedTrees(ctx context.Context, q *store.Queries, repository string
 	return nil
 }
 
-// forgetCopies removes the copy and the issues cursor of each repository that is not in repositories.
-func (e *Engine) forgetCopies(ctx context.Context, repositories []github.Repository) error {
-	stored, err := e.queries.ListCopiedRepositories(ctx)
-	if err != nil {
-		return err
-	}
-	for _, name := range stored {
-		if slices.ContainsFunc(repositories, func(repository github.Repository) bool { return repository.FullName == name }) {
-			continue
-		}
-		err := e.inTx(ctx, func(q *store.Queries) error {
-			if err := detachAllTrees(ctx, q, name); err != nil {
-				return err
-			}
-			if err := deleteUnusedIssues(ctx, q); err != nil {
-				return err
-			}
-			if err := q.DeleteCopiedWorkstreamsOf(ctx, name); err != nil {
-				return err
-			}
-			if err := q.DeleteSyncCursor(ctx, store.DeleteSyncCursorParams{Repository: name, Endpoint: issuesEndpoint}); err != nil {
-				return err
-			}
-			if err := q.DeleteSyncCursor(ctx, store.DeleteSyncCursorParams{Repository: name, Endpoint: readyUpgradeEndpoint}); err != nil {
-				return err
-			}
-			if err := q.ClearRepositoryCopied(ctx, name); err != nil {
-				return err
-			}
-			return clearCopyRepair(ctx, q, name)
-		})
-		if err != nil {
-			return err
-		}
-		e.publish(Change{Workstreams: true})
-	}
-	return nil
-}
-
 func keepSince() string {
 	return time.Now().Add(-addedCopyLifetime).UTC().Format(time.RFC3339Nano)
 }
@@ -368,20 +317,6 @@ func detachTrees(ctx context.Context, q *store.Queries, repository string) error
 		return err
 	}
 	return q.DetachCopiedSettledTrees(ctx, store.DetachCopiedSettledTreesParams{Repository: repository, KeepSince: since})
-}
-
-// detachAllTrees is detachTrees with the trees of the Workstreams with a pending close.
-func detachAllTrees(ctx context.Context, q *store.Queries, repository string) error {
-	if err := q.DeleteCopiedBlockersOfTrees(ctx, repository); err != nil {
-		return err
-	}
-	return q.DetachCopiedTrees(ctx, repository)
-}
-
-// updateCopy applies the change of the author or labels of one issue of repository to its row in issues, and tells if
-// the copy changed.
-func (e *Engine) updateCopy(ctx context.Context, repository github.Repository, issue *gh.Issue, changes copyCounts) (bool, error) {
-	return e.updateCopiedIssue(ctx, issue, repository.FullName, changes)
 }
 
 // beforeRecopyTrees is a hook of the tests. recopyTrees calls it before copyTree.
@@ -1215,72 +1150,6 @@ func repositoryOfURL(repositoryURL string) string {
 	return name
 }
 
-// copiedWorkstreamOf gives the Workstream of the issue number of repositoryURL in the copy of repository.
-// A copied Workstream is its own Workstream.
-func (e *Engine) copiedWorkstreamOf(ctx context.Context, repository string, number int64, repositoryURL string) (int64, bool, error) {
-	if !otherRepository(repositoryURL, repository) {
-		stored, err := e.queries.HasCopiedWorkstream(ctx, store.HasCopiedWorkstreamParams{Repository: repository, Number: number})
-		if err != nil || stored {
-			return number, stored, err
-		}
-	}
-	workstream, err := e.queries.GetCopiedIssueWorkstream(ctx, store.GetCopiedIssueWorkstreamParams{WorkstreamRepository: repository, Repository: repositoryOfURL(repositoryURL), Number: number})
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, false, nil
-	}
-	return workstream, err == nil, err
-}
-
-// updateCopiedIssue changes the author and labels of the copied row of the issue of repository. It gives false when the
-// copy has the same values. It keeps the labels of the copy when a local change changed them after labelChangeCount
-// gave changes, because the issue can have the old values.
-func (e *Engine) updateCopiedIssue(ctx context.Context, issue *gh.Issue, repository string, changes copyCounts) (bool, error) {
-	changed := false
-	number := int64(issue.GetNumber())
-	labels := labelNames(issue)
-	slices.Sort(labels)
-	e.labelChangeMu.Lock()
-	defer e.labelChangeMu.Unlock()
-	return changed, e.inTx(ctx, func(q *store.Queries) error {
-		row, err := q.GetCopiedIssue(ctx, store.GetCopiedIssueParams{Repository: repository, Number: number})
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		updated, err := q.UpdateCopiedIssue(ctx, store.UpdateCopiedIssueParams{
-			Author:     issue.GetUser().GetLogin(),
-			Repository: repository,
-			Number:     number,
-		})
-		if err != nil {
-			return err
-		}
-		changed = updated > 0
-		labelChangedAt, err := q.GetLabelChange(ctx, store.GetLabelChangeParams{Repository: strings.ToLower(repository), Number: number})
-		if err != nil {
-			return err
-		}
-		if labelChangedAt > int64(changes.labels) {
-			return nil
-		}
-		stored, err := parseMetadata(row.Metadata)
-		if err != nil {
-			return err
-		}
-		if slices.Equal(stored.Labels, labels) {
-			return nil
-		}
-		changed = true
-		text, err := json.Marshal(labels)
-		if err != nil {
-			return err
-		}
-		return q.SetCopiedIssueLabels(ctx, store.SetCopiedIssueLabelsParams{Labels: string(text), Repository: repository, Number: number})
-	})
-}
-
 // changeCopiedLabels asks the Bun server program to add and remove labels on the copied row of the issue number of
 // repositoryName, and to count the change.
 func (e *Engine) changeCopiedLabels(ctx context.Context, repositoryName string, number int64, add, remove []string) error {
@@ -2110,15 +1979,4 @@ func orderTree(rows []store.ListCopiedTreeRow) ([]treeRow, error) {
 		return nil
 	}
 	return ordered, walk(0)
-}
-
-// isCopied tells if the copy of the repository is complete. A failed read gives false, so the next poll copies the
-// repository again.
-func (e *Engine) isCopied(ctx context.Context, repository string) bool {
-	copied, err := e.queries.IsRepositoryCopied(ctx, repository)
-	if err != nil {
-		log.Printf("read the copy mark of %s: %v", repository, err)
-		return false
-	}
-	return copied
 }

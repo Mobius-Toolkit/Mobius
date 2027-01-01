@@ -8,8 +8,6 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
-const readyUpgradeEndpoint = "ready_upgrade"
-
 // requestStart sets the Start of the issue number in the Bun server program. It gives false when the issue has no row
 // and GitHub does not give it or gives it closed.
 func (e *Engine) requestStart(ctx context.Context, repository github.Repository, number int64, by string) (bool, error) {

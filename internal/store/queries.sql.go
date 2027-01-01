@@ -1596,19 +1596,6 @@ func (q *Queries) DeleteCopiedBlockersOfTree(ctx context.Context, workstream sql
 	return err
 }
 
-const deleteCopiedBlockersOfTrees = `-- name: DeleteCopiedBlockersOfTrees :exec
-DELETE FROM blockers WHERE issue IN (
-    SELECT i.id FROM issues i JOIN workstreams w ON w.id = i.workstream WHERE w.repository = ?
-) AND NOT EXISTS (
-    SELECT 1 FROM outgoing_changes c WHERE c.issue = blockers.issue AND c.field = 'blockers' AND c.status = 'pending'
-)
-`
-
-func (q *Queries) DeleteCopiedBlockersOfTrees(ctx context.Context, repository string) error {
-	_, err := q.db.ExecContext(ctx, deleteCopiedBlockersOfTrees, repository)
-	return err
-}
-
 const deleteCopiedOpenBlockersOfIssue = `-- name: DeleteCopiedOpenBlockersOfIssue :exec
 DELETE FROM blockers WHERE issue = ? AND blocker IN (SELECT id FROM issues WHERE state = 'open')
 `
@@ -1633,15 +1620,6 @@ func (q *Queries) DeleteCopiedWorkstream(ctx context.Context, arg DeleteCopiedWo
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const deleteCopiedWorkstreamsOf = `-- name: DeleteCopiedWorkstreamsOf :exec
-DELETE FROM workstreams WHERE repository = ?
-`
-
-func (q *Queries) DeleteCopiedWorkstreamsOf(ctx context.Context, repository string) error {
-	_, err := q.db.ExecContext(ctx, deleteCopiedWorkstreamsOf, repository)
-	return err
 }
 
 const deleteDeploymentNeeds = `-- name: DeleteDeploymentNeeds :exec
@@ -2030,16 +2008,6 @@ UPDATE issues SET workstream = NULL, parent = NULL WHERE workstream = ?
 
 func (q *Queries) DetachCopiedTree(ctx context.Context, workstream sql.NullInt64) error {
 	_, err := q.db.ExecContext(ctx, detachCopiedTree, workstream)
-	return err
-}
-
-const detachCopiedTrees = `-- name: DetachCopiedTrees :exec
-UPDATE issues SET workstream = NULL, parent = NULL
-WHERE workstream IN (SELECT w.id FROM workstreams w WHERE w.repository = ?)
-`
-
-func (q *Queries) DetachCopiedTrees(ctx context.Context, repository string) error {
-	_, err := q.db.ExecContext(ctx, detachCopiedTrees, repository)
 	return err
 }
 
@@ -2629,26 +2597,6 @@ func (q *Queries) GetCopiedIssueTitle(ctx context.Context, arg GetCopiedIssueTit
 	var title string
 	err := row.Scan(&title)
 	return title, err
-}
-
-const getCopiedIssueWorkstream = `-- name: GetCopiedIssueWorkstream :one
-SELECT CAST(w.number AS INTEGER) AS number FROM issues i
-JOIN workstreams w ON w.id = i.workstream
-WHERE w.repository = ?1 AND i.repository = ?2 AND i.number = CAST(?3 AS INTEGER)
-LIMIT 1
-`
-
-type GetCopiedIssueWorkstreamParams struct {
-	WorkstreamRepository string
-	Repository           string
-	Number               int64
-}
-
-func (q *Queries) GetCopiedIssueWorkstream(ctx context.Context, arg GetCopiedIssueWorkstreamParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, getCopiedIssueWorkstream, arg.WorkstreamRepository, arg.Repository, arg.Number)
-	var number int64
-	err := row.Scan(&number)
-	return number, err
 }
 
 const getCopiedIssueWorkstreamOf = `-- name: GetCopiedIssueWorkstreamOf :one
@@ -5135,17 +5083,6 @@ func (q *Queries) IsIssueBlocked(ctx context.Context, arg IsIssueBlockedParams) 
 	return exists, err
 }
 
-const isRepositoryCopied = `-- name: IsRepositoryCopied :one
-SELECT EXISTS (SELECT 1 FROM copied_repositories WHERE repository = ?)
-`
-
-func (q *Queries) IsRepositoryCopied(ctx context.Context, repository string) (bool, error) {
-	row := q.db.QueryRowContext(ctx, isRepositoryCopied, repository)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const isWorkstreamClosePending = `-- name: IsWorkstreamClosePending :one
 SELECT EXISTS (SELECT 1 FROM workstreams WHERE repository = ? AND number = CAST(?2 AS INTEGER) AND close_pending != 0)
 `
@@ -6081,33 +6018,6 @@ func (q *Queries) ListClosePendingWorkstreams(ctx context.Context, repository st
 			return nil, err
 		}
 		items = append(items, number)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listCopiedRepositories = `-- name: ListCopiedRepositories :many
-SELECT DISTINCT repository FROM workstreams
-`
-
-func (q *Queries) ListCopiedRepositories(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listCopiedRepositories)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var repository string
-		if err := rows.Scan(&repository); err != nil {
-			return nil, err
-		}
-		items = append(items, repository)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -9157,6 +9067,7 @@ type RefreshCopiedTreeIssueParams struct {
 	Number     int64
 }
 
+// The labels in the metadata are a copy of GitHub.
 func (q *Queries) RefreshCopiedTreeIssue(ctx context.Context, arg RefreshCopiedTreeIssueParams) error {
 	_, err := q.db.ExecContext(ctx, refreshCopiedTreeIssue,
 		arg.Author,
@@ -10961,28 +10872,6 @@ func (q *Queries) UndoCancelChatMessage(ctx context.Context, id int64) (ChatMess
 		&i.Links,
 	)
 	return i, err
-}
-
-const updateCopiedIssue = `-- name: UpdateCopiedIssue :execrows
-UPDATE issues
-SET author = ?1
-WHERE issues.repository = ?2 AND issues.number = CAST(?3 AS INTEGER)
-  AND issues.author != ?1
-`
-
-type UpdateCopiedIssueParams struct {
-	Author     string
-	Repository string
-	Number     int64
-}
-
-// The labels in the metadata are a copy of GitHub. The change of the author gives the number of changed rows.
-func (q *Queries) UpdateCopiedIssue(ctx context.Context, arg UpdateCopiedIssueParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateCopiedIssue, arg.Author, arg.Repository, arg.Number)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const updateRecurringTask = `-- name: UpdateRecurringTask :one
