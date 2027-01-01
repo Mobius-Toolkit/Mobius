@@ -191,6 +191,8 @@ type Reported = {
 };
 
 type Outcome = "ended" | "moved";
+const ended: Outcome = "ended";
+const moved: Outcome = "moved";
 
 const promptTurn = (
   spec: typeof OpenSpec.Type,
@@ -866,7 +868,7 @@ export class Diagnosers extends Context.Service<
           const cleaned = yield* cleanUp(spec, attempt, logs).pipe(Effect.result);
           if (turn._tag === "Success" && turn.success === "moved") {
             yield* finish(spec, attempt, "moved", undefined);
-            return "moved" as Outcome;
+            return moved;
           }
           if (turn._tag === "Success" && turn.success === "hung") {
             yield* finish(spec, attempt, "hung", undefined);
@@ -879,7 +881,7 @@ export class Diagnosers extends Context.Service<
             return yield* cleaned.failure;
           }
           yield* finish(spec, attempt, "done", undefined);
-          return "ended" as Outcome;
+          return ended;
         }).pipe(
           Effect.tapError((error) =>
             attempt.ended
@@ -911,7 +913,7 @@ export class Diagnosers extends Context.Service<
                   pullRequest: String(row.value.pullRequest),
                   error: describe(error),
                 }),
-                Effect.as("ended" as Outcome),
+                Effect.as(ended),
               ),
             ),
           );
