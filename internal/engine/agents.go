@@ -131,8 +131,6 @@ type roleState struct {
 	ownerAction string
 	// reviewed tells that the Reviewer made a valid submit_review call.
 	reviewed bool
-	// failures are the report_failure calls that the Diagnoser saved.
-	failures []reportFailureInput
 	// memoryEdits are the edit_memory calls that the Curator saved.
 	memoryEdits []editMemoryInput
 	// reportedGaps are the texts of the report_gap calls that the Curator reported.
@@ -141,8 +139,6 @@ type roleState struct {
 	skillProposals []proposeSkillInput
 	// questions are the questions of the Researchers that the Triager started.
 	questions []string
-	// jobURLs are the links of the failed jobs of the Diagnoser, one for each line.
-	jobURLs string
 	// items are the items of the batch of the Judge.
 	items []judgeItem
 	// verdicts are the verdicts of the last valid submit_verdicts call of the Judge, or nil.

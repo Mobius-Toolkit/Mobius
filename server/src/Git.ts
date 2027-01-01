@@ -103,6 +103,18 @@ export class Git extends Context.Service<
     ) => Effect.Effect<void, GitError>;
     // prune removes the records of the worktrees whose directories are gone from the bare clone of the repository.
     readonly prune: (repository: string) => Effect.Effect<void, GitError>;
+    // addDetachedWorktree makes the worktree dir of the bare clone of the repository, detached at commit. The caller holds
+    // the git lock.
+    readonly addDetachedWorktree: (
+      repository: string,
+      dir: string,
+      commit: string,
+    ) => Effect.Effect<void, GitError>;
+    // removeWorktree removes the worktree dir of the bare clone of the repository, with its changes. It also removes a
+    // worktree that a killed "git worktree add" left: git cannot remove it, and "git worktree prune" keeps its record
+    // because the record is locked. Thus the fallback deletes the record that points to dir, so a new worktree can use dir
+    // again. The caller holds the git lock.
+    readonly removeWorktree: (repository: string, dir: string) => Effect.Effect<void, GitError>;
   }
 >()("mobius/server/Git") {
   static readonly layer = Layer.effect(
@@ -315,6 +327,47 @@ export class Git extends Context.Service<
         }
       });
 
+      const addDetachedWorktree = Effect.fn("Git.addDetachedWorktree")(function* (
+        repository: string,
+        dir: string,
+        commit: string,
+      ) {
+        yield* run(bareDirectory(repository), "", ["worktree", "add", "--detach", dir, commit]);
+      });
+
+      const removeWorktree = Effect.fn("Git.removeWorktree")(function* (
+        repository: string,
+        dir: string,
+      ) {
+        const bare = bareDirectory(repository);
+        const removed = yield* run(bare, "", [
+          "worktree",
+          "remove",
+          "--force",
+          "--force",
+          dir,
+        ]).pipe(Effect.result);
+        if (removed._tag === "Success") {
+          return;
+        }
+        yield* filesystem(fs.remove(dir, { recursive: true, force: true }));
+        const parent = yield* filesystem(fs.realPath(path.dirname(dir)));
+        const records = path.join(bare, "worktrees");
+        if (yield* filesystem(fs.exists(records))) {
+          const expected = path.join(parent, path.basename(dir), ".git");
+          for (const name of yield* filesystem(fs.readDirectory(records))) {
+            const gitdir = path.join(records, name, "gitdir");
+            if (
+              (yield* filesystem(fs.exists(gitdir))) &&
+              (yield* filesystem(fs.readFileString(gitdir))).trim() === expected
+            ) {
+              yield* filesystem(fs.remove(path.join(records, name), { recursive: true }));
+            }
+          }
+        }
+        yield* run(bare, "", ["worktree", "prune"]);
+      });
+
       const skillNames = Effect.fn("Git.skillNames")(function* (
         repository: string,
         branch: string,
@@ -438,6 +491,8 @@ export class Git extends Context.Service<
         copies,
         excludeFromStatus,
         prune,
+        addDetachedWorktree,
+        removeWorktree,
       });
     }),
   );

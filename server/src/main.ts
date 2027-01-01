@@ -41,6 +41,7 @@ import { Memory } from "./Memory.ts";
 import { RepositoryFiles } from "./RepositoryFiles.ts";
 import { RoleReads } from "./RoleReads.ts";
 import { Roles } from "./Roles.ts";
+import { Diagnosers } from "./Diagnosers.ts";
 import { GoResearchers } from "./GoResearchers.ts";
 import { Researchers } from "./Researchers.ts";
 import { Session } from "./Session.ts";
@@ -122,6 +123,29 @@ const RolesLive = Roles.layer.pipe(
 
 const SessionBindingLive = SessionBinding.layer.pipe(Layer.provide(RolesLive));
 
+const SessionRunLive = Layer.mergeAll(
+  AcpRunner.layer,
+  McpHost.layer,
+  Session.layer.pipe(Layer.provide([AcpRunner.layer, PausesLive, GoSession.layer, Holds])),
+  SessionBindingLive,
+  SessionEnd.layer.pipe(Layer.provide([Slots.layer, TurnUsage.layer, Drain.layer, Holds])),
+  Holds,
+  SessionOpen.layer.pipe(
+    Layer.provide([
+      AcpRunner.layer,
+      McpHost.layer,
+      Slots.layer,
+      Drain.layer,
+      Steps.layer,
+      GoSession.layer,
+      Holds,
+      SkillCopyLive,
+    ]),
+  ),
+  Steps.layer,
+  GoResearchers.layer,
+);
+
 const Application = Layer.mergeAll(
   HttpServerLayer.pipe(
     Layer.provide([
@@ -159,29 +183,9 @@ const Application = Layer.mergeAll(
         ]),
       ),
       SessionBindingLive,
-      Researchers.layer.pipe(
-        Layer.provide([
-          AcpRunner.layer,
-          McpHost.layer,
-          Session.layer.pipe(Layer.provide([AcpRunner.layer, PausesLive, GoSession.layer, Holds])),
-          SessionBindingLive,
-          SessionEnd.layer.pipe(Layer.provide([Slots.layer, TurnUsage.layer, Drain.layer, Holds])),
-          Holds,
-          SessionOpen.layer.pipe(
-            Layer.provide([
-              AcpRunner.layer,
-              McpHost.layer,
-              Slots.layer,
-              Drain.layer,
-              Steps.layer,
-              GoSession.layer,
-              Holds,
-              SkillCopyLive,
-            ]),
-          ),
-          Steps.layer,
-          GoResearchers.layer,
-        ]),
+      Researchers.layer.pipe(Layer.provide(SessionRunLive)),
+      Diagnosers.layer.pipe(
+        Layer.provide([SessionRunLive, FilesLive, GitHub.layer, Git.layer, GitLock.layer]),
       ),
       RolesLive,
       AccessLive,

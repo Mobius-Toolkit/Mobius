@@ -44,9 +44,9 @@ type researcherWait struct {
 	Note     string `json:"note"`
 }
 
-// researcherSettings are the limits and the texts that the Bun server program takes from Go. The times are in
+// sessionSettings are the limits and the texts that the Bun server program takes from Go. The times are in
 // milliseconds.
-type researcherSettings struct {
+type sessionSettings struct {
 	DataDir       string         `json:"dataDir"`
 	AgentsAddr    string         `json:"agentsAddr"`
 	ToolsTimeout  int64          `json:"toolsTimeout"`
@@ -58,8 +58,8 @@ type researcherSettings struct {
 	Wait          researcherWait `json:"wait"`
 }
 
-func (e *Engine) researcherSettings() researcherSettings {
-	return researcherSettings{
+func (e *Engine) sessionSettings(role string) sessionSettings {
+	return sessionSettings{
 		DataDir:      e.config.DataDir,
 		AgentsAddr:   e.agents.Addr,
 		ToolsTimeout: toolsTimeout.Milliseconds(),
@@ -71,7 +71,7 @@ func (e *Engine) researcherSettings() researcherSettings {
 			"maxRetries": maxRetries,
 		},
 		Texts: map[string]any{
-			"retry": retryText(ResearcherRole), "hangFor": hangTimeout.String(), "backgroundFor": backgroundTimeout.String(),
+			"retry": retryText(role), "hangFor": hangTimeout.String(), "backgroundFor": backgroundTimeout.String(),
 			"absorbFor": absorbTimeout.String(),
 		},
 		DetailsPrefix: detailsPrompt("question", ""),
@@ -105,7 +105,7 @@ func (e *Engine) startResearcher(ctx context.Context, c caller, repository githu
 			Role: c.role, Organization: c.organization, WorkstreamRepository: c.repository, Workstream: c.workstream,
 			Issue: nullable(c.agent.spec.Issue), Parent: c.session,
 		},
-		"repository": repository.FullName, "question": input.Question, "settings": e.researcherSettings(),
+		"repository": repository.FullName, "question": input.Question, "settings": e.sessionSettings(ResearcherRole),
 	}, &started)
 	if err != nil {
 		return "", err

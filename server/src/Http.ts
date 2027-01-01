@@ -42,6 +42,7 @@ import { DrainHandlers } from "./api/DrainHandlers.ts";
 import { StepsHandlers } from "./api/StepsHandlers.ts";
 import { TranscriptRowsHandlers } from "./api/TranscriptRowsHandlers.ts";
 import { TurnUsageHandlers } from "./api/TurnUsageHandlers.ts";
+import { DiagnosersHandlers } from "./api/DiagnosersHandlers.ts";
 import { ResearchersHandlers } from "./api/ResearchersHandlers.ts";
 import { QueryErrorsLayer, UsageHandlers } from "./api/UsageHandlers.ts";
 import { RequestLimitsLayer, VoiceHandlers } from "./api/VoiceHandlers.ts";
@@ -81,6 +82,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     SessionOpenHandlers,
     SessionEndHandlers,
     ResearchersHandlers,
+    DiagnosersHandlers,
     SessionLimitsHandlers,
     SessionRepliesHandlers,
     McpHostHandlers,
