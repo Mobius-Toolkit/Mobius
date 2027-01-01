@@ -77,29 +77,3 @@ export const McpServersHandlers = HttpApiBuilder.group(
       .handle("mcpOAuthClient", () => oauth.clientDocument);
   }),
 );
-
-export const OperatorServersHandlers = HttpApiBuilder.group(
-  Api,
-  "operatorServers",
-  Effect.fn(function* (handlers) {
-    const servers = yield* McpServers;
-    const oauth = yield* McpOAuth;
-
-    return handlers.handle("operatorMcpServers", ({ payload }) =>
-      servers.selected(payload.repository, payload.workstream).pipe(
-        Effect.flatMap(oauth.withTokens),
-        Effect.map((selected) => ({
-          servers: selected.map((server) => ({
-            name: server.name,
-            kind: server.kind,
-            url: server.url,
-            headers: server.headers,
-            command: server.command,
-            args: server.args,
-            env: server.env,
-          })),
-        })),
-      ),
-    );
-  }),
-);

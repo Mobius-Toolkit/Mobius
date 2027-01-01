@@ -1687,10 +1687,11 @@ func (e *Engine) sendAgentMessage(ctx context.Context, c caller, id int64, text 
 	if found {
 		return fmt.Sprintf("Sent the details to the Researcher %d.", id), nil
 	}
-	e.detailsMu.Lock()
-	a := ownedLocked(c, e.operators, id)
-	e.detailsMu.Unlock()
-	if a == nil || !e.addDetails(e.operators, id, text) {
+	found, err = e.messageOperator(ctx, c, id, text)
+	if err != nil {
+		return "", err
+	}
+	if !found {
 		return "", refuse("No Researcher or Operator %d of this Workstream runs now.", id)
 	}
 	return fmt.Sprintf("Sent the details to the Operator %d.", id), nil

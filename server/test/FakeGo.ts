@@ -72,11 +72,11 @@ const defaultSessionAnswers: Record<string, Schema.Json> = {
     paused: noWait,
     noAccess: noWait,
     queue: [],
-    maxes: { implementer: 5, reviewer: 5, researcher: 5 },
+    maxes: { implementer: 5, reviewer: 5, researcher: 5, operator: 5 },
     slots: null,
   },
   "slot-taken": { inQueue: true, harness: "claude-code", model: "opus", effort: "" },
-  "open-inputs": { ghMark: "", servers: [] },
+  "open-inputs": { ghMark: "" },
 };
 
 const defaultToolsList = (): ReadonlyArray<typeof GoTool.Type> => [];
@@ -100,6 +100,7 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     readonly roleChecks: Array<typeof RolesCheckRequest.Type>;
     readonly pollWakes: { count: number };
     readonly researchers: Array<{ readonly route: string; readonly body: Schema.Json }>;
+    readonly operators: Array<{ readonly route: string; readonly body: Schema.Json }>;
     readonly sessionCalls: Array<{
       readonly session: string;
       readonly route: string;
@@ -115,6 +116,7 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     roleChecks: [],
     pollWakes: { count: 0 },
     researchers: [],
+    operators: [],
     sessionCalls: [],
   };
   const mergeQueues = new Map<number, { place: number | null; size: number }>();
@@ -169,6 +171,22 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
         }
         return name === "prepare"
           ? yield* HttpServerResponse.json({ prompt: "Where is the price?", images: [] })
+          : HttpServerResponse.empty({ status: 204 });
+      }
+      if (request.method === "POST" && request.url.startsWith("/internal/operators/")) {
+        const name = request.url.slice("/internal/operators/".length);
+        const body = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Json))(
+          yield* request.text,
+        );
+        calls.operators.push({ route: name, body });
+        if (name === "register") {
+          const { spec } = yield* Schema.decodeUnknownEffect(
+            Schema.Struct({ spec: Schema.Struct({ dir: Schema.String }) }),
+          )(body);
+          mkdirSync(spec.dir, { recursive: true });
+        }
+        return name === "prepare"
+          ? yield* HttpServerResponse.json({ prompt: "Do the work.", images: [] })
           : HttpServerResponse.empty({ status: 204 });
       }
       switch (route) {

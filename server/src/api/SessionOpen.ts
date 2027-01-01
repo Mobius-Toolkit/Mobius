@@ -50,13 +50,14 @@ export const WaitSlot = Schema.Struct({
 // left tells that the task of the session left the queue.
 export const SlotWaited = Schema.Struct({ left: Schema.Boolean });
 
-// startReason is the queue reason that the session shows while its Harness starts. agentsAddr is the address of the MCP host. toolsTimeout and startTimeout are in milliseconds. maxRestarts is the
+// servers are the MCP servers that the session gets after the Mobius MCP server. startReason is the queue reason that the session shows while its Harness starts. agentsAddr is the address of the MCP host. toolsTimeout and startTimeout are in milliseconds. maxRestarts is the
 // number of times that a Claude Code session without tools/list gets a new Harness.
 export const OpenSession = Schema.Struct({
   spec: OpenSpec,
   binding: OpenBinding,
   shortCache: Schema.Boolean,
   chrome: Schema.Boolean,
+  servers: Schema.optionalKey(Schema.Array(SessionMcpServer)),
   startReason: Schema.String,
   agentsAddr: Schema.String,
   dataDir: Schema.String,
@@ -96,10 +97,7 @@ export const SlotInputs = Schema.Struct({
   slots: Schema.NullOr(SlotChoices),
 });
 
-export const OpenInputs = Schema.Struct({
-  ghMark: Schema.String,
-  servers: Schema.Array(SessionMcpServer),
-});
+export const OpenInputs = Schema.Struct({ ghMark: Schema.String });
 
 const id = { id: Schema.String };
 

@@ -11,8 +11,8 @@ const ErrorBody = Schema.Struct({ error: Schema.String });
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 const decodePrepared = HttpClientResponse.schemaBodyJson(Prepared);
 
-// The steps of a Researcher that the Go host still owns: the roles read the session of a Researcher, the worktree and
-// the Brief with its attachments come from Go, and so does the delivery of the report.
+// The steps of a Researcher and of an Operator that the Go host still owns: the roles read the session, the worktree or
+// the directory and the Brief with its attachments come from Go, and so does the delivery of the report.
 export class GoResearchers extends Context.Service<
   GoResearchers,
   {
@@ -32,6 +32,26 @@ export class GoResearchers extends Context.Service<
       readonly dir: string;
       readonly question: string;
     }) => Effect.Effect<typeof Prepared.Type, GoSocketError>;
+    // registerOperator is register for an Operator.
+    readonly registerOperator: (request: {
+      readonly session: number;
+      readonly spec: typeof OpenSpec.Type;
+      readonly binding: typeof OpenBinding.Type;
+      readonly level: string;
+    }) => Effect.Effect<void, GoSocketError>;
+    // prepareOperator makes the directory of the Operator session. It gives the prompt with the Brief, the memory file of
+    // the Operator, the directory section and the text, and the images of the attachments.
+    readonly prepareOperator: (request: {
+      readonly session: number;
+      readonly directory: string;
+      readonly text: string;
+    }) => Effect.Effect<typeof Prepared.Type, GoSocketError>;
+    // deliverOperator gives the text to the Lead chat of the Workstream as an Operator message.
+    readonly deliverOperator: (request: {
+      readonly repository: string;
+      readonly workstream: number;
+      readonly text: string;
+    }) => Effect.Effect<void, GoSocketError>;
     readonly removeCopy: (request: {
       readonly repository: string;
       readonly dir: string;
@@ -83,6 +103,18 @@ export class GoResearchers extends Context.Service<
             ),
           ),
         ),
+      registerOperator: (request) =>
+        post("/internal/operators/register", request).pipe(Effect.asVoid),
+      prepareOperator: (request) =>
+        post("/internal/operators/prepare", request).pipe(
+          Effect.flatMap((response) =>
+            decodePrepared(response).pipe(
+              Effect.mapError((cause) => new GoSocketError({ message: String(cause) })),
+            ),
+          ),
+        ),
+      deliverOperator: (request) =>
+        post("/internal/operators/deliver", request).pipe(Effect.asVoid),
       removeCopy: (request) =>
         post("/internal/researchers/remove-copy", request).pipe(Effect.asVoid),
       deliver: (request) => post("/internal/researchers/deliver", request).pipe(Effect.asVoid),
