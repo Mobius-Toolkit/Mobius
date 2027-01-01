@@ -38,24 +38,6 @@ export interface ActionBrief {
 }
 
 /**
- * AnsweredComment is the comment that AnswerInboxItem posted.
- */
-export interface AnsweredComment {
-  /** URL is the GitHub URL of the comment */
-  url: string;
-}
-
-/**
- * ActionEnvelope is the body of the success response of an action route that has data.
- */
-export interface ActionEnvelopeAnsweredComment {
-  /** Data is the payload of the response */
-  data: AnsweredComment;
-  /** Record is the text of the Record line that the action added to the chats. It is empty when the action added no line */
-  record: string;
-}
-
-/**
  * ToolCheck is the path and the version of a program that Mobius runs.
  */
 export interface ToolCheck {
@@ -475,24 +457,6 @@ export interface ChatSelection {
   source: ChatSelectionSource;
   /** Text is the selected text */
   text: string;
-}
-
-export interface AnswerInboxItemBody {
-  /** Images are the images of the answer, PNG, JPEG, GIF or WebP, each at most 5 MB */
-  images?: (Blob | File)[];
-  /** InboxItems are the Inbox items of the answer. The request has one part inboxItems for each item, in order, and each part is one JSON object */
-  inboxItems?: ChatInboxItem[];
-  /** Selections are the text selections of the answer. The request has one part selections for each selection, in order, and each part is one JSON object */
-  selections?: ChatSelection[];
-  /** Text is the answer of the Owner. It can be empty when the answer has an image, an Inbox item or a selection */
-  text?: string;
-  /** Voice is true when the answer came from a voice recording */
-  voice?: boolean;
-  /**
-     * VoiceSeconds is the length of the voice recording in seconds
-     * @minimum 0
-     */
-  voiceSeconds?: number;
 }
 
 export interface ApproveActionBody {
@@ -3626,94 +3590,6 @@ export const getHealth = async ( ): Promise<getHealthResponse> => {
     method: 'GET'
 
 
-  }
-);}
-
-
-
-export type answerInboxItemResponse200 = {
-  data: ActionEnvelopeAnsweredComment
-  status: 200
-}
-
-export type answerInboxItemResponse400 = {
-  data: BadRequestResponse
-  status: 400
-}
-
-export type answerInboxItemResponse401 = {
-  data: ErrorResponse
-  status: 401
-}
-
-export type answerInboxItemResponse404 = {
-  data: ErrorResponse
-  status: 404
-}
-
-export type answerInboxItemResponse409 = {
-  data: ErrorResponse
-  status: 409
-}
-
-export type answerInboxItemResponse422 = {
-  data: UnprocessableEntityResponse
-  status: 422
-}
-
-export type answerInboxItemResponse500 = {
-  data: InternalServerErrorResponse
-  status: 500
-}
-
-export type answerInboxItemResponseSuccess = (answerInboxItemResponse200) & {
-  headers: Headers;
-};
-export type answerInboxItemResponseError = (answerInboxItemResponse400 | answerInboxItemResponse401 | answerInboxItemResponse404 | answerInboxItemResponse409 | answerInboxItemResponse422 | answerInboxItemResponse500) & {
-  headers: Headers;
-};
-
-export type answerInboxItemResponse = (answerInboxItemResponseSuccess | answerInboxItemResponseError)
-
-export const getAnswerInboxItemUrl = (id: number,) => {
-
-
-
-
-  return `/api/inbox/${id}/answer`
-}
-
-/**
- * AnswerInboxItem posts the text as a comment of the Owner on the issue of an Inbox item. The comment has the Inbox items and the selections of the request as Markdown before the text. Mobius treats the comment as a comment of a trusted user. Mobius posts it with the user token of the Owner, so the Owner must authorize the Mobius App first. GitHub has no image in a comment, so the images go to the chat of the item in a message of the Owner with the URL of the comment. For a question of the Coordinator, it instead adds the text with all parts to the Coordinator chat as a message of the Owner, and the URL is empty. It returns 404 for an unknown item, 400 for an item with no issue, for an empty text with no image, no Inbox item and no selection, and for a request that has more than 4 images or an image that is not PNG, JPEG, GIF or WebP, and 409 with the steps when the Owner did not authorize the App.
- */
-export const answerInboxItem = async (id: number,
-    answerInboxItemBody: AnswerInboxItemBody, ): Promise<answerInboxItemResponse> => {
-    const formData = new FormData();
-if(answerInboxItemBody.images !== undefined) {
- answerInboxItemBody.images.forEach(value => formData.append(`images`, value));
- }
-if(answerInboxItemBody.inboxItems !== undefined) {
- answerInboxItemBody.inboxItems.forEach(value => formData.append(`inboxItems`, JSON.stringify(value)));
- }
-if(answerInboxItemBody.selections !== undefined) {
- answerInboxItemBody.selections.forEach(value => formData.append(`selections`, JSON.stringify(value)));
- }
-if(answerInboxItemBody.text !== undefined) {
- formData.append(`text`, answerInboxItemBody.text);
- }
-if(answerInboxItemBody.voice !== undefined) {
- formData.append(`voice`, answerInboxItemBody.voice.toString())
- }
-if(answerInboxItemBody.voiceSeconds !== undefined) {
- formData.append(`voiceSeconds`, answerInboxItemBody.voiceSeconds.toString())
- }
-
-  return customFetch<answerInboxItemResponse>(getAnswerInboxItemUrl(id),
-  {
-
-    method: 'POST'
-    ,
-    body: formData
   }
 );}
 

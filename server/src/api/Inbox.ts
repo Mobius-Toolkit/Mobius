@@ -289,6 +289,16 @@ const DoneBody = Schema.Union([
   }),
 );
 
+const AnswerBody = Schema.Union([
+  Schema.Struct({ text, ...AttachmentParts }),
+  Schema.instanceOf(FormData),
+]).pipe(
+  HttpApiSchema.asMultipart({
+    maxFileSize: maxImages * maxImageSize + 1024 * 1024,
+    maxTotalSize: maxImages * maxImageSize + 1024 * 1024,
+  }),
+);
+
 export class InboxItemsApiGroup extends HttpApiGroup.make("inboxItems")
   .add(
     HttpApiEndpoint.get("listInbox", "/api/inbox", {
@@ -329,6 +339,27 @@ export class InboxItemsApiGroup extends HttpApiGroup.make("inboxItems")
         UnknownRepository,
         DatabaseError,
       ],
+    }),
+    HttpApiEndpoint.post("answerInboxItem", "/api/inbox/:id/answer", {
+      params: { id: Schema.NumberFromString.pipe(Schema.decodeTo(Schema.Int)) },
+      payload: AnswerBody,
+      success: Schema.Struct({
+        data: Schema.Struct({ url: Schema.String }),
+        record: Schema.String,
+      }),
+      error: [
+        BadRequestBody,
+        InboxNotFoundBody,
+        InboxRefusedBody,
+        GitHubError,
+        UnknownRepository,
+        DatabaseError,
+      ],
+    }),
+    HttpApiEndpoint.post("runAnswerLocked", "/internal/inbox/answer-locked", {
+      payload: Schema.Struct({ token: Schema.String }),
+      success: done,
+      error: DatabaseError,
     }),
     HttpApiEndpoint.post("formatInboxItem", "/internal/inbox/format", {
       payload: Schema.Struct({ id: Schema.Int }),

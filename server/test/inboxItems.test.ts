@@ -27,6 +27,10 @@ const copies = Ref.makeUnsafe<ReadonlyArray<number>>([]);
 const ownerMessages = Ref.makeUnsafe<ReadonlyArray<string>>([]);
 const todoDones = Ref.makeUnsafe<ReadonlyArray<string>>([]);
 const copyOutcome = { value: "sent" as "sent" | "closed" | "sealed" };
+const goCalls = Ref.makeUnsafe<ReadonlyArray<string>>([]);
+const commentRefusal = { value: "" };
+// The mock of Go calls runLocked of the service that the test reads.
+const lock = { run: (_token: string): Effect.Effect<void, unknown> => Effect.void };
 
 const pullState = { state: "open" };
 const merges = Ref.makeUnsafe<ReadonlyArray<string>>([]);
@@ -135,6 +139,23 @@ const services = InboxItems.layer.pipe(
           mergeRefusal.value === ""
             ? Ref.update(merges, (all) => [...all, `approve ${id} ${commit}`])
             : Effect.fail(new GoSocketError({ message: mergeRefusal.value })),
+        withAnswerLock: (token) =>
+          Ref.update(goCalls, (all) => [...all, `lock ${token}`]).pipe(
+            Effect.andThen(lock.run(token)),
+            Effect.mapError((error) => new GoSocketError({ message: String(error) })),
+          ),
+        ownerComment: (name, issue, body) =>
+          Ref.update(goCalls, (all) => [...all, `comment ${name}#${issue} ${body}`]).pipe(
+            Effect.as(
+              commentRefusal.value === ""
+                ? { refused: "", id: 555, url: "https://github.com/acme/shop/issues/41#c555" }
+                : { refused: commentRefusal.value, id: 0, url: "" },
+            ),
+          ),
+        answerCommentEvents: (name, issue, comment) =>
+          Ref.update(goCalls, (all) => [...all, `events ${name}#${issue} ${comment}`]),
+        closeQuestionItems: (name, issue) =>
+          Ref.update(goCalls, (all) => [...all, `close ${name}#${issue}`]),
         sendAgainCopy: (message) =>
           Ref.update(copies, (all) => [...all, message]).pipe(Effect.as(copyOutcome.value)),
       }),
@@ -167,6 +188,8 @@ const reset = Effect.gen(function* () {
   yield* Ref.set(ownerMessages, []);
   yield* Ref.set(todoDones, []);
   copyOutcome.value = "sent";
+  yield* Ref.set(goCalls, []);
+  commentRefusal.value = "";
   yield* Ref.set(merges, []);
   pullState.state = "open";
   mergeRefusal.value = "";
@@ -729,6 +752,179 @@ describe("the done of a todo item", () => {
         ],
       );
       assert.deepStrictEqual(yield* Ref.get(records), []);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+const metadataOf = (sql: SqlClient.SqlClient, id: number) =>
+  sql<{ metadata: string }>`SELECT metadata FROM inbox_items WHERE id = ${id}`.pipe(
+    Effect.map(([row]) => row?.metadata ?? ""),
+  );
+
+describe("the answer of the Owner", () => {
+  const files = { images: [], inboxItems: [], selections: [] };
+  const answerer = Effect.gen(function* () {
+    const items = yield* InboxItems;
+    lock.run = items.runLocked;
+    return items;
+  });
+
+  it.effect("comments, stores the comment, acts on it under the lock and gives the Record", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, { id: 3, kind: "question" });
+      const items = yield* answerer;
+
+      const answered = yield* items.answer(3, { text: "Cents.\r\nNow.", ...files });
+
+      assert.strictEqual(answered.data.url, "https://github.com/acme/shop/issues/41#c555");
+      assert.strictEqual(answered.record, "You answered #41 Fix the footer.");
+      assert.deepStrictEqual(yield* Ref.get(goCalls), [
+        "lock 1",
+        "comment acme/shop#41 Cents.\nNow.",
+        "events acme/shop#41 555",
+        "close acme/shop#41",
+      ]);
+      assert.deepStrictEqual(yield* Ref.get(ownerMessages), ["display 3 Cents.\nNow."]);
+      const metadata = JSON.parse(yield* metadataOf(sql, 3));
+      assert.deepStrictEqual(metadata.github, { answers: [555], handledAnswer: 555 });
+      assert.deepStrictEqual(
+        (yield* Ref.get(records)).map((record) => record.text),
+        [answered.record],
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("writes the Inbox items and the selections as Markdown before the text", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, { id: 3, kind: "question" });
+      const items = yield* answerer;
+
+      yield* items.answer(3, {
+        text: "Yes.",
+        images: [],
+        inboxItems: [{ reference: "#4", title: "Plan", reason: "", link: "https://x/4" }],
+        selections: [
+          {
+            source: "inbox",
+            text: "A\nB",
+            context: "",
+            reference: "#41",
+            link: "",
+            part: "question",
+            messageId: 0,
+            messageAuthor: "",
+          },
+        ],
+      });
+
+      assert.deepStrictEqual(
+        (yield* Ref.get(goCalls))[1],
+        [
+          "comment acme/shop#41 Inbox item: #4 Plan (https://x/4)",
+          "",
+          "_Inbox item #41 · question_",
+          "",
+          "> A",
+          "> B",
+          "",
+          "Yes.",
+        ].join("\n"),
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses a question that is closed and posts no comment", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, { id: 3, kind: "question", dismissedAt: "2026-12-02T00:00:00Z" });
+      const items = yield* answerer;
+
+      const error = yield* Effect.flip(items.answer(3, { text: "Dollars.", ...files }));
+
+      assert.strictEqual(
+        error instanceof InboxRefused && error.error,
+        "This question is already answered or closed.",
+      );
+      assert.deepStrictEqual(yield* Ref.get(goCalls), ["lock 1"]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("gives the refusal of Go when the Owner did not authorize the App", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, { id: 3, kind: "question" });
+      commentRefusal.value = "Authorize the Mobius App first.";
+      const items = yield* answerer;
+
+      const error = yield* Effect.flip(items.answer(3, { text: "Cents.", ...files }));
+
+      assert.strictEqual(error instanceof InboxRefused && error.error, commentRefusal.value);
+      assert.deepStrictEqual(yield* Ref.get(records), []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("acts on no comment for an item that is no question", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, { id: 3, kind: "stopped" });
+      const items = yield* answerer;
+
+      yield* items.answer(3, { text: "Continue.", ...files });
+
+      assert.deepStrictEqual(yield* Ref.get(goCalls), ["lock 1", "comment acme/shop#41 Continue."]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("gives an answer of the Coordinator to its chat and dismisses the item", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, { id: 3, kind: "question", issue: 0, title: "" });
+      yield* sql`UPDATE inbox_items SET repository = '' WHERE id = 3`;
+      const items = yield* answerer;
+
+      const answered = yield* items.answer(3, { text: "Yes.", ...files });
+
+      assert.strictEqual(answered.data.url, "");
+      assert.deepStrictEqual(yield* Ref.get(ownerMessages), ["post 3 Yes. "]);
+      assert.deepStrictEqual(yield* Ref.get(goCalls), []);
+      const [row] = yield* sql<{ answer: string; dismissed: number }>`
+        SELECT answer, dismissed_at IS NOT NULL AS dismissed FROM inbox_items WHERE id = 3`;
+      assert.deepStrictEqual(row, { answer: "Yes.", dismissed: 1 });
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("gives 400 for an empty answer and an item with no issue, and 404 for no item", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, { id: 3, kind: "Lead failed", issue: 0 });
+      const items = yield* answerer;
+
+      const errors = yield* Effect.forEach(
+        [
+          [3, " \n"],
+          [3, "Cents."],
+          [99, "Cents."],
+        ] as const,
+        ([id, text]) => items.answer(id, { text, ...files }).pipe(Effect.flip),
+      );
+
+      assert.deepStrictEqual(
+        errors.map((error) => [error._tag, "error" in error ? error.error : ""]),
+        [
+          ["BadRequest", "The text must not be empty."],
+          ["BadRequest", "The Inbox item has no issue."],
+          ["InboxNotFound", "The Inbox has no such item."],
+        ],
+      );
     }).pipe(Effect.provide(services)),
   );
 });

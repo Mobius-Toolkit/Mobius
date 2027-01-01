@@ -7,7 +7,6 @@ import * as realVoice from "@/lib/voice";
 import { emptyDraft, type Draft } from "@/lib/draft";
 
 const mocks = {
-  answerInboxItem: mock(),
   approveAction: mock(),
   rejectAction: mock(),
   hideInboxItem: mock(),
@@ -18,7 +17,6 @@ const mocks = {
 
 mock.module("@/api/api.gen", () => ({
   ...api,
-  answerInboxItem: mocks.answerInboxItem,
   approveAction: mocks.approveAction,
   rejectAction: mocks.rejectAction,
 }));
@@ -131,6 +129,9 @@ const entry = {
   mergeQueueSize: 0,
 };
 
+const answerResponse = () =>
+  Response.json({ data: { url: "" }, record: "You answered the Lead." }, { status: 200 });
+
 const recordResponse = () =>
   Response.json({ data: entry, record: "You marked it as done." }, { status: 200 });
 
@@ -142,18 +143,25 @@ beforeEach(() => {
 
 describe("the requests of the answer panel", () => {
   it("gives the images, the Inbox items, the selections and the voice mark to the answer", async () => {
-    mocks.answerInboxItem.mockResolvedValue({ status: 200, data: { record: "" } });
+    stubDone(answerResponse());
 
     await run(AnswerInboxItem({ ...target, answer: "Yes", ...parts }));
 
-    expect(mocks.answerInboxItem).toHaveBeenCalledWith(7, { text: "Yes", ...body });
+    const [form] = sentForms;
+    expect(form?.get("text")).toBe("Yes");
+    expect(form?.getAll("images")).toHaveLength(1);
+    expect(form?.getAll("inboxItems").map((part) => JSON.parse(String(part)))).toEqual(
+      body.inboxItems,
+    );
+    expect(form?.getAll("selections").map((part) => JSON.parse(String(part)))).toEqual(
+      body.selections,
+    );
+    expect(form?.get("voice")).toBe("true");
+    expect(form?.get("voiceSeconds")).toBe("12");
   });
 
   it("shows the Record text of an answer that succeeded as the notice", async () => {
-    mocks.answerInboxItem.mockResolvedValue({
-      status: 200,
-      data: { data: { url: "" }, record: "You answered the Lead." },
-    });
+    stubDone(answerResponse());
 
     await run(AnswerInboxItem({ ...target, answer: "Yes", ...parts }));
 
@@ -161,7 +169,7 @@ describe("the requests of the answer panel", () => {
   });
 
   it("shows no notice for an answer that the server refuses", async () => {
-    mocks.answerInboxItem.mockResolvedValue(refused);
+    stubDone(Response.json({ error: "The server failed." }, { status: 409 }));
 
     await run(AnswerInboxItem({ ...target, answer: "Yes", ...parts }));
 
@@ -214,7 +222,7 @@ describe("the requests of the answer panel", () => {
   });
 
   it("puts the text and all parts back in the draft when the answer fails", async () => {
-    mocks.answerInboxItem.mockResolvedValue(refused);
+    stubDone(Response.json({ error: "The server failed." }, { status: 409 }));
 
     await run(AnswerInboxItem({ ...target, answer: "Yes", ...parts }));
 

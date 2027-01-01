@@ -6,11 +6,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 	gh "github.com/google/go-github/v93/github"
 )
@@ -29,10 +27,6 @@ const (
 )
 
 var inboxKinds = []string{questionKind, stoppedKind, lostKind, readyForReviewKind, leadFailedKind}
-
-func isCoordinatorQuestion(item store.InboxItem) bool {
-	return item.Kind == questionKind && item.Repository == "" && item.Issue == 0
-}
 
 // Queries gives the queries of the store to the go.sock routes that format an Inbox item for the Bun server program.
 func (e *Engine) Queries() *store.Queries {
@@ -103,114 +97,58 @@ func (e *Engine) SendAgainCopy(ctx context.Context, id int64) (string, error) {
 // ErrNoInboxItem is the error of an Inbox item that does not exist.
 var ErrNoInboxItem = errors.New("the Inbox has no such item")
 
-// ErrNoInboxIssue is the error of an Inbox item with no issue.
-var ErrNoInboxIssue = errors.New("the Inbox item has no issue")
-
-// AnswerInboxItem posts text as a comment on the issue of the Inbox item id, with the user token of the Owner, and
-// gives the GitHub URL of the comment. The comment has the Inbox items and the selections of attachments as Markdown
-// before the text. GitHub has no image in a comment, so images go in a message of the Owner to the chat of the item,
-// with the URL of the comment. For a question of the Coordinator, it adds text with all attachments to the Coordinator
-// chat as a message of the Owner, dismisses the item, and gives an empty URL. It stores the id of the comment in
-// $.github.answers of the item, so the poll treats the comment as a comment of a trusted user. For a question of an
-// issue, it also acts on the comment at once (actOnAnswer). It returns a refusal when the Owner did not authorize the
-// Mobius App, and when the question item is closed. Its Record is for the chat of the item.
-func (e *Engine) AnswerInboxItem(ctx context.Context, id int64, text string, attachments Attachments) (string, Record, error) {
-	item, err := e.queries.GetInboxItem(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", Record{}, ErrNoInboxItem
-	}
-	if err != nil {
-		return "", Record{}, err
-	}
-	if isCoordinatorQuestion(item) {
-		if item.DismissedAt.Valid {
-			return "", Record{}, refuse("The Coordinator withdrew this question, or the Owner answered it.")
-		}
-		key := ChatKey{Organization: item.Organization}
-		if err := e.SendChat(ctx, key, rand.Text(), text, attachments.Images, cardFirst(item, attachments.InboxItems), attachments.Selections, attachments.Voice, attachments.VoiceSeconds); err != nil {
-			return "", Record{}, err
-		}
-		if err := e.queries.SetInboxItemAnswer(ctx, store.SetInboxItemAnswerParams{Answer: text, ID: id}); err != nil {
-			return "", Record{}, err
-		}
-		if err := e.Dismiss(ctx, id); err != nil {
-			return "", Record{}, err
-		}
-		return "", e.itemRecord(ctx, "answered", item), nil
-	}
-	if item.Issue == 0 {
-		return "", Record{}, ErrNoInboxIssue
-	}
+// WithAnswerLock calls the route answer-locked of the Bun server program for token while it holds ownerAnswerMu,
+// which the poll read of the new comments shares.
+func (e *Engine) WithAnswerLock(ctx context.Context, token string) error {
 	e.ownerAnswerMu.Lock()
 	defer e.ownerAnswerMu.Unlock()
-	if item, err = e.queries.GetInboxItem(ctx, id); err != nil {
-		return "", Record{}, err
-	}
-	if item.Kind == questionKind && item.DismissedAt.Valid {
-		return "", Record{}, refuse("This question is already answered or closed.")
-	}
-	repository, err := e.repository(item.Repository)
-	if err != nil {
-		return "", Record{}, err
-	}
-	asOwner, err := e.github.AsOwner(ctx, repository)
-	if err != nil {
-		// The text tells the Owner how to authorize the Mobius App.
-		return "", Record{}, refusal(err.Error())
-	}
-	ctx = context.WithoutCancel(ctx)
-	body := text
-	if markdown := attachmentsMarkdown(attachments); markdown != "" {
-		body = markdown
-		if !empty(text) {
-			body += "\n\n" + text
-		}
-	}
-	if empty(body) {
-		chat := "Lead chat"
-		if item.Workstream == 0 {
-			chat = "Coordinator chat"
-		}
-		body = "The images of my answer are in the " + chat + "."
-	}
-	comment, err := asOwner.AddComment(ctx, item.Issue, body)
-	if err != nil {
-		return "", Record{}, err
-	}
-	if err := e.queries.SetAnswerComment(ctx, store.SetAnswerCommentParams{Comment: comment.GetID(), ID: id}); err != nil {
-		return "", Record{}, err
-	}
-	e.addInboxOwnerMessage(ctx, item, text, attachments)
-	if len(attachments.Images) > 0 {
-		note := fmt.Sprintf("Images of my answer on %s: %s", chatInboxItem(item).Reference, comment.GetHTMLURL())
-		e.postInboxOwnerMessage(ctx, item, note, Attachments{Images: attachments.Images})
-	}
-	if item.Kind == questionKind {
-		if err := e.actOnAnswer(ctx, repository, item, comment); err != nil {
-			return "", Record{}, err
-		}
-	}
-	return comment.GetHTMLURL(), e.itemRecord(ctx, "answered", item), nil
+	return e.inboxCall(ctx, "answer-locked", map[string]any{"token": token}, nil)
 }
 
-// actOnAnswer does for the answer comment of a question item what the poll does when it reads the comment: the Lead
-// gets its event, a task in asked continues, and the question items of the issue close. The poll skips the comment only
-// after all of this succeeds (MarkAnswerHandled), so a failed step leaves the comment to the poll. The caller holds
-// ownerAnswerMu.
-func (e *Engine) actOnAnswer(ctx context.Context, repository github.Repository, item store.InboxItem, comment *gh.IssueComment) error {
-	issue, err := repository.Issue(ctx, item.Issue)
+// OwnerComment posts body as a comment on the issue of repository with the user token of the Owner. It returns a
+// refusal when the Mobius App has no access to the repository, and when the Owner did not authorize the Mobius App.
+func (e *Engine) OwnerComment(ctx context.Context, repository string, issue int64, body string) (*gh.IssueComment, error) {
+	found, err := e.repository(repository)
+	if err != nil {
+		return nil, err
+	}
+	asOwner, err := e.github.AsOwner(ctx, found)
+	if err != nil {
+		// The text tells the Owner how to authorize the Mobius App.
+		return nil, refusal(err.Error())
+	}
+	return asOwner.AddComment(context.WithoutCancel(ctx), issue, body)
+}
+
+// AnswerCommentEvents does for the comment of the Owner that OwnerComment posted what the poll does when it reads the
+// comment: the Lead gets its event, and a task in asked continues.
+func (e *Engine) AnswerCommentEvents(ctx context.Context, repository string, issue, comment int64) error {
+	found, err := e.repository(repository)
 	if err != nil {
 		return err
 	}
-	if issue != nil {
-		if err := e.commentEvents(ctx, repository, issue, []*gh.IssueComment{comment}); err != nil {
-			return err
-		}
-	}
-	if err := e.closeQuestionItems(ctx, item.Repository, item.Issue); err != nil {
+	issueRead, err := found.Issue(ctx, issue)
+	if err != nil {
 		return err
 	}
-	return e.queries.MarkAnswerHandled(ctx, store.MarkAnswerHandledParams{Comment: comment.GetID(), ID: item.ID})
+	if issueRead == nil {
+		return nil
+	}
+	comments, err := found.Comments(ctx, issue)
+	if err != nil {
+		return err
+	}
+	for _, read := range comments {
+		if read.GetID() == comment {
+			return e.commentEvents(ctx, found, issueRead, []*gh.IssueComment{read})
+		}
+	}
+	return fmt.Errorf("the comment %d is not on %s#%d", comment, repository, issue)
+}
+
+// CloseQuestionItems dismisses the open question items of the issue.
+func (e *Engine) CloseQuestionItems(ctx context.Context, repository string, issue int64) error {
+	return e.closeQuestionItems(ctx, repository, issue)
 }
 
 // ApproveMerge approves the commit of the pull request of the open ready for review Inbox item id with the user token
@@ -288,28 +226,6 @@ func cardFirst(item store.InboxItem, inboxItems []ChatInboxItem) []ChatInboxItem
 	return append([]ChatInboxItem{chatInboxItem(item)}, inboxItems...)
 }
 
-// addInboxOwnerMessage adds text with the Inbox items, the selections and the voice of attachments as a display-only message of the
-// Owner with the card of item to inboxChat(item). No agent gets it through the chat. A failed write only goes to the log,
-// because the action has succeeded.
-func (e *Engine) addInboxOwnerMessage(ctx context.Context, item store.InboxItem, text string, attachments Attachments) {
-	if empty(text) && len(attachments.InboxItems) == 0 && len(attachments.Selections) == 0 {
-		return
-	}
-	if err := e.addDisplayOnlyChatMessage(ctx, inboxChat(item), text, cardFirst(item, attachments.InboxItems), attachments.Selections, attachments.Voice, attachments.VoiceSeconds); err != nil {
-		log.Printf("add an inbox message to the chat of %s #%d: %v", item.WorkstreamRepository, item.Workstream, err)
-	}
-}
-
-// postInboxOwnerMessage adds text with the images, the Inbox items and the selections of attachments as a message of
-// the Owner with the card of item to inboxChat(item). The agent of the chat gets it. A failed write only goes to the
-// log, because the action has succeeded.
-func (e *Engine) postInboxOwnerMessage(ctx context.Context, item store.InboxItem, text string, attachments Attachments) {
-	err := e.postChat(ctx, inboxChat(item), ownerAuthor, rand.Text(), text, attachments.Images, cardFirst(item, attachments.InboxItems), attachments.Selections, attachments.Voice, attachments.VoiceSeconds)
-	if err != nil {
-		log.Printf("post an inbox message to the chat of %s #%d: %v", item.WorkstreamRepository, item.Workstream, err)
-	}
-}
-
 // PostOwnerMessage adds text with the images, the Inbox items and the selections of attachments as a message of the
 // Owner with the card of the Inbox item id to its chat. The agent of the chat gets it.
 func (e *Engine) PostOwnerMessage(ctx context.Context, id int64, text string, attachments Attachments) error {
@@ -340,26 +256,4 @@ func failedMessageStart(text string) string {
 		return start
 	}
 	return string([]rune(start)[:failedMessageStartLength]) + "…"
-}
-
-// itemRecord gives the Record "You <verb> <item> of <object>." for the chat of item. The object is its pull request or its
-// issue with the title. The Record has no object when item has neither. An item of an issue with the title of that issue
-// names only the object.
-func (e *Engine) itemRecord(ctx context.Context, verb string, item store.InboxItem) Record {
-	name, links := e.itemObject(ctx, item)
-	switch {
-	case name == "":
-		return recordIn(fmt.Sprintf("You %s %s.", verb, itemName(item)), inboxChat(item))
-	case item.PullRequest == 0 && item.Title != "" && strings.HasSuffix(name, item.Title):
-		return recordIn(fmt.Sprintf("You %s %s.", verb, name), inboxChat(item)).withLinks(links...)
-	}
-	return recordIn(fmt.Sprintf("You %s %s of %s.", verb, itemName(item), name), inboxChat(item)).withLinks(links...)
-}
-
-// itemName names item in a Record: its title in quotes, else the word "item" with its reason in quotes.
-func itemName(item store.InboxItem) string {
-	if item.Title != "" {
-		return fmt.Sprintf("\"%s\"", item.Title)
-	}
-	return fmt.Sprintf("the item \"%s\"", item.Reason)
 }
