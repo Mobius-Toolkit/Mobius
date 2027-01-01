@@ -898,7 +898,7 @@ describe("the answer of the Owner", () => {
     }).pipe(Effect.provide(services)),
   );
 
-  it.effect("marks the item as answering from before the comment until its id is stored", () =>
+  it.effect("marks the item as answering from before the comment until the answer ends", () =>
     Effect.gen(function* () {
       yield* reset;
       const sql = yield* SqlClient.SqlClient;
@@ -913,10 +913,34 @@ describe("the answer of the Owner", () => {
       yield* items.answer(3, { text: "Cents.", ...files });
       duringPost.run = Effect.void;
 
-      assert.strictEqual(JSON.parse(yield* Ref.get(seen)).github.answering, 1);
+      assert.isAbove(JSON.parse(yield* Ref.get(seen)).github.answering, 0);
       const after = JSON.parse(yield* metadataOf(sql, 3)).github;
       assert.strictEqual(after.answering, undefined);
+      assert.strictEqual(after.answerClaim, undefined);
       assert.deepStrictEqual(after.answers, [555]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses a second answer to a question that an answer holds, not a stale mark", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, { id: 3, kind: "question" });
+      const items = yield* answerer;
+      yield* sql`UPDATE inbox_items SET metadata = json_set(metadata, '$.github.answerClaim', CAST(strftime('%s', 'now') AS INTEGER)) WHERE id = 3`;
+
+      const error = yield* Effect.flip(items.answer(3, { text: "Dollars.", ...files }));
+
+      assert.strictEqual(
+        error instanceof InboxRefused && error.error,
+        "This question is already answered or closed.",
+      );
+      assert.deepStrictEqual(yield* Ref.get(goCalls), []);
+
+      yield* sql`UPDATE inbox_items SET metadata = json_set(metadata, '$.github.answerClaim', 1) WHERE id = 3`;
+      const answered = yield* items.answer(3, { text: "Dollars.", ...files });
+
+      assert.strictEqual(answered.data.url, "https://github.com/acme/shop/issues/41#c555");
     }).pipe(Effect.provide(services)),
   );
 

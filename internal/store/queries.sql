@@ -1489,7 +1489,7 @@ SELECT EXISTS (
 SELECT EXISTS (
     SELECT 1 FROM inbox_items
     WHERE repository = sqlc.arg(repository) AND issue = CAST(sqlc.arg(issue) AS INTEGER)
-        AND coalesce(json_extract(metadata, '$.github.answering'), 0) > 0
+        AND coalesce(json_extract(metadata, '$.github.answering'), 0) > CAST(strftime('%s', 'now') AS INTEGER) - 60
 );
 
 -- name: SetTaskBreakWaitHead :exec

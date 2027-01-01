@@ -183,7 +183,7 @@ func TestThePollWaitsForAnAnswerOfTheOwnerToStoreItsCommentIdAndThenReadsTheComm
 	server := askedServer(t, fake)
 	authorize(t, server)
 	item := waitForItem(t, server, "question")
-	if _, err := server.DB.Exec(`UPDATE inbox_items SET metadata = json_set(metadata, '$.github.answering', 1) WHERE id = ?`, item.ID); err != nil {
+	if _, err := server.DB.Exec(`UPDATE inbox_items SET metadata = json_set(metadata, '$.github.answering', CAST(strftime('%s', 'now') AS INTEGER)) WHERE id = ?`, item.ID); err != nil {
 		t.Fatal(err)
 	}
 

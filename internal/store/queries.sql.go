@@ -5137,7 +5137,7 @@ const isAnsweringIssue = `-- name: IsAnsweringIssue :one
 SELECT EXISTS (
     SELECT 1 FROM inbox_items
     WHERE repository = ?1 AND issue = CAST(?2 AS INTEGER)
-        AND coalesce(json_extract(metadata, '$.github.answering'), 0) > 0
+        AND coalesce(json_extract(metadata, '$.github.answering'), 0) > CAST(strftime('%s', 'now') AS INTEGER) - 60
 )
 `
 

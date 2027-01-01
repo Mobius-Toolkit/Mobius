@@ -505,16 +505,25 @@ export class InboxItems extends Context.Service<
         return message;
       });
 
-      const markAnswering = (id: number) =>
+      // The marks answering (until the comment id is stored) and answerClaim (until the answer ends) hold the SQLite
+      // time in seconds. A mark older than a minute is stale: its answer ended with no clear.
+      const claimAnswering = (id: number, exclusive: boolean) =>
         database(
-          sql`UPDATE inbox_items SET metadata = json_set(metadata, '$.github.answering', coalesce(json_extract(metadata, '$.github.answering'), 0) + 1) WHERE id = ${id}`,
-        );
+          sql<{
+            id: number;
+          }>`UPDATE inbox_items SET metadata = json_set(metadata, '$.github.answering', CAST(strftime('%s', 'now') AS INTEGER), '$.github.answerClaim', CAST(strftime('%s', 'now') AS INTEGER))
+            WHERE id = ${id}
+              AND (${exclusive ? 0 : 1} = 1 OR (dismissed_at IS NULL
+                AND coalesce(json_extract(metadata, '$.github.answerClaim'), 0) <= CAST(strftime('%s', 'now') AS INTEGER) - 60))
+            RETURNING id`,
+        ).pipe(Effect.map((rows) => rows.length > 0));
 
-      const unmarkAnswering = (id: number) => sql`UPDATE inbox_items SET metadata =
-        CASE WHEN json_extract(metadata, '$.github.answering') > 1
-          THEN json_set(metadata, '$.github.answering', json_extract(metadata, '$.github.answering') - 1)
-          ELSE json_remove(metadata, '$.github.answering') END
-        WHERE id = ${id}`;
+      const clearAnswering = (id: number) =>
+        Effect.ignore(
+          database(
+            sql`UPDATE inbox_items SET metadata = json_remove(metadata, '$.github.answering', '$.github.answerClaim') WHERE id = ${id}`,
+          ),
+        );
 
       const answer = Effect.fn("InboxItems.answer")(function* (id: number, body: AnswerBody) {
         const message = yield* messageOf(unixLines(body.text), body);
@@ -568,59 +577,59 @@ export class InboxItems extends Context.Service<
           const written = isEmpty(joined)
             ? `The images of my answer are in the ${latest.workstream === 0 ? "Coordinator" : "Lead"} chat.`
             : joined;
-          yield* markAnswering(id);
-          const comment = yield* dieOnGo(
-            notices.ownerComment(latest.repository, latest.issue, written),
-          ).pipe(Effect.onError(() => Effect.ignore(database(unmarkAnswering(id)))));
-          if (comment.refused !== "") {
-            yield* database(unmarkAnswering(id));
-            return yield* new InboxRefused({ error: comment.refused });
+          if (!(yield* claimAnswering(id, latest.kind === questionKind))) {
+            return yield* new InboxRefused({
+              error: "This question is already answered or closed.",
+            });
           }
-          yield* database(
-            sql.withTransaction(
-              Effect.gen(function* () {
-                yield* sql`UPDATE inbox_items SET metadata = json_insert(metadata, '$.github.answers[#]', CAST(${comment.id} AS INTEGER)) WHERE id = ${id}`;
-                yield* unmarkAnswering(id);
-              }),
-            ),
-          );
-          if (
-            !isEmpty(message.text) ||
-            message.inboxItems.length > 0 ||
-            message.selections.length > 0
-          ) {
-            yield* warn(
-              id,
-              "display-only message",
-              notices.addDisplayOnlyOwnerMessage(id, message),
+          return yield* Effect.gen(function* () {
+            const comment = yield* dieOnGo(
+              notices.ownerComment(latest.repository, latest.issue, written),
             );
-          }
-          if (message.images.length > 0) {
-            yield* warn(
-              id,
-              "message",
-              notices.postOwnerMessage(id, {
-                text: `Images of my answer on ${cardReference(latest)}: ${comment.url}`,
-                images: message.images,
-                inboxItems: [],
-                selections: [],
-                voice: false,
-                voiceSeconds: 0,
-              }),
-            );
-          }
-          if (latest.kind === questionKind) {
-            yield* dieOnGo(
-              notices.answerCommentEvents(latest.repository, latest.issue, comment.id),
-            );
-            yield* dieOnGo(notices.closeQuestionItems(latest.repository, latest.issue));
+            if (comment.refused !== "") {
+              return yield* new InboxRefused({ error: comment.refused });
+            }
             yield* database(
-              sql`UPDATE inbox_items SET metadata = json_patch(metadata, json_object('github', json_object('handledAnswer', CAST(${comment.id} AS INTEGER)))) WHERE id = ${id}`,
+              sql`UPDATE inbox_items SET metadata = json_remove(json_insert(metadata, '$.github.answers[#]', CAST(${comment.id} AS INTEGER)), '$.github.answering') WHERE id = ${id}`,
             );
-          }
-          const { text, links } = yield* itemRecordText("answered", latest);
-          yield* goSocket.record({ text, chats: [inboxChat(latest)], links });
-          return { data: { url: comment.url }, record: text };
+            if (
+              !isEmpty(message.text) ||
+              message.inboxItems.length > 0 ||
+              message.selections.length > 0
+            ) {
+              yield* warn(
+                id,
+                "display-only message",
+                notices.addDisplayOnlyOwnerMessage(id, message),
+              );
+            }
+            if (message.images.length > 0) {
+              yield* warn(
+                id,
+                "message",
+                notices.postOwnerMessage(id, {
+                  text: `Images of my answer on ${cardReference(latest)}: ${comment.url}`,
+                  images: message.images,
+                  inboxItems: [],
+                  selections: [],
+                  voice: false,
+                  voiceSeconds: 0,
+                }),
+              );
+            }
+            if (latest.kind === questionKind) {
+              yield* dieOnGo(
+                notices.answerCommentEvents(latest.repository, latest.issue, comment.id),
+              );
+              yield* dieOnGo(notices.closeQuestionItems(latest.repository, latest.issue));
+              yield* database(
+                sql`UPDATE inbox_items SET metadata = json_patch(metadata, json_object('github', json_object('handledAnswer', CAST(${comment.id} AS INTEGER)))) WHERE id = ${id}`,
+              );
+            }
+            const { text, links } = yield* itemRecordText("answered", latest);
+            yield* goSocket.record({ text, chats: [inboxChat(latest)], links });
+            return { data: { url: comment.url }, record: text };
+          }).pipe(Effect.ensuring(clearAnswering(id)));
         });
       });
 
