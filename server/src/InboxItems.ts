@@ -26,6 +26,7 @@ const todoKind = "todo";
 const ownerActionKind = "owner action";
 const imageTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const maxImages = 4;
+const maxImageSize = 5 * 1024 * 1024;
 const missingKinds = ["missing maintenance", "missing skills"];
 const failedMessageStartLength = 40;
 
@@ -392,9 +393,13 @@ export class InboxItems extends Context.Service<
         body: Parameters<(typeof InboxItems.Service)["done"]>[1],
       ) {
         const files = body.images ?? [];
+        const sizes = yield* database(
+          Effect.forEach(files, (file) => fs.stat(file.path).pipe(Effect.map((info) => info.size))),
+        );
         if (
           files.length > maxImages ||
-          files.some((file) => !imageTypes.includes(file.contentType))
+          files.some((file) => !imageTypes.includes(file.contentType)) ||
+          sizes.some((size) => size > BigInt(maxImageSize))
         ) {
           return yield* new BadRequest({
             error: "An image must be PNG, JPEG, GIF or WebP, and a request has at most 4 images.",

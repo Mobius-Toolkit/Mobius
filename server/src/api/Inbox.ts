@@ -278,13 +278,13 @@ export const AttachmentParts = {
   voiceSeconds: Schema.optional(Schema.NumberFromString.pipe(Schema.decodeTo(Schema.Int))),
 };
 
-// A request has at most 4 images of 5 MB, and 1 MB for the text and the multipart headers.
+// A request has at most 4 images, and 1 MB for the text and the multipart headers. The handler checks the size of each image.
 const DoneBody = Schema.Union([
   Schema.Struct({ note: Schema.String, ...AttachmentParts }),
   Schema.instanceOf(FormData),
 ]).pipe(
   HttpApiSchema.asMultipart({
-    maxFileSize: maxImageSize,
+    maxFileSize: maxImages * maxImageSize + 1024 * 1024,
     maxTotalSize: maxImages * maxImageSize + 1024 * 1024,
   }),
 );

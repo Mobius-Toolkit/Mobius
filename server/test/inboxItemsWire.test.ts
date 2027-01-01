@@ -191,6 +191,21 @@ layer(Seeded, { excludeTestServices: true })("the Inbox routes of the Bun proces
     }),
   );
 
+  it.effect("refuse an image over 5 MB with 400", () =>
+    Effect.gen(function* () {
+      const response = yield* doneForm((form) => {
+        form.append("note", "");
+        form.append(
+          "images",
+          new Blob([new Uint8Array(5 * 1024 * 1024 + 1)], { type: "image/png" }),
+          "a.png",
+        );
+      });
+
+      assert.strictEqual(response.status, 400);
+    }),
+  );
+
   it.effect("refuse the done of an item that is no todo or action with 409", () =>
     Effect.gen(function* () {
       const server = yield* TestServer;
