@@ -216,14 +216,6 @@ const (
 	closedNotPlanned = "not planned"
 )
 
-// closeReason gives the close reason of the closed issue of a Workstream.
-func closeReason(issue *gh.Issue) string {
-	if reason := issue.GetStateReason(); reason == "not_planned" || reason == "duplicate" {
-		return closedNotPlanned
-	}
-	return closedCompleted
-}
-
 // closeWorkstreamRow sets the row of the Workstream number of repository to closed and runs write in the same
 // transaction. When the row was open and its creator Workstream is open, the transaction also adds a close event for
 // the creator Lead, and the Lead gets it after the commit. It tells if the row was open.

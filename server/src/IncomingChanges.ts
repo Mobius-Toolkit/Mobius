@@ -1,17 +1,31 @@
 import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
-import type { StartChange, TriageChange } from "./api/IncomingChanges.ts";
-import { GitHub, isGone, issueEvents } from "./GitHub.ts";
+import type { FieldChange, StartChange, TriageChange } from "./api/IncomingChanges.ts";
+import { GitHub, isGone, issue, issueEvents } from "./GitHub.ts";
 import type { GitHubError, Repository, UnknownRepository } from "./GitHub.ts";
 import { GoSocket } from "./GoSocket.ts";
+import type { WorkstreamOp } from "./GoSocket.ts";
 import type { GoSocketError } from "./GoSocket.ts";
 import { fieldOf } from "./IncomingEvents.ts";
+import { IncomingTreeChanges } from "./IncomingTreeChanges.ts";
 import { IssueStarts } from "./IssueStarts.ts";
 import { IssueTriage } from "./IssueTriage.ts";
 import { Trust } from "./Trust.ts";
 
 const labeledChange = "labeled";
+const unlabeledChange = "unlabeled";
+const closedChange = "closed";
+const reopenedChange = "reopened";
+const stateField = "state";
+const workstreamField = "workstream";
+const titleField = "title";
+const bodyField = "body";
+const autopilotField = "autopilot";
+const autoMergeField = "auto_merge";
+const evergreenField = "evergreen";
+const closedCompleted = "completed";
+const closedNotPlanned = "not planned";
 const startField = "start";
 const triageField = "triage";
 
@@ -20,11 +34,28 @@ const StartMetadata = Schema.fromJsonString(
 );
 const TriageMetadata = Schema.fromJsonString(Schema.Struct({ at: Schema.optional(Schema.String) }));
 
+const TitleBodyMetadata = Schema.fromJsonString(
+  Schema.Struct({ title: Schema.optional(Schema.String), body: Schema.optional(Schema.String) }),
+);
+
 const Found = Schema.Struct({ found: Schema.Int });
 const Id = Schema.Struct({ id: Schema.Int });
 
 const database = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.mapError((cause) => new DatabaseError({ cause })));
+
+// mayChange tells if the actor of the change may change the row.
+const mayChange = (
+  from: Repository,
+  target: Repository,
+  change: typeof FieldChange.Type,
+  trusted: boolean,
+) =>
+  trusted ||
+  (change.field === stateField &&
+    [from, target].some(
+      (found) => change.actor.toLowerCase() === `${found.appSlug}[bot]`.toLowerCase(),
+    ));
 
 type IncomingChangesError = DatabaseError | GitHubError | UnknownRepository | GoSocketError;
 
@@ -50,6 +81,31 @@ export class IncomingChanges extends Context.Service<
       change: typeof TriageChange.Type,
       trusted: boolean,
     ) => Effect.Effect<void, IncomingChangesError>;
+    // applyWorkstream applies the incoming change of the label of a Workstream, or of its title, body, state. An actor
+    // that may change the row is a trusted user, or the App for the state: a close or a reopen by the App that reaches
+    // this point matches no own write, so an agent of Mobius made it. For another actor, it adds and sends an outgoing
+    // change of the field, so the send writes the value of workstreams back. An add of the label of a Workstream that
+    // has a row, and a removal of the label of an issue with no row, change nothing.
+    readonly applyWorkstream: (
+      repository: string,
+      change: typeof FieldChange.Type,
+      trusted: boolean,
+    ) => Effect.Effect<void, IncomingChangesError>;
+    // applySetting applies the incoming change of a setting label of a Workstream, when its actor is a trusted user.
+    // For another actor, and for an evergreen change of a Workstream that Mobius manages, it adds and sends an outgoing
+    // change of the field, so the send writes the label of the row back. A Workstream with no copy has no setting to
+    // change.
+    readonly applySetting: (
+      repository: string,
+      change: typeof FieldChange.Type,
+      trusted: boolean,
+    ) => Effect.Effect<void, IncomingChangesError>;
+    // applyReopen reopens the Workstream of a reopened issue with no row, when the actor may change the row.
+    readonly applyReopen: (
+      repository: string,
+      change: typeof FieldChange.Type,
+      trusted: boolean,
+    ) => Effect.Effect<void, IncomingChangesError>;
   }
 >()("mobius/server/IncomingChanges") {
   static readonly layer = Layer.effect(
@@ -61,6 +117,7 @@ export class IncomingChanges extends Context.Service<
       const trust = yield* Trust;
       const starts = yield* IssueStarts;
       const triage = yield* IssueTriage;
+      const trees = yield* IncomingTreeChanges;
 
       const addFieldChange = SqlSchema.findOne({
         Request: Schema.Struct({
@@ -99,6 +156,27 @@ export class IncomingChanges extends Context.Service<
           SELECT 1 AS found FROM outgoing_changes
           WHERE repository = ${row.repository} AND number = ${row.number} AND field = ${triageField}
             AND status = 'pending'`,
+      });
+
+      const hasWorkstream = SqlSchema.findAll({
+        Request: Schema.Struct({ repository: Schema.String, number: Schema.Int }),
+        Result: Found,
+        execute: (row) => sql`
+          SELECT 1 AS found FROM workstreams WHERE repository = ${row.repository} AND number = ${row.number}`,
+      });
+
+      const findOpenWorkstream = SqlSchema.findOneOption({
+        Request: Schema.Struct({ repository: Schema.String, number: Schema.Int }),
+        Result: Schema.Struct({
+          title: Schema.String,
+          autopilot: Schema.Int,
+          autoMerge: Schema.Int,
+          maintenance: Schema.Int,
+          skills: Schema.Int,
+        }),
+        execute: (row) => sql`
+          SELECT title, autopilot, auto_merge AS autoMerge, maintenance, skills FROM workstreams
+          WHERE repository = ${row.repository} AND number = ${row.number} AND state = 'open'`,
       });
 
       // changeRepository gives the repository with the name, or from when the App cannot read it.
@@ -224,7 +302,164 @@ export class IncomingChanges extends Context.Service<
         yield* triage.setTriage(target.fullName, change.number, labeled, at);
       });
 
-      return IncomingChanges.of({ applyStart, applyTriage });
+      const operation = (
+        repository: string,
+        change: typeof FieldChange.Type,
+        op: typeof WorkstreamOp.Type.op,
+        input: Partial<typeof WorkstreamOp.Type> = {},
+      ) =>
+        goSocket.workstreamChange({
+          repository,
+          op,
+          number: change.number,
+          actor: change.actor,
+          title: "",
+          body: "",
+          level: "",
+          reason: "",
+          on: false,
+          ...input,
+        });
+
+      const reopen = Effect.fn("IncomingChanges.reopen")(function* (
+        repository: string,
+        change: typeof FieldChange.Type,
+      ) {
+        yield* operation(repository, change, "reopen");
+      });
+
+      const applyWorkstream = Effect.fn("IncomingChanges.applyWorkstream")(function* (
+        repository: string,
+        change: typeof FieldChange.Type,
+        trusted: boolean,
+      ) {
+        const from = yield* github.repository(repository);
+        const target = yield* changeRepository(change.repository, from);
+        const stored =
+          (yield* database(hasWorkstream({ repository: change.repository, number: change.number })))
+            .length > 0;
+        const allowed = mayChange(from, target, change, trusted);
+        if (change.field === workstreamField) {
+          if (change.change === labeledChange && !stored) {
+            return allowed
+              ? yield* operation(repository, change, "add")
+              : yield* writeBack(from, change, change.field);
+          }
+          if (change.change === unlabeledChange && stored) {
+            return allowed
+              ? yield* operation(repository, change, "remove")
+              : yield* writeBack(from, change, change.field);
+          }
+          return;
+        }
+        if (change.change === reopenedChange && allowed) {
+          return yield* reopen(repository, change);
+        }
+        if (change.change === closedChange && allowed) {
+          const found = yield* issue(from, change.number);
+          const reason = Option.exists(
+            found,
+            (value) => value.state_reason === "not_planned" || value.state_reason === "duplicate",
+          )
+            ? closedNotPlanned
+            : closedCompleted;
+          return yield* operation(repository, change, "close", { reason });
+        }
+        if (!stored) {
+          return;
+        }
+        if (!allowed) {
+          return yield* writeBack(from, change, change.field);
+        }
+        const meta = yield* database(Schema.decodeEffect(TitleBodyMetadata)(change.metadata));
+        if (change.field === titleField) {
+          yield* operation(repository, change, "title", { title: meta.title ?? "" });
+        } else if (change.field === bodyField) {
+          yield* operation(repository, change, "brief", { body: meta.body ?? "" });
+        }
+      });
+
+      const applyReopen = Effect.fn("IncomingChanges.applyReopen")(function* (
+        repository: string,
+        change: typeof FieldChange.Type,
+        trusted: boolean,
+      ) {
+        const from = yield* github.repository(repository);
+        const target = yield* changeRepository(change.repository, from);
+        if (change.field === stateField && change.change === reopenedChange) {
+          if (mayChange(from, target, change, trusted)) {
+            yield* reopen(repository, change);
+          }
+        }
+      });
+
+      const applySetting = Effect.fn("IncomingChanges.applySetting")(function* (
+        repository: string,
+        change: typeof FieldChange.Type,
+        trusted: boolean,
+      ) {
+        const from = yield* github.repository(repository);
+        const copied = yield* database(
+          findOpenWorkstream({ repository: change.repository, number: change.number }),
+        );
+        if (Option.isNone(copied)) {
+          if (change.field === evergreenField) {
+            const applied = yield* trees.applyTreeIssue(repository, change, trusted);
+            if (applied.inTree) {
+              return;
+            }
+          }
+          yield* Effect.logInfo("The Workstream has no copy").pipe(
+            Effect.annotateLogs({
+              field: change.field,
+              repository: change.repository,
+              number: change.number,
+            }),
+          );
+          return;
+        }
+        const on = change.change === labeledChange;
+        if (!trusted) {
+          return yield* writeBack(from, change, change.field);
+        }
+        if (change.field === autopilotField || change.field === autoMergeField) {
+          const autopilot = change.field === autopilotField ? on : copied.value.autopilot !== 0;
+          const autoMerge = change.field === autoMergeField ? on : copied.value.autoMerge !== 0;
+          const level =
+            autopilot && autoMerge
+              ? "start_and_merge"
+              : autopilot
+                ? "start"
+                : autoMerge
+                  ? "merge"
+                  : "off";
+          return yield* operation(repository, change, "level", {
+            title: copied.value.title,
+            level,
+          });
+        }
+        if (
+          change.field === evergreenField &&
+          (copied.value.maintenance !== 0 || copied.value.skills !== 0)
+        ) {
+          return yield* writeBack(from, change, change.field);
+        }
+        if (
+          change.field === evergreenField ||
+          change.field === "maintenance" ||
+          change.field === "skills"
+        ) {
+          yield* operation(repository, change, change.field, { on });
+        }
+      });
+
+      return IncomingChanges.of({
+        applyStart,
+        applyTriage,
+        applyWorkstream,
+        applySetting,
+        applyReopen,
+      });
     }),
   );
 }

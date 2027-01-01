@@ -2,10 +2,6 @@ package engine
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
-	"errors"
-	"log"
 	"net/http"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
@@ -97,8 +93,8 @@ func (e *Engine) applyIncomingChange(ctx context.Context, repository github.Repo
 			if err != nil || inTree {
 				return false, err
 			}
-			if change.Field == stateField && change.Change == reopenedChange && e.mayChange(repository, change) {
-				return false, e.reopenWorkstreamFromChange(ctx, repository, change)
+			if change.Field == stateField && change.Change == reopenedChange {
+				return false, e.applyReopenChange(ctx, repository, change)
 			}
 			return false, nil
 		}
@@ -106,163 +102,25 @@ func (e *Engine) applyIncomingChange(ctx context.Context, repository github.Repo
 	return false, e.applyWorkstreamChange(ctx, repository, change)
 }
 
-// mayChange tells if the actor of the incoming change may change the row. A trusted user may change each field. The
-// Mobius App may change only the state: a close or a reopen by the App that reaches this point matches no own write,
-// so an agent of Mobius made it.
-func (e *Engine) mayChange(repository github.Repository, change store.IncomingChange) bool {
-	return e.trustedUser(change.Actor) ||
-		(change.Field == stateField && e.isTreeAppActor(repository, change.Actor, change.Repository, nil))
-}
-
-// applyWorkstreamChange calls the handler of the field of the incoming change, when its actor may change the row. For
-// another actor, it adds an outgoing change of the field, so the send writes the value of workstreams back. An add of
-// the label of a Workstream that has a row, and a removal of the label of an issue with no row, change nothing. A
-// field of an issue with no row has no value to write back.
 func (e *Engine) applyWorkstreamChange(ctx context.Context, repository github.Repository, change store.IncomingChange) error {
-	stored, err := e.queries.HasWorkstream(ctx, store.HasWorkstreamParams{Repository: change.Repository, Number: change.Number})
-	if err != nil {
-		return err
-	}
-	trusted := e.mayChange(repository, change)
-	switch {
-	case change.Field == workstreamField && change.Change == labeledChange && !stored:
-		if !trusted {
-			return e.writeBack(ctx, repository, change)
-		}
-		return e.addWorkstreamFromChange(ctx, repository, change)
-	case change.Field == workstreamField && change.Change == unlabeledChange && stored:
-		if !trusted {
-			return e.writeBack(ctx, repository, change)
-		}
-		return e.removeWorkstream(ctx, repository, change.Number)
-	case change.Field == workstreamField:
-		return nil
-	case change.Change == reopenedChange && trusted:
-		return e.reopenWorkstreamFromChange(ctx, repository, change)
-	case change.Change == closedChange && trusted:
-		issue, err := repository.Issue(ctx, change.Number)
-		if err != nil {
-			return err
-		}
-		return e.handleWorkstreamClose(ctx, repository, change.Number, closeReason(issue))
-	case !stored:
-		return nil
-	case !trusted:
-		return e.writeBack(ctx, repository, change)
-	}
-	var metadata struct{ Title, Body string }
-	if err := json.Unmarshal([]byte(change.Metadata), &metadata); err != nil {
-		return err
-	}
-	switch change.Field {
-	case titleField:
-		return e.setTitle(ctx, repository, change.Number, metadata.Title)
-	case bodyField:
-		return e.changeBrief(ctx, repository, change.Number, change.Actor, metadata.Body)
-	}
-	return nil
+	return e.applyFieldChange(ctx, "/internal/incoming/apply-workstream", repository, change)
 }
 
-// addWorkstreamFromChange reads the issue of the incoming change and calls the Add handler for it. An issue that
-// is gone, or that lost the label, has no Workstream to add. The poll copied the trees with the label of the issue, so
-// the trees are copied again, and no later event of the removal can do that for an issue with no row.
-func (e *Engine) addWorkstreamFromChange(ctx context.Context, repository github.Repository, change store.IncomingChange) error {
-	issue, err := repository.Issue(ctx, change.Number)
-	if err != nil {
-		return err
-	}
-	if issue == nil || !hasLabel(issue, workstreamLabel) {
-		return e.recopyAfterRemoval(ctx, repository, change.Number)
-	}
-	copyFailed, err := e.addWorkstreamFromEvent(ctx, repository, issue, change.Actor, e.isCopied(ctx, repository.FullName))
-	if copyFailed {
-		e.breakCopy(ctx, repository.FullName)
-	}
-	return err
-}
-
-// reopenWorkstreamFromChange reads the issue of the incoming change and calls the Reopen handler for it, when the issue
-// has the label of a Workstream.
-func (e *Engine) reopenWorkstreamFromChange(ctx context.Context, repository github.Repository, change store.IncomingChange) error {
-	issue, err := repository.Issue(ctx, change.Number)
-	if err != nil || issue == nil || !hasLabel(issue, workstreamLabel) {
-		return err
-	}
-	copyFailed, err := e.reopenWorkstream(ctx, repository, issue, change.Actor, e.isCopied(ctx, repository.FullName))
-	if copyFailed {
-		e.breakCopy(ctx, repository.FullName)
-	}
-	return err
-}
-
-// applySettingChange calls the handler of the setting of the incoming change, when its actor is a trusted user. For
-// another actor, and for an evergreen change of a Workstream that Mobius manages, it adds an outgoing change of the
-// field, so the send writes the label of the row back. A Workstream with no copy has no setting to change.
 func (e *Engine) applySettingChange(ctx context.Context, repository github.Repository, change store.IncomingChange) error {
-	copied, err := e.queries.GetCopiedWorkstream(ctx, store.GetCopiedWorkstreamParams{Repository: change.Repository, Number: change.Number})
-	if errors.Is(err, sql.ErrNoRows) {
-		if change.Field == evergreenField {
-			inTree, err := e.applyTreeIssueChange(ctx, repository, change)
-			if err != nil || inTree {
-				return err
-			}
-		}
-		log.Printf("apply the %s of %s#%d: the Workstream has no copy", change.Field, change.Repository, change.Number)
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	on := change.Change == labeledChange
-	switch {
-	case !e.trustedUser(change.Actor):
-		return e.writeBack(ctx, repository, change)
-	case change.Field == autopilotField || change.Field == autoMergeField:
-		settings, err := e.queries.GetWorkstreamSettings(ctx, store.GetWorkstreamSettingsParams{Repository: change.Repository, Number: change.Number})
-		if err != nil {
-			return err
-		}
-		autopilot, autoMerge := settings.Autopilot, settings.AutoMerge
-		if change.Field == autopilotField {
-			autopilot = on
-		} else {
-			autoMerge = on
-		}
-		level := AutopilotLevel(autopilot, autoMerge)
-		if err := e.changeLevel(ctx, repository, change.Number, copied.Title, level, "@"+change.Actor); err != nil {
-			return err
-		}
-		// The level is stored, so a failed read of GitHub must not hold the change or the poll.
-		if err := e.applyLevel(ctx, change.Repository, change.Number, level); err != nil {
-			log.Printf("act on the live tasks of %s#%d after the level %s: %v", change.Repository, change.Number, level, err)
-		}
-		return nil
-	case change.Field == evergreenField && (copied.Maintenance || copied.Skills):
-		return e.writeBack(ctx, repository, change)
-	}
-	switch change.Field {
-	case evergreenField:
-		err = e.setEvergreen(ctx, repository, change.Number, on)
-	case maintenanceField:
-		err = e.setMaintenance(ctx, repository, change.Number, on)
-	case skillsField:
-		err = e.setSkills(ctx, repository, change.Number, on)
-	}
-	if err != nil {
-		return err
-	}
-	e.publish(Change{Workstreams: true})
-	return nil
+	return e.applyFieldChange(ctx, "/internal/incoming/apply-setting", repository, change)
 }
 
-// writeBack adds and sends the outgoing change that writes the field of the incoming change from the row of
-// workstreams.
-func (e *Engine) writeBack(ctx context.Context, repository github.Repository, change store.IncomingChange) error {
-	id, err := addFieldChange(ctx, e.queries, change.Repository, change.Number, change.Field)
-	if err != nil {
-		return err
+func (e *Engine) applyReopenChange(ctx context.Context, repository github.Repository, change store.IncomingChange) error {
+	return e.applyFieldChange(ctx, "/internal/incoming/apply-reopen", repository, change)
+}
+
+func (e *Engine) applyFieldChange(ctx context.Context, path string, repository github.Repository, change store.IncomingChange) error {
+	request := map[string]any{
+		"repository": repository.FullName,
+		"change":     map[string]any{"repository": change.Repository, "number": change.Number, "field": change.Field, "change": change.Change, "actor": change.Actor, "metadata": change.Metadata},
+		"trusted":    e.trustedUser(change.Actor),
 	}
-	return e.sendNow(ctx, repository, id)
+	return e.bunCall(ctx, http.MethodPost, path, request, nil)
 }
 
 // applyTreeIssueChange applies the change of a field of an issue in a Workstream tree, and tells if the issue is in a tree.

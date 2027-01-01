@@ -81,6 +81,30 @@ const decodeChanged = HttpClientResponse.schemaBodyJson(Schema.Struct({ changed:
 const decodeSkillNames = HttpClientResponse.schemaBodyJson(SkillNamesBody);
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 
+// The request of a Go Workstream function. op names the function, and each other field is the input that it reads.
+export const WorkstreamOp = Schema.Struct({
+  repository: Schema.String,
+  op: Schema.Literals([
+    "add",
+    "reopen",
+    "close",
+    "remove",
+    "title",
+    "brief",
+    "level",
+    "evergreen",
+    "maintenance",
+    "skills",
+  ]),
+  number: Schema.Int,
+  actor: Schema.String,
+  title: Schema.String,
+  body: Schema.String,
+  level: Schema.String,
+  reason: Schema.String,
+  on: Schema.Boolean,
+});
+
 export class GoSocketFailed extends Schema.TaggedError<GoSocketFailed>()("GoSocketFailed", {
   cause: Schema.Defect(),
 }) {}
@@ -150,6 +174,10 @@ export class GoSocket extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<string>, GoSocketError>;
     // sendOutgoing sends the outgoing change id and each older pending change of its item.
     readonly sendOutgoing: (repository: string, id: number) => Effect.Effect<void, GoSocketError>;
+    // workstreamChange runs the Go Workstream function that the op names.
+    readonly workstreamChange: (
+      request: typeof WorkstreamOp.Type,
+    ) => Effect.Effect<void, GoSocketError>;
     // setCopiedIssueState sets the state of the copied row of the issue, and gives the number of changed rows. Go adds
     // the Lead event project_done when the change closes the last open sub-issue of a Project.
     readonly setCopiedIssueState: (
@@ -314,6 +342,12 @@ export class GoSocket extends Context.Service<
       return body.changed;
     });
 
+    const workstreamChange = Effect.fn("GoSocket.workstreamChange")(function* (
+      request: typeof WorkstreamOp.Type,
+    ) {
+      yield* postRaw("/internal/workstreams/change", request);
+    });
+
     return GoSocket.of({
       publishWorkstreams: send(
         "/internal/publish",
@@ -367,6 +401,7 @@ export class GoSocket extends Context.Service<
       skillNamesEver,
       sendOutgoing,
       setCopiedIssueState,
+      workstreamChange,
     });
   });
 
