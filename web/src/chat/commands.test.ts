@@ -1,5 +1,6 @@
 import { Effect } from "effect";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
+import { stubGlobal } from "@/testing/globals";
 import * as api from "@/api/api.gen";
 import * as draft from "@/lib/draft";
 import * as realVoice from "@/lib/voice";
@@ -7,7 +8,6 @@ import { emptyDraft, type Draft } from "@/lib/draft";
 
 const mocks = {
   answerInboxItem: mock(),
-  doneInboxItem: mock(),
   approveAction: mock(),
   rejectAction: mock(),
   hideInboxItem: mock(),
@@ -19,7 +19,6 @@ const mocks = {
 mock.module("@/api/api.gen", () => ({
   ...api,
   answerInboxItem: mocks.answerInboxItem,
-  doneInboxItem: mocks.doneInboxItem,
   approveAction: mocks.approveAction,
   rejectAction: mocks.rejectAction,
 }));
@@ -87,7 +86,56 @@ const refused = { status: 500, data: { error: "The server failed." } };
 
 const run = (command: { effect: Effect.Effect<unknown> }) => Effect.runPromise(command.effect);
 
+const sentForms: FormData[] = [];
+const answer = { response: Response.json({}) };
+
+// The HTTP client keeps the first fetch that it reads, so the stub is one function and each test sets its answer.
+stubGlobal("location", new URL("http://localhost/"));
+stubGlobal("fetch", async (_input: URL, init: RequestInit) => {
+  if (init.body instanceof FormData) {
+    sentForms.push(init.body);
+  }
+  return answer.response;
+});
+
+const stubDone = (response: Response) => {
+  answer.response = response;
+};
+
+const entry = {
+  id: 7,
+  kind: "todo",
+  organization: "owner",
+  repository: "owner/shop",
+  workstreamRepository: "owner/shop",
+  workstream: 20,
+  issue: 45,
+  title: "Todo",
+  reason: "Why",
+  text: "",
+  link: "",
+  pullRequest: 9,
+  pullRequestUrl: "",
+  reportUrl: "",
+  time: "2026-12-01T10:00:00Z",
+  dismissedAt: "2026-12-01T11:00:00Z",
+  merging: false,
+  mergeRefusal: "",
+  questions: [],
+  answer: "",
+  withdrawn: false,
+  action: null,
+  todo: null,
+  blockingTodos: [],
+  mergeQueuePlace: null,
+  mergeQueueSize: 0,
+};
+
+const recordResponse = () =>
+  Response.json({ data: entry, record: "You marked it as done." }, { status: 200 });
+
 beforeEach(() => {
+  sentForms.length = 0;
   mock.clearAllMocks();
   mocks.updates.length = 0;
 });
@@ -121,11 +169,29 @@ describe("the requests of the answer panel", () => {
   });
 
   it("gives the same parts to the note of a done item", async () => {
-    mocks.doneInboxItem.mockResolvedValue({ status: 200, data: { record: "" } });
+    stubDone(recordResponse());
 
     await run(DoneInboxItem({ ...target, note: "Done it", ...parts }));
 
-    expect(mocks.doneInboxItem).toHaveBeenCalledWith(7, { note: "Done it", ...body });
+    const [form] = sentForms;
+    expect(form?.get("note")).toBe("Done it");
+    expect(form?.getAll("images")).toHaveLength(1);
+    expect(form?.getAll("inboxItems").map((part) => JSON.parse(String(part)))).toEqual(
+      body.inboxItems,
+    );
+    expect(form?.getAll("selections").map((part) => JSON.parse(String(part)))).toEqual(
+      body.selections,
+    );
+    expect(form?.get("voice")).toBe("true");
+    expect(form?.get("voiceSeconds")).toBe("12");
+  });
+
+  it("shows the Record text of a done item as the notice", async () => {
+    stubDone(recordResponse());
+
+    await run(DoneInboxItem({ ...target, note: "Done it", ...parts }));
+
+    expect(mocks.showRecord).toHaveBeenCalledWith("You marked it as done.");
   });
 
   it("gives the same parts to the message of an approval and of a rejection", async () => {
@@ -166,7 +232,7 @@ describe("the requests of the answer panel", () => {
   });
 
   it("puts all parts of a done item back in the draft when the request fails", async () => {
-    mocks.doneInboxItem.mockResolvedValue(refused);
+    stubDone(Response.json({ error: "The server failed." }, { status: 409 }));
 
     await run(DoneInboxItem({ ...target, note: "Done it", ...parts }));
 

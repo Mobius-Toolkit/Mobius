@@ -79,7 +79,7 @@ func TestEachDecisionEndpointRefusesAFifthImageAndAnImageOfAnotherType(t *testin
 	mux, _ := testMux(t)
 	png := formPart{name: "images", value: "png", contentType: "image/png"}
 
-	for _, path := range []string{"/api/inbox/2/answer", "/api/inbox/2/done", "/api/actions/3/approve", "/api/actions/3/reject"} {
+	for _, path := range []string{"/api/inbox/2/answer", "/api/actions/3/approve", "/api/actions/3/reject"} {
 		for name, parts := range map[string][]formPart{
 			"a fifth image":    {png, png, png, png, png},
 			"a text file":      {{name: "images", value: "text", contentType: "text/plain"}},

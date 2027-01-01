@@ -56,7 +56,6 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	r.Post("/api/chat/stop", h.StopChat, loggedIn("chat")...)
 	r.Post("/api/chat/seen", h.SeeChat, loggedIn("chat")...)
 	r.Get("/api/unread", h.ListUnread, loggedIn("chat")...)
-	ownerAction(e, r.Post, "/api/inbox/{id}/done", h.DoneInboxItem, append(loggedIn("inbox"), api.WithErrorResponses(http.StatusNotFound, http.StatusConflict))...)
 	ownerAction(e, r.Post, "/api/inbox/{id}/answer", h.AnswerInboxItem, append(loggedIn("inbox"), api.WithErrorResponses(http.StatusBadRequest, http.StatusNotFound, http.StatusConflict))...)
 	r.Get("/api/actions/{id}/brief", h.GetActionBrief, append(loggedIn("actions"), api.WithErrorResponses(http.StatusNotFound, http.StatusConflict))...)
 	r.Get("/api/actions/{id}/recurring", h.GetActionRecurring, append(loggedIn("actions"), api.WithErrorResponses(http.StatusNotFound, http.StatusConflict))...)
@@ -100,6 +99,7 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	mux.Handle("POST /api/inbox/{id}/dismiss", bun)
 	mux.Handle("POST /api/inbox/{id}/send", bun)
 	mux.Handle("POST /api/inbox/{id}/merge", bun)
+	mux.Handle("POST /api/inbox/{id}/done", bun)
 	for _, pattern := range []string{
 		"GET /api/repositories/{owner}/{name}/memory",
 		"GET /api/repositories/{owner}/{name}/memory/{file}",
@@ -142,14 +142,14 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	return r
 }
 
-// limitBodies makes a request to SendChat, to AnswerInboxItem, to DoneInboxItem, to ApproveAction or to RejectAction fail
+// limitBodies makes a request to SendChat, to AnswerInboxItem, to ApproveAction or to RejectAction fail
 // when its body is larger than maxMessageBody, before Gork reads the body into memory.
 func limitBodies(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			switch path := r.URL.Path; {
 			case path == "/api/chat/messages",
-				strings.HasPrefix(path, "/api/inbox/") && (strings.HasSuffix(path, "/answer") || strings.HasSuffix(path, "/done")),
+				strings.HasPrefix(path, "/api/inbox/") && strings.HasSuffix(path, "/answer"),
 				strings.HasPrefix(path, "/api/actions/") && (strings.HasSuffix(path, "/approve") || strings.HasSuffix(path, "/reject")):
 				r.Body = http.MaxBytesReader(w, r.Body, maxMessageBody)
 			}

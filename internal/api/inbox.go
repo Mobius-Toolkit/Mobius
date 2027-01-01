@@ -182,62 +182,6 @@ func (h *handlers) AnswerInboxItem(ctx context.Context, req AnswerInboxItemReque
 	return AnsweredComment{URL: url}, record, nil
 }
 
-// DoneInboxItemRequest is the request of DoneInboxItem.
-type DoneInboxItemRequest struct {
-	Path struct {
-		// ID is the id of the Inbox item
-		ID int64 `gork:"id"`
-	}
-	Body struct {
-		// Note is the note of the Owner, or empty
-		Note string `gork:"note"`
-		// Images are the images of the note, PNG, JPEG, GIF or WebP, each at most 5 MB
-		Images []api.File `gork:"images" validate:"max=4,dive,max=5242880"`
-		// InboxItems are the Inbox items of the note. The request has one part inboxItems for each item, in order,
-		// and each part is one JSON object
-		InboxItems []ChatInboxItem `gork:"inboxItems"`
-		// Selections are the text selections of the note. The request has one part selections for each selection, in order,
-		// and each part is one JSON object
-		Selections []ChatSelection `gork:"selections" validate:"dive"`
-		// Voice is true when the note came from a voice recording
-		Voice bool `gork:"voice"`
-		// VoiceSeconds is the length of the voice recording in seconds
-		VoiceSeconds int64 `gork:"voiceSeconds" validate:"min=0"`
-	}
-}
-
-// Validate checks the type of each image.
-func (r *DoneInboxItemRequest) Validate() error {
-	return validateImages(r.Body.Images)
-}
-
-// DoneInboxItem marks the todo of an open todo Inbox item as done, with the note, and removes the item from the Inbox.
-// When the todo was the last blocking todo of a task, Mobius makes the pull request ready for review, and with a merge
-// level of Autopilot it approves the pull request for the merge. For an open owner action item, it marks the action of
-// the Owner as done, and Mobius reviews the head of the pull request of the task again. It returns the changed item. It
-// returns 404 for an unknown item and 409 for an item that is not an open todo or an open owner action item, and for an
-// owner action item whose task does not wait for the action, and 400 for a request that has more than 4 images or an
-// image that is not PNG, JPEG, GIF or WebP. A note with an image, an Inbox item or a selection goes to the chat of the
-// item in a message of the Owner that the agent gets.
-func (h *handlers) DoneInboxItem(ctx context.Context, req DoneInboxItemRequest) (InboxItem, engine.Record, error) {
-	body := req.Body
-	item, record, err := h.engine.DoneInboxItem(ctx, req.Path.ID, unixLines(body.Note), attachmentsOf(body.Images, body.InboxItems, body.Selections, body.Voice, body.VoiceSeconds))
-	if errors.Is(err, engine.ErrNoInboxItem) {
-		return InboxItem{}, engine.Record{}, api.NewHTTPError(http.StatusNotFound, "The Inbox has no such item.")
-	}
-	if engine.Refused(err) {
-		return InboxItem{}, engine.Record{}, api.NewHTTPError(http.StatusConflict, err.Error())
-	}
-	if err != nil {
-		return InboxItem{}, engine.Record{}, err
-	}
-	found, err := h.inboxItemOf(ctx, item)
-	if err != nil {
-		return InboxItem{}, engine.Record{}, err
-	}
-	return found, record, nil
-}
-
 // inboxItemOf formats the Inbox item in the Bun server program, which reads its row.
 func (h *handlers) inboxItemOf(ctx context.Context, item store.InboxItem) (InboxItem, error) {
 	var found InboxItem

@@ -331,12 +331,12 @@ func (e *Engine) addChatMessage(ctx context.Context, key ChatKey, author, text, 
 
 // addDisplayOnlyChatMessage stores an Owner message that the chat shows without giving it to an agent, and sends it
 // to the listeners.
-func (e *Engine) addDisplayOnlyChatMessage(ctx context.Context, key ChatKey, text string, inboxItems []ChatInboxItem, selections []ChatSelection, voice bool, voiceSeconds int64) (store.ChatMessage, error) {
+func (e *Engine) addDisplayOnlyChatMessage(ctx context.Context, key ChatKey, text string, inboxItems []ChatInboxItem, selections []ChatSelection, voice bool, voiceSeconds int64) error {
 	message, err := e.storeChatMessageRow(ctx, e.queries, key, ownerAuthor, text, "", "", inboxItems, selections, voice, voiceSeconds, true, nil)
 	if err != nil {
-		return message, err
+		return err
 	}
-	return message, e.announceChatMessage(ctx, key, ownerAuthor, message)
+	return e.announceChatMessage(ctx, key, ownerAuthor, message)
 }
 
 // storeChatMessage writes the chat message of addChatMessage with q, and sends it to no listener.

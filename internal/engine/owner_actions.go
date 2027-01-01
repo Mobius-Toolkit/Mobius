@@ -170,31 +170,30 @@ func (e *Engine) cleanAfterPause(ctx context.Context, task store.Task) error {
 	return nil
 }
 
-// doneOwnerAction starts the next step of the task of the open owner action Inbox item. The task gets zero round
-// counters. Only after the step started does it close the action, dismiss the item and add the note. A
-// failed step leaves the task in owner_action and the item open.
-func (e *Engine) doneOwnerAction(ctx context.Context, item store.InboxItem, note string, attachments Attachments) (store.InboxItem, Record, error) {
+// DoneOwnerAction starts the next step of the task of the open owner action Inbox item id, as a Done of the Owner does,
+// and gives its action. The task gets zero round counters. Only after the step started does it close the action and
+// dismiss the item. A failed step leaves the task in owner_action and the item open.
+func (e *Engine) DoneOwnerAction(ctx context.Context, id int64, note string) (store.OwnerAction, error) {
+	item, err := e.queries.GetInboxItem(ctx, id)
+	if err != nil {
+		return store.OwnerAction{}, err
+	}
 	action, err := e.queries.GetOwnerActionOfItem(ctx, item.ID)
 	if err != nil {
-		return store.InboxItem{}, Record{}, err
+		return store.OwnerAction{}, err
 	}
 	task, err := e.queries.GetLiveTask(ctx, store.GetLiveTaskParams{Repository: item.Repository, Issue: item.Issue})
 	if errors.Is(err, sql.ErrNoRows) || err == nil && (task.ID != action.Task || task.State != "owner_action") {
-		return store.InboxItem{}, Record{}, refuse("The task does not wait for this action.")
+		return store.OwnerAction{}, refuse("The task does not wait for this action.")
 	}
 	if err != nil {
-		return store.InboxItem{}, Record{}, err
+		return store.OwnerAction{}, err
 	}
 	ctx = context.WithoutCancel(ctx)
 	if err := e.startAfterOwnerAction(ctx, task, action, note); err != nil {
-		return store.InboxItem{}, Record{}, err
+		return store.OwnerAction{}, err
 	}
-	done, err := e.closeOwnerAction(ctx, item, action, note, attachments)
-	if err != nil {
-		return store.InboxItem{}, Record{}, err
-	}
-	subject, links := e.itemObject(ctx, item)
-	return done, recordIn(fmt.Sprintf("You marked the action \"%s\" of %s as done.", action.Action, subject), inboxChat(item)).withLinks(links...), nil
+	return action, e.closeOwnerAction(ctx, item, action)
 }
 
 // clearOwnerAction starts the next step of the open action of the task, from the Lead or from the Reviewer, as a Done
@@ -222,7 +221,7 @@ func (e *Engine) clearOwnerAction(ctx context.Context, c caller, repository gith
 	if err := e.startAfterOwnerAction(ctx, task, action, ""); err != nil {
 		return "", err
 	}
-	if _, err := e.closeOwnerAction(ctx, item, action, "", Attachments{}); err != nil {
+	if err := e.closeOwnerAction(ctx, item, action); err != nil {
 		return "", err
 	}
 	subject, links := e.itemObject(ctx, item)
@@ -230,21 +229,12 @@ func (e *Engine) clearOwnerAction(ctx context.Context, c caller, repository gith
 	return fmt.Sprintf("Cleared the action of #%d. Mobius started the step %s.", input.N, action.Next), nil
 }
 
-// closeOwnerAction sets done_at on the action after its step started, dismisses its item and adds the Owner message. For
-// the next steps review and fix_round, the Lead gets a note. The dispatch event of implementer has the note.
-func (e *Engine) closeOwnerAction(ctx context.Context, item store.InboxItem, action store.OwnerAction, note string, attachments Attachments) (store.InboxItem, error) {
+// closeOwnerAction sets done_at on the action after its step started, and dismisses its item.
+func (e *Engine) closeOwnerAction(ctx context.Context, item store.InboxItem, action store.OwnerAction) error {
 	if err := e.queries.SetOwnerActionDone(ctx, store.SetOwnerActionDoneParams{DoneAt: sql.NullString{String: now(), Valid: true}, ID: action.ID}); err != nil {
-		return store.InboxItem{}, err
+		return err
 	}
-	if err := e.Dismiss(ctx, item.ID); err != nil {
-		return store.InboxItem{}, err
-	}
-	if action.Next != "implementer" && !empty(note) {
-		e.postInboxOwnerMessage(ctx, item, note, attachments)
-	} else {
-		e.addInboxOwnerNote(ctx, item, note, attachments)
-	}
-	return e.queries.GetInboxItem(ctx, item.ID)
+	return e.Dismiss(ctx, item.ID)
 }
 
 // startAfterOwnerAction gives the task of the action zero round counters and starts the step of action.Next:

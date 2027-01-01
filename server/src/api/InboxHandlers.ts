@@ -74,6 +74,11 @@ export const InboxItemsHandlers = HttpApiBuilder.group(
         items.sendAgain(params.id).pipe(Effect.map((record) => ({ record }))),
       )
       .handle("mergeInboxItem", ({ params }) => items.merge(params.id))
+      .handle("doneInboxItem", ({ params, payload }) =>
+        "note" in payload
+          ? items.done(params.id, payload)
+          : Effect.die("The server decodes a multipart request to its fields."),
+      )
       .handle("formatInboxItem", ({ payload }) => items.format(payload.id));
   }),
 );

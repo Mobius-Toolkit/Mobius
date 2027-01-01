@@ -42,6 +42,7 @@ import { Memory } from "./Memory.ts";
 import { RepositoryFiles } from "./RepositoryFiles.ts";
 import { RoleReads } from "./RoleReads.ts";
 import { Roles } from "./Roles.ts";
+import { Diagnosers } from "./Diagnosers.ts";
 import { GoResearchers } from "./GoResearchers.ts";
 import { Operators } from "./Operators.ts";
 import { Researchers } from "./Researchers.ts";
@@ -192,6 +193,16 @@ const Application = Layer.mergeAll(
       Researchers.layer.pipe(Layer.provide([HarnessRoleLive, GoResearchers.layer])),
       Operators.layer.pipe(
         Layer.provide([HarnessRoleLive, McpServers.layer, McpOAuth.layer, GoResearchers.layer]),
+      ),
+      Diagnosers.layer.pipe(
+        Layer.provide([
+          HarnessRoleLive,
+          GoResearchers.layer,
+          FilesLive,
+          GitHub.layer,
+          Git.layer,
+          GitLock.layer,
+        ]),
       ),
       RolesLive,
       AccessLive,
