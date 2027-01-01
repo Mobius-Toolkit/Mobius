@@ -1719,49 +1719,6 @@ func (q *Queries) DeleteOldOwnWrites(ctx context.Context, julianday interface{})
 	return err
 }
 
-const deleteOldestTreeOwnWrite = `-- name: DeleteOldestTreeOwnWrite :execrows
-DELETE FROM own_writes
-WHERE id = (
-    SELECT o.id FROM own_writes o
-    WHERE o.repository = ?1 AND o.number = ?2
-      AND o.field = ?3
-      AND json_extract(o.metadata, '$.change') = CAST(?4 AS TEXT)
-      AND (
-          (o.field = 'parent'
-           AND lower(json_extract(o.metadata, '$.parent_repository')) = lower(CAST(?5 AS TEXT))
-           AND json_extract(o.metadata, '$.parent') = CAST(?6 AS INTEGER))
-          OR (o.field = 'blockers'
-              AND lower(json_extract(o.metadata, '$.blocker_repository')) = lower(CAST(?5 AS TEXT))
-              AND json_extract(o.metadata, '$.blocker') = CAST(?6 AS INTEGER))
-      )
-    ORDER BY o.id LIMIT 1
-)
-`
-
-type DeleteOldestTreeOwnWriteParams struct {
-	Repository      string
-	Number          int64
-	Field           string
-	Change          string
-	OtherRepository string
-	OtherNumber     int64
-}
-
-func (q *Queries) DeleteOldestTreeOwnWrite(ctx context.Context, arg DeleteOldestTreeOwnWriteParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteOldestTreeOwnWrite,
-		arg.Repository,
-		arg.Number,
-		arg.Field,
-		arg.Change,
-		arg.OtherRepository,
-		arg.OtherNumber,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const deleteOtherPasswordLogins = `-- name: DeleteOtherPasswordLogins :exec
 DELETE FROM device_logins WHERE password_fingerprint != ?
 `
@@ -2304,34 +2261,6 @@ func (q *Queries) FillAndReopenWorkstream(ctx context.Context, arg FillAndReopen
 	return result.RowsAffected()
 }
 
-const findBucketWorkstream = `-- name: FindBucketWorkstream :one
-SELECT w.id, w.repository, CAST(w.number AS INTEGER) AS number
-FROM workstreams w
-WHERE w.repository = ?1 AND w.state = 'open' AND w.number IS NOT NULL
-  AND EXISTS (
-      SELECT 1 FROM json_each(coalesce(json_extract(w.metadata, '$.github.buckets'), '[]')) b
-      WHERE json_extract(b.value, '$.number') = CAST(?2 AS INTEGER)
-  )
-`
-
-type FindBucketWorkstreamParams struct {
-	Repository string
-	Bucket     int64
-}
-
-type FindBucketWorkstreamRow struct {
-	ID         int64
-	Repository string
-	Number     int64
-}
-
-func (q *Queries) FindBucketWorkstream(ctx context.Context, arg FindBucketWorkstreamParams) (FindBucketWorkstreamRow, error) {
-	row := q.db.QueryRowContext(ctx, findBucketWorkstream, arg.Repository, arg.Bucket)
-	var i FindBucketWorkstreamRow
-	err := row.Scan(&i.ID, &i.Repository, &i.Number)
-	return i, err
-}
-
 const findDeviceLogin = `-- name: FindDeviceLogin :one
 SELECT id FROM device_logins WHERE token_hash = ?
 `
@@ -2620,23 +2549,6 @@ func (q *Queries) GetCopiedIssueWorkstreamOf(ctx context.Context, arg GetCopiedI
 	var i GetCopiedIssueWorkstreamOfRow
 	err := row.Scan(&i.Repository, &i.Number)
 	return i, err
-}
-
-const getCopiedNested = `-- name: GetCopiedNested :one
-SELECT CAST(coalesce(json_extract(metadata, '$.github.nested'), '[]') AS TEXT) AS nested
-FROM workstreams WHERE repository = ? AND number = CAST(?2 AS INTEGER)
-`
-
-type GetCopiedNestedParams struct {
-	Repository string
-	Number     int64
-}
-
-func (q *Queries) GetCopiedNested(ctx context.Context, arg GetCopiedNestedParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, getCopiedNested, arg.Repository, arg.Number)
-	var nested string
-	err := row.Scan(&nested)
-	return nested, err
 }
 
 const getCopiedWorkstream = `-- name: GetCopiedWorkstream :one
@@ -4709,17 +4621,6 @@ func (q *Queries) HasHeldLeadEvent(ctx context.Context, arg HasHeldLeadEventPara
 	return exists, err
 }
 
-const hasIncomingChange = `-- name: HasIncomingChange :one
-SELECT EXISTS (SELECT 1 FROM incoming_changes WHERE integration = 'github' AND external_id = ?)
-`
-
-func (q *Queries) HasIncomingChange(ctx context.Context, externalID string) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasIncomingChange, externalID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const hasKeptSession = `-- name: HasKeptSession :one
 SELECT EXISTS (SELECT 1 FROM kept_sessions WHERE task_id = ?)
 `
@@ -6078,65 +5979,6 @@ func (q *Queries) ListCopiedTree(ctx context.Context, arg ListCopiedTreeParams) 
 			&i.Triage,
 			&i.StartRequested,
 			&i.Metadata,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listCopiedTreeAllBlockers = `-- name: ListCopiedTreeAllBlockers :many
-SELECT b.issue, bi.repository AS blocker_repository, CAST(bi.number AS INTEGER) AS number,
-       bi.title, bi.state, bi.author, bi.workstream, CAST(bi.triage AS BOOLEAN) AS triage
-FROM blockers b
-JOIN issues i ON i.id = b.issue
-JOIN workstreams w ON w.id = i.workstream
-JOIN issues bi ON bi.id = b.blocker AND bi.number IS NOT NULL
-WHERE w.repository = ? AND w.number = CAST(?2 AS INTEGER)
-ORDER BY b.issue, bi.repository, bi.number
-`
-
-type ListCopiedTreeAllBlockersParams struct {
-	Repository string
-	Number     int64
-}
-
-type ListCopiedTreeAllBlockersRow struct {
-	Issue             int64
-	BlockerRepository string
-	Number            int64
-	Title             string
-	State             string
-	Author            string
-	Workstream        sql.NullInt64
-	Triage            bool
-}
-
-func (q *Queries) ListCopiedTreeAllBlockers(ctx context.Context, arg ListCopiedTreeAllBlockersParams) ([]ListCopiedTreeAllBlockersRow, error) {
-	rows, err := q.db.QueryContext(ctx, listCopiedTreeAllBlockers, arg.Repository, arg.Number)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListCopiedTreeAllBlockersRow
-	for rows.Next() {
-		var i ListCopiedTreeAllBlockersRow
-		if err := rows.Scan(
-			&i.Issue,
-			&i.BlockerRepository,
-			&i.Number,
-			&i.Title,
-			&i.State,
-			&i.Author,
-			&i.Workstream,
-			&i.Triage,
 		); err != nil {
 			return nil, err
 		}
@@ -7588,33 +7430,6 @@ func (q *Queries) ListOpenWorkstreamNumbers(ctx context.Context, repository stri
 	return items, nil
 }
 
-const listPendingBlockerIssues = `-- name: ListPendingBlockerIssues :many
-SELECT DISTINCT CAST(issue AS INTEGER) AS issue FROM outgoing_changes WHERE field = 'blockers' AND status = 'pending' AND issue IS NOT NULL
-`
-
-func (q *Queries) ListPendingBlockerIssues(ctx context.Context) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, listPendingBlockerIssues)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []int64
-	for rows.Next() {
-		var issue int64
-		if err := rows.Scan(&issue); err != nil {
-			return nil, err
-		}
-		items = append(items, issue)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPendingBuckets = `-- name: ListPendingBuckets :many
 SELECT CAST(w.number AS INTEGER) AS workstream,
        CAST(coalesce(json_extract(b.value, '$.number'), 0) AS INTEGER) AS number,
@@ -7720,45 +7535,6 @@ func (q *Queries) ListPendingParentIssues(ctx context.Context) ([]int64, error) 
 			return nil, err
 		}
 		items = append(items, issue)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPendingParentRefs = `-- name: ListPendingParentRefs :many
-SELECT DISTINCT i.repository, CAST(i.number AS INTEGER) AS number
-FROM outgoing_changes c
-JOIN issues i ON i.id = c.issue
-WHERE c.field IN ('create', 'parent') AND c.status = 'pending' AND i.number IS NOT NULL
-UNION
-SELECT DISTINCT repository, CAST(number AS INTEGER) AS number
-FROM outgoing_changes
-WHERE field = 'parent' AND status = 'pending' AND issue IS NULL AND number IS NOT NULL
-`
-
-type ListPendingParentRefsRow struct {
-	Repository string
-	Number     int64
-}
-
-func (q *Queries) ListPendingParentRefs(ctx context.Context) ([]ListPendingParentRefsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPendingParentRefs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListPendingParentRefsRow
-	for rows.Next() {
-		var i ListPendingParentRefsRow
-		if err := rows.Scan(&i.Repository, &i.Number); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -8346,40 +8122,6 @@ func (q *Queries) ListToolAutoUpgrades(ctx context.Context) ([]ToolAutoUpgrade, 
 	for rows.Next() {
 		var i ToolAutoUpgrade
 		if err := rows.Scan(&i.Package, &i.FailedVersion); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTreeOwnWrites = `-- name: ListTreeOwnWrites :many
-SELECT DISTINCT repository, number FROM own_writes
-WHERE field IN ('parent', 'blockers')
-ORDER BY repository, number
-`
-
-type ListTreeOwnWritesRow struct {
-	Repository string
-	Number     int64
-}
-
-func (q *Queries) ListTreeOwnWrites(ctx context.Context) ([]ListTreeOwnWritesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listTreeOwnWrites)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListTreeOwnWritesRow
-	for rows.Next() {
-		var i ListTreeOwnWritesRow
-		if err := rows.Scan(&i.Repository, &i.Number); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

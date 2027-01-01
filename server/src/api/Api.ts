@@ -39,6 +39,7 @@ import { CopyStateApiGroup } from "./CopyState.ts";
 import { IncomingEventsApiGroup } from "./IncomingEvents.ts";
 import { IncomingChangesApiGroup } from "./IncomingChanges.ts";
 import { IncomingTreeChangesApiGroup } from "./IncomingTreeChanges.ts";
+import { TreeCheckApiGroup } from "./TreeCheck.ts";
 import { IssueTriageApiGroup } from "./IssueTriage.ts";
 import { InboxApiGroup, InboxItemsApiGroup } from "./Inbox.ts";
 import { LabelsApiGroup } from "./Labels.ts";
@@ -110,6 +111,7 @@ export class Api extends HttpApi.make("mobius")
   .add(IncomingEventsApiGroup)
   .add(IncomingChangesApiGroup)
   .add(IncomingTreeChangesApiGroup)
+  .add(TreeCheckApiGroup)
   .add(IssueCreateApiGroup)
   .add(WorkstreamCreateApiGroup)
   .add(LabelsApiGroup)
