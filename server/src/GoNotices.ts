@@ -1,7 +1,7 @@
 import { BunHttpClient } from "@effect/platform-bun";
 import { Config, Context, Effect, Layer, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { PendingAction } from "./api/Inbox.ts";
+import { ChatInboxItem, ChatSelection, PendingAction } from "./api/Inbox.ts";
 import { GoSocketError } from "./GoSocket.ts";
 
 const Withdrawn = Schema.Struct({ withdrawn: Schema.Boolean });
@@ -9,6 +9,11 @@ const HasMaintenance = Schema.Struct({ has: Schema.Boolean });
 const MergeQueuePlace = Schema.Struct({ place: Schema.NullOr(Schema.Int), size: Schema.Int });
 const SendAgainOutcome = Schema.Struct({ outcome: Schema.Literals(["sent", "closed", "sealed"]) });
 const ItemAction = Schema.Struct({ action: Schema.NullOr(PendingAction) });
+const DoneOwnerAction = Schema.Struct({
+  refused: Schema.String,
+  action: Schema.String,
+  next: Schema.String,
+});
 const ErrorBody = Schema.Struct({ error: Schema.String });
 
 const decodeWithdrawn = HttpClientResponse.schemaBodyJson(Withdrawn);
@@ -16,7 +21,17 @@ const decodeHasMaintenance = HttpClientResponse.schemaBodyJson(HasMaintenance);
 const decodeMergeQueuePlace = HttpClientResponse.schemaBodyJson(MergeQueuePlace);
 const decodeSendAgainOutcome = HttpClientResponse.schemaBodyJson(SendAgainOutcome);
 const decodeItemAction = HttpClientResponse.schemaBodyJson(ItemAction);
+const decodeDoneOwnerAction = HttpClientResponse.schemaBodyJson(DoneOwnerAction);
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
+
+export const OwnerMessage = Schema.Struct({
+  text: Schema.String,
+  images: Schema.Array(Schema.Struct({ mimeType: Schema.String, data: Schema.String })),
+  inboxItems: Schema.Array(ChatInboxItem),
+  selections: Schema.Array(ChatSelection),
+  voice: Schema.Boolean,
+  voiceSeconds: Schema.Int,
+});
 
 export class GoNotFound extends Schema.TaggedError<GoNotFound>()("GoNotFound", {
   message: Schema.String,
@@ -71,6 +86,24 @@ export class GoNotices extends Context.Service<
     // of the Owner, and marks the item as merging, as one step under the merge lock of Go. A refusal and a failure give
     // an error whose message is the text for the Owner.
     readonly approveMerge: (id: number, commit: string) => Effect.Effect<void, GoSocketError>;
+    // postOwnerMessage adds the message as a message of the Owner with the card of the Inbox item to its chat. The agent
+    // of the chat gets it. The images have Base64 data.
+    readonly postOwnerMessage: (
+      id: number,
+      message: typeof OwnerMessage.Type,
+    ) => Effect.Effect<void, GoSocketError>;
+    // addDisplayOnlyOwnerMessage adds the message without its images as a message of the Owner with the card of the
+    // Inbox item to its chat. No agent gets it.
+    readonly addDisplayOnlyOwnerMessage: (
+      id: number,
+      message: typeof OwnerMessage.Type,
+    ) => Effect.Effect<void, GoSocketError>;
+    // doneOwnerAction starts the next step of the task of the open owner action Inbox item, closes its action and
+    // dismisses the item. It gives the refusal text, or an empty text with the action and the next step.
+    readonly doneOwnerAction: (
+      id: number,
+      note: string,
+    ) => Effect.Effect<typeof DoneOwnerAction.Type, GoSocketError>;
     // addStopEvent adds the Lead event of the stop notice of the task, with the links of the names that text has.
     readonly addStopEvent: (event: {
       readonly task: number;
@@ -167,6 +200,18 @@ export class GoNotices extends Context.Service<
         ),
       approveMerge: (id, commit) =>
         post("/internal/inbox/approve-merge", { id, commit }).pipe(Effect.asVoid),
+      postOwnerMessage: (id, message) =>
+        post("/internal/inbox/post-owner-message", { id, ...message }).pipe(Effect.asVoid),
+      addDisplayOnlyOwnerMessage: (id, message) =>
+        post("/internal/inbox/add-display-only-owner-message", { id, ...message }).pipe(
+          Effect.asVoid,
+        ),
+      doneOwnerAction: (id, note) =>
+        post("/internal/inbox/done-owner-action", { id, note }).pipe(
+          Effect.flatMap((response) =>
+            decodeDoneOwnerAction(response).pipe(Effect.mapError(failed)),
+          ),
+        ),
       addStopEvent: (event) => post("/internal/lead-events/stop", event).pipe(Effect.asVoid),
       postComment,
       hasMaintenance: (organization) =>

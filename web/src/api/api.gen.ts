@@ -112,6 +112,26 @@ export interface ActionEnvelopeDrain {
 }
 
 /**
+ * IssueRepositoryChoice is the choice of the issue repository of an organization.
+ */
+export interface IssueRepositoryChoice {
+  /** Organization is the owner of the repositories */
+  organization: string;
+  /** Repository is the issue repository as "owner/name" */
+  repository: string;
+}
+
+/**
+ * ActionEnvelope is the body of the success response of an action route that has data.
+ */
+export interface ActionEnvelopeIssueRepositoryChoice {
+  /** Data is the payload of the response */
+  data: IssueRepositoryChoice;
+  /** Record is the text of the Record line that the action added to the chats. It is empty when the action added no line */
+  record: string;
+}
+
+/**
  * Role is the Role of the agent that called the tool
  */
 export type PendingActionRole = typeof PendingActionRole[keyof typeof PendingActionRole];
@@ -186,168 +206,6 @@ export interface PendingAction {
   time: string;
   /** Tool is the name of the tool */
   tool: string;
-}
-
-/**
- * Kind tells what the item is about: question for a question of the Lead on an issue, Lead failed for a message that the Lead did not take, ready for review for a pull request of a task, stopped for a task that a person must continue (a stale pull request or a session that Mobius stopped after its hangs), lost for a task that Mobius lost, and full disk for a local check that waits for free disk space, and approval for a tool call of an agent that waits for the approval of the Owner, and todo for a deployment need of a pull request, and access check for a Harness that has no access to the model of a Role, and tool upgrade for an automatic upgrade of an npm package of a Harness that failed, and missing maintenance for an organization with no Maintenance Workstream, and missing skills for an organization with no Skills Workstream
- */
-export type InboxItemKind = typeof InboxItemKind[keyof typeof InboxItemKind];
-
-
-export const InboxItemKind = {
-  question: 'question',
-  Lead_failed: 'Lead failed',
-  ready_for_review: 'ready for review',
-  stopped: 'stopped',
-  lost: 'lost',
-  full_disk: 'full disk',
-  approval: 'approval',
-  todo: 'todo',
-  access_check: 'access check',
-  tool_upgrade: 'tool upgrade',
-  owner_action: 'owner action',
-  missing_maintenance: 'missing maintenance',
-  missing_skills: 'missing skills',
-} as const;
-
-/**
- * QuestionOption is an option of a Question.
- */
-export interface QuestionOption {
-  /** Details is the explanation of the option, or empty */
-  details: string;
-  /** Title is the short answer */
-  title: string;
-}
-
-/**
- * Question is a question of the Lead with its options.
- */
-export interface Question {
-  /** Multiple is true when the Owner can select more than one option */
-  multiple: boolean;
-  /** Options are the options of the question */
-  options: QuestionOption[];
-  /** Text is the question */
-  text: string;
-}
-
-/**
- * Todo is the deployment need of a todo Inbox item.
- */
-export interface Todo {
-  /** AfterMerge is true when a person can do the step only after the merge, so the todo does not block the merge */
-  afterMerge: boolean;
-  /** Dismissable is true when the Owner can dismiss the todo: it is open and its need is optional */
-  dismissable: boolean;
-  /** Kind is the kind of the need: env_var, config, secret or manual_step */
-  kind: string;
-  /** Line is the line of the file that adds the need */
-  line: number;
-  /** Mandatory is true when the deployment fails or the application does not start without it */
-  mandatory: boolean;
-  /** Name is the name of the need, for example the name of the env var */
-  name: string;
-  /** Note is the note of the Owner when the todo is done, or empty */
-  note: string;
-  /** Path is the file that adds the need */
-  path: string;
-  /** Reason tells why the deployment needs it */
-  reason: string;
-}
-
-/**
- * InboxItem is an item of the Inbox of the Owner.
- */
-export interface InboxItem {
-  /** Action is the action of an approval item, or null for another item */
-  action: PendingAction | null;
-  /** Answer is the answer of the Owner to a question item, or empty */
-  answer: string;
-  /** BlockingTodos are the IDs of the open todo Inbox items whose todo blocks the merge of the pull request of a ready for review item, oldest first. It is an empty list for another item */
-  blockingTodos: number[];
-  /**
-     * DismissedAt is the time when the Owner dismissed the item, or null
-     * @nullable
-     */
-  dismissedAt: string | null;
-  /** ID increases with each new item */
-  id: number;
-  /** Issue is the number of the issue of the item */
-  issue: number;
-  /** Kind tells what the item is about: question for a question of the Lead on an issue, Lead failed for a message that the Lead did not take, ready for review for a pull request of a task, stopped for a task that a person must continue (a stale pull request or a session that Mobius stopped after its hangs), lost for a task that Mobius lost, and full disk for a local check that waits for free disk space, and approval for a tool call of an agent that waits for the approval of the Owner, and todo for a deployment need of a pull request, and access check for a Harness that has no access to the model of a Role, and tool upgrade for an automatic upgrade of an npm package of a Harness that failed, and missing maintenance for an organization with no Maintenance Workstream, and missing skills for an organization with no Skills Workstream */
-  kind: InboxItemKind;
-  /** Link is the GitHub URL of the issue, or empty */
-  link: string;
-  /**
-     * MergeQueuePlace is the place of the task in the merge queue of its repository, from 1, or null when the task is not in the queue. It is null for each kind other than ready for review
-     * @nullable
-     */
-  mergeQueuePlace: number | null;
-  /** MergeQueueSize is the number of tasks in the merge queue of that repository, or 0 when mergeQueuePlace is null */
-  mergeQueueSize: number;
-  /** MergeRefusal is the reason of the last refusal of GitHub to merge the pull request, or empty */
-  mergeRefusal: string;
-  /** Merging is true after the Owner sent the approval of the pull request, until GitHub refuses the merge */
-  merging: boolean;
-  /** Organization is the owner of the repository */
-  organization: string;
-  /** PullRequest is the number of the pull request of the item, or 0 */
-  pullRequest: number;
-  /** PullRequestURL is the GitHub URL of the pull request, or empty */
-  pullRequestUrl: string;
-  /** Questions are the questions with options of a question item, or an empty list */
-  questions: Question[];
-  /** Reason is the short reason of the item */
-  reason: string;
-  /** ReportURL is the GitHub URL of the approval report, or empty */
-  reportUrl: string;
-  /** Repository is the repository as "owner/name" */
-  repository: string;
-  /** Text is the full text of the item */
-  text: string;
-  /** Time is the time of the item */
-  time: string;
-  /** Title is the title of the issue, or empty */
-  title: string;
-  /** Todo is the deployment need of a todo item, or null for another item */
-  todo: Todo | null;
-  /** Withdrawn is true when the agent withdrew the question item */
-  withdrawn: boolean;
-  /** Workstream is the number of the Workstream issue, or 0 for an issue with no Workstream */
-  workstream: number;
-  /** WorkstreamRepository is the repository of the Workstream issue as "owner/name". It differs from Repository for a task whose Workstream is in another repository */
-  workstreamRepository: string;
-}
-
-/**
- * ActionEnvelope is the body of the success response of an action route that has data.
- */
-export interface ActionEnvelopeInboxItem {
-  /** Data is the payload of the response */
-  data: InboxItem;
-  /** Record is the text of the Record line that the action added to the chats. It is empty when the action added no line */
-  record: string;
-}
-
-/**
- * IssueRepositoryChoice is the choice of the issue repository of an organization.
- */
-export interface IssueRepositoryChoice {
-  /** Organization is the owner of the repositories */
-  organization: string;
-  /** Repository is the issue repository as "owner/name" */
-  repository: string;
-}
-
-/**
- * ActionEnvelope is the body of the success response of an action route that has data.
- */
-export interface ActionEnvelopeIssueRepositoryChoice {
-  /** Data is the payload of the response */
-  data: IssueRepositoryChoice;
-  /** Record is the text of the Record line that the action added to the chats. It is empty when the action added no line */
-  record: string;
 }
 
 /**
@@ -849,6 +707,138 @@ export interface ChatLink {
 }
 
 /**
+ * Kind tells what the item is about: question for a question of the Lead on an issue, Lead failed for a message that the Lead did not take, ready for review for a pull request of a task, stopped for a task that a person must continue (a stale pull request or a session that Mobius stopped after its hangs), lost for a task that Mobius lost, and full disk for a local check that waits for free disk space, and approval for a tool call of an agent that waits for the approval of the Owner, and todo for a deployment need of a pull request, and access check for a Harness that has no access to the model of a Role, and tool upgrade for an automatic upgrade of an npm package of a Harness that failed, and missing maintenance for an organization with no Maintenance Workstream, and missing skills for an organization with no Skills Workstream
+ */
+export type InboxItemKind = typeof InboxItemKind[keyof typeof InboxItemKind];
+
+
+export const InboxItemKind = {
+  question: 'question',
+  Lead_failed: 'Lead failed',
+  ready_for_review: 'ready for review',
+  stopped: 'stopped',
+  lost: 'lost',
+  full_disk: 'full disk',
+  approval: 'approval',
+  todo: 'todo',
+  access_check: 'access check',
+  tool_upgrade: 'tool upgrade',
+  owner_action: 'owner action',
+  missing_maintenance: 'missing maintenance',
+  missing_skills: 'missing skills',
+} as const;
+
+/**
+ * QuestionOption is an option of a Question.
+ */
+export interface QuestionOption {
+  /** Details is the explanation of the option, or empty */
+  details: string;
+  /** Title is the short answer */
+  title: string;
+}
+
+/**
+ * Question is a question of the Lead with its options.
+ */
+export interface Question {
+  /** Multiple is true when the Owner can select more than one option */
+  multiple: boolean;
+  /** Options are the options of the question */
+  options: QuestionOption[];
+  /** Text is the question */
+  text: string;
+}
+
+/**
+ * Todo is the deployment need of a todo Inbox item.
+ */
+export interface Todo {
+  /** AfterMerge is true when a person can do the step only after the merge, so the todo does not block the merge */
+  afterMerge: boolean;
+  /** Dismissable is true when the Owner can dismiss the todo: it is open and its need is optional */
+  dismissable: boolean;
+  /** Kind is the kind of the need: env_var, config, secret or manual_step */
+  kind: string;
+  /** Line is the line of the file that adds the need */
+  line: number;
+  /** Mandatory is true when the deployment fails or the application does not start without it */
+  mandatory: boolean;
+  /** Name is the name of the need, for example the name of the env var */
+  name: string;
+  /** Note is the note of the Owner when the todo is done, or empty */
+  note: string;
+  /** Path is the file that adds the need */
+  path: string;
+  /** Reason tells why the deployment needs it */
+  reason: string;
+}
+
+/**
+ * InboxItem is an item of the Inbox of the Owner.
+ */
+export interface InboxItem {
+  /** Action is the action of an approval item, or null for another item */
+  action: PendingAction | null;
+  /** Answer is the answer of the Owner to a question item, or empty */
+  answer: string;
+  /** BlockingTodos are the IDs of the open todo Inbox items whose todo blocks the merge of the pull request of a ready for review item, oldest first. It is an empty list for another item */
+  blockingTodos: number[];
+  /**
+     * DismissedAt is the time when the Owner dismissed the item, or null
+     * @nullable
+     */
+  dismissedAt: string | null;
+  /** ID increases with each new item */
+  id: number;
+  /** Issue is the number of the issue of the item */
+  issue: number;
+  /** Kind tells what the item is about: question for a question of the Lead on an issue, Lead failed for a message that the Lead did not take, ready for review for a pull request of a task, stopped for a task that a person must continue (a stale pull request or a session that Mobius stopped after its hangs), lost for a task that Mobius lost, and full disk for a local check that waits for free disk space, and approval for a tool call of an agent that waits for the approval of the Owner, and todo for a deployment need of a pull request, and access check for a Harness that has no access to the model of a Role, and tool upgrade for an automatic upgrade of an npm package of a Harness that failed, and missing maintenance for an organization with no Maintenance Workstream, and missing skills for an organization with no Skills Workstream */
+  kind: InboxItemKind;
+  /** Link is the GitHub URL of the issue, or empty */
+  link: string;
+  /**
+     * MergeQueuePlace is the place of the task in the merge queue of its repository, from 1, or null when the task is not in the queue. It is null for each kind other than ready for review
+     * @nullable
+     */
+  mergeQueuePlace: number | null;
+  /** MergeQueueSize is the number of tasks in the merge queue of that repository, or 0 when mergeQueuePlace is null */
+  mergeQueueSize: number;
+  /** MergeRefusal is the reason of the last refusal of GitHub to merge the pull request, or empty */
+  mergeRefusal: string;
+  /** Merging is true after the Owner sent the approval of the pull request, until GitHub refuses the merge */
+  merging: boolean;
+  /** Organization is the owner of the repository */
+  organization: string;
+  /** PullRequest is the number of the pull request of the item, or 0 */
+  pullRequest: number;
+  /** PullRequestURL is the GitHub URL of the pull request, or empty */
+  pullRequestUrl: string;
+  /** Questions are the questions with options of a question item, or an empty list */
+  questions: Question[];
+  /** Reason is the short reason of the item */
+  reason: string;
+  /** ReportURL is the GitHub URL of the approval report, or empty */
+  reportUrl: string;
+  /** Repository is the repository as "owner/name" */
+  repository: string;
+  /** Text is the full text of the item */
+  text: string;
+  /** Time is the time of the item */
+  time: string;
+  /** Title is the title of the issue, or empty */
+  title: string;
+  /** Todo is the deployment need of a todo item, or null for another item */
+  todo: Todo | null;
+  /** Withdrawn is true when the agent withdrew the question item */
+  withdrawn: boolean;
+  /** Workstream is the number of the Workstream issue, or 0 for an issue with no Workstream */
+  workstream: number;
+  /** WorkstreamRepository is the repository of the Workstream issue as "owner/name". It differs from Repository for a task whose Workstream is in another repository */
+  workstreamRepository: string;
+}
+
+/**
  * ChatMessage is a message of a Lead chat or of the Coordinator chat.
  */
 export interface ChatMessage {
@@ -1102,24 +1092,6 @@ export interface CreateManifestFormBody {
   name?: string;
   /** Origin is the origin of the Mobius UI, for example https://mobius.example.ts.net */
   origin: string;
-}
-
-export interface DoneInboxItemBody {
-  /** Images are the images of the note, PNG, JPEG, GIF or WebP, each at most 5 MB */
-  images?: (Blob | File)[];
-  /** InboxItems are the Inbox items of the note. The request has one part inboxItems for each item, in order, and each part is one JSON object */
-  inboxItems?: ChatInboxItem[];
-  /** Note is the note of the Owner, or empty */
-  note?: string;
-  /** Selections are the text selections of the note. The request has one part selections for each selection, in order, and each part is one JSON object */
-  selections?: ChatSelection[];
-  /** Voice is true when the note came from a voice recording */
-  voice?: boolean;
-  /**
-     * VoiceSeconds is the length of the voice recording in seconds
-     * @minimum 0
-     */
-  voiceSeconds?: number;
 }
 
 /**
@@ -3737,94 +3709,6 @@ if(answerInboxItemBody.voiceSeconds !== undefined) {
  }
 
   return customFetch<answerInboxItemResponse>(getAnswerInboxItemUrl(id),
-  {
-
-    method: 'POST'
-    ,
-    body: formData
-  }
-);}
-
-
-
-export type doneInboxItemResponse200 = {
-  data: ActionEnvelopeInboxItem
-  status: 200
-}
-
-export type doneInboxItemResponse400 = {
-  data: BadRequestResponse
-  status: 400
-}
-
-export type doneInboxItemResponse401 = {
-  data: ErrorResponse
-  status: 401
-}
-
-export type doneInboxItemResponse404 = {
-  data: ErrorResponse
-  status: 404
-}
-
-export type doneInboxItemResponse409 = {
-  data: ErrorResponse
-  status: 409
-}
-
-export type doneInboxItemResponse422 = {
-  data: UnprocessableEntityResponse
-  status: 422
-}
-
-export type doneInboxItemResponse500 = {
-  data: InternalServerErrorResponse
-  status: 500
-}
-
-export type doneInboxItemResponseSuccess = (doneInboxItemResponse200) & {
-  headers: Headers;
-};
-export type doneInboxItemResponseError = (doneInboxItemResponse400 | doneInboxItemResponse401 | doneInboxItemResponse404 | doneInboxItemResponse409 | doneInboxItemResponse422 | doneInboxItemResponse500) & {
-  headers: Headers;
-};
-
-export type doneInboxItemResponse = (doneInboxItemResponseSuccess | doneInboxItemResponseError)
-
-export const getDoneInboxItemUrl = (id: number,) => {
-
-
-
-
-  return `/api/inbox/${id}/done`
-}
-
-/**
- * DoneInboxItem marks the todo of an open todo Inbox item as done, with the note, and removes the item from the Inbox. When the todo was the last blocking todo of a task, Mobius makes the pull request ready for review, and with a merge level of Autopilot it approves the pull request for the merge. For an open owner action item, it marks the action of the Owner as done, and Mobius reviews the head of the pull request of the task again. It returns the changed item. It returns 404 for an unknown item and 409 for an item that is not an open todo or an open owner action item, and for an owner action item whose task does not wait for the action, and 400 for a request that has more than 4 images or an image that is not PNG, JPEG, GIF or WebP. A note with an image, an Inbox item or a selection goes to the chat of the item in a message of the Owner that the agent gets.
- */
-export const doneInboxItem = async (id: number,
-    doneInboxItemBody: DoneInboxItemBody, ): Promise<doneInboxItemResponse> => {
-    const formData = new FormData();
-if(doneInboxItemBody.images !== undefined) {
- doneInboxItemBody.images.forEach(value => formData.append(`images`, value));
- }
-if(doneInboxItemBody.inboxItems !== undefined) {
- doneInboxItemBody.inboxItems.forEach(value => formData.append(`inboxItems`, JSON.stringify(value)));
- }
-if(doneInboxItemBody.note !== undefined) {
- formData.append(`note`, doneInboxItemBody.note);
- }
-if(doneInboxItemBody.selections !== undefined) {
- doneInboxItemBody.selections.forEach(value => formData.append(`selections`, JSON.stringify(value)));
- }
-if(doneInboxItemBody.voice !== undefined) {
- formData.append(`voice`, doneInboxItemBody.voice.toString())
- }
-if(doneInboxItemBody.voiceSeconds !== undefined) {
- formData.append(`voiceSeconds`, doneInboxItemBody.voiceSeconds.toString())
- }
-
-  return customFetch<doneInboxItemResponse>(getDoneInboxItemUrl(id),
   {
 
     method: 'POST'

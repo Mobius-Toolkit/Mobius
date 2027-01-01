@@ -3,7 +3,6 @@ import { stubGlobal, unstubAllGlobals } from "@/testing/globals";
 import {
   answerInboxItem,
   approveAction,
-  doneInboxItem,
   rejectAction,
   sendChat,
   type ChatInboxItem,
@@ -82,10 +81,6 @@ const calls = [
   {
     name: "answerInboxItem",
     send: () => answerInboxItem(1, { inboxItems, selections }),
-  },
-  {
-    name: "doneInboxItem",
-    send: () => doneInboxItem(1, { inboxItems, selections }),
   },
 ];
 

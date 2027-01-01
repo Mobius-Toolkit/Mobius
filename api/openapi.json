@@ -1694,100 +1694,6 @@
         ]
       }
     },
-    "/api/inbox/{id}/done": {
-      "post": {
-        "description": "DoneInboxItem marks the todo of an open todo Inbox item as done, with the note, and removes the item from the Inbox. When the todo was the last blocking todo of a task, Mobius makes the pull request ready for review, and with a merge level of Autopilot it approves the pull request for the merge. For an open owner action item, it marks the action of the Owner as done, and Mobius reviews the head of the pull request of the task again. It returns the changed item. It returns 404 for an unknown item and 409 for an item that is not an open todo or an open owner action item, and for an owner action item whose task does not wait for the action, and 400 for a request that has more than 4 images or an image that is not PNG, JPEG, GIF or WebP. A note with an image, an Inbox item or a selection goes to the chat of the item in a message of the Owner that the agent gets.",
-        "operationId": "DoneInboxItem",
-        "parameters": [
-          {
-            "description": "ID is the id of the Inbox item",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "encoding": {
-                "inboxItems": {
-                  "contentType": "application/json"
-                },
-                "selections": {
-                  "contentType": "application/json"
-                }
-              },
-              "schema": {
-                "$ref": "#/components/schemas/DoneInboxItemBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ActionEnvelope_InboxItem"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          }
-        },
-        "security": [
-          {
-            "mobius_session": []
-          }
-        ],
-        "tags": [
-          "inbox"
-        ]
-      }
-    },
     "/api/login": {
       "post": {
         "description": "Login makes a device login when the password is the access password, and sets the token of the device login in a cookie.",
@@ -3972,25 +3878,6 @@
         ],
         "description": "ActionEnvelope is the body of the success response of an action route that has data."
       },
-      "ActionEnvelope_InboxItem": {
-        "type": "object",
-        "title": "ActionEnvelope_InboxItem",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/InboxItem",
-            "description": "Data is the payload of the response"
-          },
-          "record": {
-            "type": "string",
-            "description": "Record is the text of the Record line that the action added to the chats. It is empty when the action added no line"
-          }
-        },
-        "required": [
-          "data",
-          "record"
-        ],
-        "description": "ActionEnvelope is the body of the success response of an action route that has data."
-      },
       "ActionEnvelope_IssueRepositoryChoice": {
         "type": "object",
         "title": "ActionEnvelope_IssueRepositoryChoice",
@@ -5150,49 +5037,6 @@
           "account",
           "origin"
         ]
-      },
-      "DoneInboxItemBody": {
-        "type": "object",
-        "title": "DoneInboxItemBody",
-        "properties": {
-          "images": {
-            "type": "array",
-            "description": "Images are the images of the note, PNG, JPEG, GIF or WebP, each at most 5 MB",
-            "items": {
-              "type": "string",
-              "contentMediaType": "application/octet-stream"
-            }
-          },
-          "inboxItems": {
-            "type": "array",
-            "title": "[]ChatInboxItem",
-            "description": "InboxItems are the Inbox items of the note. The request has one part inboxItems for each item, in order, and each part is one JSON object",
-            "items": {
-              "$ref": "#/components/schemas/ChatInboxItem"
-            }
-          },
-          "note": {
-            "type": "string",
-            "description": "Note is the note of the Owner, or empty"
-          },
-          "selections": {
-            "type": "array",
-            "title": "[]ChatSelection",
-            "description": "Selections are the text selections of the note. The request has one part selections for each selection, in order, and each part is one JSON object",
-            "items": {
-              "$ref": "#/components/schemas/ChatSelection"
-            }
-          },
-          "voice": {
-            "type": "boolean",
-            "description": "Voice is true when the note came from a voice recording"
-          },
-          "voiceSeconds": {
-            "type": "integer",
-            "description": "VoiceSeconds is the length of the voice recording in seconds",
-            "minimum": 0
-          }
-        }
       },
       "Drain": {
         "type": "object",
