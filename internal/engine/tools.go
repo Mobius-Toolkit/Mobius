@@ -1894,13 +1894,15 @@ func (e *Engine) setIssueBlockers(ctx context.Context, repository github.Reposit
 			}
 		}
 		changeID, err = addIssueChange(ctx, q, repository.FullName, number, issueID, blockersField)
-		return err
+		if err != nil {
+			return err
+		}
+		return q.CountBlockerChange(ctx, store.CountBlockerChangeParams{
+			Repository: strings.ToLower(repository.FullName),
+			Number:     number,
+			ChangedAt:  now(),
+		})
 	})
-	if err == nil && changeID != 0 {
-		repo := strings.ToLower(repository.FullName)
-		e.blockerChanges[repo]++
-		e.blockerChangedAt[lowerRef(repository.FullName, number)] = e.blockerChanges[repo]
-	}
 	e.labelChangeMu.Unlock()
 	if err != nil {
 		return 0, "", err

@@ -1959,3 +1959,17 @@ SELECT CAST(COALESCE(MAX(count), 0) AS INTEGER) AS count FROM label_changes WHER
 
 -- name: ListLabelChanges :many
 SELECT repository, number, count FROM label_changes;
+
+-- name: GetBlockerChange :one
+SELECT CAST(COALESCE(MAX(count), 0) AS INTEGER) AS count FROM blocker_changes
+WHERE repository = sqlc.arg(repository) AND number = CAST(sqlc.arg(number) AS INTEGER);
+
+-- name: ListBlockerChanges :many
+SELECT repository, number, count FROM blocker_changes;
+
+-- name: CountBlockerChange :exec
+INSERT INTO blocker_changes (repository, number, count, changed_at)
+VALUES (sqlc.arg(repository), sqlc.arg(number),
+        (SELECT COALESCE(MAX(count), 0) + 1 FROM blocker_changes WHERE repository = sqlc.arg(repository)),
+        sqlc.arg(changed_at))
+ON CONFLICT (repository, number) DO UPDATE SET count = excluded.count, changed_at = excluded.changed_at;
