@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -514,20 +515,8 @@ func TestTwoStartsDuringACuratorSessionGiveOneMoreCuratorSession(t *testing.T) {
 	}
 }
 
-func TestTheClaudeCodeMemoryOfALeadIsInTheDirectoryOfItsProject(t *testing.T) {
-	t.Parallel()
-	got := engine.ClaudeMemoryDir("/Users/a", "/Users/a/.mobius/leads/O/R/230")
-	if want := "/Users/a/.claude/projects/-Users-a--mobius-leads-O-R-230/memory"; got != want {
-		t.Errorf("directory = %s, want %s", got, want)
-	}
-}
-
-func TestTheClaudeCodeMemoryDirectoryReplacesEachCharacterThatIsNotALetterOrADigit(t *testing.T) {
-	t.Parallel()
-	got := engine.ClaudeMemoryDir("/home/john_doe", "/home/john_doe/my data/leads/O/my_repo/12")
-	if want := "/home/john_doe/.claude/projects/-home-john-doe-my-data-leads-O-my-repo-12/memory"; got != want {
-		t.Errorf("directory = %s, want %s", got, want)
-	}
+func claudeMemoryDir(home, leadDir string) string {
+	return filepath.Join(home, ".claude", "projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(leadDir, "-"), "memory")
 }
 
 func writeNotes(t *testing.T, dir, name, text string) string {
@@ -550,7 +539,7 @@ func TestThePromptOfTheCuratorHasTheNotesOfTheLeadsThatChangedAfterTheLastDoneCu
 	thirteen := filepath.Join(dataDir, "leads", "owner", "shop", "13")
 	index := writeNotes(t, twelve, "MEMORY.md", "- Index of twelve.")
 	writeNotes(t, twelve, "ignored.txt", "- Not a note.")
-	plans := writeNotes(t, engine.ClaudeMemoryDir(home, twelve), "plans.md", "- Plans use cents.")
+	plans := writeNotes(t, claudeMemoryDir(home, twelve), "plans.md", "- Plans use cents.")
 	writeNotes(t, thirteen, "MEMORY.md", "- First of thirteen.")
 	prompt := func(session store.Session) string {
 		t.Helper()

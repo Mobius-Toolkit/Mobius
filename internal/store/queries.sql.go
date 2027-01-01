@@ -3306,19 +3306,6 @@ func (q *Queries) GetLastChatMessageOf(ctx context.Context, arg GetLastChatMessa
 	return i, err
 }
 
-const getLastDoneCuratorStart = `-- name: GetLastDoneCuratorStart :one
-SELECT started_at FROM sessions
-WHERE repository = ? AND role = 'curator' AND end_reason = 'done'
-ORDER BY julianday(started_at) DESC LIMIT 1
-`
-
-func (q *Queries) GetLastDoneCuratorStart(ctx context.Context, repository string) (string, error) {
-	row := q.db.QueryRowContext(ctx, getLastDoneCuratorStart, repository)
-	var started_at string
-	err := row.Scan(&started_at)
-	return started_at, err
-}
-
 const getLastLeadEventDelivery = `-- name: GetLastLeadEventDelivery :one
 SELECT delivered_at FROM lead_events
 WHERE repository = ? AND workstream = ? AND delivered_at IS NOT NULL
@@ -7069,53 +7056,6 @@ func (q *Queries) ListHeldLeadEventsWithoutQuestion(ctx context.Context, reposit
 	return items, nil
 }
 
-const listHungSessionsSince = `-- name: ListHungSessionsSince :many
-SELECT id, role, issue, ended_at FROM sessions
-WHERE repository = ?1 AND role <> 'curator' AND end_reason = 'hung'
-  AND julianday(ended_at) > julianday(CAST(?2 AS TEXT))
-ORDER BY id
-`
-
-type ListHungSessionsSinceParams struct {
-	Repository string
-	Since      string
-}
-
-type ListHungSessionsSinceRow struct {
-	ID      int64
-	Role    string
-	Issue   sql.NullInt64
-	EndedAt sql.NullString
-}
-
-func (q *Queries) ListHungSessionsSince(ctx context.Context, arg ListHungSessionsSinceParams) ([]ListHungSessionsSinceRow, error) {
-	rows, err := q.db.QueryContext(ctx, listHungSessionsSince, arg.Repository, arg.Since)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListHungSessionsSinceRow
-	for rows.Next() {
-		var i ListHungSessionsSinceRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Role,
-			&i.Issue,
-			&i.EndedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listIssueBindings = `-- name: ListIssueBindings :many
 SELECT repository, issue, role, harness, model, effort, updated_at FROM issue_bindings ORDER BY repository, issue, role
 `
@@ -7822,104 +7762,6 @@ func (q *Queries) ListOpenWorkstreamNumbers(ctx context.Context, repository stri
 	return items, nil
 }
 
-const listOrganizationSessionsEndedSince = `-- name: ListOrganizationSessionsEndedSince :many
-SELECT id, role, repository, issue FROM sessions
-WHERE substr(repository, 1, length(?1) + 1) = ?1 || '/'
-  AND role <> 'curator' AND ended_at IS NOT NULL AND julianday(ended_at) > julianday(CAST(?2 AS TEXT))
-ORDER BY id
-`
-
-type ListOrganizationSessionsEndedSinceParams struct {
-	Organization interface{}
-	Since        string
-}
-
-type ListOrganizationSessionsEndedSinceRow struct {
-	ID         int64
-	Role       string
-	Repository string
-	Issue      sql.NullInt64
-}
-
-func (q *Queries) ListOrganizationSessionsEndedSince(ctx context.Context, arg ListOrganizationSessionsEndedSinceParams) ([]ListOrganizationSessionsEndedSinceRow, error) {
-	rows, err := q.db.QueryContext(ctx, listOrganizationSessionsEndedSince, arg.Organization, arg.Since)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListOrganizationSessionsEndedSinceRow
-	for rows.Next() {
-		var i ListOrganizationSessionsEndedSinceRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Role,
-			&i.Repository,
-			&i.Issue,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listOwnerMessagesSince = `-- name: ListOwnerMessagesSince :many
-SELECT m.workstream, m.time, m.text,
-       CAST(COALESCE((SELECT p.text FROM chat_messages p
-                      WHERE p.organization = m.organization AND p.repository = m.repository AND p.workstream = m.workstream
-                        AND p.id < m.id AND p.author IN ('Lead', 'tell_owner')
-                      ORDER BY p.id DESC LIMIT 1), '') AS TEXT) AS lead_text
-FROM chat_messages m
-WHERE m.repository = ?1 AND m.author = 'Owner' AND m.display_only = 0 AND julianday(m.time) > julianday(CAST(?2 AS TEXT))
-ORDER BY m.id
-`
-
-type ListOwnerMessagesSinceParams struct {
-	Repository string
-	Since      string
-}
-
-type ListOwnerMessagesSinceRow struct {
-	Workstream int64
-	Time       string
-	Text       string
-	LeadText   string
-}
-
-func (q *Queries) ListOwnerMessagesSince(ctx context.Context, arg ListOwnerMessagesSinceParams) ([]ListOwnerMessagesSinceRow, error) {
-	rows, err := q.db.QueryContext(ctx, listOwnerMessagesSince, arg.Repository, arg.Since)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListOwnerMessagesSinceRow
-	for rows.Next() {
-		var i ListOwnerMessagesSinceRow
-		if err := rows.Scan(
-			&i.Workstream,
-			&i.Time,
-			&i.Text,
-			&i.LeadText,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPendingBlockerIssues = `-- name: ListPendingBlockerIssues :many
 SELECT DISTINCT CAST(issue AS INTEGER) AS issue FROM outgoing_changes WHERE field = 'blockers' AND status = 'pending' AND issue IS NOT NULL
 `
@@ -8271,45 +8113,6 @@ func (q *Queries) ListReadyLeadEvents(ctx context.Context, arg ListReadyLeadEven
 	return items, nil
 }
 
-const listRecentMemoryVersions = `-- name: ListRecentMemoryVersions :many
-SELECT time, author, file, reason FROM memory_versions WHERE repository = ? ORDER BY id DESC LIMIT 20
-`
-
-type ListRecentMemoryVersionsRow struct {
-	Time   string
-	Author string
-	File   string
-	Reason string
-}
-
-func (q *Queries) ListRecentMemoryVersions(ctx context.Context, repository string) ([]ListRecentMemoryVersionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listRecentMemoryVersions, repository)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListRecentMemoryVersionsRow
-	for rows.Next() {
-		var i ListRecentMemoryVersionsRow
-		if err := rows.Scan(
-			&i.Time,
-			&i.Author,
-			&i.File,
-			&i.Reason,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listRecurringTaskRuns = `-- name: ListRecurringTaskRuns :many
 SELECT id, recurring_task, time, result, reason FROM recurring_task_runs
 WHERE recurring_task = ?
@@ -8478,57 +8281,6 @@ func (q *Queries) ListRepositoriesWithOpenWorkstreams(ctx context.Context) ([]st
 			return nil, err
 		}
 		items = append(items, repository)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listRetryPromptsSince = `-- name: ListRetryPromptsSince :many
-SELECT s.role, s.issue, t.time, CAST(json_extract(t.json, '$.text') AS TEXT) AS text FROM transcript t
-JOIN sessions s ON s.id = t.session
-WHERE s.repository = ?1 AND s.role <> 'curator' AND t.kind = 'prompt'
-  AND julianday(t.time) > julianday(CAST(?2 AS TEXT))
-  AND json_extract(t.json, '$.check') IS NULL
-  AND substr(json_extract(t.json, '$.text'), 1, length(CAST(?3 AS TEXT))) = CAST(?3 AS TEXT)
-ORDER BY t.id
-`
-
-type ListRetryPromptsSinceParams struct {
-	Repository string
-	Since      string
-	Prefix     string
-}
-
-type ListRetryPromptsSinceRow struct {
-	Role  string
-	Issue sql.NullInt64
-	Time  string
-	Text  string
-}
-
-func (q *Queries) ListRetryPromptsSince(ctx context.Context, arg ListRetryPromptsSinceParams) ([]ListRetryPromptsSinceRow, error) {
-	rows, err := q.db.QueryContext(ctx, listRetryPromptsSince, arg.Repository, arg.Since, arg.Prefix)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListRetryPromptsSinceRow
-	for rows.Next() {
-		var i ListRetryPromptsSinceRow
-		if err := rows.Scan(
-			&i.Role,
-			&i.Issue,
-			&i.Time,
-			&i.Text,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -8807,85 +8559,6 @@ func (q *Queries) ListToolAutoUpgrades(ctx context.Context) ([]ToolAutoUpgrade, 
 	for rows.Next() {
 		var i ToolAutoUpgrade
 		if err := rows.Scan(&i.Package, &i.FailedVersion); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listToolCallUpdates = `-- name: ListToolCallUpdates :many
-SELECT json FROM transcript
-WHERE session = ? AND kind = 'update' AND json_extract(json, '$.update.sessionUpdate') IN ('tool_call', 'tool_call_update')
-ORDER BY id
-`
-
-func (q *Queries) ListToolCallUpdates(ctx context.Context, session int64) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listToolCallUpdates, session)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var json string
-		if err := rows.Scan(&json); err != nil {
-			return nil, err
-		}
-		items = append(items, json)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listToolCallsSince = `-- name: ListToolCallsSince :many
-SELECT s.role, s.issue, t.time, t.json FROM transcript t
-JOIN sessions s ON s.id = t.session
-WHERE s.repository = ?1 AND s.role <> 'curator' AND t.kind = 'mcp_call'
-  AND julianday(t.time) > julianday(CAST(?2 AS TEXT))
-  AND json_extract(t.json, '$.tool') IN ('cannot_do', 'submit_review', 'start_fix_round')
-  AND json_extract(t.json, '$.error') IS NULL
-ORDER BY t.id
-`
-
-type ListToolCallsSinceParams struct {
-	Repository string
-	Since      string
-}
-
-type ListToolCallsSinceRow struct {
-	Role  string
-	Issue sql.NullInt64
-	Time  string
-	Json  string
-}
-
-func (q *Queries) ListToolCallsSince(ctx context.Context, arg ListToolCallsSinceParams) ([]ListToolCallsSinceRow, error) {
-	rows, err := q.db.QueryContext(ctx, listToolCallsSince, arg.Repository, arg.Since)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListToolCallsSinceRow
-	for rows.Next() {
-		var i ListToolCallsSinceRow
-		if err := rows.Scan(
-			&i.Role,
-			&i.Issue,
-			&i.Time,
-			&i.Json,
-		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
