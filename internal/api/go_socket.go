@@ -255,6 +255,21 @@ type goCuratorPrepare struct {
 	Repository string `json:"repository"`
 }
 
+type goCuratorIssue struct {
+	Repository            string  `json:"repository"`
+	MaintenanceRepository string  `json:"maintenanceRepository"`
+	MaintenanceNumber     int64   `json:"maintenanceNumber"`
+	Title                 string  `json:"title"`
+	Body                  string  `json:"body"`
+	BlockedBy             []int64 `json:"blockedBy"`
+}
+
+type goCuratorIssueSend struct {
+	Repository string `json:"repository"`
+	Issue      int64  `json:"issue"`
+	Change     int64  `json:"change"`
+}
+
 type goCuratorDeliver struct {
 	Organization string `json:"organization"`
 	Text         string `json:"text"`
@@ -1057,6 +1072,29 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		writeGoSocketJSON(w, prepared)
+	})
+	mux.HandleFunc("POST /internal/curators/issue-request", func(w http.ResponseWriter, r *http.Request) {
+		var body goCuratorIssue
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		request, err := e.PrepareCuratorIssue(r.Context(), body.Repository, body.MaintenanceRepository, body.MaintenanceNumber, body.Title, body.Body, body.BlockedBy)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, request)
+	})
+	mux.HandleFunc("POST /internal/curators/issue-send", func(w http.ResponseWriter, r *http.Request) {
+		var body goCuratorIssueSend
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.SendCuratorIssue(r.Context(), body.Repository, body.Issue, body.Change); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /internal/curators/deliver", func(w http.ResponseWriter, r *http.Request) {
 		var body goCuratorDeliver

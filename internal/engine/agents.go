@@ -109,12 +109,9 @@ type roleState struct {
 	// inputs are the tool inputs of the session. inputsMu holds them.
 	inputs   *toolInputs
 	inputsMu sync.Mutex
-	// issues is the number of task issues that the Curator created. issuesMu holds the calls that create one.
-	issues   int
+	// issuesMu holds leadIssues.
 	issuesMu sync.Mutex
-	// issueTitles are the titles of the task issues that the Curator created. issuesMu holds them.
-	issueTitles []string
-	// leadIssues are the issues that the Lead tool create_issue created or creates in the session. issuesMu holds them.
+	// leadIssues are the issues that the Lead tool create_issue created or creates in the session.
 	leadIssues map[leadIssueKey]*leadIssue
 	// report is the report text that the Implementer session knows, from its prompt or from its own submit_report
 	// call, or "" when it knows no report.

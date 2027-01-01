@@ -22,6 +22,7 @@ import { Git } from "./Git.ts";
 import { GitHub } from "./GitHub.ts";
 import { GitLock } from "./GitLock.ts";
 import { GoCurators } from "./GoCurators.ts";
+import { IssueCreate } from "./IssueCreate.ts";
 import { McpHost } from "./McpHost.ts";
 import { Memory } from "./Memory.ts";
 import { Session } from "./Session.ts";
@@ -38,6 +39,9 @@ const skillRepositoryName = "mobius-skills";
 
 // curatorEvery is the number of ended sessions of a repository, with no Curator session, that start a Curator.
 const curatorEvery = 10;
+
+// maintenanceIssues is the maximum number of task issues that a Curator session creates.
+const maintenanceIssues = 3;
 
 const hungError = "the agent had no activity after the last retry";
 
@@ -186,6 +190,21 @@ export class Curators extends Context.Service<
       readonly new: string;
       readonly reason: string;
     }) => Effect.Effect<{ readonly text: string; readonly refused: string }, DatabaseError>;
+    // createIssue is the tool create_issue of the Curator session: it creates an issue with the triage state below the
+    // maintenance Workstream. refused is "" when it created the issue. A session creates a maximum of maintenanceIssues
+    // issues, and no two with the same title.
+    readonly createIssue: (input: {
+      readonly session: number;
+      readonly repository: string;
+      readonly maintenanceRepository: string;
+      readonly maintenanceNumber: number;
+      readonly title: string;
+      readonly body: string;
+      readonly blockedBy: ReadonlyArray<number>;
+    }) => Effect.Effect<
+      { readonly text: string; readonly refused: string },
+      SessionFailed | DatabaseError
+    >;
     // reportGap is the tool report_gap of the Curator session. refused is "" when the report is posted. The same text in the
     // same session is refused.
     readonly reportGap: (input: {
@@ -217,6 +236,7 @@ export class Curators extends Context.Service<
       const git = yield* Git;
       const lock = yield* GitLock;
       const go = yield* GoCurators;
+      const issueCreate = yield* IssueCreate;
 
       const countEnded = SqlSchema.findOneOption({
         Request: Schema.String,
@@ -268,6 +288,12 @@ export class Curators extends Context.Service<
         execute: (id) => sql`DELETE FROM curator_requests WHERE id = ${id}`,
       });
 
+      const getIssueNumber = SqlSchema.findOneOption({
+        Request: Schema.Int,
+        Result: Schema.Struct({ number: Schema.NullOr(Schema.Int) }),
+        execute: (id) => sql`SELECT number FROM issues WHERE id = ${id}`,
+      });
+
       const listReasonsAfter = SqlSchema.findAll({
         Request: Schema.Struct({ repository: Schema.String, id: Schema.Int }),
         Result: Reason,
@@ -281,10 +307,15 @@ export class Curators extends Context.Service<
       // saved holds the edits and the gap texts that the tools of each Curator session saved, by the session row.
       const saved = new Map<
         number,
-        { readonly edits: Array<string>; readonly gaps: Array<string> }
+        {
+          readonly edits: Array<string>;
+          readonly gaps: Array<string>;
+          readonly titles: Array<string>;
+        }
       >();
+      const issueLock = Semaphore.makeUnsafe(1);
       const savedOf = (row: number) => {
-        const found = saved.get(row) ?? { edits: [], gaps: [] };
+        const found = saved.get(row) ?? { edits: [], gaps: [], titles: [] };
         saved.set(row, found);
         return found;
       };
@@ -832,12 +863,75 @@ export class Curators extends Context.Service<
         return { text: "Posted the gap report in the Coordinator chat.", refused: "" };
       });
 
+      const createIssue = Effect.fn("Curators.createIssue")(function* (input: {
+        readonly session: number;
+        readonly repository: string;
+        readonly maintenanceRepository: string;
+        readonly maintenanceNumber: number;
+        readonly title: string;
+        readonly body: string;
+        readonly blockedBy: ReadonlyArray<number>;
+      }) {
+        if (input.title.trim() === "") {
+          return { text: "", refused: "title must not be empty." };
+        }
+        if (input.maintenanceNumber < 1 || input.blockedBy.some((number) => number < 1)) {
+          return { text: "", refused: "parent and each blocked_by must be 1 or more." };
+        }
+        return yield* issueLock.withPermits(1)(
+          Effect.gen(function* () {
+            const { titles } = savedOf(input.session);
+            if (titles.length === maintenanceIssues) {
+              return {
+                text: "",
+                refused: `You created ${maintenanceIssues} issues in this session. This is the maximum.`,
+              };
+            }
+            if (titles.includes(input.title)) {
+              return {
+                text: "",
+                refused:
+                  "You already created an issue with this title in this session. Do not call create_issue again for it.",
+              };
+            }
+            const request = yield* go
+              .issueRequest(input)
+              .pipe(Effect.mapError((error) => new SessionFailed({ error: error.message })));
+            const added = yield* issueCreate.addToCreate(request);
+            yield* go
+              .issueSend({
+                repository: input.repository,
+                issue: added.issueId,
+                change: added.createId,
+              })
+              .pipe(Effect.mapError((error) => new SessionFailed({ error: error.message })));
+            const row = yield* query(getIssueNumber(added.issueId));
+            if (Option.isNone(row)) {
+              return { text: "", refused: "GitHub refused the write." };
+            }
+            titles.push(input.title);
+            if (row.value.number === null) {
+              return {
+                text: `Mobius creates the issue ${JSON.stringify(input.title)} on GitHub later.`,
+                refused: "",
+              };
+            }
+            const reference =
+              input.repository === input.maintenanceRepository
+                ? `#${row.value.number}`
+                : `${input.repository}#${row.value.number}`;
+            return { text: `Created ${reference}.`, refused: "" };
+          }),
+        );
+      });
+
       return Curators.of({
         start,
         startForRequests,
         startAfterEnds,
         tell,
         editMemory,
+        createIssue,
         reportGap,
       });
     }),

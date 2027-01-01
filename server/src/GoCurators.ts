@@ -2,6 +2,7 @@ import { BunHttpClient } from "@effect/platform-bun";
 import { Config, Context, Effect, Layer, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { CuratorSettings } from "./api/Curators.ts";
+import { AddToCreate } from "./api/IssueCreate.ts";
 import { OpenBinding, OpenSpec } from "./api/SessionOpen.ts";
 import { GoSocketError } from "./GoSocket.ts";
 
@@ -15,6 +16,7 @@ const ErrorBody = Schema.Struct({ error: Schema.String });
 
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 const decodeRegistered = HttpClientResponse.schemaBodyJson(Registered);
+const decodeIssueRequest = HttpClientResponse.schemaBodyJson(AddToCreate);
 const decodePrepared = HttpClientResponse.schemaBodyJson(Prepared);
 
 // The steps of a Curator that the Go host still owns: the roles read the session of a Curator, the worktree, the sections
@@ -36,6 +38,22 @@ export class GoCurators extends Context.Service<
       readonly session: number;
       readonly repository: string;
     }) => Effect.Effect<typeof Prepared.Type, GoSocketError>;
+    // issueRequest resolves the blockers of an issue of a Curator and gives the request of its create handler, with the
+    // mark of the Curator.
+    readonly issueRequest: (request: {
+      readonly repository: string;
+      readonly maintenanceRepository: string;
+      readonly maintenanceNumber: number;
+      readonly title: string;
+      readonly body: string;
+      readonly blockedBy: ReadonlyArray<number>;
+    }) => Effect.Effect<typeof AddToCreate.Type, GoSocketError>;
+    // issueSend sends the create change of the issue row to GitHub, while Go holds the mutex of the issue.
+    readonly issueSend: (request: {
+      readonly repository: string;
+      readonly issue: number;
+      readonly change: number;
+    }) => Effect.Effect<void, GoSocketError>;
     // deliver gives the text to the Coordinator chat of the organization as a Curator message.
     readonly deliver: (request: {
       readonly organization: string;
@@ -83,6 +101,15 @@ export class GoCurators extends Context.Service<
             ),
           ),
         ),
+      issueRequest: (request) =>
+        post("/internal/curators/issue-request", request).pipe(
+          Effect.flatMap((response) =>
+            decodeIssueRequest(response).pipe(
+              Effect.mapError((cause) => new GoSocketError({ message: String(cause) })),
+            ),
+          ),
+        ),
+      issueSend: (request) => post("/internal/curators/issue-send", request).pipe(Effect.asVoid),
       deliver: (request) => post("/internal/curators/deliver", request).pipe(Effect.asVoid),
     });
   });

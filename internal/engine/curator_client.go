@@ -105,6 +105,51 @@ func (e *Engine) reportGap(ctx context.Context, c caller, _ github.Repository, i
 	})
 }
 
+// createMaintenanceIssue creates an issue with mobius:triage below the maintenance Workstream of the Curator c in the Bun
+// server program.
+func (e *Engine) createMaintenanceIssue(ctx context.Context, c caller, repository github.Repository, input maintenanceIssueInput) (string, error) {
+	return e.curatorTool(ctx, "/internal/curators/create-issue", map[string]any{
+		"session":               c.session,
+		"repository":            repository.FullName,
+		"maintenanceRepository": c.maintenance.repository.FullName,
+		"maintenanceNumber":     c.maintenance.number,
+		"title":                 input.Title,
+		"body":                  input.Body,
+		"blockedBy":             append([]int64{}, input.BlockedBy...),
+	})
+}
+
+// PrepareCuratorIssue gives the Bun server program the create handler request of an issue of a Curator below the
+// maintenance Workstream. It resolves the blockers and writes the mark of the Curator.
+func (e *Engine) PrepareCuratorIssue(ctx context.Context, repositoryName, maintenanceRepository string, maintenanceNumber int64, title, body string, blockedBy []int64) (any, error) {
+	repository, err := e.repository(repositoryName)
+	if err != nil {
+		return nil, err
+	}
+	blockers := make([]issueAt, len(blockedBy))
+	for i, number := range blockedBy {
+		blockers[i] = issueAt{repository, number}
+	}
+	resolved, err := e.resolveBlockers(ctx, blockers)
+	if err != nil {
+		return nil, err
+	}
+	mark, err := e.mark(ctx, caller{role: CuratorRole}, repositoryName)
+	if err != nil {
+		return nil, err
+	}
+	return e.addToCreateOf(repository, issueRef{maintenanceRepository, maintenanceNumber}, title, body, mark, nil, resolved, nil, nil, true, false, nil), nil
+}
+
+// SendCuratorIssue sends the create change of the issue of a Curator to GitHub.
+func (e *Engine) SendCuratorIssue(ctx context.Context, repositoryName string, issue, change int64) error {
+	repository, err := e.repository(repositoryName)
+	if err != nil {
+		return err
+	}
+	return e.sendIssueCreateNow(ctx, repository, issue, change)
+}
+
 // RegisterCurator gives the Go roles the session row of a Curator that the Bun server program added, so that the routes
 // of the session find it. It adds the scratch directory of the session, and gives the worktree directory and the settings
 // of the session. The end of the session removes the session again.

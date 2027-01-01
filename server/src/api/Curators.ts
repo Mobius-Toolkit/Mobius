@@ -35,6 +35,16 @@ export const ReportCuratorGap = Schema.Struct({
   text: Schema.String,
 });
 
+export const CreateCuratorIssue = Schema.Struct({
+  session: Schema.Int,
+  repository: Schema.String,
+  maintenanceRepository: Schema.String,
+  maintenanceNumber: Schema.Int,
+  title: Schema.String,
+  body: Schema.String,
+  blockedBy: Schema.Array(Schema.Int),
+});
+
 // refused is "" when the tool did its work, else the refusal text for the agent.
 export const CuratorToolResult = Schema.Struct({ text: Schema.String, refused: Schema.String });
 
@@ -75,6 +85,13 @@ export class CuratorsApiGroup extends HttpApiGroup.make("curators")
       payload: EditCuratorMemory,
       success: CuratorToolResult,
       error: DatabaseError,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("createCuratorIssue", "/internal/curators/create-issue", {
+      payload: CreateCuratorIssue,
+      success: CuratorToolResult,
+      error: [SessionFailed, DatabaseError],
     }),
   )
   .add(

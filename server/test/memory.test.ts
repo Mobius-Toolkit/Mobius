@@ -2,7 +2,7 @@ import { BunServices } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { assert, describe, it } from "@effect/vitest";
 import { Octokit } from "@octokit/core";
-import { ConfigProvider, Effect, Layer } from "effect";
+import { ConfigProvider, Effect, FileSystem, Layer } from "effect";
 import { GitHub, UnknownRepository } from "../src/GitHub.ts";
 import { GoSocket } from "../src/GoSocket.ts";
 import { Memory } from "../src/Memory.ts";
@@ -213,6 +213,121 @@ describe("Memory", () => {
       const paths = yield* memory.paths([shop]);
       assert.strictEqual(paths.length, 1);
       assert.isTrue(paths[0]?.endsWith("memory/acme/shop/implementer.md"));
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+const edit = (file: string, old: string, text: string, reason = "Add: issue 41.") => ({
+  repository: shop,
+  file,
+  old,
+  new: text,
+  reason,
+});
+
+describe("Memory edits of the Curator", () => {
+  it.effect("refuses an old text that does not occur one time and a result of over 200 lines", () =>
+    Effect.gen(function* () {
+      const memory = yield* Memory;
+      yield* memory.save(shop, "shared", "owner", "", `Same.\nSame.\n${"A lesson.\n".repeat(198)}`);
+
+      const missing = yield* memory.curatorEdit(edit("shared", "Nine.", "x"));
+      const repeated = yield* memory.curatorEdit(edit("shared", "Same.", "x"));
+      const long = yield* memory.curatorEdit(edit("shared", "", "One more.\n"));
+
+      assert.strictEqual(missing.refused, "The old text does not occur in the memory file shared.");
+      assert.strictEqual(
+        repeated.refused,
+        "The old text occurs 2 times in the memory file shared. Make it longer, so that it occurs one time.",
+      );
+      assert.strictEqual(
+        long.refused,
+        "the memory file is too long: the memory file shared has 201 lines and the maximum is 200",
+      );
+      const versions = yield* memory.versions(shop, "shared", undefined);
+      assert.lengthOf(versions.versions, 1);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("changes only the selected file", () =>
+    Effect.gen(function* () {
+      const memory = yield* Memory;
+
+      const shared = yield* memory.curatorEdit(edit("shared", "", "Shared lesson.\n"));
+      const role = yield* memory.curatorEdit(edit("implementer", "", "Implementer lesson.\n"));
+
+      assert.strictEqual(
+        shared.text,
+        "Saved the memory file shared. It has 1 of 200 lines and 15 of 16384 bytes, and 16369 bytes are free.",
+      );
+      assert.strictEqual(
+        role.text,
+        "Saved the memory file implementer. It has 1 of 200 lines and 20 of 4096 bytes, and 4076 bytes are free.",
+      );
+      assert.strictEqual(yield* memory.read(shop, "shared"), "Shared lesson.\n");
+      assert.strictEqual(yield* memory.read(shop, "implementer"), "Implementer lesson.\n");
+      assert.strictEqual(yield* memory.read(shop, "reviewer"), "");
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses an unknown file", () =>
+    Effect.gen(function* () {
+      const memory = yield* Memory;
+
+      const result = yield* memory.curatorEdit(edit("other", "", "x"));
+
+      assert.strictEqual(
+        result.refused,
+        'There is no memory file named "other". Use shared or the name of a role.',
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses a text above the byte limit of the file", () =>
+    Effect.gen(function* () {
+      const memory = yield* Memory;
+
+      const shared = yield* memory.curatorEdit(edit("shared", "", "A".repeat(16385)));
+      const role = yield* memory.curatorEdit(edit("implementer", "", "B".repeat(4097)));
+
+      assert.strictEqual(
+        shared.refused,
+        "the memory file is too long: the memory file shared would have 16385 bytes, and the limit is 16384. Remove at least 1 bytes. Remove or shorten a lesson. Do not make a line longer",
+      );
+      assert.strictEqual(
+        role.refused,
+        "the memory file is too long: the memory file implementer would have 4097 bytes, and the limit is 4096. Remove at least 1 bytes. Remove or shorten a lesson. Do not make a line longer",
+      );
+      assert.strictEqual(yield* memory.read(shop, "shared"), "");
+      assert.strictEqual(yield* memory.read(shop, "implementer"), "");
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("accepts only a shorter text for a file above its byte limit", () =>
+    Effect.gen(function* () {
+      const memory = yield* Memory;
+      const marker = "REMOVE_ME_NOW\n";
+      const fs = yield* FileSystem.FileSystem;
+      yield* memory.save(shop, "shared", "owner", "", "x");
+      const sharedPath = (yield* memory.paths([shop])).find((path) =>
+        path.endsWith("acme/shop.md"),
+      );
+      assert.isDefined(sharedPath);
+      yield* fs.writeFileString(sharedPath ?? "", marker + "A".repeat(20000 - marker.length));
+
+      const shorter = yield* memory.curatorEdit(edit("shared", marker, ""));
+      const longer = yield* memory.curatorEdit(edit("shared", "", "ADD_EXTRA_BYTES\n"));
+
+      const length = 20000 - marker.length;
+      assert.strictEqual(
+        shorter.text,
+        `Saved the memory file shared. It has 1 of 200 lines and ${length} of 16384 bytes, and the file is ${length - 16384} bytes above the limit.`,
+      );
+      assert.strictEqual(
+        longer.refused,
+        "the memory file is too long: the memory file shared would have 20003 bytes, and the limit is 16384. Remove at least 3619 bytes. Remove or shorten a lesson. Do not make a line longer",
+      );
+      assert.strictEqual((yield* memory.read(shop, "shared")).length, length);
     }).pipe(Effect.provide(services)),
   );
 });
