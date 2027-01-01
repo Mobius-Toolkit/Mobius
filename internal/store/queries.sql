@@ -1356,9 +1356,6 @@ SELECT issue FROM triager_turns WHERE repository = ? ORDER BY issue;
 -- name: AddCuratorRequest :one
 INSERT INTO curator_requests (repository, text) VALUES (?, ?) RETURNING id;
 
--- name: ListCuratorRequests :many
-SELECT id, text FROM curator_requests WHERE repository = ? ORDER BY id;
-
 -- name: DeleteCuratorRequest :exec
 DELETE FROM curator_requests WHERE id = ?;
 

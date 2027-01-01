@@ -30,6 +30,13 @@ export class CuratorsApiGroup extends HttpApiGroup.make("curators")
     }),
   )
   .add(
+    HttpApiEndpoint.post("startCuratorForRequests", "/internal/curators/start-waiting", {
+      payload: CuratorRepository,
+      success: Schema.Struct({}),
+      error: [SessionFailed, DatabaseError],
+    }),
+  )
+  .add(
     HttpApiEndpoint.post("startCuratorAfterEnds", "/internal/curators/start-after-ends", {
       payload: CuratorRepository,
       success: Schema.Struct({}),

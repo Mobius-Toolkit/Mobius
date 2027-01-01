@@ -6417,38 +6417,6 @@ func (q *Queries) ListCopiedWorkstreamsWithLabelChange(ctx context.Context, arg 
 	return items, nil
 }
 
-const listCuratorRequests = `-- name: ListCuratorRequests :many
-SELECT id, text FROM curator_requests WHERE repository = ? ORDER BY id
-`
-
-type ListCuratorRequestsRow struct {
-	ID   int64
-	Text string
-}
-
-func (q *Queries) ListCuratorRequests(ctx context.Context, repository string) ([]ListCuratorRequestsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listCuratorRequests, repository)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListCuratorRequestsRow
-	for rows.Next() {
-		var i ListCuratorRequestsRow
-		if err := rows.Scan(&i.ID, &i.Text); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listDeploymentNeeds = `-- name: ListDeploymentNeeds :many
 SELECT id, task, head, kind, name, path, line, reason, mandatory, after_merge FROM deployment_needs WHERE task = ? ORDER BY id
 `

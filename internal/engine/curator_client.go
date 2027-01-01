@@ -42,6 +42,12 @@ func (e *Engine) startCuratorAfterEnds(ctx context.Context, repository string) e
 	return e.bunCall(ctx, http.MethodPost, "/internal/curators/start-after-ends", map[string]any{"repository": repository}, nil)
 }
 
+// startCuratorForRequests asks the Bun server program to start a Curator for repository when requests of the Owner wait in
+// curator_requests.
+func (e *Engine) startCuratorForRequests(ctx context.Context, repository string) error {
+	return e.bunCall(ctx, http.MethodPost, "/internal/curators/start-waiting", map[string]any{"repository": repository}, nil)
+}
+
 // RegisterCurator gives the Go roles the session row of a Curator that the Bun server program added, so that the routes
 // of the session find it. It adds the scratch directory of the session, and gives the worktree directory and the settings
 // of the session. The end of the session removes the session again.

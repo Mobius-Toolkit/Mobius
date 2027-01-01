@@ -160,6 +160,10 @@ export class Curators extends Context.Service<
     readonly start: (
       repository: string,
     ) => Effect.Effect<{ readonly refused: boolean }, SessionFailed | DatabaseError>;
+    // startForRequests starts a Curator for the repository when requests of the Owner wait in curator_requests.
+    readonly startForRequests: (
+      repository: string,
+    ) => Effect.Effect<void, SessionFailed | DatabaseError>;
     // startAfterEnds starts a Curator for the repository when curatorEvery sessions of the repository ended since the
     // last Curator session. It also starts the Curator of the skill repository of the organization when curatorEvery
     // sessions of the organization ended since the last Curator session of the skill repository.
@@ -673,6 +677,18 @@ export class Curators extends Context.Service<
         return yield* startLock.withPermits(1)(startLocked(repository));
       });
 
+      const startForRequests = Effect.fn("Curators.startForRequests")(function* (
+        repository: string,
+      ) {
+        yield* startLock.withPermits(1)(
+          Effect.gen(function* () {
+            if ((yield* query(listRequests(repository))).length > 0) {
+              yield* startLocked(repository);
+            }
+          }),
+        );
+      });
+
       const startAfterEnds = Effect.fn("Curators.startAfterEnds")(function* (repository: string) {
         yield* startLock.withPermits(1)(
           Effect.gen(function* () {
@@ -710,7 +726,7 @@ export class Curators extends Context.Service<
         );
       });
 
-      return Curators.of({ start, startAfterEnds });
+      return Curators.of({ start, startForRequests, startAfterEnds });
     }),
   );
 }

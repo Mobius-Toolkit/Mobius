@@ -196,6 +196,24 @@ describe("startAfterEnds", () => {
   );
 });
 
+describe("startForRequests", () => {
+  it.effect("starts a Curator only when requests of the Owner wait", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      const curators = yield* Curators;
+      refused = true;
+
+      yield* curators.startForRequests(shop);
+      assert.deepStrictEqual(added, []);
+
+      yield* sql`INSERT INTO curator_requests (repository, text) VALUES (${shop}, 'Add the lesson.')`;
+      yield* curators.startForRequests(shop);
+      assert.deepStrictEqual(added, [shop]);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
 describe("start", () => {
   it.effect("adds no session and keeps no run when the drain is sealed", () =>
     Effect.gen(function* () {
