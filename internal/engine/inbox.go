@@ -122,10 +122,7 @@ func (e *Engine) OwnerComment(ctx context.Context, repository string, issue int6
 		return nil, err
 	}
 	e.ownerCommentsMu.Lock()
-	if e.ownerComments == nil {
-		e.ownerComments = map[int64]*gh.IssueComment{}
-	}
-	e.ownerComments[comment.GetID()] = comment
+	e.ownerComment = comment
 	e.ownerCommentsMu.Unlock()
 	return comment, nil
 }
@@ -133,6 +130,13 @@ func (e *Engine) OwnerComment(ctx context.Context, repository string, issue int6
 // AnswerCommentEvents does for the comment of the Owner that OwnerComment posted what the poll does when it reads the
 // comment: the Lead gets its event, and a task in asked continues.
 func (e *Engine) AnswerCommentEvents(ctx context.Context, repository string, issue, comment int64) error {
+	e.ownerCommentsMu.Lock()
+	posted := e.ownerComment
+	e.ownerComment = nil
+	e.ownerCommentsMu.Unlock()
+	if posted.GetID() != comment {
+		return fmt.Errorf("the comment %d of %s#%d is not known", comment, repository, issue)
+	}
 	found, err := e.repository(repository)
 	if err != nil {
 		return err
@@ -143,13 +147,6 @@ func (e *Engine) AnswerCommentEvents(ctx context.Context, repository string, iss
 	}
 	if issueRead == nil {
 		return nil
-	}
-	e.ownerCommentsMu.Lock()
-	posted, ok := e.ownerComments[comment]
-	delete(e.ownerComments, comment)
-	e.ownerCommentsMu.Unlock()
-	if !ok {
-		return fmt.Errorf("the comment %d of %s#%d is not known", comment, repository, issue)
 	}
 	return e.commentEvents(ctx, found, issueRead, []*gh.IssueComment{posted})
 }
