@@ -6,14 +6,11 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
@@ -25,19 +22,6 @@ var curatorPrompt string
 
 // curatorEvery is the number of ended sessions of a repository, with no Curator session, that start a Curator.
 const curatorEvery = 10
-
-const (
-	// curatorMaxText is the maximum number of characters of the text of one item in the prompt of the Curator.
-	curatorMaxText = 1000
-	// curatorMaxItems is the maximum number of items of each kind in the prompt of the Curator.
-	curatorMaxItems = 20
-	// curatorCut ends the text of an item that was cut to curatorMaxText characters.
-	curatorCut = " (cut)"
-	// curatorRepeatedFixRounds is the number of fix rounds of a task from which the Curator gets the task.
-	curatorRepeatedFixRounds = 2
-	// curatorMaxRounds is the maximum number of rounds of one task in the prompt of the Curator.
-	curatorMaxRounds = 6
-)
 
 // maintenanceIssues is the maximum number of task issues that a Curator session creates.
 const maintenanceIssues = 3
@@ -286,26 +270,6 @@ func (e *Engine) curateTurn(ctx context.Context, a *Agent, requests []store.List
 	if err != nil {
 		return err
 	}
-	since, err := e.lastDoneCuratorStart(ctx, repository.FullName)
-	if err != nil {
-		return err
-	}
-	leads, err := e.leadMemories(repository.FullName, since)
-	if err != nil {
-		return err
-	}
-	problems, err := e.sessionProblems(ctx, repository.FullName, since)
-	if err != nil {
-		return err
-	}
-	versions, err := e.memoryHistory(ctx, repository.FullName)
-	if err != nil {
-		return err
-	}
-	skills, err := e.skillsSection(ctx, a, since)
-	if err != nil {
-		return err
-	}
 	rejections, err := e.skillRejectionsSection(ctx, a.spec.Organization)
 	if err != nil {
 		return err
@@ -318,140 +282,17 @@ func (e *Engine) curateTurn(ctx context.Context, a *Agent, requests []store.List
 	if err != nil {
 		return err
 	}
+	bun, err := e.curatorSections(ctx, a, inputs.maintenance, requests)
+	if err != nil {
+		return err
+	}
 	if err := a.open(ctx); err != nil {
 		return err
 	}
-	if err := a.Prompt(ctx, curatorPrompt+"\n"+maintenanceSection(a.spec.Repository, inputs.maintenance)+requestsSection(requests)+roles+skills+rejections+sections+sizes+versions+problems+leads, nil); err != nil {
+	if err := a.Prompt(ctx, curatorPrompt+"\n"+bun.Maintenance+bun.Requests+roles+bun.Skills+rejections+sections+sizes+bun.Versions+bun.Problems+bun.Leads, nil); err != nil {
 		return err
 	}
 	return a.waitBackground(ctx, backgroundPrompt)
-}
-
-// maintenanceSection gives the maintenance Workstream of the Curator as a prompt section.
-func maintenanceSection(repository string, workstream issueAt) string {
-	if workstream.number == 0 {
-		return "# Maintenance Workstream\n\nThe organization has no maintenance Workstream. You have no tool to create task issues.\n\n"
-	}
-	return fmt.Sprintf("# Maintenance Workstream\n\nThe maintenance Workstream is %s. Create task issues below it.\n\n", eventRef(repository, workstream.repository.FullName, workstream.number))
-}
-
-// requestsSection gives the requests of the Owner as a prompt section, or "" for no request.
-func requestsSection(requests []store.ListCuratorRequestsRow) string {
-	if len(requests) == 0 {
-		return ""
-	}
-	var section strings.Builder
-	section.WriteString("# Requests of the Owner\n\n")
-	for i, request := range requests {
-		fmt.Fprintf(&section, "## Request %d\n\n%s\n\n", i+1, request.Text)
-	}
-	return section.String()
-}
-
-// memoryHistory gives the last versions of the memory files of repository as a prompt section, newest first.
-func (e *Engine) memoryHistory(ctx context.Context, repository string) (string, error) {
-	versions, err := e.queries.ListRecentMemoryVersions(ctx, repository)
-	if err != nil || len(versions) == 0 {
-		return "", err
-	}
-	var section strings.Builder
-	section.WriteString("# Last versions of the memory files\n\nThe time, the author, the file and the reason of each version, newest first.\n\n")
-	for _, version := range versions {
-		fmt.Fprintf(&section, "- %s, %s, %s: %s\n", version.Time, version.Author, version.File, version.Reason)
-	}
-	section.WriteString("\n")
-	return section.String(), nil
-}
-
-var notAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]`)
-
-// claudeMemoryDir gives the directory of the Claude Code memory of the Lead with the directory leadDir.
-func claudeMemoryDir(home, leadDir string) string {
-	return filepath.Join(home, ".claude", "projects", notAlphanumeric.ReplaceAllString(leadDir, "-"), "memory")
-}
-
-// lastDoneCuratorStart gives the start of the last Curator session of repository that ended "done". With no such
-// session, it gives the zero time.
-func (e *Engine) lastDoneCuratorStart(ctx context.Context, repository string) (time.Time, error) {
-	started, err := e.queries.GetLastDoneCuratorStart(ctx, repository)
-	if errors.Is(err, sql.ErrNoRows) {
-		return time.Time{}, nil
-	}
-	if err != nil {
-		return time.Time{}, err
-	}
-	return time.Parse(time.RFC3339Nano, started)
-}
-
-// leadMemories gives the .md files of each Lead of repository as prompt sections. A Lead has a section only when one
-// of its files changed after since.
-func (e *Engine) leadMemories(repository string, since time.Time) (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	leads := filepath.Join(e.config.DataDir, "leads", repository)
-	entries, err := os.ReadDir(leads)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	var sections strings.Builder
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		dir := filepath.Join(leads, entry.Name())
-		var files strings.Builder
-		changed := false
-		for _, notes := range []string{dir, claudeMemoryDir(home, dir)} {
-			text, newer, err := readNotes(notes, since)
-			if err != nil {
-				return "", err
-			}
-			changed = changed || newer
-			files.WriteString(text)
-		}
-		if changed && files.Len() > 0 {
-			fmt.Fprintf(&sections, "# Notes of the Lead of Workstream %s\n\n%s", entry.Name(), files.String())
-		}
-	}
-	return sections.String(), nil
-}
-
-// readNotes gives the .md files of dir as prompt subsections, in the order of their names, and tells if a file was
-// modified after since. A missing dir has no file.
-func readNotes(dir string, since time.Time) (string, bool, error) {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	var sections strings.Builder
-	changed := false
-	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".md" {
-			continue
-		}
-		path := filepath.Join(dir, entry.Name())
-		info, err := entry.Info()
-		if err != nil {
-			return "", false, err
-		}
-		changed = changed || info.ModTime().After(since)
-		data, err := os.ReadFile(filepath.Clean(path))
-		if err != nil {
-			return "", false, err
-		}
-		if text := strings.TrimSpace(string(data)); text != "" {
-			fmt.Fprintf(&sections, "## %s\n\n%s\n\n", path, text)
-		}
-	}
-	return sections.String(), changed, nil
 }
 
 // editMemory replaces the one occurrence of input.Old in input.File of the repository of c with input.New. An empty

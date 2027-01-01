@@ -57,6 +57,7 @@ import { SessionSkills } from "./SessionSkills.ts";
 import { SessionTurns } from "./SessionTurns.ts";
 import { Pauses } from "./Pauses.ts";
 import { HttpServerLayer } from "./Http.ts";
+import { CuratorPrompt } from "./CuratorPrompt.ts";
 import { SkillProposals } from "./SkillProposals.ts";
 import { SkillReview } from "./SkillReview.ts";
 import { SkillUsage } from "./SkillUsage.ts";
@@ -249,7 +250,7 @@ const Application = Layer.mergeAll(
       IssueTriage.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, TriagersLive])),
       CopyState.layer.pipe(Layer.provide(GoSocket.layer)),
       IncomingEvents.layer,
-      IncomingTreeChanges.layer,
+      IncomingTreeChanges.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
       Labels.layer.pipe(Layer.provide(GitHub.layer)),
       Comments.layer.pipe(Layer.provide(GitHub.layer)),
       Trust.layer,
@@ -261,6 +262,7 @@ const Application = Layer.mergeAll(
       CoordinatorAsk.layer.pipe(Layer.provide(InboxLive)),
       Changelog.layer.pipe(Layer.provide([GitHub.layer, GoSkills.layer, MemoryLive])),
       SkillProposals.layer.pipe(Layer.provide([GitHub.layer, GoSkills.layer])),
+      CuratorPrompt.layer,
       SkillReview.layer.pipe(Layer.provide([GitHub.layer, GoSkills.layer, SkillUsageLive])),
     ]),
     Layer.provide(

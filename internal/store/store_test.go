@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -337,34 +336,6 @@ func TestACuratorThatIsOpenOrEndedDoneFailedOrHungResetsTheCountOfEndedSessions(
 	}
 	if n := count(); n != 0 {
 		t.Errorf("count with an open Curator = %d, want 0", n)
-	}
-}
-
-func TestOnlyACuratorThatEndedDoneGivesTheStartOfTheLastRun(t *testing.T) {
-	ctx := context.Background()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "mobius.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	queries := New(db)
-	if _, err := queries.GetLastDoneCuratorStart(ctx, "o/a"); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("error with no Curator = %v", err)
-	}
-	_, err = db.Exec(`
-		INSERT INTO sessions (role, harness, model, repository, workstream, started_at, ended_at, end_reason) VALUES
-			('curator', 'h', 'm', 'o/a', 0, '2026-10-01T00:00:00Z', '2026-10-01T01:00:00Z', 'done'),
-			('curator', 'h', 'm', 'o/a', 0, '2026-10-02T00:00:00Z', '2026-10-02T01:00:00Z', 'failed'),
-			('curator', 'h', 'm', 'o/a', 0, '2026-10-03T00:00:00Z', '2026-10-03T01:00:00Z', 'hung'),
-			('curator', 'h', 'm', 'o/a', 0, '2026-10-04T00:00:00Z', NULL, NULL),
-			('curator', 'h', 'm', 'o/b', 0, '2026-10-05T00:00:00Z', '2026-10-05T01:00:00Z', 'done');
-	`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	started, err := queries.GetLastDoneCuratorStart(ctx, "o/a")
-	if err != nil || started != "2026-10-01T00:00:00Z" {
-		t.Errorf("start = %q, %v", started, err)
 	}
 }
 
@@ -1057,7 +1028,6 @@ func TestTheHotQueriesReadAnIndex(t *testing.T) {
 		args  []any
 		index string
 	}{
-		{"ListToolCallsSince", listToolCallsSince, []any{"o/a", "2026-10-01T00:00:00Z"}, "transcript_kind"},
 		{"GetLiveTask", getLiveTask, []any{"o/a", 1}, "tasks_issue"},
 		{"ListReadyLeadEvents", listReadyLeadEvents, []any{"o/a", 1}, "lead_events_workstream"},
 		{"CountSessionsEndedSinceCurator", countSessionsEndedSinceCurator, []any{"o/a"}, "sessions_repository_role"},

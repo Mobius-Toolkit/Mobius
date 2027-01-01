@@ -23,6 +23,7 @@ import { SessionLimitsApiGroup } from "./SessionLimits.ts";
 import { SessionOpenApiGroup } from "./SessionOpen.ts";
 import { SessionRepliesApiGroup } from "./SessionReplies.ts";
 import { SessionsApiGroup } from "./Sessions.ts";
+import { CuratorPromptApiGroup } from "./CuratorPrompt.ts";
 import { SkillsApiGroup } from "./Skills.ts";
 import { SkillUsageApiGroup } from "./SkillUsage.ts";
 import { SlotsApiGroup } from "./Slots.ts";
@@ -112,4 +113,5 @@ export class Api extends HttpApi.make("mobius")
   .add(LabelsApiGroup)
   .add(CommentsApiGroup)
   .add(TrustApiGroup)
-  .add(SkillsApiGroup) {}
+  .add(SkillsApiGroup)
+  .add(CuratorPromptApiGroup) {}
