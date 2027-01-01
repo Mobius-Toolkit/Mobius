@@ -1,29 +1,57 @@
 import { Effect, Schema } from "effect";
 import { Command } from "foldkit";
+import { FetchHttpClient } from "effect/http";
+import type { HttpClientError } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
+import { Api } from "server/api";
 import { pushUrl } from "@/lib/navigation";
-import { listMemoryFiles, listMemoryVersions, revertMemory, saveMemory } from "@/api/api.gen";
-import { answer, request } from "@/lib/effects";
+import { failureOf, unavailable, unreadable } from "@/lib/apiFailure";
+import { showRecord } from "@/lib/notice";
 import { Message } from "./message";
 
 const place = { owner: Schema.String, name: Schema.String, file: Schema.String };
+
+const memoryApi = HttpApiClient.make(Api).pipe(Effect.map((api) => api.memory));
+
+type Reason = { readonly error: string };
+
+const readFailures = <Login, Failed>(login: () => Login, failed: (error: string) => Failed) => ({
+  BadRequest: (error: Reason) => Effect.succeed(failed(error.error)),
+  MemoryNotFound: (error: Reason) => Effect.succeed(failed(error.error)),
+  DatabaseError: () => Effect.succeed(failed("The server cannot read or write the memory.")),
+  HttpClientError: (error: HttpClientError.HttpClientError) =>
+    failureOf(error).pipe(
+      Effect.map(({ status, error: text }) =>
+        status === 401 ? login() : failed(text || unavailable(status)),
+      ),
+    ),
+  SchemaError: () => Effect.succeed(failed(unreadable)),
+});
+
+const revertFailures = <Login, Failed>(login: () => Login, failed: (error: string) => Failed) => ({
+  ...readFailures(login, failed),
+  MemoryConflict: (error: Reason) => Effect.succeed(failed(error.error)),
+});
+
+const saveFailures = <Login, Failed>(login: () => Login, failed: (error: string) => Failed) => ({
+  ...revertFailures(login, failed),
+  MemoryTooLong: (error: Reason) => Effect.succeed(failed(error.error)),
+});
 
 export const FetchFiles = Command.define("FetchFiles", {
   args: { owner: Schema.String, name: Schema.String },
   messages: [Message.FilesLoaded, Message.LoginRequired, Message.FilesFailed],
   execute: ({ owner, name }) =>
-    request(() => listMemoryFiles(owner, name)).pipe(
-      Effect.map((res) => {
-        if (res.status === 401) {
-          return Message.LoginRequired();
-        }
-        if (res.status !== 200) {
-          return Message.FilesFailed({ error: res.data.error });
-        }
-        return Message.FilesLoaded({ files: res.data.data });
-      }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(Message.FilesFailed({ error: error.message })),
+    memoryApi.pipe(
+      Effect.flatMap((api) => api.listMemoryFiles({ params: { owner, name } })),
+      Effect.map((res) => Message.FilesLoaded({ files: res.data })),
+      Effect.catchTags(
+        readFailures(
+          () => Message.LoginRequired(),
+          (error) => Message.FilesFailed({ error }),
+        ),
       ),
+      Effect.provide(FetchHttpClient.layer),
     ),
 });
 
@@ -31,22 +59,18 @@ export const FetchVersions = Command.define("FetchVersions", {
   args: place,
   messages: [Message.VersionsLoaded, Message.LoginRequired, Message.VersionsFailed],
   execute: ({ owner, name, file }) =>
-    request(() => listMemoryVersions(owner, name, file)).pipe(
-      Effect.map((res) => {
-        if (res.status === 401) {
-          return Message.LoginRequired();
-        }
-        if (res.status !== 200) {
-          return Message.VersionsFailed({ error: res.data.error });
-        }
-        return Message.VersionsLoaded({
-          versions: res.data.data.versions,
-          older: res.data.data.older,
-        });
-      }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(Message.VersionsFailed({ error: error.message })),
+    memoryApi.pipe(
+      Effect.flatMap((api) => api.listMemoryVersions({ params: { owner, name, file }, query: {} })),
+      Effect.map((res) =>
+        Message.VersionsLoaded({ versions: res.data.versions, older: res.data.older }),
       ),
+      Effect.catchTags(
+        readFailures(
+          () => Message.LoginRequired(),
+          (error) => Message.VersionsFailed({ error }),
+        ),
+      ),
+      Effect.provide(FetchHttpClient.layer),
     ),
 });
 
@@ -54,22 +78,20 @@ export const FetchOlder = Command.define("FetchOlder", {
   args: { ...place, before: Schema.Number },
   messages: [Message.OlderLoaded, Message.LoginRequired, Message.OlderFailed],
   execute: ({ owner, name, file, before }) =>
-    request(() => listMemoryVersions(owner, name, file, { before })).pipe(
-      Effect.map((res) => {
-        if (res.status === 401) {
-          return Message.LoginRequired();
-        }
-        if (res.status !== 200) {
-          return Message.OlderFailed({ error: res.data.error });
-        }
-        return Message.OlderLoaded({
-          versions: res.data.data.versions,
-          older: res.data.data.older,
-        });
-      }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(Message.OlderFailed({ error: error.message })),
+    memoryApi.pipe(
+      Effect.flatMap((api) =>
+        api.listMemoryVersions({ params: { owner, name, file }, query: { before } }),
       ),
+      Effect.map((res) =>
+        Message.OlderLoaded({ versions: res.data.versions, older: res.data.older }),
+      ),
+      Effect.catchTags(
+        readFailures(
+          () => Message.LoginRequired(),
+          (error) => Message.OlderFailed({ error }),
+        ),
+      ),
+      Effect.provide(FetchHttpClient.layer),
     ),
 });
 
@@ -77,22 +99,42 @@ export const SaveMemory = Command.define("SaveMemory", {
   args: { ...place, text: Schema.String, base: Schema.Number },
   messages: [Message.Saved, Message.SaveLoginRequired, Message.SaveFailed],
   execute: ({ owner, name, file, text, base }) =>
-    answer(() => saveMemory(owner, name, file, { text, base_version: base }), {
-      done: Message.Saved,
-      login: Message.SaveLoginRequired,
-      failed: (error) => Message.SaveFailed({ error }),
-    }),
+    memoryApi.pipe(
+      Effect.flatMap((api) =>
+        api.saveMemory({ params: { owner, name, file }, payload: { text, base_version: base } }),
+      ),
+      Effect.map((res) => {
+        showRecord(res.record);
+        return Message.Saved();
+      }),
+      Effect.catchTags(
+        saveFailures(
+          () => Message.SaveLoginRequired(),
+          (error) => Message.SaveFailed({ error }),
+        ),
+      ),
+      Effect.provide(FetchHttpClient.layer),
+    ),
 });
 
 export const RevertMemory = Command.define("RevertMemory", {
   args: { ...place, id: Schema.Number },
   messages: [Message.Reverted, Message.RevertLoginRequired, Message.RevertFailed],
   execute: ({ owner, name, file, id }) =>
-    answer(() => revertMemory(owner, name, file, id), {
-      done: Message.Reverted,
-      login: Message.RevertLoginRequired,
-      failed: (error) => Message.RevertFailed({ error }),
-    }),
+    memoryApi.pipe(
+      Effect.flatMap((api) => api.revertMemory({ params: { owner, name, file, id } })),
+      Effect.map((res) => {
+        showRecord(res.record);
+        return Message.Reverted();
+      }),
+      Effect.catchTags(
+        revertFailures(
+          () => Message.RevertLoginRequired(),
+          (error) => Message.RevertFailed({ error }),
+        ),
+      ),
+      Effect.provide(FetchHttpClient.layer),
+    ),
 });
 
 export const RequestLogin = Command.define("RequestLogin", {

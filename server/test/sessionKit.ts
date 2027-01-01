@@ -8,7 +8,6 @@ import {
   type PromptTurn,
   SessionEvent,
   StartedSession,
-  SteeredTurn,
   type StartSession,
 } from "../src/api/Sessions.ts";
 import { makeTestServer, TestServer } from "./testServer.ts";
@@ -129,11 +128,6 @@ export const prompt = Effect.fn("prompt")(function* (
 ) {
   const response = yield* post(`/internal/sessions/${id}/prompt`, turnBody(text, overrides));
   return yield* HttpClientResponse.schemaBodyJson(PromptedTurn)(response);
-});
-
-export const steer = Effect.fn("steer")(function* (id: string, text: string) {
-  const response = yield* post(`/internal/sessions/${id}/steer`, { text, startTimeout: 30_000 });
-  return yield* HttpClientResponse.schemaBodyJson(SteeredTurn)(response);
 });
 
 export const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(SessionEvent));

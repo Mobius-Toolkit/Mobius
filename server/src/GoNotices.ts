@@ -7,12 +7,14 @@ import { GoSocketError } from "./GoSocket.ts";
 const Withdrawn = Schema.Struct({ withdrawn: Schema.Boolean });
 const HasMaintenance = Schema.Struct({ has: Schema.Boolean });
 const MergeQueuePlace = Schema.Struct({ place: Schema.NullOr(Schema.Int), size: Schema.Int });
+const SendAgainOutcome = Schema.Struct({ outcome: Schema.Literals(["sent", "closed", "sealed"]) });
 const ItemAction = Schema.Struct({ action: Schema.NullOr(PendingAction) });
 const ErrorBody = Schema.Struct({ error: Schema.String });
 
 const decodeWithdrawn = HttpClientResponse.schemaBodyJson(Withdrawn);
 const decodeHasMaintenance = HttpClientResponse.schemaBodyJson(HasMaintenance);
 const decodeMergeQueuePlace = HttpClientResponse.schemaBodyJson(MergeQueuePlace);
+const decodeSendAgainOutcome = HttpClientResponse.schemaBodyJson(SendAgainOutcome);
 const decodeItemAction = HttpClientResponse.schemaBodyJson(ItemAction);
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 
@@ -59,6 +61,16 @@ export class GoNotices extends Context.Service<
     readonly actionOfItem: (
       id: number,
     ) => Effect.Effect<typeof PendingAction.Type | null, GoSocketError>;
+    // sendAgainCopy cancels the waiting chat message and adds its copy to the chat. It gives closed for a message that
+    // is delivered or cancelled already, and sealed while Mobius restarts for an upgrade. The copy is added only for
+    // sent.
+    readonly sendAgainCopy: (
+      message: number,
+    ) => Effect.Effect<typeof SendAgainOutcome.Type.outcome, GoSocketError>;
+    // approveMerge checks the open ready for review item, approves the commit of its pull request with the user token
+    // of the Owner, and marks the item as merging, as one step under the merge lock of Go. A refusal and a failure give
+    // an error whose message is the text for the Owner.
+    readonly approveMerge: (id: number, commit: string) => Effect.Effect<void, GoSocketError>;
     // addStopEvent adds the Lead event of the stop notice of the task, with the links of the names that text has.
     readonly addStopEvent: (event: {
       readonly task: number;
@@ -146,6 +158,15 @@ export class GoNotices extends Context.Service<
           Effect.flatMap((response) => decodeItemAction(response).pipe(Effect.mapError(failed))),
           Effect.map((answer) => answer.action),
         ),
+      sendAgainCopy: (message) =>
+        post("/internal/inbox/send-again", { id: message }).pipe(
+          Effect.flatMap((response) =>
+            decodeSendAgainOutcome(response).pipe(Effect.mapError(failed)),
+          ),
+          Effect.map((answer) => answer.outcome),
+        ),
+      approveMerge: (id, commit) =>
+        post("/internal/inbox/approve-merge", { id, commit }).pipe(Effect.asVoid),
       addStopEvent: (event) => post("/internal/lead-events/stop", event).pipe(Effect.asVoid),
       postComment,
       hasMaintenance: (organization) =>

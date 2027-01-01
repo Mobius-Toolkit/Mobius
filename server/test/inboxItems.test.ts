@@ -1,13 +1,14 @@
 import { BunServices } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { assert, describe, it } from "@effect/vitest";
+import { Octokit } from "@octokit/core";
 import { Effect, Layer, Ref } from "effect";
 import { SqlClient } from "effect/sql";
-import { InboxRefused, type PendingAction } from "../src/api/Inbox.ts";
+import { InboxNotFound, InboxRefused, type PendingAction } from "../src/api/Inbox.ts";
 import { DeploymentTodos } from "../src/DeploymentTodos.ts";
-import { GitHub } from "../src/GitHub.ts";
+import { GitHub, type Repository } from "../src/GitHub.ts";
 import { GoNotices } from "../src/GoNotices.ts";
-import { type ChatRecord, GoSocket } from "../src/GoSocket.ts";
+import { type ChatRecord, GoSocket, GoSocketError } from "../src/GoSocket.ts";
 import { Inbox } from "../src/Inbox.ts";
 import { InboxItems } from "../src/InboxItems.ts";
 import { MissingWorkstreams } from "../src/MissingWorkstreams.ts";
@@ -22,6 +23,32 @@ const queue = new Map<number, { place: number | null; size: number }>();
 const actions = new Map<number, typeof PendingAction.Type>();
 const mandatoryTodos = new Set<string>();
 const refusedTodo = { value: "" };
+const copies = Ref.makeUnsafe<ReadonlyArray<number>>([]);
+const copyOutcome = { value: "sent" as "sent" | "closed" | "sealed" };
+
+const pullState = { state: "open" };
+const merges = Ref.makeUnsafe<ReadonlyArray<string>>([]);
+const mergeRefusal = { value: "" };
+const polls = { count: 0 };
+
+const fakeFetch = async () =>
+  new Response(
+    JSON.stringify({ number: 9, title: "Fix", state: pullState.state, head: { sha: "abc" } }),
+    { status: 200, headers: { "content-type": "application/json" } },
+  );
+
+const repository: Repository = {
+  fullName: shop,
+  owner: "acme",
+  name: "shop",
+  defaultBranch: "main",
+  cloneUrl: "",
+  appId: 3,
+  appSlug: "mobius",
+  octokit: new Octokit({ request: { fetch: fakeFetch } }),
+  token: () => Effect.succeed(""),
+  readToken: () => Effect.succeed(""),
+};
 
 const action: typeof PendingAction.Type = {
   id: 7,
@@ -87,11 +114,20 @@ const services = InboxItems.layer.pipe(
         publishInbox: () => Effect.void,
         mergeQueuePlace: (id) => Effect.succeed(queue.get(id) ?? { place: null, size: 0 }),
         actionOfItem: (id) => Effect.succeed(actions.get(id) ?? null),
+        approveMerge: (id, commit) =>
+          mergeRefusal.value === ""
+            ? Ref.update(merges, (all) => [...all, `approve ${id} ${commit}`])
+            : Effect.fail(new GoSocketError({ message: mergeRefusal.value })),
+        sendAgainCopy: (message) =>
+          Ref.update(copies, (all) => [...all, message]).pipe(Effect.as(copyOutcome.value)),
       }),
       Layer.mock(GoSocket)({
         record: (request) => Ref.update(records, (all) => [...all, request]),
+        wakePoll: Effect.sync(() => {
+          polls.count += 1;
+        }),
       }),
-      Layer.mock(GitHub)({}),
+      Layer.mock(GitHub)({ repository: () => Effect.succeed(repository) }),
     ),
   ),
   Layer.provideMerge(
@@ -110,6 +146,12 @@ const reset = Effect.gen(function* () {
   yield* Ref.set(records, []);
   yield* Ref.set(missingDismissals, []);
   yield* Ref.set(todoDismissals, []);
+  yield* Ref.set(copies, []);
+  copyOutcome.value = "sent";
+  yield* Ref.set(merges, []);
+  pullState.state = "open";
+  mergeRefusal.value = "";
+  polls.count = 0;
   queue.clear();
   actions.clear();
   mandatoryTodos.clear();
@@ -128,14 +170,15 @@ const addItem = (
     readonly questions?: string;
     readonly dismissedAt?: string | null;
     readonly organization?: string;
+    readonly chatMessage?: number | null;
   },
 ) =>
   sql`INSERT INTO inbox_items (id, kind, organization, repository, workstream_repository, workstream, issue,
-      title, reason, text, link, pull_request, questions, time, dismissed_at)
+      title, reason, text, link, pull_request, questions, time, dismissed_at, chat_message)
     VALUES (${fields.id}, ${fields.kind}, ${fields.organization ?? "acme"}, ${shop}, ${shop}, 20,
       ${fields.issue ?? 41}, ${fields.title ?? "Fix the footer"}, 'Because', ${fields.text ?? "Text"},
       'https://github.com/acme/shop/issues/41', ${fields.pullRequest ?? 0}, ${fields.questions ?? ""},
-      '2026-12-01T10:00:00Z', ${fields.dismissedAt ?? null})`;
+      '2026-12-01T10:00:00Z', ${fields.dismissedAt ?? null}, ${fields.chatMessage ?? null})`;
 
 const chat = { organization: "acme", repository: shop, workstream: 20 };
 
@@ -446,6 +489,160 @@ describe("the dismiss of the Owner", () => {
 
       assert.strictEqual(error._tag, "DatabaseError");
       assert.deepStrictEqual(yield* Ref.get(records), []);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("the send again of the Owner", () => {
+  const failed = {
+    id: 5,
+    kind: "Lead failed",
+    issue: 0,
+    title: "",
+    text: "Plan the API\nNow",
+    chatMessage: 12,
+  };
+
+  it.effect("adds the copy, dismisses the item and gives the Record for its chat", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, failed);
+
+      const text = yield* (yield* InboxItems).sendAgain(5);
+
+      assert.strictEqual(text, 'You sent the failed message "Plan the API" again.');
+      assert.deepStrictEqual(yield* Ref.get(copies), [12]);
+      const [row] = yield* sql`SELECT dismissed_at AS dismissedAt FROM inbox_items WHERE id = 5`;
+      assert.notStrictEqual(row?.dismissedAt, null);
+      assert.deepStrictEqual(yield* Ref.get(records), [{ text, chats: [chat], links: [] }]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("only dismisses the item of a message that is delivered already", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, failed);
+      copyOutcome.value = "closed";
+
+      const text = yield* (yield* InboxItems).sendAgain(5);
+
+      assert.strictEqual(text, 'You dismissed the failed message "Plan the API".');
+      const [row] = yield* sql`SELECT dismissed_at AS dismissedAt FROM inbox_items WHERE id = 5`;
+      assert.notStrictEqual(row?.dismissedAt, null);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses while Mobius restarts for an upgrade and keeps the item open", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, failed);
+      copyOutcome.value = "sealed";
+
+      const error = yield* Effect.flip((yield* InboxItems).sendAgain(5));
+
+      assert.strictEqual(
+        error instanceof InboxRefused ? error.error : "",
+        "Mobius restarts for an upgrade. Send the message after the restart.",
+      );
+      const [row] = yield* sql`SELECT dismissed_at AS dismissedAt FROM inbox_items WHERE id = 5`;
+      assert.strictEqual(row?.dismissedAt, null);
+      assert.deepStrictEqual(yield* Ref.get(records), []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses an item that is no open Lead failed item with a message", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, { ...failed, id: 1, kind: "stopped" });
+      yield* addItem(sql, { ...failed, id: 2, chatMessage: null });
+      yield* addItem(sql, { ...failed, id: 3, dismissedAt: "2026-12-02T00:00:00Z" });
+      const items = yield* InboxItems;
+
+      for (const id of [1, 2, 3, 99]) {
+        const error = yield* Effect.flip(items.sendAgain(id));
+        assert.strictEqual(
+          error instanceof InboxRefused ? error.error : "",
+          "This item has no message to send again.",
+        );
+      }
+      assert.deepStrictEqual(yield* Ref.get(copies), []);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("the merge of the Owner", () => {
+  const ready = { id: 8, kind: "ready for review", pullRequest: 9 };
+
+  it.effect("approves the head commit, wakes the poll and adds the Record", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, ready);
+
+      const result = yield* (yield* InboxItems).merge(8);
+
+      assert.deepStrictEqual(yield* Ref.get(merges), ["approve 8 abc"]);
+      assert.strictEqual(polls.count, 1);
+      assert.strictEqual(result.data.id, 8);
+      assert.strictEqual(result.record, "You started the merge of PR #9 Fix.");
+      assert.deepStrictEqual(yield* Ref.get(records), [
+        {
+          text: "You started the merge of PR #9 Fix.",
+          chats: [chat],
+          links: [
+            { text: "PR #9 Fix", kind: "pull_request", repository: shop, number: 9, name: "" },
+          ],
+        },
+      ]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("fails for an unknown item", () =>
+    Effect.gen(function* () {
+      yield* reset;
+
+      const error = yield* Effect.flip((yield* InboxItems).merge(99));
+
+      assert.instanceOf(error, InboxNotFound);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses with the text of Go and adds no Record or poll", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, ready);
+      mergeRefusal.value = "This item is not waiting for a merge.";
+
+      const error = yield* Effect.flip((yield* InboxItems).merge(8));
+
+      assert.strictEqual(
+        error instanceof InboxRefused ? error.error : "",
+        "This item is not waiting for a merge.",
+      );
+      assert.deepStrictEqual(yield* Ref.get(records), []);
+      assert.strictEqual(polls.count, 0);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses a pull request that is merged or closed and sends no review", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, ready);
+      pullState.state = "closed";
+
+      const error = yield* Effect.flip((yield* InboxItems).merge(8));
+
+      assert.strictEqual(
+        error instanceof InboxRefused ? error.error : "",
+        "Pull request #9 is already merged or closed.",
+      );
+      assert.deepStrictEqual(yield* Ref.get(merges), []);
     }).pipe(Effect.provide(services)),
   );
 });

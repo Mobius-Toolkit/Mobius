@@ -5,11 +5,9 @@ import (
 	"log"
 	"net/http"
 	"path"
-	"slices"
 	"strings"
 	"time"
 
-	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 )
@@ -37,22 +35,8 @@ type SkillRepositoryRead struct {
 
 // skillUsage is the usage of the skills of one skill repository in a period, as the Bun server program gives it.
 type skillUsage struct {
-	Found   bool   `json:"found"`
-	Text    string `json:"text"`
-	Folders []struct {
-		Folder   string   `json:"folder"`
-		Problems []string `json:"problems"`
-	} `json:"folders"`
-	Roles []skillRoleUsage `json:"roles"`
-}
-
-type skillRoleUsage struct {
-	Skill   string `json:"skill"`
-	Harness string `json:"harness"`
-	Role    string `json:"role"`
-	Source  string `json:"source"`
-	Had     int    `json:"had"`
-	Used    int    `json:"used"`
+	Found bool   `json:"found"`
+	Text  string `json:"text"`
 }
 
 func (e *Engine) readSkillUsageTool(c caller) toolDef {
@@ -81,17 +65,11 @@ func (e *Engine) readSkillUsage(ctx context.Context, c caller, _ github.Reposito
 
 // readSkillUsageSums reads the skills of the skill repository of organization and their usage from from, and before to.
 func (e *Engine) readSkillUsageSums(ctx context.Context, organization string, from, to time.Time) (skillUsage, error) {
-	var unrecorded []string
-	for _, h := range config.Harnesses {
-		if !slices.Contains(recordedSkillHarnesses, h) {
-			unrecorded = append(unrecorded, string(h))
-		}
-	}
 	request := map[string]any{
 		"organization": organization,
 		"from":         from.UTC().Format(time.RFC3339Nano),
 		"to":           to.UTC().Format(time.RFC3339Nano),
-		"unrecorded":   append([]string{}, unrecorded...),
+		"unrecorded":   unrecordedSkillHarnesses(),
 	}
 	var usage skillUsage
 	err := e.bunCall(ctx, http.MethodPost, "/internal/skills/usage", request, &usage)

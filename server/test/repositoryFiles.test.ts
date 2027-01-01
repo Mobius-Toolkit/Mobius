@@ -17,7 +17,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { Git } from "../src/Git.ts";
 import { GitHub, UnknownRepository } from "../src/GitHub.ts";
 import { GitLock } from "../src/GitLock.ts";
-import { GoSocket } from "../src/GoSocket.ts";
+import { Memory } from "../src/Memory.ts";
 import { RepositoryFiles } from "../src/RepositoryFiles.ts";
 
 const shop = "acme/shop";
@@ -88,8 +88,8 @@ const services = Layer.unwrap(
               ? Effect.succeed(repository(directory.remote))
               : Effect.fail(new UnknownRepository({ fullName })),
         }),
-        Layer.mock(GoSocket)({
-          readMemory: (name, file) => Effect.succeed(memory.get(`${name}/${file}`) ?? ""),
+        Layer.mock(Memory)({
+          read: (name, file) => Effect.succeed(memory.get(`${name}/${file}`) ?? ""),
         }),
         ConfigProvider.layer(ConfigProvider.fromUnknown({ MOBIUS_DB: directory.database })),
       ]),

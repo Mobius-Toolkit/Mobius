@@ -1,9 +1,16 @@
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema, Semaphore } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
-import { InboxEntry, type InboxItem, InboxKind, InboxRefused, Question } from "./api/Inbox.ts";
-import { DeploymentTodos } from "./DeploymentTodos.ts";
-import type { GitHubError, UnknownRepository } from "./GitHub.ts";
+import {
+  InboxEntry,
+  type InboxItem,
+  InboxKind,
+  InboxNotFound,
+  InboxRefused,
+  Question,
+} from "./api/Inbox.ts";
+import { DeploymentTodos, eventRef } from "./DeploymentTodos.ts";
+import { GitHub, pullRequest, type GitHubError, type UnknownRepository } from "./GitHub.ts";
 import { GoNotices } from "./GoNotices.ts";
 import { GoSocket, type GoSocketError } from "./GoSocket.ts";
 import { Inbox } from "./Inbox.ts";
@@ -71,6 +78,24 @@ export class InboxItems extends Context.Service<
     readonly dismissByOwner: (
       id: number,
     ) => Effect.Effect<string, InboxRefused | DatabaseError | GitHubError | UnknownRepository>;
+    // sendAgain cancels the waiting message of the open Lead failed item id and closes the item. Then the chat gets a
+    // copy of the message with its text, images and Inbox items. A message that is already delivered only closes the
+    // item. It gives the text of the Record for the chat of the item, and it refuses an item with no message to send
+    // and a restart for an upgrade.
+    readonly sendAgain: (
+      id: number,
+    ) => Effect.Effect<string, InboxRefused | DatabaseError | GitHubError | UnknownRepository>;
+    // merge approves the pull request of the open ready for review item id with the user token of the Owner, marks the
+    // item as merging and starts a poll at once. The poll merges the pull request. It gives the changed item and the
+    // text of the Record. It refuses an item that is not open, a task that is not ready for review with the pull
+    // request of the item, a task with a blocking todo, a pull request that is not open, and an Owner who did not
+    // authorize the Mobius App. Two requests take turns, so they give one review.
+    readonly merge: (
+      id: number,
+    ) => Effect.Effect<
+      { readonly data: typeof InboxEntry.Type; readonly record: string },
+      InboxNotFound | InboxRefused | DatabaseError | GitHubError | UnknownRepository
+    >;
   }
 >()("mobius/server/InboxItems") {
   static readonly layer = Layer.effect(
@@ -82,6 +107,8 @@ export class InboxItems extends Context.Service<
       const missing = yield* MissingWorkstreams;
       const notices = yield* GoNotices;
       const goSocket = yield* GoSocket;
+      const github = yield* GitHub;
+      const mergeLock = yield* Semaphore.make(1);
 
       const todoOfItem = SqlSchema.findOneOption({
         Request: Schema.Int,
@@ -226,6 +253,45 @@ export class InboxItems extends Context.Service<
         return text;
       });
 
+      const sendAgain = Effect.fn("InboxItems.sendAgain")(function* (id: number) {
+        const found = yield* inbox.get(id);
+        const noMessage = new InboxRefused({ error: "This item has no message to send again." });
+        if (Option.isNone(found)) {
+          return yield* noMessage;
+        }
+        const item = found.value;
+        if (item.kind !== failedKind || item.dismissedAt !== null || item.chatMessage === null) {
+          return yield* noMessage;
+        }
+        const outcome = yield* dieOnGo(notices.sendAgainCopy(item.chatMessage));
+        if (outcome === "sealed") {
+          return yield* new InboxRefused({
+            error: "Mobius restarts for an upgrade. Send the message after the restart.",
+          });
+        }
+        if (outcome === "closed") {
+          return yield* dismissByOwner(id);
+        }
+        yield* dieOnGo(inbox.dismiss(id));
+        const start = failedMessageStart(item.text);
+        const text =
+          start === ""
+            ? "You sent a failed message again."
+            : `You sent the failed message "${start}" again.`;
+        yield* goSocket.record({
+          text,
+          chats: [
+            {
+              organization: item.organization,
+              repository: item.workstreamRepository,
+              workstream: item.workstream,
+            },
+          ],
+          links: [],
+        });
+        return text;
+      });
+
       const format = Effect.fn("InboxItems.format")(function* (id: number) {
         const found = yield* inbox.get(id);
         if (Option.isNone(found)) {
@@ -234,6 +300,56 @@ export class InboxItems extends Context.Service<
         return yield* dieOnGo(entry(found.value));
       });
 
+      const merge = Effect.fn("InboxItems.merge")(function* (id: number) {
+        const found = yield* inbox.get(id);
+        if (Option.isNone(found)) {
+          return yield* new InboxNotFound({ error: "The Inbox has no such item." });
+        }
+        const item = found.value;
+        const repository = yield* github.repository(item.repository);
+        const pull = yield* pullRequest(repository, item.pullRequest);
+        if (pull.state !== "open") {
+          return yield* new InboxRefused({
+            error: `Pull request #${item.pullRequest} is already merged or closed.`,
+          });
+        }
+        const name =
+          `PR ${eventRef(item.workstreamRepository, item.repository, item.pullRequest)} ${pull.title}`.trim();
+        const record = `You started the merge of ${name}.`;
+        yield* Effect.uninterruptible(
+          Effect.gen(function* () {
+            yield* notices
+              .approveMerge(id, pull.head.sha)
+              .pipe(
+                Effect.catchTag("GoSocketError", (error) =>
+                  Effect.fail(new InboxRefused({ error: error.message })),
+                ),
+              );
+            yield* goSocket.wakePoll;
+            yield* goSocket.record({
+              text: record,
+              chats: [
+                {
+                  organization: item.organization,
+                  repository: item.workstreamRepository,
+                  workstream: item.workstream,
+                },
+              ],
+              links: [
+                {
+                  text: name,
+                  kind: "pull_request",
+                  repository: item.repository,
+                  number: item.pullRequest,
+                  name: "",
+                },
+              ],
+            });
+          }),
+        );
+        return { data: yield* format(id), record };
+      }, mergeLock.withPermits(1));
+
       return InboxItems.of({
         list: Effect.gen(function* () {
           const items = yield* inbox.open;
@@ -241,6 +357,8 @@ export class InboxItems extends Context.Service<
         }).pipe(Effect.withSpan("InboxItems.list")),
         format,
         dismissByOwner,
+        sendAgain,
+        merge,
       });
     }),
   );

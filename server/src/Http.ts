@@ -13,6 +13,7 @@ import { IssueBindingsHandlers, IssueSettingsHandlers } from "./api/IssueSetting
 import { RolesHandlers, RoleReadsHandlers } from "./api/RolesHandlers.ts";
 import { McpHostHandlers } from "./api/McpHostHandlers.ts";
 import { McpServersHandlers, OperatorServersHandlers } from "./api/McpServersHandlers.ts";
+import { MemoryControlHandlers, MemoryHandlers } from "./api/MemoryHandlers.ts";
 import { IssueCreateHandlers } from "./api/IssueCreateHandlers.ts";
 import { WorkstreamCreateHandlers } from "./api/WorkstreamCreateHandlers.ts";
 import { IssueStartsHandlers } from "./api/IssueStartsHandlers.ts";
@@ -24,6 +25,7 @@ import { IncomingTreeChangesHandlers } from "./api/IncomingTreeChangesHandlers.t
 import { IssueTriageHandlers } from "./api/IssueTriageHandlers.ts";
 import { LabelsHandlers } from "./api/LabelsHandlers.ts";
 import { CommentsHandlers } from "./api/CommentsHandlers.ts";
+import { SkillsHandlers } from "./api/SkillsHandlers.ts";
 import { TrustHandlers } from "./api/TrustHandlers.ts";
 import { NoticesHandlers } from "./api/NoticesHandlers.ts";
 import { SwitchControlHandlers, SwitchesHandlers } from "./api/SwitchesHandlers.ts";
@@ -41,6 +43,7 @@ import { DrainHandlers } from "./api/DrainHandlers.ts";
 import { StepsHandlers } from "./api/StepsHandlers.ts";
 import { TranscriptRowsHandlers } from "./api/TranscriptRowsHandlers.ts";
 import { TurnUsageHandlers } from "./api/TurnUsageHandlers.ts";
+import { ResearchersHandlers } from "./api/ResearchersHandlers.ts";
 import { QueryErrorsLayer, UsageHandlers } from "./api/UsageHandlers.ts";
 import { RequestLimitsLayer, VoiceHandlers } from "./api/VoiceHandlers.ts";
 
@@ -73,9 +76,12 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     AgentsHandlers,
     McpServersHandlers,
     OperatorServersHandlers,
+    MemoryHandlers,
+    MemoryControlHandlers,
     SessionsHandlers,
     SessionOpenHandlers,
     SessionEndHandlers,
+    ResearchersHandlers,
     SessionLimitsHandlers,
     SessionRepliesHandlers,
     McpHostHandlers,
@@ -97,6 +103,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     RolesHandlers,
     RoleReadsHandlers,
     SkillUsageHandlers,
+    SkillsHandlers,
     SwitchesHandlers,
     SwitchControlHandlers,
     InboxHandlers,

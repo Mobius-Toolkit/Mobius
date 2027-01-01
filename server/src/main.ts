@@ -10,7 +10,9 @@ import { Git } from "./Git.ts";
 import { GitHub } from "./GitHub.ts";
 import { GitLock } from "./GitLock.ts";
 import { GoSession } from "./GoSession.ts";
+import { Changelog } from "./Changelog.ts";
 import { GoNotices } from "./GoNotices.ts";
+import { GoSkills } from "./GoSkills.ts";
 import { Inbox } from "./Inbox.ts";
 import { InboxItems } from "./InboxItems.ts";
 import { IssueCreate } from "./IssueCreate.ts";
@@ -36,9 +38,12 @@ import { Load } from "./Load.ts";
 import { McpHost } from "./McpHost.ts";
 import { McpOAuth } from "./McpOAuth.ts";
 import { McpServers } from "./McpServers.ts";
+import { Memory } from "./Memory.ts";
 import { RepositoryFiles } from "./RepositoryFiles.ts";
 import { RoleReads } from "./RoleReads.ts";
 import { Roles } from "./Roles.ts";
+import { GoResearchers } from "./GoResearchers.ts";
+import { Researchers } from "./Researchers.ts";
 import { Session } from "./Session.ts";
 import { SessionEnd } from "./SessionEnd.ts";
 import { SessionOpen } from "./SessionOpen.ts";
@@ -48,6 +53,8 @@ import { SessionSkills } from "./SessionSkills.ts";
 import { SessionTurns } from "./SessionTurns.ts";
 import { Pauses } from "./Pauses.ts";
 import { HttpServerLayer } from "./Http.ts";
+import { SkillProposals } from "./SkillProposals.ts";
+import { SkillReview } from "./SkillReview.ts";
 import { SkillUsage } from "./SkillUsage.ts";
 import { Slots } from "./Slots.ts";
 import { Drain } from "./Drain.ts";
@@ -69,8 +76,10 @@ import { Voice } from "./Voice.ts";
 
 const Holds = SessionHolds.layer.pipe(Layer.provide([Drain.layer, GoSession.layer]));
 
+const MemoryLive = Memory.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer]));
+const SkillUsageLive = SkillUsage.layer.pipe(Layer.provide(GoSocket.layer));
 const FilesLive = RepositoryFiles.layer.pipe(
-  Layer.provide([Git.layer, GitLock.layer, GitHub.layer, GoSocket.layer]),
+  Layer.provide([Git.layer, GitLock.layer, GitHub.layer, MemoryLive]),
 );
 const SkillCopyLive = SkillCopy.layer.pipe(
   Layer.provide([Git.layer, GitLock.layer, GitHub.layer, FilesLive]),
@@ -124,6 +133,7 @@ const Application = Layer.mergeAll(
       Agents.layer.pipe(Layer.provide(Slots.layer)),
       McpServers.layer,
       McpOAuth.layer,
+      MemoryLive,
       AcpRunner.layer,
       Session.layer.pipe(Layer.provide([AcpRunner.layer, PausesLive, GoSession.layer, Holds])),
       SessionOpen.layer.pipe(
@@ -139,7 +149,7 @@ const Application = Layer.mergeAll(
         ]),
       ),
       HarnessLive,
-      SkillUsage.layer.pipe(Layer.provide(GoSocket.layer)),
+      SkillUsageLive,
       IssueBindings.layer.pipe(
         Layer.provide([
           GoIssueBindings.layer,
@@ -150,6 +160,30 @@ const Application = Layer.mergeAll(
         ]),
       ),
       SessionBindingLive,
+      Researchers.layer.pipe(
+        Layer.provide([
+          AcpRunner.layer,
+          McpHost.layer,
+          Session.layer.pipe(Layer.provide([AcpRunner.layer, PausesLive, GoSession.layer, Holds])),
+          SessionBindingLive,
+          SessionEnd.layer.pipe(Layer.provide([Slots.layer, TurnUsage.layer, Drain.layer, Holds])),
+          Holds,
+          SessionOpen.layer.pipe(
+            Layer.provide([
+              AcpRunner.layer,
+              McpHost.layer,
+              Slots.layer,
+              Drain.layer,
+              Steps.layer,
+              GoSession.layer,
+              Holds,
+              SkillCopyLive,
+            ]),
+          ),
+          Steps.layer,
+          GoResearchers.layer,
+        ]),
+      ),
       RolesLive,
       AccessLive,
       InboxLive,
@@ -185,6 +219,7 @@ const Application = Layer.mergeAll(
           InboxLive,
           DeploymentTodosLive,
           MissingWorkstreamsLive,
+          GitHub.layer,
           GoNotices.layer,
           GoSocket.layer,
         ]),
@@ -203,6 +238,9 @@ const Application = Layer.mergeAll(
       WorkstreamCreate.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer])),
       Withdraw.layer.pipe(Layer.provide([GoNotices.layer, InboxLive])),
       CoordinatorAsk.layer.pipe(Layer.provide(InboxLive)),
+      Changelog.layer.pipe(Layer.provide([GitHub.layer, GoSkills.layer, MemoryLive])),
+      SkillProposals.layer.pipe(Layer.provide([GitHub.layer, GoSkills.layer])),
+      SkillReview.layer.pipe(Layer.provide([GitHub.layer, GoSkills.layer, SkillUsageLive])),
     ]),
     Layer.provide(
       Hangs.layer.pipe(

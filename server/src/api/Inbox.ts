@@ -10,6 +10,11 @@ export class InboxRefused extends Schema.TaggedError<InboxRefused>()("InboxRefus
 }) {}
 export const InboxRefusedBody = errorBody("InboxRefused", InboxRefused, 409);
 
+export class InboxNotFound extends Schema.TaggedError<InboxNotFound>()("InboxNotFound", {
+  error: Schema.String,
+}) {}
+export const InboxNotFoundBody = errorBody("InboxNotFound", InboxNotFound, 404);
+
 export const InboxKind = Schema.Literals([
   "question",
   "Lead failed",
@@ -244,6 +249,23 @@ export class InboxItemsApiGroup extends HttpApiGroup.make("inboxItems")
       params: { id: Schema.NumberFromString.pipe(Schema.decodeTo(Schema.Int)) },
       success: RecordBody,
       error: [BadRequestBody, InboxRefusedBody, GitHubError, UnknownRepository, DatabaseError],
+    }),
+    HttpApiEndpoint.post("sendInboxItemAgain", "/api/inbox/:id/send", {
+      params: { id: Schema.NumberFromString.pipe(Schema.decodeTo(Schema.Int)) },
+      success: RecordBody,
+      error: [BadRequestBody, InboxRefusedBody, GitHubError, UnknownRepository, DatabaseError],
+    }),
+    HttpApiEndpoint.post("mergeInboxItem", "/api/inbox/:id/merge", {
+      params: { id: Schema.NumberFromString.pipe(Schema.decodeTo(Schema.Int)) },
+      success: Schema.Struct({ data: InboxEntry, record: Schema.String }),
+      error: [
+        BadRequestBody,
+        InboxNotFoundBody,
+        InboxRefusedBody,
+        GitHubError,
+        UnknownRepository,
+        DatabaseError,
+      ],
     }),
     HttpApiEndpoint.post("formatInboxItem", "/internal/inbox/format", {
       payload: Schema.Struct({ id: Schema.Int }),

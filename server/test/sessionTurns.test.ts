@@ -24,7 +24,6 @@ const go = Layer.succeed(
     restartTriager: () => Effect.die("unused"),
     triaging: () => Effect.die("unused"),
     sendOutgoing: () => Effect.die("unused"),
-    readMemory: () => Effect.die("unused"),
     publishWorkstreams: Effect.void,
     publishPauses: Effect.void,
     publishSwitches: Effect.void,

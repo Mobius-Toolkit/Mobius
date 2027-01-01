@@ -282,7 +282,7 @@ func (e *Engine) curateTurn(ctx context.Context, a *Agent, requests []store.List
 	if err != nil {
 		return err
 	}
-	sizes, err := e.memorySizesSection(repository.FullName)
+	sizes, err := e.memorySizesSection(ctx, repository.FullName)
 	if err != nil {
 		return err
 	}
@@ -454,70 +454,18 @@ func readNotes(dir string, since time.Time) (string, bool, error) {
 	return sections.String(), changed, nil
 }
 
-// memoryByteStatus gives the byte count, the byte limit and the non-negative free bytes or bytes above the limit.
-func memoryByteStatus(size, limit int) string {
-	if size > limit {
-		return fmt.Sprintf("%d of %d bytes, and the file is %d bytes above the limit", size, limit, size-limit)
-	}
-	return fmt.Sprintf("%d of %d bytes, and %d bytes are free", size, limit, limit-size)
-}
-
-// memorySizesSection gives the bytes, the byte limit and the free bytes of each memory file of repository as a prompt
-// section.
-func (e *Engine) memorySizesSection(repository string) (string, error) {
-	e.memoryMu.Lock()
-	defer e.memoryMu.Unlock()
-	var section strings.Builder
-	section.WriteString("# Memory file sizes\n\n")
-	for _, file := range memoryFileNames {
-		text, err := e.ReadMemory(repository, file)
-		if err != nil {
-			return "", err
-		}
-		fmt.Fprintf(&section, "- %s: %s.\n", file, memoryByteStatus(len(text), maxMemoryBytes(file)))
-	}
-	section.WriteString("\n")
-	return section.String(), nil
-}
-
 // editMemory replaces the one occurrence of input.Old in input.File of the repository of c with input.New. An empty
 // input.Old adds input.New at the end of the file. It saves input.Reason in the version.
 func (e *Engine) editMemory(ctx context.Context, c caller, _ github.Repository, input editMemoryInput) (string, error) {
-	if !ValidMemoryFile(input.File) {
-		return "", refuse("There is no memory file named %q. Use shared or the name of a role.", input.File)
-	}
-	if strings.TrimSpace(input.Reason) == "" {
-		return "", refuse("The reason is empty. Name the type of change and the evidence.")
-	}
 	if slices.Contains(c.agent.memoryEdits, input) {
 		return "", refuse("Mobius already saved this edit. Do not call edit_memory again for it.")
 	}
-	e.memoryMu.Lock()
-	defer e.memoryMu.Unlock()
-	text, err := e.ReadMemory(c.repository, input.File)
+	answer, err := e.curatorEditMemory(ctx, c.repository, input.File, input.Old, input.New, input.Reason)
 	if err != nil {
 		return "", err
 	}
-	if input.Old == "" {
-		if text != "" && !strings.HasSuffix(text, "\n") {
-			text += "\n"
-		}
-		text += input.New
-	} else {
-		switch count := strings.Count(text, input.Old); count {
-		case 0:
-			return "", refuse("The old text does not occur in the memory file %s.", input.File)
-		case 1:
-		default:
-			return "", refuse("The old text occurs %d times in the memory file %s. Make it longer, so that it occurs one time.", count, input.File)
-		}
-		text = strings.Replace(text, input.Old, input.New, 1)
-	}
-	if _, err := e.saveMemory(ctx, c.repository, input.File, "curator", input.Reason, text); err != nil {
-		return "", err
-	}
 	c.agent.memoryEdits = append(c.agent.memoryEdits, input)
-	return fmt.Sprintf("Saved the memory file %s. It has %d of %d lines and %s.", input.File, countLines(text), maxMemoryLines, memoryByteStatus(len(text), maxMemoryBytes(input.File))), nil
+	return answer, nil
 }
 
 // curatorRolesSection writes the role files for each role of memoryRoleFiles to a directory below scratch/
