@@ -1,8 +1,34 @@
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
-import { BlockersApplied, BlockersChange, TreeIssueOf } from "../IncomingTreeChanges.ts";
 import { DatabaseError } from "./DatabaseError.ts";
 import { GitHubError, UnknownRepository } from "./GitHubErrors.ts";
+
+export const TreeIssue = Schema.Struct({
+  id: Schema.Int,
+  repository: Schema.String,
+  number: Schema.NullOr(Schema.Int),
+  body: Schema.String,
+  state: Schema.String,
+  workstream: Schema.NullOr(Schema.Int),
+  kind: Schema.String,
+  metadata: Schema.String,
+  workstreamRepository: Schema.NullOr(Schema.String),
+  workstreamNumber: Schema.NullOr(Schema.Int),
+});
+
+export const TreeIssueOf = Schema.Struct({
+  issue: Schema.NullOr(TreeIssue),
+  inTree: Schema.Boolean,
+});
+
+export const BlockersChange = Schema.Struct({
+  repository: Schema.String,
+  number: Schema.Int,
+  change: Schema.String,
+  metadata: Schema.String,
+});
+
+export const BlockersApplied = Schema.Struct({ writeBack: Schema.NullOr(Schema.Int) });
 
 export class IncomingTreeChangesApiGroup extends HttpApiGroup.make("incomingTreeChanges")
   .add(

@@ -1,24 +1,21 @@
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
+import {
+  BlockersApplied,
+  BlockersChange,
+  TreeIssue,
+  TreeIssueOf,
+} from "./api/IncomingTreeChanges.ts";
 import { GitHub, issue as readIssue, issueBlockedBy, issueFields } from "./GitHub.ts";
 import type { GitHubError, Repository, UnknownRepository } from "./GitHub.ts";
 import { GoSocket } from "./GoSocket.ts";
 
 const removedChange = "removed";
 
-export const BlockersChange = Schema.Struct({
-  repository: Schema.String,
-  number: Schema.Int,
-  change: Schema.String,
-  metadata: Schema.String,
-});
-
 const BlockerMetadata = Schema.fromJsonString(
   Schema.Struct({ blocker_repository: Schema.String, blocker: Schema.Int }),
 );
-
-export const BlockersApplied = Schema.Struct({ writeBack: Schema.NullOr(Schema.Int) });
 
 type ReadBlocker = Parameters<typeof issueFields>[0] & {
   readonly number: number;
@@ -33,24 +30,6 @@ const blockerRepository = (found: ReadBlocker, repository: string) =>
 
 const Id = Schema.Struct({ id: Schema.Int });
 const RepositoryNumber = Schema.Struct({ repository: Schema.String, number: Schema.Int });
-
-export const TreeIssue = Schema.Struct({
-  id: Schema.Int,
-  repository: Schema.String,
-  number: Schema.NullOr(Schema.Int),
-  body: Schema.String,
-  state: Schema.String,
-  workstream: Schema.NullOr(Schema.Int),
-  kind: Schema.String,
-  metadata: Schema.String,
-  workstreamRepository: Schema.NullOr(Schema.String),
-  workstreamNumber: Schema.NullOr(Schema.Int),
-});
-
-export const TreeIssueOf = Schema.Struct({
-  issue: Schema.NullOr(TreeIssue),
-  inTree: Schema.Boolean,
-});
 
 const database = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.mapError((cause) => new DatabaseError({ cause })));
