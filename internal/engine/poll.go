@@ -237,7 +237,7 @@ func (e *Engine) checkCopiedTreesLoop(ctx context.Context, repository github.Rep
 		}
 		anyEntered := false
 		for _, name := range touched {
-			entered, err := e.applyIncomingChangesOf(ctx, name, e.changeRepository(name, repository))
+			entered, err := e.applyIncomingChangesOf(ctx, name, repository)
 			if err != nil {
 				return err
 			}

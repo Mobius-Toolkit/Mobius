@@ -105,7 +105,7 @@ func (e *Engine) pullStateLabelEvents(ctx context.Context, repository github.Rep
 // Each other change, also each change of another actor and of the Mobius App, adds and sends the outgoing change that
 // writes the state labels of the issue back from the database. A label of a pull request other than mobius:needs-human
 // is no state label of Mobius.
-func (e *Engine) applyStateLabelsChange(ctx context.Context, repository github.Repository, change store.IncomingChange) error {
+func (e *Engine) applyStateLabelsChange(ctx context.Context, repository github.Repository, change IncomingChangeRequest) error {
 	repository = e.changeRepository(change.Repository, repository)
 	var meta struct{ Label string }
 	if err := json.Unmarshal([]byte(change.Metadata), &meta); err != nil {

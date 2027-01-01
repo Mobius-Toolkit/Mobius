@@ -2,7 +2,7 @@ import { BunServices } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { assert, describe, it } from "@effect/vitest";
 import { Octokit } from "@octokit/core";
-import { DateTime, Effect, Layer, Option } from "effect";
+import { ConfigProvider, DateTime, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { GitHub, type Repository } from "../src/GitHub.ts";
 import { GoSocket } from "../src/GoSocket.ts";
@@ -61,6 +61,11 @@ const services = IncomingChanges.layer.pipe(
     Layer.mock(GitHub)({ repository: () => Effect.succeed(repository) }),
     Layer.mock(IncomingTreeChanges)({
       applyTreeIssue: () => Effect.succeed({ inTree }),
+      applyParent: (name, change, trusted) =>
+        Effect.sync(() => {
+          calls.push(`parent ${name} ${change.number} ${trusted}`);
+          return { added: true };
+        }),
     }),
     Layer.mock(GoSocket)({
       workstreamChange: (request) =>
@@ -82,6 +87,14 @@ const services = IncomingChanges.layer.pipe(
         Effect.sync(() => {
           calls.push(`send ${name} ${id}`);
         }),
+      applyStateLabels: (name, change) =>
+        Effect.sync(() => {
+          calls.push(`labels ${name} ${change.number}`);
+        }),
+      addStartedRecord: (name, change) =>
+        Effect.sync(() => {
+          calls.push(`record ${name} ${change.actor}`);
+        }),
     }),
     Layer.mock(IssueStarts)({
       requestStart: (name, number, by) =>
@@ -102,7 +115,16 @@ const services = IncomingChanges.layer.pipe(
           return true;
         }),
     }),
-    Trust.layer,
+    Trust.layer.pipe(
+      Layer.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({
+            MOBIUS_TRUSTED_USERS: '["alice"]',
+            MOBIUS_TRUSTED_BOTS: "[]",
+          }),
+        ),
+      ),
+    ),
   ]),
   Layer.provideMerge(database),
 );
@@ -582,6 +604,66 @@ describe("IncomingChanges.applySetting", () => {
 
       assert.strictEqual(calls.length, 0);
       assert.strictEqual((yield* outgoing(sql)).length, 0);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+const addPending = (
+  sql: SqlClient.SqlClient,
+  id: string,
+  field: string,
+  change: string,
+  actor: string,
+  metadata = "{}",
+) => sql`
+  INSERT INTO incoming_changes (integration, external_id, repository, number, field, change, actor, metadata, status, created_at)
+  VALUES ('github', ${id}, 'owner/shop', 5, ${field}, ${change}, ${actor}, ${metadata}, 'pending', '2027-01-01T00:00:00Z')`;
+
+describe("IncomingChanges.applyPending", () => {
+  it.effect(
+    "applies each pending change in order, marks it done, and gives the entered issues",
+    () =>
+      Effect.gen(function* () {
+        yield* reset;
+        const changes = yield* IncomingChanges;
+        const sql = yield* SqlClient.SqlClient;
+        yield* addPending(
+          sql,
+          "1",
+          "state_labels",
+          "unlabeled",
+          "alice",
+          '{"label":"mobius:working"}',
+        );
+        yield* addPending(sql, "2", "parent", "added", "alice");
+        yield* addPending(sql, "3", "start", "labeled", "alice", '{"label":"mobius:ready"}');
+        yield* addPending(sql, "4", "autopilot", "labeled", "mallory");
+        yield* addPending(sql, "5", "title", "renamed", "alice");
+
+        const entered = yield* changes.applyPending("owner/shop", "owner/shop");
+
+        assert.deepStrictEqual(entered, [{ repository: "owner/shop", number: 5 }]);
+        assert.deepStrictEqual(calls.slice(0, 3), [
+          "labels owner/shop 5",
+          "parent owner/shop 5 true",
+          "start owner/shop#5 by alice",
+        ]);
+        assert.strictEqual(calls[4], "record owner/shop alice");
+        const pending = yield* sql<{ status: string }>`SELECT status FROM incoming_changes`;
+        assert.isTrue(pending.every((row) => row.status === "done"));
+      }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("gives an unstored issue that is in no tree a reopen", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const changes = yield* IncomingChanges;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addPending(sql, "1", "state", "reopened", "alice");
+
+      yield* changes.applyPending("owner/shop", "owner/shop");
+
+      assert.strictEqual(calls[0], "reopen|5|alice|||||false");
     }).pipe(Effect.provide(services)),
   );
 });

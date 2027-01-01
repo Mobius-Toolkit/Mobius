@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"strconv"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
@@ -35,20 +34,6 @@ func (e *Engine) hasTriageState(ctx context.Context, repository string, issue *g
 	}
 	err := e.bunCall(ctx, http.MethodPost, "/internal/issues/has-triage-state", map[string]any{"repository": repository, "number": issue.GetNumber(), "labeled": hasLabel(issue, triageLabel)}, &answer)
 	return answer.Triage, err
-}
-
-// applyTriageChange asks the Bun server program to apply the incoming change of the label mobius:triage.
-func (e *Engine) applyTriageChange(ctx context.Context, repository github.Repository, change store.IncomingChange) error {
-	id, err := strconv.ParseInt(change.ExternalID, 10, 64)
-	if err != nil {
-		return err
-	}
-	request := map[string]any{
-		"repository": repository.FullName,
-		"change":     map[string]any{"repository": change.Repository, "number": change.Number, "change": change.Change, "actor": change.Actor, "id": id, "metadata": change.Metadata},
-		"trusted":    e.trustedUser(change.Actor),
-	}
-	return e.bunCall(ctx, http.MethodPost, "/internal/incoming/apply-triage", request, nil)
 }
 
 // sendTriage writes the label mobius:triage to the issue when GitHub differs from issues.triage, and then copies the

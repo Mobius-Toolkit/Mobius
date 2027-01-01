@@ -28,6 +28,19 @@ const closedCompleted = "completed";
 const closedNotPlanned = "not planned";
 const startField = "start";
 const triageField = "triage";
+const stateLabelsField = "state_labels";
+const parentField = "parent";
+const blockersField = "blockers";
+const kindField = "kind";
+const maintenanceField = "maintenance";
+const skillsField = "skills";
+const settingFields = new Set([
+  autopilotField,
+  autoMergeField,
+  evergreenField,
+  maintenanceField,
+  skillsField,
+]);
 
 const StartMetadata = Schema.fromJsonString(
   Schema.Struct({ upgrade: Schema.optional(Schema.Boolean) }),
@@ -37,6 +50,17 @@ const TriageMetadata = Schema.fromJsonString(Schema.Struct({ at: Schema.optional
 const TitleBodyMetadata = Schema.fromJsonString(
   Schema.Struct({ title: Schema.optional(Schema.String), body: Schema.optional(Schema.String) }),
 );
+
+const PendingRow = Schema.Struct({
+  id: Schema.Int,
+  externalId: Schema.String,
+  repository: Schema.String,
+  number: Schema.Int,
+  field: Schema.String,
+  change: Schema.String,
+  actor: Schema.String,
+  metadata: Schema.String,
+});
 
 const Found = Schema.Struct({ found: Schema.Int });
 const Id = Schema.Struct({ id: Schema.Int });
@@ -62,6 +86,17 @@ type IncomingChangesError = DatabaseError | GitHubError | UnknownRepository | Go
 export class IncomingChanges extends Context.Service<
   IncomingChanges,
   {
+    // applyPending applies each pending incoming change of the repository target in the order of the rows, and marks it
+    // done. A change that fails stays pending, and holds the later changes until the next poll. repository is the
+    // polled repository: the changes use it when the App cannot read target. It gives the issues that a parent change
+    // put in a Workstream tree, with their repository in lower case.
+    readonly applyPending: (
+      repository: string,
+      target: string,
+    ) => Effect.Effect<
+      ReadonlyArray<{ readonly repository: string; readonly number: number }>,
+      IncomingChangesError
+    >;
     // applyStart requests a Start for an add of mobius:ready by a trusted user, and adds and sends an outgoing change
     // that removes mobius:ready. An upgrade change also accepts the Mobius App, because an open mobius:ready from before
     // the upgrade can have the App as its actor. A removal of mobius:ready changes nothing. person tells if the actor is
@@ -131,6 +166,19 @@ export class IncomingChanges extends Context.Service<
           INSERT INTO outgoing_changes (integration, repository, number, field, status, created_at)
           VALUES ('github', ${row.repository}, ${row.number}, ${row.field}, 'pending', ${row.at})
           RETURNING id`,
+      });
+
+      const listPending = SqlSchema.findAll({
+        Request: Schema.String,
+        Result: PendingRow,
+        execute: (target) => sql`
+          SELECT id, external_id AS externalId, repository, number, field, change, actor, metadata
+          FROM incoming_changes WHERE repository = ${target} AND status = 'pending' ORDER BY id`,
+      });
+
+      const setDone = SqlSchema.void({
+        Request: Schema.Int,
+        execute: (id) => sql`UPDATE incoming_changes SET status = 'done' WHERE id = ${id}`,
       });
 
       const hasLaterTriageChangeOfActor = SqlSchema.findAll({
@@ -453,7 +501,84 @@ export class IncomingChanges extends Context.Service<
         }
       });
 
+      const applyChange = Effect.fn("IncomingChanges.applyChange")(function* (
+        from: Repository,
+        row: typeof PendingRow.Type,
+      ) {
+        const repository = from.fullName;
+        const trusted = trust.trustedUser(row.actor);
+        const change = {
+          repository: row.repository,
+          number: row.number,
+          field: row.field,
+          change: row.change,
+          actor: row.actor,
+          metadata: row.metadata,
+        };
+        if (row.field === stateLabelsField) {
+          yield* goSocket.applyStateLabels(repository, change);
+          return false;
+        }
+        if (row.field === parentField) {
+          return (yield* trees.applyParent(repository, change, trusted)).added;
+        }
+        if (row.field === blockersField) {
+          yield* trees.applyBlockers(repository, change, trusted);
+          return false;
+        }
+        if (row.field === kindField) {
+          yield* trees.applyTreeIssue(repository, change, trusted);
+          return false;
+        }
+        if (row.field === triageField) {
+          const id = yield* database(Schema.decodeEffect(Schema.FiniteFromString)(row.externalId));
+          yield* applyTriage(repository, { ...change, id }, trusted);
+          return false;
+        }
+        if (row.field === startField) {
+          if (yield* applyStart(repository, change, trusted)) {
+            yield* goSocket.addStartedRecord(repository, change);
+          }
+          return false;
+        }
+        if (settingFields.has(row.field)) {
+          yield* applySetting(repository, change, trusted);
+          return false;
+        }
+        if (row.field !== workstreamField) {
+          const stored =
+            (yield* database(hasWorkstream({ repository: row.repository, number: row.number })))
+              .length > 0;
+          if (!stored) {
+            const applied = yield* trees.applyTreeIssue(repository, change, trusted);
+            if (!applied.inTree && row.field === stateField && row.change === reopenedChange) {
+              yield* applyReopen(repository, change, trusted);
+            }
+            return false;
+          }
+        }
+        yield* applyWorkstream(repository, change, trusted);
+        return false;
+      });
+
+      const applyPending = Effect.fn("IncomingChanges.applyPending")(function* (
+        repository: string,
+        target: string,
+      ) {
+        const from = yield* changeRepository(target, yield* github.repository(repository));
+        const rows = yield* database(listPending(target));
+        const entered: Array<{ readonly repository: string; readonly number: number }> = [];
+        for (const row of rows) {
+          if (yield* applyChange(from, row)) {
+            entered.push({ repository: row.repository.toLowerCase(), number: row.number });
+          }
+          yield* database(setDone(row.id));
+        }
+        return entered;
+      });
+
       return IncomingChanges.of({
+        applyPending,
         applyStart,
         applyTriage,
         applyWorkstream,

@@ -159,3 +159,103 @@ func nullStringOf(value *string) sql.NullString {
 	}
 	return sql.NullString{String: *value, Valid: true}
 }
+
+// The changes of an issue on GitHub. They are the values of event of an issue event, of incoming_changes.change and of
+// the change in the metadata of own_writes. editedChange has no issue event: it is the change of a body edit.
+const (
+	labeledChange   = "labeled"
+	unlabeledChange = "unlabeled"
+	closedChange    = "closed"
+	reopenedChange  = "reopened"
+	renamedChange   = "renamed"
+	editedChange    = "edited"
+	addedChange     = "added"
+	removedChange   = "removed"
+)
+
+type parentMetadata struct {
+	ParentRepository string `json:"parent_repository"`
+	Parent           int64  `json:"parent"`
+}
+
+type blockerMetadata struct {
+	BlockerRepository string `json:"blocker_repository"`
+	Blocker           int64  `json:"blocker"`
+}
+
+func (e *Engine) changeRepository(name string, fallback github.Repository) github.Repository {
+	if repo, ok := e.namedRepository(name, fallback); ok {
+		return repo
+	}
+	return fallback
+}
+
+func (e *Engine) detachIssueSubtreeTx(ctx context.Context, q *store.Queries, rootID int64) error {
+	ids, err := e.subtreeIDs(ctx, rootID)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := q.DetachIssue(ctx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// applyIncomingChanges asks the Bun server program to apply each pending incoming change of the repository.
+func (e *Engine) applyIncomingChanges(ctx context.Context, repository github.Repository) error {
+	_, err := e.applyIncomingChangesOf(ctx, repository.FullName, repository)
+	return err
+}
+
+// applyIncomingChangesOf asks the Bun server program to apply each pending incoming change of the repository target, and
+// gives the issues that entered a Workstream. repository is the polled repository.
+func (e *Engine) applyIncomingChangesOf(ctx context.Context, target string, repository github.Repository) ([]issueRef, error) {
+	var answer struct {
+		Entered []struct {
+			Repository string `json:"repository"`
+			Number     int64  `json:"number"`
+		} `json:"entered"`
+	}
+	request := map[string]any{"repository": repository.FullName, "target": target}
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/incoming/apply", request, &answer); err != nil {
+		return nil, err
+	}
+	var entered []issueRef
+	for _, ref := range answer.Entered {
+		entered = append(entered, lowerRef(ref.Repository, ref.Number))
+	}
+	return entered, nil
+}
+
+// IncomingChangeRequest is the incoming change that the Bun server program gives to a Go handler.
+type IncomingChangeRequest struct {
+	Repository string `json:"repository"`
+	Number     int64  `json:"number"`
+	Field      string `json:"field"`
+	Change     string `json:"change"`
+	Actor      string `json:"actor"`
+	Metadata   string `json:"metadata"`
+}
+
+// ApplyStateLabelsChange applies the incoming state labels change that the Bun server program reads. repository is the
+// polled repository.
+func (e *Engine) ApplyStateLabelsChange(ctx context.Context, repository string, change IncomingChangeRequest) error {
+	found, err := e.repository(repository)
+	if err != nil {
+		return err
+	}
+	return e.applyStateLabelsChange(ctx, found, change)
+}
+
+// AddStartedRecord adds the Record that a person started the issue of an incoming start change.
+func (e *Engine) AddStartedRecord(ctx context.Context, repository string, change IncomingChangeRequest) error {
+	found, err := e.repository(repository)
+	if err != nil {
+		return err
+	}
+	found = e.changeRepository(change.Repository, found)
+	e.AddRecord(ctx, e.issueRecord(ctx, found, change.Number, "@"+change.Actor+" started"))
+	return nil
+}

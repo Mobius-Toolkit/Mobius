@@ -290,6 +290,11 @@ type goSendOutgoingRequest struct {
 	ID         int64  `json:"id"`
 }
 
+type goIncomingChangeRequest struct {
+	Repository string                       `json:"repository"`
+	Change     engine.IncomingChangeRequest `json:"change"`
+}
+
 type goSetIssueStateRequest struct {
 	Repository string `json:"repository"`
 	Number     int64  `json:"number"`
@@ -1093,6 +1098,28 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		if err := e.SendOutgoing(r.Context(), body.Repository, body.ID); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/incoming/apply-state-labels", func(w http.ResponseWriter, r *http.Request) {
+		var body goIncomingChangeRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.ApplyStateLabelsChange(r.Context(), body.Repository, body.Change); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/incoming/started", func(w http.ResponseWriter, r *http.Request) {
+		var body goIncomingChangeRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.AddStartedRecord(r.Context(), body.Repository, body.Change); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}

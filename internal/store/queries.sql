@@ -655,12 +655,6 @@ ON CONFLICT (integration, external_id) DO NOTHING;
 -- name: HasIncomingChange :one
 SELECT EXISTS (SELECT 1 FROM incoming_changes WHERE integration = 'github' AND external_id = ?);
 
--- name: ListPendingIncomingChanges :many
-SELECT * FROM incoming_changes WHERE repository = ? AND status = 'pending' ORDER BY id;
-
--- name: SetIncomingChangeDone :exec
-UPDATE incoming_changes SET status = 'done' WHERE id = ?;
-
 -- name: DeleteDoneIncomingChanges :exec
 DELETE FROM incoming_changes WHERE status = 'done' AND julianday(created_at) < julianday(?);
 

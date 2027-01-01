@@ -9,32 +9,11 @@ export const IncomingChangesHandlers = HttpApiBuilder.group(
   Effect.fn(function* (handlers) {
     const changes = yield* IncomingChanges;
 
-    return handlers
-      .handle("applyStart", ({ payload }) =>
-        changes.applyStart(payload.repository, payload.change, payload.trusted).pipe(
-          Effect.catchTag("GoSocketError", Effect.die),
-          Effect.map((started) => ({ started })),
-        ),
-      )
-      .handle("applyTriage", ({ payload }) =>
-        changes
-          .applyTriage(payload.repository, payload.change, payload.trusted)
-          .pipe(Effect.catchTag("GoSocketError", Effect.die), Effect.as({})),
-      )
-      .handle("applyWorkstream", ({ payload }) =>
-        changes
-          .applyWorkstream(payload.repository, payload.change, payload.trusted)
-          .pipe(Effect.catchTag("GoSocketError", Effect.die), Effect.as({})),
-      )
-      .handle("applySetting", ({ payload }) =>
-        changes
-          .applySetting(payload.repository, payload.change, payload.trusted)
-          .pipe(Effect.catchTag("GoSocketError", Effect.die), Effect.as({})),
-      )
-      .handle("applyReopen", ({ payload }) =>
-        changes
-          .applyReopen(payload.repository, payload.change, payload.trusted)
-          .pipe(Effect.catchTag("GoSocketError", Effect.die), Effect.as({})),
-      );
+    return handlers.handle("applyPending", ({ payload }) =>
+      changes.applyPending(payload.repository, payload.target).pipe(
+        Effect.catchTag("GoSocketError", Effect.die),
+        Effect.map((entered) => ({ entered })),
+      ),
+    );
   }),
 );

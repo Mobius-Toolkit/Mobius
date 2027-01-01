@@ -7684,45 +7684,6 @@ func (q *Queries) ListPendingBuckets(ctx context.Context, repository string) ([]
 	return items, nil
 }
 
-const listPendingIncomingChanges = `-- name: ListPendingIncomingChanges :many
-SELECT id, integration, external_id, repository, number, field, change, actor, metadata, status, created_at FROM incoming_changes WHERE repository = ? AND status = 'pending' ORDER BY id
-`
-
-func (q *Queries) ListPendingIncomingChanges(ctx context.Context, repository string) ([]IncomingChange, error) {
-	rows, err := q.db.QueryContext(ctx, listPendingIncomingChanges, repository)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []IncomingChange
-	for rows.Next() {
-		var i IncomingChange
-		if err := rows.Scan(
-			&i.ID,
-			&i.Integration,
-			&i.ExternalID,
-			&i.Repository,
-			&i.Number,
-			&i.Field,
-			&i.Change,
-			&i.Actor,
-			&i.Metadata,
-			&i.Status,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPendingOutgoingChanges = `-- name: ListPendingOutgoingChanges :many
 SELECT id, integration, repository, number, workstream, issue, reply_to, field, text, status, created_at, tried FROM outgoing_changes WHERE repository = ? AND status = 'pending' ORDER BY id
 `
@@ -9717,15 +9678,6 @@ func (q *Queries) SetInboxItemReportLink(ctx context.Context, arg SetInboxItemRe
 		&i.AnsweredInChat,
 	)
 	return i, err
-}
-
-const setIncomingChangeDone = `-- name: SetIncomingChangeDone :exec
-UPDATE incoming_changes SET status = 'done' WHERE id = ?
-`
-
-func (q *Queries) SetIncomingChangeDone(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, setIncomingChangeDone, id)
-	return err
 }
 
 const setIssueAwaitsNumber = `-- name: SetIssueAwaitsNumber :execrows
