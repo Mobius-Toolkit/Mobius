@@ -290,6 +290,12 @@ type goSendOutgoingRequest struct {
 	ID         int64  `json:"id"`
 }
 
+type goSetIssueStateRequest struct {
+	Repository string `json:"repository"`
+	Number     int64  `json:"number"`
+	State      string `json:"state"`
+}
+
 type goPostCommentRequest struct {
 	Repository string `json:"repository"`
 	Number     int64  `json:"number"`
@@ -1117,6 +1123,18 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/issues/set-state", func(w http.ResponseWriter, r *http.Request) {
+		var body goSetIssueStateRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		changed, err := e.SetCopiedIssueState(r.Context(), body.Repository, body.Number, body.State)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]int64{"changed": changed})
 	})
 	mux.HandleFunc("POST /internal/maintenance", func(w http.ResponseWriter, r *http.Request) {
 		var body goOrganizationRequest

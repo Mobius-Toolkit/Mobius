@@ -34,6 +34,7 @@ const run = <A>(
         skillRepository: () => Effect.die("unused"),
         skillNamesEver: () => Effect.die("unused"),
         sendOutgoing: () => Effect.die("unused"),
+        setCopiedIssueState: () => Effect.die("unused"),
         publishWorkstreams: Effect.void,
         publishPauses: Effect.void,
         publishSwitches: Effect.void,

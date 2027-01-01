@@ -29,6 +29,7 @@ const fakeGoSocket = Layer.effect(
       skillRepository: () => Effect.die("unused"),
       skillNamesEver: () => Effect.die("unused"),
       sendOutgoing: () => Effect.die("unused"),
+      setCopiedIssueState: () => Effect.die("unused"),
       publishWorkstreams: Ref.update(calls.publishes, (count) => count + 1),
       publishPauses: Effect.void,
       publishSwitches: Effect.void,

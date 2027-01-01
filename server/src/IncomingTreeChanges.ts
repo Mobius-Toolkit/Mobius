@@ -1,4 +1,4 @@
-import { Config, Context, Effect, Layer, Option, Schema } from "effect";
+import { Config, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
 import {
@@ -7,6 +7,8 @@ import {
   ParentApplied,
   ParentChange,
   TreeIssue,
+  TreeIssueApplied,
+  TreeIssueChange,
   TreeIssueOf,
 } from "./api/IncomingTreeChanges.ts";
 import {
@@ -18,10 +20,17 @@ import {
 } from "./GitHub.ts";
 import type { GitHubError, Repository, UnknownRepository } from "./GitHub.ts";
 import { GoSocket } from "./GoSocket.ts";
+import type { GoSocketError } from "./GoSocket.ts";
 
 const removedChange = "removed";
 const addedChange = "added";
+const blockersField = "blockers";
+const parentField = "parent";
 const workstreamLabel = "mobius:workstream";
+const projectLabel = "mobius:project";
+const evergreenLabel = "mobius:evergreen";
+const labeledChange = "labeled";
+const closedChange = "closed";
 const writeMarkerPrefix = "<!-- mobius:write ";
 
 const ParentMetadata = Schema.fromJsonString(
@@ -40,6 +49,9 @@ const isAppActor = (actor: string, ...repositories: ReadonlyArray<Option.Option<
     (found) =>
       Option.isSome(found) && actor.toLowerCase() === `${found.value.appSlug}[bot]`.toLowerCase(),
   );
+
+const TitleMetadata = Schema.fromJsonString(Schema.Struct({ title: Schema.String }));
+const LabelMetadata = Schema.fromJsonString(Schema.Struct({ label: Schema.String }));
 
 interface ParentTarget {
   readonly workstreamID: number;
@@ -81,25 +93,40 @@ export class IncomingTreeChanges extends Context.Service<
     // walk over `parent`.
     readonly subtreeIDs: (rootID: number) => Effect.Effect<ReadonlyArray<number>, DatabaseError>;
     // applyBlockers applies the incoming blocker change of an issue in a Workstream tree, read from the polled
-    // repository. trusted tells if the actor is a trusted user. For an actor that is not, it changes nothing and gives
-    // the id of the issue row, so Go writes its blockers back to GitHub.
+    // repository. trusted tells if the actor is a trusted user. For an actor that is not, it changes nothing, and it
+    // adds and sends the outgoing change that writes the blockers of the row back to GitHub.
     readonly applyBlockers: (
       repository: string,
       change: typeof BlockersChange.Type,
       trusted: boolean,
     ) => Effect.Effect<
       typeof BlockersApplied.Type,
-      DatabaseError | GitHubError | UnknownRepository
+      DatabaseError | GitHubError | UnknownRepository | GoSocketError
     >;
     // applyParent applies the incoming parent change of an issue, read from the polled repository. trusted tells if the
-    // actor is a trusted user. For an actor that is not, it changes nothing and tells Go which parent to write back:
-    // treeWriteBack is the id of the issue row in a tree, and detachedWriteBack is true for an added parent of an
-    // issue in no tree. added is true when the change put an issue that had no row in a tree into it.
+    // actor is a trusted user. For an actor that is not, it changes nothing and writes the parent back to GitHub
+    // with an outgoing change: the parent of the row for an issue in a tree, and the parent of the change for an added
+    // parent of an issue in no tree. added is true when the change put an issue that had no row in a tree into it.
     readonly applyParent: (
       repository: string,
       change: typeof ParentChange.Type,
       trusted: boolean,
-    ) => Effect.Effect<typeof ParentApplied.Type, DatabaseError | GitHubError | UnknownRepository>;
+    ) => Effect.Effect<
+      typeof ParentApplied.Type,
+      DatabaseError | GitHubError | UnknownRepository | GoSocketError
+    >;
+    // applyTreeIssue applies the incoming change of the title, body, state, kind or evergreen label of an issue in a
+    // Workstream tree, and gives inTree false when the issue is in no tree. An actor that may change the row is a
+    // trusted user, or the App for the state. For another actor, it adds an outgoing change that writes the field of
+    // the row back, and it sends that change through Go.
+    readonly applyTreeIssue: (
+      repository: string,
+      change: typeof TreeIssueChange.Type,
+      trusted: boolean,
+    ) => Effect.Effect<
+      typeof TreeIssueApplied.Type,
+      DatabaseError | GitHubError | UnknownRepository | GoSocketError
+    >;
   }
 >()("mobius/server/IncomingTreeChanges") {
   static readonly layer = Layer.effect(
@@ -274,14 +301,20 @@ export class IncomingTreeChanges extends Context.Service<
       ) {
         const node = yield* database(findNode(change));
         if (Option.isNone(node) || node.value.workstream === null) {
-          return { writeBack: null };
+          return {};
         }
         const issueID = node.value.id;
+        const from = yield* github.repository(repository);
         if (!trusted) {
-          return { writeBack: issueID };
+          yield* writeBackTreeIssue(from, issueID, {
+            repository: change.repository,
+            number: change.number,
+            field: blockersField,
+            text: null,
+          });
+          return {};
         }
         const meta = yield* database(Schema.decodeEffect(BlockerMetadata)(change.metadata));
-        const from = yield* github.repository(repository);
         const named = yield* namedRepository(meta.blocker_repository, from);
         const blockerRepoName = Option.match(named, {
           onNone: () => meta.blocker_repository,
@@ -304,7 +337,7 @@ export class IncomingTreeChanges extends Context.Service<
             ),
           );
           yield* goSocket.publishWorkstreams;
-          return { writeBack: null };
+          return {};
         }
         const stored = yield* database(
           findIssueID({ repository: blockerRepoName, number: meta.blocker }),
@@ -313,7 +346,7 @@ export class IncomingTreeChanges extends Context.Service<
           ? Option.none()
           : yield* readBlockerIssue(from, blockerRepoName, meta.blocker, change);
         if (Option.isNone(stored) && Option.isNone(read)) {
-          return { writeBack: null };
+          return {};
         }
         const name = Option.match(read, {
           onNone: () => blockerRepoName,
@@ -340,7 +373,7 @@ export class IncomingTreeChanges extends Context.Service<
           ),
         );
         yield* goSocket.publishWorkstreams;
-        return { writeBack: null };
+        return {};
       });
 
       const ParentNode = Schema.Struct({
@@ -547,7 +580,7 @@ export class IncomingTreeChanges extends Context.Service<
         change: typeof ParentChange.Type,
         trusted: boolean,
       ) {
-        const unchanged = { added: false, treeWriteBack: null, detachedWriteBack: false };
+        const unchanged = { added: false };
         const node = yield* database(findNode(change));
         const inTree = Option.isSome(node) && node.value.workstream !== null;
         const meta = yield* database(Schema.decodeEffect(ParentMetadata)(change.metadata));
@@ -561,9 +594,21 @@ export class IncomingTreeChanges extends Context.Service<
           }
         } else if (!trusted) {
           if (inTree) {
-            return { ...unchanged, treeWriteBack: node.value.id };
+            yield* writeBackTreeIssue(from, node.value.id, {
+              repository: change.repository,
+              number: change.number,
+              field: parentField,
+              text: null,
+            });
+          } else if (change.change === addedChange) {
+            yield* writeBackTreeIssue(from, null, {
+              repository: change.repository,
+              number: change.number,
+              field: parentField,
+              text: change.metadata,
+            });
           }
-          return { ...unchanged, detachedWriteBack: change.change === addedChange };
+          return unchanged;
         }
         if (change.change === removedChange) {
           if (!inTree) {
@@ -673,7 +718,166 @@ export class IncomingTreeChanges extends Context.Service<
         return unchanged;
       });
 
-      return IncomingTreeChanges.of({ treeIssueOf, subtreeIDs, applyBlockers, applyParent });
+      const setTitle = SqlSchema.findAll({
+        Request: Schema.Struct({ id: Schema.Int, title: Schema.String }),
+        Result: Id,
+        execute: (row) =>
+          sql`UPDATE issues SET title = ${row.title} WHERE id = ${row.id} AND title != ${row.title} RETURNING id`,
+      });
+
+      const setBody = SqlSchema.findAll({
+        Request: Schema.Struct({ id: Schema.Int, body: Schema.String }),
+        Result: Id,
+        execute: (row) =>
+          sql`UPDATE issues SET body = ${row.body} WHERE id = ${row.id} AND body != ${row.body} RETURNING id`,
+      });
+
+      const setKind = SqlSchema.findAll({
+        Request: Schema.Struct({ id: Schema.Int, kind: Schema.String }),
+        Result: Id,
+        execute: (row) => sql`
+          UPDATE issues SET kind = ${row.kind}, evergreen = evergreen AND ${row.kind} = 'project'
+          WHERE id = ${row.id} AND kind != ${row.kind} RETURNING id`,
+      });
+
+      const setEvergreen = SqlSchema.findAll({
+        Request: Schema.Struct({ id: Schema.Int, evergreen: Schema.Boolean }),
+        Result: Id,
+        execute: (row) => sql`
+          UPDATE issues SET evergreen = ${row.evergreen ? 1 : 0}
+          WHERE id = ${row.id} AND evergreen != ${row.evergreen ? 1 : 0} RETURNING id`,
+      });
+
+      const addIssueChange = SqlSchema.findOne({
+        Request: Schema.Struct({
+          repository: Schema.String,
+          number: Schema.Int,
+          issue: Schema.NullOr(Schema.Int),
+          field: Schema.String,
+          text: Schema.NullOr(Schema.String),
+          at: Schema.String,
+        }),
+        Result: Id,
+        execute: (row) => sql`
+          INSERT INTO outgoing_changes (integration, repository, number, issue, field, text, status, created_at)
+          VALUES ('github', ${row.repository}, ${row.number}, ${row.issue}, ${row.field}, ${row.text}, 'pending', ${row.at})
+          RETURNING id`,
+      });
+
+      const writeBackTreeIssue = Effect.fn("IncomingTreeChanges.writeBackTreeIssue")(function* (
+        from: Repository,
+        issueID: number | null,
+        write: {
+          readonly repository: string;
+          readonly number: number;
+          readonly field: string;
+          readonly text: string | null;
+        },
+      ) {
+        const id = yield* database(
+          addIssueChange({
+            repository: write.repository,
+            number: write.number,
+            issue: issueID,
+            field: write.field,
+            text: write.text,
+            at: DateTime.formatIso(yield* DateTime.now),
+          }),
+        );
+        const target = yield* namedRepository(write.repository, from);
+        yield* goSocket.sendOutgoing(
+          Option.match(target, { onNone: () => from.fullName, onSome: (value) => value.fullName }),
+          id.id,
+        );
+      });
+
+      const applyTreeIssue = Effect.fn("IncomingTreeChanges.applyTreeIssue")(function* (
+        repository: string,
+        change: typeof TreeIssueChange.Type,
+        trusted: boolean,
+      ) {
+        const found = yield* treeIssueOf(change.repository, change.number);
+        const row = found.issue;
+        if (row === null || row.workstreamRepository === null || row.workstreamNumber === null) {
+          return { inTree: false };
+        }
+        const from = yield* github.repository(repository);
+        const target = yield* namedRepository(change.repository, from);
+        const changeRepo = Option.getOrElse(target, () => from);
+        const mayChange =
+          trusted ||
+          (change.field === "state" && isAppActor(change.actor, Option.some(from), target));
+        if (!mayChange) {
+          yield* writeBackTreeIssue(from, row.id, { ...change, text: null });
+          return { inTree: true };
+        }
+        let changed = 0;
+        if (change.field === "title") {
+          const meta = yield* database(Schema.decodeEffect(TitleMetadata)(change.metadata));
+          changed = (yield* database(setTitle({ id: row.id, title: meta.title }))).length;
+        } else if (change.field === "body") {
+          const read = yield* readIssue(changeRepo, change.number);
+          if (Option.isNone(read)) {
+            return { inTree: true };
+          }
+          const body = withoutChatLink(
+            row.workstreamRepository,
+            row.workstreamNumber,
+            withoutWriteMarker(issueFields(read.value).body),
+          );
+          changed = (yield* database(setBody({ id: row.id, body }))).length;
+        } else if (change.field === "state") {
+          changed = yield* goSocket.setCopiedIssueState(
+            change.repository,
+            change.number,
+            change.change === closedChange ? "closed" : "open",
+          );
+        } else if (change.field === "kind") {
+          const meta = yield* database(Schema.decodeEffect(LabelMetadata)(change.metadata));
+          if (meta.label !== projectLabel) {
+            return { inTree: true };
+          }
+          const project = change.change === labeledChange;
+          const evergreen = project
+            ? yield* readIssue(changeRepo, change.number).pipe(
+                Effect.map((read) =>
+                  Option.map(read, (value) => issueFields(value).labels.includes(evergreenLabel)),
+                ),
+              )
+            : Option.some(false);
+          if (Option.isNone(evergreen)) {
+            return { inTree: true };
+          }
+          changed = yield* database(
+            sql.withTransaction(
+              Effect.gen(function* () {
+                const kind = (yield* setKind({ id: row.id, kind: project ? "project" : "task" }))
+                  .length;
+                const marked = evergreen.value
+                  ? (yield* setEvergreen({ id: row.id, evergreen: true })).length
+                  : 0;
+                return kind + marked;
+              }),
+            ),
+          );
+        } else if (change.field === "evergreen" && row.kind === "project") {
+          changed = (yield* database(
+            setEvergreen({ id: row.id, evergreen: change.change === labeledChange }),
+          )).length;
+        }
+        if (changed > 0) {
+          yield* goSocket.publishWorkstreams;
+        }
+        return { inTree: true };
+      });
+
+      return IncomingTreeChanges.of({
+        treeIssueOf,
+        subtreeIDs,
+        applyBlockers,
+        applyParent,
+        applyTreeIssue,
+      });
     }),
   );
 }

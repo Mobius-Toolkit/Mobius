@@ -9785,23 +9785,6 @@ func (q *Queries) SetIssueBucket(ctx context.Context, arg SetIssueBucketParams) 
 	return err
 }
 
-const setIssueEvergreen = `-- name: SetIssueEvergreen :execrows
-UPDATE issues SET evergreen = CAST(?1 AS BOOLEAN) WHERE id = ?2 AND evergreen != CAST(?1 AS BOOLEAN)
-`
-
-type SetIssueEvergreenParams struct {
-	Evergreen bool
-	ID        int64
-}
-
-func (q *Queries) SetIssueEvergreen(ctx context.Context, arg SetIssueEvergreenParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setIssueEvergreen, arg.Evergreen, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const setIssueHoldApproval = `-- name: SetIssueHoldApproval :exec
 UPDATE issues SET hold_approval = CAST(?1 AS BOOLEAN) WHERE id = ?2
 `
@@ -9814,24 +9797,6 @@ type SetIssueHoldApprovalParams struct {
 func (q *Queries) SetIssueHoldApproval(ctx context.Context, arg SetIssueHoldApprovalParams) error {
 	_, err := q.db.ExecContext(ctx, setIssueHoldApproval, arg.Hold, arg.ID)
 	return err
-}
-
-const setIssueKind = `-- name: SetIssueKind :execrows
-UPDATE issues SET kind = ?1, evergreen = evergreen AND ?1 = 'project' WHERE id = ?2 AND kind != ?1
-`
-
-type SetIssueKindParams struct {
-	Kind string
-	ID   int64
-}
-
-// A task is never evergreen.
-func (q *Queries) SetIssueKind(ctx context.Context, arg SetIssueKindParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setIssueKind, arg.Kind, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const setIssueParentAndWorkstream = `-- name: SetIssueParentAndWorkstream :exec
