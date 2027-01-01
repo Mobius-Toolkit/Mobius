@@ -832,6 +832,8 @@ export class AcpRunner extends Context.Service<
         event: Extract<typeof SessionEvent.Type, { type: "update" }>,
       ) {
         const row = yield* Ref.get(live.row);
+        // The turn state comes first: a reader of the Transcript row must see the autonomous turn.
+        yield* turns.note(row, event.params, event.late, yield* Clock.currentTimeMillis);
         const chunk = yield* transcript
           .update(row, event.params)
           .pipe(
@@ -862,7 +864,6 @@ export class AcpRunner extends Context.Service<
               ),
             ),
           );
-        yield* turns.note(row, event.params, event.late, yield* Clock.currentTimeMillis);
         const state = yield* turns.find(row);
         const usageUpdate = decodeUsageUpdate(event.params);
         if (Option.isSome(usageUpdate) && isUsageUpdate(usageUpdate.value.update)) {

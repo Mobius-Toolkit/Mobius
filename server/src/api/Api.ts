@@ -13,6 +13,7 @@ import { McpHostApiGroup } from "./McpHost.ts";
 import { McpServersApiGroup, OperatorServersApiGroup } from "./McpServers.ts";
 import { MemoryApiGroup, MemoryControlApiGroup } from "./Memory.ts";
 import { PauseControlApiGroup, PausesApiGroup } from "./Pauses.ts";
+import { ResearchersApiGroup } from "./Researchers.ts";
 import { RepositoryFilesApiGroup } from "./RepositoryFiles.ts";
 import { SessionEndApiGroup } from "./SessionEnd.ts";
 import { SessionLimitsApiGroup } from "./SessionLimits.ts";
@@ -66,6 +67,7 @@ export class Api extends HttpApi.make("mobius")
   .add(SessionsApiGroup)
   .add(SessionOpenApiGroup)
   .add(SessionEndApiGroup)
+  .add(ResearchersApiGroup)
   .add(SessionLimitsApiGroup)
   .add(SessionRepliesApiGroup)
   .add(McpHostApiGroup)
