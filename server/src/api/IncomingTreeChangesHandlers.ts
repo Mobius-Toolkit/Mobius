@@ -13,6 +13,9 @@ export const IncomingTreeChangesHandlers = HttpApiBuilder.group(
       .handle("treeIssueOf", ({ payload }) => tree.treeIssueOf(payload.repository, payload.number))
       .handle("subtreeIDs", ({ payload }) =>
         tree.subtreeIDs(payload.root).pipe(Effect.map((ids) => ({ ids }))),
+      )
+      .handle("applyBlockers", ({ payload }) =>
+        tree.applyBlockers(payload.repository, payload.change, payload.trusted),
       );
   }),
 );

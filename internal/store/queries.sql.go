@@ -1578,20 +1578,6 @@ func (q *Queries) CountUnread(ctx context.Context, arg CountUnreadParams) (int64
 	return count, err
 }
 
-const deleteBlocker = `-- name: DeleteBlocker :exec
-DELETE FROM blockers WHERE issue = ? AND blocker = ?
-`
-
-type DeleteBlockerParams struct {
-	Issue   int64
-	Blocker int64
-}
-
-func (q *Queries) DeleteBlocker(ctx context.Context, arg DeleteBlockerParams) error {
-	_, err := q.db.ExecContext(ctx, deleteBlocker, arg.Issue, arg.Blocker)
-	return err
-}
-
 const deleteBlockerCycle = `-- name: DeleteBlockerCycle :exec
 DELETE FROM blocker_cycles WHERE cycle = ?
 `
