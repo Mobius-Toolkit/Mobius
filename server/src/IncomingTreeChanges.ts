@@ -494,7 +494,7 @@ export class IncomingTreeChanges extends Context.Service<
           WHERE id = ${id}`,
       });
 
-      // detachIssueSubtreeTx removes the root and its descendants from their Workstream, and deletes the issue rows that
+      // detachIssueSubtree removes the root and its descendants from their Workstream, and deletes the issue rows that
       // nothing uses.
       const detachIssueSubtree = Effect.fnUntraced(function* (rootID: number) {
         const ids = yield* walk(rootID);
