@@ -932,7 +932,11 @@ func (e *Engine) stopMessage(ctx context.Context, message *store.ChatMessage) er
 
 // stopLead ends the Lead chat of the Workstream, its Researchers and its Operators at once.
 func (e *Engine) stopLead(repository string, workstream int64) {
-	e.stopResearchers(repository, workstream)
+	ctx, cancel := context.WithTimeout(context.Background(), bunCloseTimeout)
+	defer cancel()
+	if err := e.stopResearchers(ctx, repository, workstream); err != nil {
+		log.Printf("stop the Researchers of %s#%d: %v", repository, workstream, err)
+	}
 	e.stopOperators(repository, workstream)
 	key := leadChat(repository, workstream)
 	e.chatsMu.Lock()

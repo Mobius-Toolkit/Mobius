@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
+	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
@@ -93,6 +95,8 @@ type Agent struct {
 	scratch string
 	// keep runs in SessionEnded of the end that has it. mu holds it.
 	keep func()
+	// bunRuns tells that the Bun server program runs the session, so only SessionEnded removes the agent.
+	bunRuns bool
 
 	mu sync.Mutex
 	// account is the label and the detail of the last account notification that is not the Claude subscription, or ""
@@ -407,11 +411,6 @@ func (a *Agent) detailsCall(ctx context.Context, action, text string, details []
 	return answer.Details, err
 }
 
-// waitWake holds until a push of new details, or until timeout passes.
-func (a *Agent) waitWake(ctx context.Context, timeout time.Duration) error {
-	return a.turnCall(ctx, "wait-wake", map[string]any{"timeout": timeout.Milliseconds()}, nil)
-}
-
 // savingCall sets the mark that the next prompts are the save prompt of a chat that closes (action set), or reads it. Such
 // a prompt waits for no pause.
 func (a *Agent) savingCall(ctx context.Context, action string, saving bool) (bool, error) {
@@ -433,51 +432,9 @@ func (a *Agent) backgroundCall(ctx context.Context) (background, waiting bool, e
 	return answer.Background, answer.Waiting, err
 }
 
-// resendDetails gives the new details that wait to the agent until ctx ends, at each wake and each cancelResend. It acts
-// only while a turn sends a prompt. When the Harness has steering, it first puts the details into the running turn, and
-// the turn continues. When a steering request fails, or gives no injection, resendDetails sends no more steering
-// request, and it sends the cancel. A cancel that the agent gets before it reads the prompt request does not end the
-// turn. Only the goroutine of the Prompt sends the cancel, so the cancel never reaches a later turn.
+// resendDetails asks the Bun server program to give the new details that wait to the agent until ctx ends. The Bun
+// server program acts only while a turn sends a prompt, and it sends the cancel when steering gives no injection.
 func (a *Agent) resendDetails(ctx context.Context) {
-	steer := a.session.Steering()
-	for {
-		if err := a.waitWake(ctx, cancelResend); err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			log.Printf("wait for the new details of the session %d: %v", a.id, err)
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(cancelResend):
-			}
-		}
-		waiting, err := a.detailsCall(ctx, "read", "", nil)
-		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			log.Printf("read the new details of the session %d: %v", a.id, err)
-			continue
-		}
-		if len(waiting) == 0 {
-			continue
-		}
-		if steer {
-			running, injected := a.steerDetails(ctx, waiting)
-			if !running || injected {
-				continue
-			}
-			steer = false
-		}
-		_ = a.session.Cancel(ctx, true)
-	}
-}
-
-// steerDetails puts the details into the running turn. It gives running false while no turn sends a prompt, and
-// injected true when the agent took the details. Then it removes them from the new details of the session and adds a
-// prompt row with their text. Details that arrived during the request stay.
-func (a *Agent) steerDetails(ctx context.Context, details []string) (running, injected bool) {
 	subject := "task"
 	switch a.spec.Role {
 	case ResearcherRole:
@@ -485,29 +442,13 @@ func (a *Agent) steerDetails(ctx context.Context, details []string) (running, in
 	case OperatorRole:
 		subject = "work"
 	}
-	text := detailsPrompt(subject, strings.Join(details, "\n\n"))
-	running, injected, err := a.session.Steer(ctx, text)
-	if err != nil {
-		if ctx.Err() == nil {
-			log.Printf("steer the session %d: %v", a.id, err)
-		}
-		return true, false
+	err := a.engine.bunCall(ctx, http.MethodPost, "/internal/sessions/"+url.PathEscape(a.session.ID())+"/resend-details", map[string]any{
+		"row": a.id, "steering": a.session.Steering(), "detailsPrefix": detailsPrompt(subject, ""),
+		"startTimeout": runner.StartTimeout.Milliseconds(),
+	}, nil)
+	if err != nil && ctx.Err() == nil {
+		log.Printf("resend the new details of the session %d: %v", a.id, err)
 	}
-	if !running || !injected {
-		return running, false
-	}
-	row, err := compact(map[string]string{"text": text})
-	if err != nil {
-		log.Printf("add the details row of the session %d: %v", a.id, err)
-		return true, true
-	}
-	if _, err := a.detailsCall(context.WithoutCancel(ctx), "steered", "", details); err != nil {
-		log.Printf("remove the steered details of the session %d: %v", a.id, err)
-	}
-	if err := a.engine.addRow(context.WithoutCancel(ctx), a.id, "prompt", row); err != nil {
-		log.Printf("add the details row of the session %d: %v", a.id, err)
-	}
-	return true, true
 }
 
 // takeJobState moves the held replies and the new details of j into the session.
@@ -549,26 +490,6 @@ func (a *Agent) pushDetails(text string) bool {
 		return false
 	}
 	return true
-}
-
-// receiveDetails takes the new details that wait for the session old.
-func (a *Agent) receiveDetails(old *Agent) {
-	ctx := context.Background()
-	details, err := old.detailsCall(ctx, "take", "", nil)
-	if err != nil {
-		log.Printf("take the new details of the session %d: %v", old.id, err)
-		return
-	}
-	if _, err := a.detailsCall(ctx, "set", "", details); err != nil {
-		log.Printf("set the new details of the session %d: %v", a.id, err)
-	}
-}
-
-// restoreDetails puts taken before the new details that wait.
-func (a *Agent) restoreDetails(taken string) {
-	if _, err := a.detailsCall(context.Background(), "restore", taken, nil); err != nil {
-		log.Printf("restore the new details of the session %d: %v", a.id, err)
-	}
 }
 
 // setCannotDo gives the reason of the cannot_do call to the Bun server program, which also ends the background state.
@@ -683,6 +604,9 @@ func (e *Engine) SessionEnded(ctx context.Context, session string, waited bool) 
 		if err := e.startCuratorAfterEnds(ctx, spec.Repository); err != nil {
 			log.Printf("start a Curator of %s: %v", spec.Repository, err)
 		}
+	}
+	if a.bunRuns {
+		a.forget()
 	}
 	return nil
 }

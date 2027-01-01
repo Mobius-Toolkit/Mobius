@@ -39,6 +39,8 @@ import { Memory } from "./Memory.ts";
 import { RepositoryFiles } from "./RepositoryFiles.ts";
 import { RoleReads } from "./RoleReads.ts";
 import { Roles } from "./Roles.ts";
+import { GoResearchers } from "./GoResearchers.ts";
+import { Researchers } from "./Researchers.ts";
 import { Session } from "./Session.ts";
 import { SessionEnd } from "./SessionEnd.ts";
 import { SessionOpen } from "./SessionOpen.ts";
@@ -152,6 +154,30 @@ const Application = Layer.mergeAll(
         ]),
       ),
       SessionBindingLive,
+      Researchers.layer.pipe(
+        Layer.provide([
+          AcpRunner.layer,
+          McpHost.layer,
+          Session.layer.pipe(Layer.provide([AcpRunner.layer, PausesLive, GoSession.layer, Holds])),
+          SessionBindingLive,
+          SessionEnd.layer.pipe(Layer.provide([Slots.layer, TurnUsage.layer, Drain.layer, Holds])),
+          Holds,
+          SessionOpen.layer.pipe(
+            Layer.provide([
+              AcpRunner.layer,
+              McpHost.layer,
+              Slots.layer,
+              Drain.layer,
+              Steps.layer,
+              GoSession.layer,
+              Holds,
+              SkillCopyLive,
+            ]),
+          ),
+          Steps.layer,
+          GoResearchers.layer,
+        ]),
+      ),
       RolesLive,
       AccessLive,
       InboxLive,

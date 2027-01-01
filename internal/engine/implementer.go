@@ -1669,7 +1669,7 @@ func (e *Engine) sendMessage(ctx context.Context, c caller, _ github.Repository,
 		return "", refuse("Give id for a Researcher or an Operator, or give repository and n for an Implementer. Give only one of the two forms.")
 	}
 	if byID {
-		return e.sendAgentMessage(c, input.ID, input.Text)
+		return e.sendAgentMessage(ctx, c, input.ID, input.Text)
 	}
 	repository, err := e.organizationRepository(c.organization, input.Repository)
 	if err != nil {
@@ -1679,19 +1679,21 @@ func (e *Engine) sendMessage(ctx context.Context, c caller, _ github.Repository,
 }
 
 // sendAgentMessage gives the text to the Researcher or the Operator id that runs for the Workstream of c.
-func (e *Engine) sendAgentMessage(c caller, id int64, text string) (string, error) {
-	e.detailsMu.Lock()
-	open, role := e.researchers, "Researcher"
-	a := ownedLocked(c, open, id)
-	if a == nil {
-		open, role = e.operators, "Operator"
-		a = ownedLocked(c, open, id)
+func (e *Engine) sendAgentMessage(ctx context.Context, c caller, id int64, text string) (string, error) {
+	found, err := e.messageResearcher(ctx, c, id, text)
+	if err != nil {
+		return "", err
 	}
+	if found {
+		return fmt.Sprintf("Sent the details to the Researcher %d.", id), nil
+	}
+	e.detailsMu.Lock()
+	a := ownedLocked(c, e.operators, id)
 	e.detailsMu.Unlock()
-	if a == nil || !e.addDetails(open, id, text) {
+	if a == nil || !e.addDetails(e.operators, id, text) {
 		return "", refuse("No Researcher or Operator %d of this Workstream runs now.", id)
 	}
-	return fmt.Sprintf("Sent the details to the %s %d.", role, id), nil
+	return fmt.Sprintf("Sent the details to the Operator %d.", id), nil
 }
 
 // sendDetails gives new details of the Owner to the open Implementer session of the task. With steering, the details

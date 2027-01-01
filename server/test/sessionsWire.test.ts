@@ -14,7 +14,6 @@ import {
   prompt,
   startBody,
   startSession,
-  steer,
   turnBody,
   workDirectory,
 } from "./sessionKit.ts";
@@ -313,52 +312,6 @@ layer(agentServer({ MOBIUS_FAKE_AUTH_AT_START: "1" }), { excludeTestServices: tr
           label: "Max",
           detail: "Pro",
         });
-      }),
-    );
-  },
-);
-
-layer(agentServer({ MOBIUS_FAKE_STEERING: "injected", MOBIUS_FAKE_PROMPT_HANG: "1" }), {
-  excludeTestServices: true,
-})("the steering of a session", (it) => {
-  it.effect(
-    "send the message with the idle behavior promptRequired, and give true for injected",
-    () =>
-      Effect.gen(function* () {
-        const cwd = yield* workDirectory;
-        const started = yield* startSession(cwd);
-        yield* Effect.forkChild(prompt(started.id, "Work."));
-        const answer = yield* steer(started.id, "Tell Mobius your state.").pipe(
-          Effect.repeat({
-            schedule: Schedule.spaced("50 millis"),
-            while: (steered) => !steered.running,
-          }),
-          Effect.timeout("10 seconds"),
-        );
-        yield* close(started.id);
-        assert.isTrue(started.steering);
-        assert.isTrue(answer.injected);
-        assert.deepStrictEqual(yield* readJson(`${cwd}/steering.json`), {
-          sessionId: started.id,
-          prompt: [{ type: "text", text: "Tell Mobius your state." }],
-          _meta: { steering: { idleBehavior: "promptRequired" } },
-        });
-      }),
-  );
-});
-
-layer(agentServer({ MOBIUS_FAKE_STEERING: "promptRequired" }), { excludeTestServices: true })(
-  "the steering of a session with no running turn",
-  (it) => {
-    it.effect("send nothing and tell that no turn runs", () =>
-      Effect.gen(function* () {
-        const cwd = yield* workDirectory;
-        const fs = yield* FileSystem.FileSystem;
-        const started = yield* startSession(cwd);
-        const answer = yield* steer(started.id, "Tell Mobius your state.");
-        yield* close(started.id);
-        assert.deepStrictEqual(answer, { running: false, injected: false });
-        assert.isFalse(yield* fs.exists(`${cwd}/steering.json`));
       }),
     );
   },
