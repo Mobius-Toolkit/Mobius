@@ -1450,44 +1450,6 @@ func (q *Queries) CountOpenWorkstreamTodos(ctx context.Context, arg CountOpenWor
 	return count, err
 }
 
-const countOrganizationSessionsEndedSinceCurator = `-- name: CountOrganizationSessionsEndedSinceCurator :one
-SELECT count(*) FROM sessions s
-WHERE substr(s.repository, 1, length(?1) + 1) = ?1 || '/'
-  AND s.role <> 'curator' AND s.ended_at IS NOT NULL
-  AND julianday(s.ended_at) > coalesce((
-      SELECT max(julianday(c.started_at)) FROM sessions c
-      WHERE c.repository = ?2 AND c.role = 'curator' AND (c.ended_at IS NULL OR c.end_reason IN ('done', 'failed', 'hung'))
-  ), 0)
-`
-
-type CountOrganizationSessionsEndedSinceCuratorParams struct {
-	Organization      interface{}
-	CuratorRepository string
-}
-
-func (q *Queries) CountOrganizationSessionsEndedSinceCurator(ctx context.Context, arg CountOrganizationSessionsEndedSinceCuratorParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countOrganizationSessionsEndedSinceCurator, arg.Organization, arg.CuratorRepository)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const countSessionsEndedSinceCurator = `-- name: CountSessionsEndedSinceCurator :one
-SELECT count(*) FROM sessions s
-WHERE s.repository = ?1 AND s.role <> 'curator' AND s.ended_at IS NOT NULL
-  AND julianday(s.ended_at) > coalesce((
-      SELECT max(julianday(c.started_at)) FROM sessions c
-      WHERE c.repository = ?1 AND c.role = 'curator' AND (c.ended_at IS NULL OR c.end_reason IN ('done', 'failed', 'hung'))
-  ), 0)
-`
-
-func (q *Queries) CountSessionsEndedSinceCurator(ctx context.Context, repository string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countSessionsEndedSinceCurator, repository)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const countUnread = `-- name: CountUnread :one
 SELECT count(*) FROM chat_messages m
 WHERE m.organization = ?1 AND m.repository = ?2 AND m.workstream = ?3
@@ -1685,20 +1647,6 @@ DELETE FROM curator_requests WHERE id = ?
 
 func (q *Queries) DeleteCuratorRequest(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, deleteCuratorRequest, id)
-	return err
-}
-
-const deleteCuratorRequestsUpTo = `-- name: DeleteCuratorRequestsUpTo :exec
-DELETE FROM curator_requests WHERE repository = ? AND id <= ?
-`
-
-type DeleteCuratorRequestsUpToParams struct {
-	Repository string
-	ID         int64
-}
-
-func (q *Queries) DeleteCuratorRequestsUpTo(ctx context.Context, arg DeleteCuratorRequestsUpToParams) error {
-	_, err := q.db.ExecContext(ctx, deleteCuratorRequestsUpTo, arg.Repository, arg.ID)
 	return err
 }
 
@@ -6456,75 +6404,6 @@ func (q *Queries) ListCopiedWorkstreamsWithLabelChange(ctx context.Context, arg 
 	for rows.Next() {
 		var i ListCopiedWorkstreamsWithLabelChangeRow
 		if err := rows.Scan(&i.Repository, &i.Workstream); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listCuratorReasonsAfter = `-- name: ListCuratorReasonsAfter :many
-SELECT file, reason FROM memory_versions WHERE repository = ? AND author = 'curator' AND id > ? ORDER BY id
-`
-
-type ListCuratorReasonsAfterParams struct {
-	Repository string
-	ID         int64
-}
-
-type ListCuratorReasonsAfterRow struct {
-	File   string
-	Reason string
-}
-
-func (q *Queries) ListCuratorReasonsAfter(ctx context.Context, arg ListCuratorReasonsAfterParams) ([]ListCuratorReasonsAfterRow, error) {
-	rows, err := q.db.QueryContext(ctx, listCuratorReasonsAfter, arg.Repository, arg.ID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListCuratorReasonsAfterRow
-	for rows.Next() {
-		var i ListCuratorReasonsAfterRow
-		if err := rows.Scan(&i.File, &i.Reason); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listCuratorRequests = `-- name: ListCuratorRequests :many
-SELECT id, text FROM curator_requests WHERE repository = ? ORDER BY id
-`
-
-type ListCuratorRequestsRow struct {
-	ID   int64
-	Text string
-}
-
-func (q *Queries) ListCuratorRequests(ctx context.Context, repository string) ([]ListCuratorRequestsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listCuratorRequests, repository)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListCuratorRequestsRow
-	for rows.Next() {
-		var i ListCuratorRequestsRow
-		if err := rows.Scan(&i.ID, &i.Text); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -35,27 +35,3 @@ func (e *Engine) curatorEditMemory(ctx context.Context, repository, file, oldTex
 	}
 	return answer.Text, nil
 }
-
-// memorySizesSection gives the bytes, the byte limit and the free bytes of each memory file of repository as a prompt
-// section.
-func (e *Engine) memorySizesSection(ctx context.Context, repository string) (string, error) {
-	var answer struct {
-		Section string `json:"section"`
-	}
-	if err := e.bunCall(ctx, http.MethodPost, "/internal/memory/sizes", map[string]any{"repository": repository}, &answer); err != nil {
-		return "", err
-	}
-	return answer.Section, nil
-}
-
-// newestMemoryVersionID gives the newest id of a version of any memory file of the repository, and 0 when it has no
-// version.
-func (e *Engine) newestMemoryVersionID(ctx context.Context, repository string) (int64, error) {
-	var answer struct {
-		ID int64 `json:"id"`
-	}
-	if err := e.bunCall(ctx, http.MethodPost, "/internal/memory/newest", map[string]any{"repository": repository}, &answer); err != nil {
-		return 0, err
-	}
-	return answer.ID, nil
-}
