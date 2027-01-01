@@ -23,6 +23,7 @@ import { CopyStateHandlers } from "./api/CopyStateHandlers.ts";
 import { IncomingEventsHandlers } from "./api/IncomingEventsHandlers.ts";
 import { IncomingChangesHandlers } from "./api/IncomingChangesHandlers.ts";
 import { IncomingTreeChangesHandlers } from "./api/IncomingTreeChangesHandlers.ts";
+import { TreeCheckHandlers } from "./api/TreeCheckHandlers.ts";
 import { IssueTriageHandlers } from "./api/IssueTriageHandlers.ts";
 import { LabelsHandlers } from "./api/LabelsHandlers.ts";
 import { CommentsHandlers } from "./api/CommentsHandlers.ts";
@@ -123,6 +124,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     IncomingEventsHandlers,
     IncomingChangesHandlers,
     IncomingTreeChangesHandlers,
+    TreeCheckHandlers,
     IssueCreateHandlers,
     WorkstreamCreateHandlers,
     LabelsHandlers,

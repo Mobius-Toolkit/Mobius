@@ -955,46 +955,22 @@ func (e *Engine) closeUncopiedSubIssues(ctx context.Context, repository github.R
 // closeSubIssuesOf closes the sub-issues of the issue parent of from that closeUncopiedSubIssues closes. It closes the
 // sub-issues of a sub-issue first, so a retry after a failed close reaches them.
 func (e *Engine) closeSubIssuesOf(ctx context.Context, repository github.Repository, workstream int64, closedAt time.Time, from github.Repository, parent int64) error {
-	var leaves copiedTree
-	subIssues, err := e.flatSubIssues(ctx, from, parent, 0, false, &leaves)
+	subIssues, err := e.addedSubIssues(ctx, repository, workstream, from, parent)
 	if err != nil {
 		return err
 	}
-	bucketRefs := map[issueRef]bool{}
-	for _, bucket := range leaves.buckets {
-		bucketRefs[lowerRef(from.FullName, bucket.Number)] = true
-	}
-	eventsOf := func(repo github.Repository, number int64) ([]github.TreeEvent, error) {
-		return repo.TreeEvents(ctx, number)
-	}
 	for _, sub := range subIssues {
-		if sub.issue.GetState() != "open" {
+		if !sub.CreatedAt.Before(closedAt) || !sub.ByApp && !e.trustedUser(sub.Actor) {
 			continue
 		}
-		source, readable := e.issueRepository(sub.issue, sub.from)
+		source, readable := e.namedRepository(sub.Repository, from)
 		if !readable {
 			continue
 		}
-		number := int64(sub.issue.GetNumber())
-		_, inTree, err := e.treeIssueOf(ctx, source.FullName, number)
-		if err != nil {
+		if err := e.closeSubIssuesOf(ctx, repository, workstream, closedAt, source, sub.Number); err != nil {
 			return err
 		}
-		if inTree {
-			continue
-		}
-		added, parentRepository, parentNumber, found, err := findAddedParentEvent(from, parent, from.FullName, lowerRef(from.FullName, parent), sub, source.FullName, number, source, readable, bucketRefs, repository, workstream, eventsOf)
-		if err != nil {
-			return err
-		}
-		actor := added.Actor.Login
-		if !found || !added.CreatedAt.Before(closedAt) || !e.isTreeAppActor(repository, actor, source.FullName, parentMetadata{parentRepository, parentNumber}) && !e.trustedUser(actor) {
-			continue
-		}
-		if err := e.closeSubIssuesOf(ctx, repository, workstream, closedAt, source, number); err != nil {
-			return err
-		}
-		if err := e.closeBelowWorkstream(ctx, source, number, true); err != nil {
+		if err := e.closeBelowWorkstream(ctx, source, sub.Number, true); err != nil {
 			return err
 		}
 	}

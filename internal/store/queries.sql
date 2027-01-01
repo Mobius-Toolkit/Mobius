@@ -616,21 +616,8 @@ SELECT * FROM outgoing_changes WHERE repository = ? AND status = 'pending' ORDER
 -- name: HasPendingIssueChange :one
 SELECT EXISTS (SELECT 1 FROM outgoing_changes WHERE issue = ? AND field = ? AND status = 'pending');
 
--- name: ListPendingBlockerIssues :many
-SELECT DISTINCT CAST(issue AS INTEGER) AS issue FROM outgoing_changes WHERE field = 'blockers' AND status = 'pending' AND issue IS NOT NULL;
-
 -- name: ListPendingParentIssues :many
 SELECT DISTINCT CAST(issue AS INTEGER) AS issue FROM outgoing_changes WHERE field = 'parent' AND status = 'pending' AND issue IS NOT NULL;
-
--- name: ListPendingParentRefs :many
-SELECT DISTINCT i.repository, CAST(i.number AS INTEGER) AS number
-FROM outgoing_changes c
-JOIN issues i ON i.id = c.issue
-WHERE c.field IN ('create', 'parent') AND c.status = 'pending' AND i.number IS NOT NULL
-UNION
-SELECT DISTINCT repository, CAST(number AS INTEGER) AS number
-FROM outgoing_changes
-WHERE field = 'parent' AND status = 'pending' AND issue IS NULL AND number IS NOT NULL;
 
 -- name: GetNewestCommentChange :one
 SELECT * FROM outgoing_changes WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND field IN ('comment', 'question') ORDER BY id DESC LIMIT 1;
@@ -649,9 +636,6 @@ INSERT INTO incoming_changes (integration, external_id, repository, number, fiel
 VALUES ('github', ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (integration, external_id) DO NOTHING;
 
--- name: HasIncomingChange :one
-SELECT EXISTS (SELECT 1 FROM incoming_changes WHERE integration = 'github' AND external_id = ?);
-
 -- name: DeleteDoneIncomingChanges :exec
 DELETE FROM incoming_changes WHERE status = 'done' AND julianday(created_at) < julianday(?);
 
@@ -667,31 +651,8 @@ SELECT EXISTS (
     WHERE repository = ? AND number = ? AND field = 'state' AND json_extract(metadata, '$.change') = 'closed'
 );
 
--- name: ListTreeOwnWrites :many
-SELECT DISTINCT repository, number FROM own_writes
-WHERE field IN ('parent', 'blockers')
-ORDER BY repository, number;
-
 -- name: DeleteOwnWrite :exec
 DELETE FROM own_writes WHERE id = ?;
-
--- name: DeleteOldestTreeOwnWrite :execrows
-DELETE FROM own_writes
-WHERE id = (
-    SELECT o.id FROM own_writes o
-    WHERE o.repository = sqlc.arg(repository) AND o.number = sqlc.arg(number)
-      AND o.field = sqlc.arg(field)
-      AND json_extract(o.metadata, '$.change') = CAST(sqlc.arg(change) AS TEXT)
-      AND (
-          (o.field = 'parent'
-           AND lower(json_extract(o.metadata, '$.parent_repository')) = lower(CAST(sqlc.arg(other_repository) AS TEXT))
-           AND json_extract(o.metadata, '$.parent') = CAST(sqlc.arg(other_number) AS INTEGER))
-          OR (o.field = 'blockers'
-              AND lower(json_extract(o.metadata, '$.blocker_repository')) = lower(CAST(sqlc.arg(other_repository) AS TEXT))
-              AND json_extract(o.metadata, '$.blocker') = CAST(sqlc.arg(other_number) AS INTEGER))
-      )
-    ORDER BY o.id LIMIT 1
-);
 
 -- name: DeleteOldOwnWrites :exec
 DELETE FROM own_writes WHERE julianday(created_at) < julianday(?);
@@ -939,10 +900,6 @@ SET metadata = json_set(metadata, '$.github', json(json_set(coalesce(json_extrac
     )),
     '$.nested', json(CAST(sqlc.arg(nested) AS TEXT)))))
 WHERE id = sqlc.arg(id);
-
--- name: GetCopiedNested :one
-SELECT CAST(coalesce(json_extract(metadata, '$.github.nested'), '[]') AS TEXT) AS nested
-FROM workstreams WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER);
 
 -- name: GetCopiedBuckets :one
 SELECT CAST(coalesce(json_extract(metadata, '$.github.buckets'), '[]') AS TEXT) AS buckets
@@ -1216,16 +1173,6 @@ LEFT JOIN workstreams bw ON bw.id = coalesce(bi.workstream, json_extract(bi.meta
 WHERE w.repository = ? AND w.number = CAST(sqlc.arg(number) AS INTEGER)
 ORDER BY b.issue, bi.repository, bi.number;
 
--- name: ListCopiedTreeAllBlockers :many
-SELECT b.issue, bi.repository AS blocker_repository, CAST(bi.number AS INTEGER) AS number,
-       bi.title, bi.state, bi.author, bi.workstream, CAST(bi.triage AS BOOLEAN) AS triage
-FROM blockers b
-JOIN issues i ON i.id = b.issue
-JOIN workstreams w ON w.id = i.workstream
-JOIN issues bi ON bi.id = b.blocker AND bi.number IS NOT NULL
-WHERE w.repository = ? AND w.number = CAST(sqlc.arg(number) AS INTEGER)
-ORDER BY b.issue, bi.repository, bi.number;
-
 -- name: GetIssueTreeNode :one
 SELECT i.id, i.repository, i.number, i.workstream, i.parent, i.metadata,
        w.repository AS workstream_repository, w.number AS workstream_number, w.state AS workstream_state
@@ -1237,15 +1184,6 @@ WHERE i.repository = ? AND i.number = CAST(sqlc.arg(number) AS INTEGER);
 SELECT id, repository, CAST(number AS INTEGER) AS number
 FROM workstreams
 WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND state = 'open';
-
--- name: FindBucketWorkstream :one
-SELECT w.id, w.repository, CAST(w.number AS INTEGER) AS number
-FROM workstreams w
-WHERE w.repository = sqlc.arg(repository) AND w.state = 'open' AND w.number IS NOT NULL
-  AND EXISTS (
-      SELECT 1 FROM json_each(coalesce(json_extract(w.metadata, '$.github.buckets'), '[]')) b
-      WHERE json_extract(b.value, '$.number') = CAST(sqlc.arg(bucket) AS INTEGER)
-  );
 
 -- name: SetIssueParentAndWorkstream :exec
 UPDATE issues SET workstream = ?, parent = ? WHERE id = ?;

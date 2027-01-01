@@ -586,6 +586,72 @@ export const issueEvents = Effect.fn("GitHub.issueEvents")(function* (
   );
 });
 
+const TreeEventIssue = Schema.Struct({
+  number: Schema.Int,
+  repository_url: Schema.optional(Schema.NullOr(Schema.String)),
+  repository: Schema.optional(
+    Schema.NullOr(Schema.Struct({ full_name: Schema.optional(Schema.NullOr(Schema.String)) })),
+  ),
+});
+
+const TreeEvent = Schema.Struct({
+  id: Schema.Int,
+  event: Schema.String,
+  actor: Schema.optional(Schema.NullOr(Schema.Struct({ login: Schema.String }))),
+  created_at: Schema.String,
+  parent_issue: Schema.optional(Schema.NullOr(TreeEventIssue)),
+  sub_issue: Schema.optional(Schema.NullOr(TreeEventIssue)),
+  blocked_by: Schema.optional(Schema.NullOr(TreeEventIssue)),
+});
+
+export type TreeEvent = typeof TreeEvent.Type;
+
+// treeEventRepository gives the full name of the repository of the other issue of a sub-issue or blocker event, or
+// fallback when GitHub gave none.
+export const treeEventRepository = (
+  found: typeof TreeEventIssue.Type,
+  fallback: string,
+): string => {
+  const fullName = found.repository?.full_name;
+  if (fullName !== undefined && fullName !== null && fullName !== "") {
+    return fullName;
+  }
+  const url = found.repository_url ?? "";
+  const start = url.indexOf("/repos/");
+  return start >= 0 && url.length > start + "/repos/".length
+    ? url.slice(start + "/repos/".length)
+    : fallback;
+};
+
+// treeEvents gives the events of the issue number with the sub-issue and blocker issue objects, the oldest first. It
+// gives none when the repository has no such issue.
+export const treeEvents = Effect.fn("GitHub.treeEvents")(function* (
+  repository: Repository,
+  number: number,
+) {
+  return yield* listPages((page) =>
+    attempt(() =>
+      repository.octokit.request("GET /repos/{owner}/{repo}/issues/{issue_number}/events", {
+        owner: repository.owner,
+        repo: repository.name,
+        issue_number: number,
+        per_page: pageSize,
+        page,
+      }),
+    ).pipe(
+      Effect.flatMap((response) =>
+        Schema.decodeUnknownEffect(Schema.Array(TreeEvent))(response.data).pipe(
+          Effect.mapError((cause) => new GitHubError({ cause })),
+        ),
+      ),
+    ),
+  ).pipe(
+    Effect.catchTag("GitHubError", (error) =>
+      isGone(error.cause) ? Effect.succeed([]) : Effect.fail(error),
+    ),
+  );
+});
+
 const BodyEditPage = Schema.Struct({
   repository: Schema.Struct({
     issue: Schema.Struct({
