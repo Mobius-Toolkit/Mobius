@@ -162,8 +162,7 @@ type Engine struct {
 
 	// stopsMu guards stops, live and closed.
 	stopsMu sync.Mutex
-	// stops holds the context of the Workers of each task, by the id of the task, and of each Curator, by its
-	// curatorKey. A stop of the task or the Curator ends the context.
+	// stops holds the context of the Workers of each task, by the id of the task. A stop of the task ends the context.
 	stops map[any]stopper
 	// live counts the goroutines of the Workers of each key that run now, and the holds of the key. A goroutine counts
 	// from its start to its return, also after a stop of its key.
@@ -182,11 +181,6 @@ type Engine struct {
 	// keptReaders holds the update reader of the kept Harness session of each task, by the id of the task. The Bun server
 	// program keeps the session.
 	keptReaders map[int64]*bunSession
-
-	// curatorsMu guards curators.
-	curatorsMu sync.Mutex
-	// curators holds each repository with a Curator that runs. The value tells that one more Curator waits.
-	curators map[string]bool
 
 	mu        sync.Mutex
 	listeners map[chan Change]bool
@@ -298,7 +292,6 @@ func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engi
 		live:             map[any]int{},
 		implementers:     map[int64]*Agent{},
 		keptReaders:      map[int64]*bunSession{},
-		curators:         map[string]bool{},
 		listeners:        map[chan Change]bool{},
 		liveAgents:       map[int64]*Agent{},
 	}
@@ -312,7 +305,7 @@ type stopper struct {
 	starts int
 }
 
-// startWorker runs work in the background with the context of key, a task id or a curatorKey. The context
+// startWorker runs work in the background with the context of key, a task id. The context
 // ends at the next stop of key and at the end of Run. After the end of Run, startWorker does nothing and gives false.
 func (e *Engine) startWorker(key any, work func(context.Context)) bool {
 	return e.startNumberedWorker(key, func(ctx context.Context, _ int) { work(ctx) })
@@ -380,13 +373,6 @@ func (e *Engine) startedAfter(key any, start int) bool {
 	e.stopsMu.Lock()
 	defer e.stopsMu.Unlock()
 	return e.stops[key].starts > start
-}
-
-// ended tells that Run ended.
-func (e *Engine) ended() bool {
-	e.stopsMu.Lock()
-	defer e.stopsMu.Unlock()
-	return e.closed
 }
 
 // stop ends the context of the Workers of key.
