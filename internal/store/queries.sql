@@ -430,11 +430,6 @@ SELECT delivered_at FROM lead_events
 WHERE repository = ? AND workstream = ? AND delivered_at IS NOT NULL
 ORDER BY julianday(delivered_at) DESC LIMIT 1;
 
--- name: GetLastLeadEventTime :one
-SELECT time FROM lead_events
-WHERE repository = ? AND workstream = ? AND kind = ?
-ORDER BY julianday(time) DESC LIMIT 1;
-
 -- A failed start of a Lead session gets no first prompt. Compare the started_at texts with the bound only as a wide
 -- range, because the fractions of the times have no fixed length.
 -- name: ListFailedLeadStarts :many
@@ -1921,13 +1916,6 @@ INSERT INTO blocker_cycles (cycle, repository, workstream) VALUES (?, ?, ?);
 -- name: DeleteBlockerCycle :exec
 DELETE FROM blocker_cycles WHERE cycle = ?;
 
--- name: AddSkillRejection :exec
-INSERT INTO skill_rejections (organization, name, reason, rejected_at) VALUES (?, ?, ?, ?)
-ON CONFLICT (organization, name) DO UPDATE SET reason = excluded.reason, rejected_at = excluded.rejected_at;
-
--- name: ListSkillRejections :many
-SELECT name, reason, rejected_at FROM skill_rejections WHERE organization = ? ORDER BY name;
-
 -- name: ListToolAutoUpgrades :many
 SELECT * FROM tool_auto_upgrades ORDER BY package;
 
@@ -2056,19 +2044,6 @@ SELECT repository FROM issue_repositories WHERE organization = ?;
 
 -- name: SetIssueRepositoryChoice :exec
 INSERT OR REPLACE INTO issue_repositories (organization, repository) VALUES (?, ?);
-
--- name: GetLastRelease :one
-SELECT tag FROM last_release WHERE id = 1;
-
--- name: SetLastRelease :exec
-INSERT INTO last_release (id, tag) VALUES (1, ?)
-ON CONFLICT (id) DO UPDATE SET tag = excluded.tag;
-
--- name: ReleaseChangelogSent :one
-SELECT EXISTS (SELECT 1 FROM release_changelogs WHERE organization = ? AND tag = ?);
-
--- name: AddReleaseChangelog :exec
-INSERT INTO release_changelogs (organization, tag, sent_at) VALUES (?, ?, ?);
 
 -- name: AddDrainRefusal :exec
 INSERT INTO drain_refusals (organization, repository, workstream, tool, arguments, created_at)

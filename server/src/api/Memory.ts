@@ -136,14 +136,6 @@ export const NewestMemoryResponse = Schema.Struct({
   id: Schema.Int,
 });
 
-export const MemoryPathsRequest = Schema.Struct({
-  repositories: Schema.Array(Schema.String),
-});
-
-export const MemoryPathsResponse = Schema.Struct({
-  paths: Schema.Array(Schema.String),
-});
-
 export class MemoryControlApiGroup extends HttpApiGroup.make("memoryControl").add(
   HttpApiEndpoint.post("editInternalMemory", "/internal/memory/edit", {
     payload: EditInternalMemoryRequest,
@@ -158,11 +150,6 @@ export class MemoryControlApiGroup extends HttpApiGroup.make("memoryControl").ad
   HttpApiEndpoint.post("newestMemory", "/internal/memory/newest", {
     payload: MemorySizesRequest,
     success: NewestMemoryResponse,
-    error: DatabaseError,
-  }),
-  HttpApiEndpoint.post("memoryPaths", "/internal/memory/paths", {
-    payload: MemoryPathsRequest,
-    success: MemoryPathsResponse,
     error: DatabaseError,
   }),
 ) {}

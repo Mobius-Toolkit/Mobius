@@ -902,21 +902,6 @@ func (q *Queries) AddRecurringTaskRun(ctx context.Context, arg AddRecurringTaskR
 	return err
 }
 
-const addReleaseChangelog = `-- name: AddReleaseChangelog :exec
-INSERT INTO release_changelogs (organization, tag, sent_at) VALUES (?, ?, ?)
-`
-
-type AddReleaseChangelogParams struct {
-	Organization string
-	Tag          string
-	SentAt       string
-}
-
-func (q *Queries) AddReleaseChangelog(ctx context.Context, arg AddReleaseChangelogParams) error {
-	_, err := q.db.ExecContext(ctx, addReleaseChangelog, arg.Organization, arg.Tag, arg.SentAt)
-	return err
-}
-
 const addReviewRound = `-- name: AddReviewRound :exec
 UPDATE tasks SET review_rounds = review_rounds + 1, total_review_rounds = total_review_rounds + 1 WHERE id = ?
 `
@@ -984,28 +969,6 @@ func (q *Queries) AddSession(ctx context.Context, arg AddSessionParams) (Session
 		&i.QueueWait,
 	)
 	return i, err
-}
-
-const addSkillRejection = `-- name: AddSkillRejection :exec
-INSERT INTO skill_rejections (organization, name, reason, rejected_at) VALUES (?, ?, ?, ?)
-ON CONFLICT (organization, name) DO UPDATE SET reason = excluded.reason, rejected_at = excluded.rejected_at
-`
-
-type AddSkillRejectionParams struct {
-	Organization string
-	Name         string
-	Reason       string
-	RejectedAt   string
-}
-
-func (q *Queries) AddSkillRejection(ctx context.Context, arg AddSkillRejectionParams) error {
-	_, err := q.db.ExecContext(ctx, addSkillRejection,
-		arg.Organization,
-		arg.Name,
-		arg.Reason,
-		arg.RejectedAt,
-	)
-	return err
 }
 
 const addStopNotice = `-- name: AddStopNotice :exec
@@ -3573,36 +3536,6 @@ func (q *Queries) GetLastLeadEventDelivery(ctx context.Context, arg GetLastLeadE
 	var delivered_at sql.NullString
 	err := row.Scan(&delivered_at)
 	return delivered_at, err
-}
-
-const getLastLeadEventTime = `-- name: GetLastLeadEventTime :one
-SELECT time FROM lead_events
-WHERE repository = ? AND workstream = ? AND kind = ?
-ORDER BY julianday(time) DESC LIMIT 1
-`
-
-type GetLastLeadEventTimeParams struct {
-	Repository string
-	Workstream int64
-	Kind       string
-}
-
-func (q *Queries) GetLastLeadEventTime(ctx context.Context, arg GetLastLeadEventTimeParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, getLastLeadEventTime, arg.Repository, arg.Workstream, arg.Kind)
-	var time string
-	err := row.Scan(&time)
-	return time, err
-}
-
-const getLastRelease = `-- name: GetLastRelease :one
-SELECT tag FROM last_release WHERE id = 1
-`
-
-func (q *Queries) GetLastRelease(ctx context.Context) (string, error) {
-	row := q.db.QueryRowContext(ctx, getLastRelease)
-	var tag string
-	err := row.Scan(&tag)
-	return tag, err
 }
 
 const getLastTaskState = `-- name: GetLastTaskState :one
@@ -9002,39 +8935,6 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]S
 	return items, nil
 }
 
-const listSkillRejections = `-- name: ListSkillRejections :many
-SELECT name, reason, rejected_at FROM skill_rejections WHERE organization = ? ORDER BY name
-`
-
-type ListSkillRejectionsRow struct {
-	Name       string
-	Reason     string
-	RejectedAt string
-}
-
-func (q *Queries) ListSkillRejections(ctx context.Context, organization string) ([]ListSkillRejectionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listSkillRejections, organization)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListSkillRejectionsRow
-	for rows.Next() {
-		var i ListSkillRejectionsRow
-		if err := rows.Scan(&i.Name, &i.Reason, &i.RejectedAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listStartIssues = `-- name: ListStartIssues :many
 SELECT i.id, CAST(i.number AS INTEGER) AS number, i.state, i.kind, CAST(i.triage AS BOOLEAN) AS triage,
        i.metadata, i.workstream, i.start_requested_by, w.repository AS workstream_repository,
@@ -10129,22 +10029,6 @@ func (q *Queries) RejectPendingAction(ctx context.Context, arg RejectPendingActi
 	return i, err
 }
 
-const releaseChangelogSent = `-- name: ReleaseChangelogSent :one
-SELECT EXISTS (SELECT 1 FROM release_changelogs WHERE organization = ? AND tag = ?)
-`
-
-type ReleaseChangelogSentParams struct {
-	Organization string
-	Tag          string
-}
-
-func (q *Queries) ReleaseChangelogSent(ctx context.Context, arg ReleaseChangelogSentParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, releaseChangelogSent, arg.Organization, arg.Tag)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const reopenWorkstream = `-- name: ReopenWorkstream :execrows
 UPDATE workstreams SET state = 'open', close_pending = 0, finished_at = NULL WHERE repository = ? AND number = CAST(?2 AS INTEGER) AND state = 'closed'
 `
@@ -10929,16 +10813,6 @@ type SetJudgedAtParams struct {
 
 func (q *Queries) SetJudgedAt(ctx context.Context, arg SetJudgedAtParams) error {
 	_, err := q.db.ExecContext(ctx, setJudgedAt, arg.JudgedAt, arg.ID)
-	return err
-}
-
-const setLastRelease = `-- name: SetLastRelease :exec
-INSERT INTO last_release (id, tag) VALUES (1, ?)
-ON CONFLICT (id) DO UPDATE SET tag = excluded.tag
-`
-
-func (q *Queries) SetLastRelease(ctx context.Context, tag string) error {
-	_, err := q.db.ExecContext(ctx, setLastRelease, tag)
 	return err
 }
 

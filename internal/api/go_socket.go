@@ -159,6 +159,13 @@ type goLeadEvent struct {
 	Kind                 string            `json:"kind"`
 	Text                 string            `json:"text"`
 	Links                []engine.ChatLink `json:"links"`
+	// At is the time of the event. An empty At means now.
+	At string `json:"at"`
+}
+
+type goChangelogPost struct {
+	Organization string `json:"organization"`
+	Text         string `json:"text"`
 }
 
 type goResearcherRegister struct {
@@ -366,6 +373,17 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		key := engine.ChatKey{Organization: body.Organization, Repository: body.Repository, Workstream: body.Workstream}
 		if err := e.AddPauseMessage(r.Context(), key, body.Text); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/changelog/post", func(w http.ResponseWriter, r *http.Request) {
+		var body goChangelogPost
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.PostChangelog(r.Context(), body.Organization, body.Text); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}
@@ -589,7 +607,7 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		if !readGoSocketBody(w, r, &body) {
 			return
 		}
-		if err := e.AddLeadEvent(r.Context(), body.WorkstreamRepository, body.Workstream, body.Repository, body.Issue, body.Kind, body.Text, body.Links...); err != nil {
+		if err := e.AddLeadEvent(r.Context(), body.WorkstreamRepository, body.Workstream, body.Repository, body.Issue, body.Kind, body.Text, body.At, body.Links...); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}
