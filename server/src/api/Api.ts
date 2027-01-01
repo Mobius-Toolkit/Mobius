@@ -16,6 +16,7 @@ import { PauseControlApiGroup, PausesApiGroup } from "./Pauses.ts";
 import { DiagnosersApiGroup } from "./Diagnosers.ts";
 import { OperatorsApiGroup } from "./Operators.ts";
 import { ResearchersApiGroup } from "./Researchers.ts";
+import { JudgesApiGroup } from "./Judges.ts";
 import { TriagersApiGroup } from "./Triagers.ts";
 import { CuratorsApiGroup } from "./Curators.ts";
 import { RepositoryFilesApiGroup } from "./RepositoryFiles.ts";
@@ -75,6 +76,7 @@ export class Api extends HttpApi.make("mobius")
   .add(ResearchersApiGroup)
   .add(DiagnosersApiGroup)
   .add(TriagersApiGroup)
+  .add(JudgesApiGroup)
   .add(CuratorsApiGroup)
   .add(OperatorsApiGroup)
   .add(SessionLimitsApiGroup)

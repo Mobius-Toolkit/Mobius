@@ -6,20 +6,15 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log"
 	"maps"
-	"net/http"
-	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	gh "github.com/google/go-github/v93/github"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
-	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
@@ -85,12 +80,6 @@ type judgeJob struct {
 	items       []judgeItem
 }
 
-// quietItem is the newest item that the Judge saw for a task, with the time when it saw that item.
-type quietItem struct {
-	newest time.Time
-	since  time.Time
-}
-
 // judge starts a Judge for the new items of the pull request of the task in checks, approval, ready_for_review,
 // reviewed or needs_human, after review_quiet_period with no newer item. A task that waits for a human gets a Judge
 // only for an item of a trusted user. With no new item, a reviewed task with no open thread waits for CI.
@@ -115,7 +104,9 @@ func (e *Engine) judge(ctx context.Context, repository github.Repository, task s
 		return false, nil
 	}
 	if len(items) == 0 {
-		delete(e.quiet, task.ID)
+		if _, err := e.judgeQuiet(ctx, task.ID, time.Time{}); err != nil {
+			return false, err
+		}
 		if task.State != "reviewed" {
 			return false, nil
 		}
@@ -124,12 +115,11 @@ func (e *Engine) judge(ctx context.Context, repository github.Repository, task s
 	}
 	work := task.State != "needs_human"
 	newest := newestItem(items)
-	seen, ok := e.quiet[task.ID]
-	if !ok || !seen.newest.Equal(newest) {
-		seen = quietItem{newest, time.Now()}
-		e.quiet[task.ID] = seen
+	ended, err := e.judgeQuiet(ctx, task.ID, newest)
+	if err != nil {
+		return false, err
 	}
-	if time.Since(seen.since) < e.config.ReviewQuietPeriod {
+	if !ended {
 		return work, nil
 	}
 	off, err := e.holdStart(ctx, task.Repository, task.Issue)
@@ -150,7 +140,9 @@ func (e *Engine) judge(ctx context.Context, repository github.Repository, task s
 	if !slices.EqualFunc(items, fresh, func(a, b judgeItem) bool { return a.id == b.id && a.at.Equal(b.at) }) {
 		return work, nil
 	}
-	delete(e.quiet, task.ID)
+	if _, err := e.judgeQuiet(ctx, task.ID, time.Time{}); err != nil {
+		return false, err
+	}
 	issue, err := e.existingIssue(ctx, repository, task.Issue)
 	if err != nil {
 		return false, err
@@ -321,7 +313,7 @@ func (e *Engine) runJudge(ctx context.Context, j judgeJob) {
 		}
 		return
 	}
-	err = e.judgeSession(ctx, j)
+	err = e.runJudgeSession(ctx, j)
 	if err == nil {
 		return
 	}
@@ -381,143 +373,6 @@ func (e *Engine) markJudged(ctx context.Context, j judgeJob) error {
 		JudgedAt: sql.NullString{String: newestItem(j.items).UTC().Format(time.RFC3339Nano), Valid: true},
 		ID:       j.task.ID,
 	})
-}
-
-// judgeSession runs one Judge session of the job in a worktree detached at the head of the pull request, and then
-// routes the actions of the Judge. The drain counts the session from a tryTrack of the caller. The end of ctx stops
-// the session.
-func (e *Engine) judgeSession(ctx context.Context, j judgeJob) error {
-	parent, err := e.judgeParent(ctx, j.task)
-	if err != nil {
-		e.untrack()
-		return err
-	}
-	a, err := e.addAgent(ctx, OpenRequest{
-		Role:                 JudgeRole,
-		Organization:         owner(j.task.Repository),
-		Repository:           j.task.Repository,
-		WorkstreamRepository: j.task.WorkstreamRepository,
-		Workstream:           j.task.Workstream,
-		Issue:                sql.NullInt64{Int64: j.task.Issue, Valid: true},
-		Parent:               parent,
-		Tracked:              true,
-	})
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil
-		}
-		return err
-	}
-	ended := context.WithoutCancel(ctx)
-	a.dir = runner.JudgeDir(e.config.DataDir, j.task.Repository, a.id)
-	a.items = j.items
-	err = e.judgeTurn(ctx, a, j)
-	a.closeHarness()
-	if lockErr := e.gitMu.LockContext(ended); lockErr != nil {
-		err = errors.Join(err, lockErr)
-	} else {
-		if _, statErr := os.Stat(a.dir); !errors.Is(statErr, fs.ErrNotExist) {
-			err = errors.Join(err, runner.RemoveWorktree(ended, e.config.DataDir, j.task.Repository, a.dir))
-		}
-		e.gitMu.Unlock()
-	}
-	switch {
-	case ctx.Err() != nil:
-		return a.End(ended, "stopped")
-	case errors.Is(err, errMoved):
-		return errors.Join(err, a.End(ended, "moved"))
-	case errors.Is(err, errHung):
-		return errors.Join(err, e.endHungTask(ended, a, j.task, j.title))
-	case err != nil:
-		return a.Fail(ended, err)
-	}
-	if err := a.End(ended, "done"); err != nil {
-		return err
-	}
-	a.mu.Lock()
-	verdicts := a.verdicts
-	a.mu.Unlock()
-	return e.route(ended, j, verdicts)
-}
-
-// judgeParent gives the parent of a new Judge of the task: the parent of the Judge that a restart of the server ended,
-// or the newest session of the issue.
-func (e *Engine) judgeParent(ctx context.Context, task store.Task) (sql.NullInt64, error) {
-	last, err := e.newestSession(ctx, task)
-	if err != nil || !last.Valid {
-		return last, err
-	}
-	session, err := e.queries.GetSession(ctx, last.Int64)
-	if err != nil {
-		return sql.NullInt64{}, err
-	}
-	if session.Role == JudgeRole && session.EndReason.String == "restart" {
-		return e.restartParent(ctx, task, JudgeRole)
-	}
-	return last, nil
-}
-
-// judgeTurn makes the worktree of the Judge a at the head of the pull request, and runs the turn of the Judge on the
-// items of the job.
-func (e *Engine) judgeTurn(ctx context.Context, a *Agent, j judgeJob) error {
-	repository, err := e.repository(j.task.Repository)
-	if err != nil {
-		return err
-	}
-	err = e.fetchRepository(ctx, repository)
-	if err == nil {
-		if err = e.gitMu.LockContext(ctx); err == nil {
-			err = runner.AddDetachedWorktree(ctx, e.config.DataDir, repository.FullName, a.dir, j.pullRequest.GetHead().GetSHA())
-			e.gitMu.Unlock()
-		}
-	}
-	if err != nil {
-		return err
-	}
-	if slices.Contains([]string{"reviewed", "checks", "approval"}, j.from) {
-		if err := setJudgeStep(ctx, repository, j.pullRequest.GetHead().GetSHA()); err != nil {
-			return err
-		}
-	}
-	sections, _, err := e.repositorySections(ctx, repository, JudgeRole)
-	if err != nil {
-		return err
-	}
-	brief, err := e.workstreamBrief(ctx, j.task)
-	if err != nil {
-		return err
-	}
-	project, err := e.workstreamProject(ctx, j.task)
-	if err != nil {
-		return err
-	}
-	var items strings.Builder
-	for _, item := range j.items {
-		items.WriteString(item.text)
-	}
-	prompt := fmt.Sprintf("%s\n%s# Brief\n\n%s\n\n%s# Issue\n\n#%d %s\n\n%s\n\n# Items\n%s", judgePrompt, sections, brief, project, j.task.Issue, j.title, j.body, items.String())
-	var waited struct {
-		Outcome string `json:"outcome"`
-	}
-	waitRequest := map[string]any{"harness": string(a.binding.Harness), "role": a.spec.Role, "followsRole": a.level == LevelRole}
-	if err := e.bunCall(ctx, http.MethodPost, "/internal/sessions/"+strconv.FormatInt(a.id, 10)+"/wait-pause", waitRequest, &waited); err != nil {
-		return err
-	}
-	if waited.Outcome == "moved" {
-		return errMoved
-	}
-	if err := a.open(ctx); err != nil {
-		return err
-	}
-	for _, item := range j.items {
-		for _, id := range item.comments {
-			launched(ctx, repository, item.thread != "", id)
-		}
-	}
-	if err := a.Prompt(ctx, prompt, nil); err != nil {
-		return err
-	}
-	return a.waitBackground(ctx, backgroundPrompt)
 }
 
 // route acts on the verdicts of the Judge: a reject replies with its reason, a follow-up goes to the Lead, and the fix
@@ -696,11 +551,12 @@ func validateVerdicts(items []judgeItem, verdicts []itemVerdicts) error {
 // submitVerdicts keeps the verdicts of the Judge of c for the end of its turn. A later valid call replaces an earlier
 // one.
 func (e *Engine) submitVerdicts(_ context.Context, c caller, _ github.Repository, input verdictsInput) (string, error) {
-	c.agent.mu.Lock()
-	defer c.agent.mu.Unlock()
-	if err := validateVerdicts(c.agent.items, input.Items); err != nil {
+	held := c.agent.judge
+	held.mu.Lock()
+	defer held.mu.Unlock()
+	if err := validateVerdicts(held.job.items, input.Items); err != nil {
 		return "", err
 	}
-	c.agent.verdicts = input.Items
+	held.verdicts = input.Items
 	return "Mobius routes the actions when your turn ends.", nil
 }
