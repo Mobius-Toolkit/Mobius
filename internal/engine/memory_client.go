@@ -59,24 +59,3 @@ func (e *Engine) newestMemoryVersionID(ctx context.Context, repository string) (
 	}
 	return answer.ID, nil
 }
-
-// memoryPaths gives the path of each memory file that exists, for each repository of organization.
-func (e *Engine) memoryPaths(ctx context.Context, organization string) ([]string, error) {
-	var names []string
-	for _, repository := range e.github.Repositories() {
-		if repository.Owner() == organization {
-			names = append(names, repository.FullName)
-		}
-	}
-	slices.Sort(names)
-	if len(names) == 0 {
-		return nil, nil
-	}
-	var answer struct {
-		Paths []string `json:"paths"`
-	}
-	if err := e.bunCall(ctx, http.MethodPost, "/internal/memory/paths", map[string]any{"repositories": names}, &answer); err != nil {
-		return nil, err
-	}
-	return answer.Paths, nil
-}

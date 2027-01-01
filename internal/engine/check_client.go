@@ -37,9 +37,14 @@ type checkAnswer struct {
 	Output   string `json:"output"`
 }
 
-// AddLeadEvent adds a Lead event of the kind to the Workstream, for the Bun server program. An issue of 0 means no issue.
-func (e *Engine) AddLeadEvent(ctx context.Context, workstreamRepository string, workstream int64, repository string, issue int64, kind, text string, links ...ChatLink) error {
-	return e.addLeadEvent(ctx, workstreamRepository, workstream, repository, sql.NullInt64{Int64: issue, Valid: issue != 0}, kind, text, links...)
+// AddLeadEvent adds a Lead event of the kind to the Workstream, for the Bun server program. An issue of 0 means no issue,
+// and an empty at means now.
+func (e *Engine) AddLeadEvent(ctx context.Context, workstreamRepository string, workstream int64, repository string, issue int64, kind, text, at string, links ...ChatLink) error {
+	if at == "" {
+		at = now()
+	}
+	_, err := e.addLeadEventAt(ctx, workstreamRepository, workstream, repository, sql.NullInt64{Int64: issue, Valid: issue != 0}, kind, text, at, commentRef{}, links...)
+	return err
 }
 
 // runScript asks the Bun server program to run the script of kind ("check" or "init") of the worktree of a. For a check,
