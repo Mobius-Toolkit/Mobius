@@ -15,7 +15,6 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
-	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
 //go:embed prompts/researcher.md
@@ -44,9 +43,9 @@ type researcherWait struct {
 	Note     string `json:"note"`
 }
 
-// researcherSettings are the limits and the texts that the Bun server program takes from Go. The times are in
-// milliseconds.
-type researcherSettings struct {
+// sessionSettings are the limits and the texts that the Bun server program takes from Go for the session of a Researcher
+// or of a Triager. The times are in milliseconds.
+type sessionSettings struct {
 	DataDir       string         `json:"dataDir"`
 	AgentsAddr    string         `json:"agentsAddr"`
 	ToolsTimeout  int64          `json:"toolsTimeout"`
@@ -58,8 +57,8 @@ type researcherSettings struct {
 	Wait          researcherWait `json:"wait"`
 }
 
-func (e *Engine) researcherSettings() researcherSettings {
-	return researcherSettings{
+func (e *Engine) sessionSettings() sessionSettings {
+	return sessionSettings{
 		DataDir:      e.config.DataDir,
 		AgentsAddr:   e.agents.Addr,
 		ToolsTimeout: toolsTimeout.Milliseconds(),
@@ -105,7 +104,7 @@ func (e *Engine) startResearcher(ctx context.Context, c caller, repository githu
 			Role: c.role, Organization: c.organization, WorkstreamRepository: c.repository, Workstream: c.workstream,
 			Issue: nullable(c.agent.spec.Issue), Parent: c.session,
 		},
-		"repository": repository.FullName, "question": input.Question, "settings": e.researcherSettings(),
+		"repository": repository.FullName, "question": input.Question, "settings": e.sessionSettings(),
 	}, &started)
 	if err != nil {
 		return "", err
@@ -288,7 +287,7 @@ func (e *Engine) commentToTriager(ctx context.Context, repository github.Reposit
 		return err
 	}
 	if change.Status == "pending" {
-		return e.queries.AddTriagerTurn(ctx, store.AddTriagerTurnParams{Repository: repository.FullName, Issue: number})
+		return e.addTriagerTurn(ctx, repository, number)
 	}
 	return e.restartTriager(ctx, repository, number)
 }

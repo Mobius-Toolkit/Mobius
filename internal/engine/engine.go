@@ -149,12 +149,6 @@ type Engine struct {
 	// chatsMu guards chats and the fields of each chat.
 	chatsMu sync.Mutex
 	chats   map[ChatKey]*chat
-	// triages holds the Triager of each issue.
-	triagesMu sync.Mutex
-	triages   map[triageKey]triage
-	// triagerStarts holds, for each issue, the lock that makes the stop and the start of its Triager one step, so no two
-	// runs of an issue start together. triagesMu guards the map.
-	triagerStarts map[triageKey]*sync.Mutex
 	// gitMu makes the git commands of the bare clones run one after the other, also with the git commands of the Bun
 	// server program. Two git commands that write the refs of a clone at the same time can fail on a ref lock.
 	gitMu gitLock
@@ -302,8 +296,6 @@ func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engi
 		newest:           map[string]newestVersion{},
 		upgrades:         map[string]bool{},
 		chats:            map[ChatKey]*chat{},
-		triages:          map[triageKey]triage{},
-		triagerStarts:    map[triageKey]*sync.Mutex{},
 		stops:            map[any]stopper{},
 		live:             map[any]int{},
 		implementers:     map[int64]*Agent{},
@@ -454,7 +446,7 @@ func (e *Engine) Recover(ctx context.Context) error {
 
 // Run tells each Lead and the Coordinator the calls that the drain before the start refused. Then it polls and
 // dispatches the ready issues each poll_interval, and runs the Housekeeper each housekeeper_interval, until ctx ends. Then it ends each Worker, each chat
-// and each Triager, and waits for their ends.
+// and waits for their ends.
 func (e *Engine) Run(ctx context.Context) {
 	if err := e.giveDrainRefusals(ctx, true); err != nil {
 		log.Printf("tell the agents the calls that the drain refused: %v", err)

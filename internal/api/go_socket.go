@@ -183,6 +183,22 @@ type goResearcherRegister struct {
 	Level string `json:"level"`
 }
 
+func (r goResearcherRegister) engineValues() (engine.OpenRequest, config.RoleBinding) {
+	spec := engine.OpenRequest{
+		Role: r.Spec.Role, Organization: r.Spec.Organization, Repository: r.Spec.Repository,
+		WorkstreamRepository: r.Spec.WorkstreamRepository, Workstream: r.Spec.Workstream, Task: r.Spec.Task,
+		Dir: r.Spec.Dir,
+	}
+	if r.Spec.Issue != nil {
+		spec.Issue = sql.NullInt64{Int64: *r.Spec.Issue, Valid: true}
+	}
+	if r.Spec.Parent != nil {
+		spec.Parent = sql.NullInt64{Int64: *r.Spec.Parent, Valid: true}
+	}
+	binding := config.RoleBinding{Harness: config.Harness(r.Binding.Harness), Model: r.Binding.Model, Effort: r.Binding.Effort, Context: r.Binding.Context}
+	return spec, binding
+}
+
 type goResearcherPrepare struct {
 	Session    int64  `json:"session"`
 	Repository string `json:"repository"`
@@ -212,15 +228,14 @@ type goStopEventRequest struct {
 	Text  string `json:"text"`
 }
 
-type goTriagerRequest struct {
+type goTriagerPrepare struct {
 	Repository string `json:"repository"`
 	Number     int64  `json:"number"`
 }
 
-type goTriagingRequest struct {
-	goTriagerRequest
-	State  string   `json:"state"`
-	Labels []string `json:"labels"`
+type goTriagerFinish struct {
+	goTriagerPrepare
+	Text string `json:"text"`
 }
 
 type goSendOutgoingRequest struct {
@@ -595,18 +610,7 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		if !readGoSocketBody(w, r, &body) {
 			return
 		}
-		spec := engine.OpenRequest{
-			Role: body.Spec.Role, Organization: body.Spec.Organization, Repository: body.Spec.Repository,
-			WorkstreamRepository: body.Spec.WorkstreamRepository, Workstream: body.Spec.Workstream, Task: body.Spec.Task,
-			Dir: body.Spec.Dir,
-		}
-		if body.Spec.Issue != nil {
-			spec.Issue = sql.NullInt64{Int64: *body.Spec.Issue, Valid: true}
-		}
-		if body.Spec.Parent != nil {
-			spec.Parent = sql.NullInt64{Int64: *body.Spec.Parent, Valid: true}
-		}
-		binding := config.RoleBinding{Harness: config.Harness(body.Binding.Harness), Model: body.Binding.Model, Effort: body.Binding.Effort, Context: body.Binding.Context}
+		spec, binding := body.engineValues()
 		e.RegisterResearcher(body.Session, spec, binding, body.Level)
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -772,39 +776,41 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("POST /internal/triager/stop", func(w http.ResponseWriter, r *http.Request) {
-		var body goTriagerRequest
+	mux.HandleFunc("POST /internal/triagers/register", func(w http.ResponseWriter, r *http.Request) {
+		var body goResearcherRegister
 		if !readGoSocketBody(w, r, &body) {
 			return
 		}
-		if err := e.StopTriager(r.Context(), body.Repository, body.Number); err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("POST /internal/triager/restart", func(w http.ResponseWriter, r *http.Request) {
-		var body goTriagerRequest
-		if !readGoSocketBody(w, r, &body) {
-			return
-		}
-		if err := e.RestartTriager(r.Context(), body.Repository, body.Number); err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("POST /internal/triager/triaging", func(w http.ResponseWriter, r *http.Request) {
-		var body goTriagingRequest
-		if !readGoSocketBody(w, r, &body) {
-			return
-		}
-		triaging, err := e.Triaging(r.Context(), body.Repository, body.Number, body.State, body.Labels)
+		spec, binding := body.engineValues()
+		dir, settings, err := e.RegisterTriager(body.Session, spec, binding, body.Level)
 		if err != nil {
 			writeGoSocketError(w, err)
 			return
 		}
-		writeGoSocketJSON(w, map[string]bool{"triaging": triaging})
+		writeGoSocketJSON(w, map[string]any{"dir": dir, "settings": settings})
+	})
+	mux.HandleFunc("POST /internal/triagers/prepare", func(w http.ResponseWriter, r *http.Request) {
+		var body goTriagerPrepare
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		over, prompt, err := e.PrepareTriager(r.Context(), body.Repository, body.Number)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]any{"over": over, "prompt": prompt})
+	})
+	mux.HandleFunc("POST /internal/triagers/finish", func(w http.ResponseWriter, r *http.Request) {
+		var body goTriagerFinish
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.FinishTriager(r.Context(), body.Repository, body.Number, body.Text); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /internal/outgoing/send", func(w http.ResponseWriter, r *http.Request) {
 		var body goSendOutgoingRequest

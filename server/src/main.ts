@@ -41,6 +41,8 @@ import { RoleReads } from "./RoleReads.ts";
 import { Roles } from "./Roles.ts";
 import { GoResearchers } from "./GoResearchers.ts";
 import { Researchers } from "./Researchers.ts";
+import { GoTriagers } from "./GoTriagers.ts";
+import { Triagers } from "./Triagers.ts";
 import { Session } from "./Session.ts";
 import { SessionEnd } from "./SessionEnd.ts";
 import { SessionOpen } from "./SessionOpen.ts";
@@ -116,6 +118,33 @@ const RolesLive = Roles.layer.pipe(
 );
 
 const SessionBindingLive = SessionBinding.layer.pipe(Layer.provide(RolesLive));
+
+const TriagersLive = Triagers.layer.pipe(
+  Layer.provide([
+    GitHub.layer,
+    AcpRunner.layer,
+    McpHost.layer,
+    Session.layer.pipe(Layer.provide([AcpRunner.layer, PausesLive, GoSession.layer, Holds])),
+    SessionBindingLive,
+    SessionEnd.layer.pipe(Layer.provide([Slots.layer, TurnUsage.layer, Drain.layer, Holds])),
+    Holds,
+    SessionOpen.layer.pipe(
+      Layer.provide([
+        AcpRunner.layer,
+        McpHost.layer,
+        Slots.layer,
+        Drain.layer,
+        Steps.layer,
+        GoSession.layer,
+        Holds,
+        SkillCopyLive,
+      ]),
+    ),
+    Steps.layer,
+    Drain.layer,
+    GoTriagers.layer,
+  ]),
+);
 
 const Application = Layer.mergeAll(
   HttpServerLayer.pipe(
@@ -218,7 +247,8 @@ const Application = Layer.mergeAll(
         ]),
       ),
       IssueStarts.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
-      IssueTriage.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
+      TriagersLive,
+      IssueTriage.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, TriagersLive])),
       CopyState.layer.pipe(Layer.provide(GoSocket.layer)),
       IncomingEvents.layer,
       Labels.layer.pipe(Layer.provide(GitHub.layer)),

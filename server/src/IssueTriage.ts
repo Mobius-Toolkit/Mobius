@@ -12,6 +12,7 @@ import {
 import type { GitHubError, Repository, UnknownRepository } from "./GitHub.ts";
 import { GoSocket } from "./GoSocket.ts";
 import type { GoSocketError } from "./GoSocket.ts";
+import { Triagers } from "./Triagers.ts";
 
 const triageLabel = "mobius:triage";
 const triageField = "triage";
@@ -74,6 +75,7 @@ export class IssueTriage extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const github = yield* GitHub;
       const goSocket = yield* GoSocket;
+      const triagers = yield* Triagers;
 
       const findTriage = SqlSchema.findAll({
         Request: RepositoryNumber,
@@ -193,11 +195,11 @@ export class IssueTriage extends Context.Service<
         );
         const changed = triage !== before;
         if (changed && !triage) {
-          yield* goSocket.stopTriager(repository, number);
+          yield* triagers.stop(repository, number);
         }
         if (changed && triage && triaging !== undefined) {
-          if (yield* goSocket.triaging({ repository, number, ...triaging })) {
-            yield* goSocket.restartTriager(repository, number);
+          if (yield* triagers.triaging({ repository, number, ...triaging })) {
+            yield* triagers.restart(repository, number);
           }
         }
         if (id !== undefined) {

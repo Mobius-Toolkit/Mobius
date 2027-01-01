@@ -963,7 +963,7 @@ func (e *Engine) dropWaitingMessages(c *chat) {
 	}
 }
 
-// stopAgents ends each chat and each Triager at once, and waits for their ends.
+// stopAgents ends each chat at once, and waits for their ends.
 func (e *Engine) stopAgents() {
 	var done []chan struct{}
 	e.chatsMu.Lock()
@@ -973,12 +973,6 @@ func (e *Engine) stopAgents() {
 		done = append(done, c.done)
 	}
 	e.chatsMu.Unlock()
-	e.triagesMu.Lock()
-	for _, triage := range e.triages {
-		triage.stop()
-		done = append(done, triage.done)
-	}
-	e.triagesMu.Unlock()
 	for _, ch := range done {
 		<-ch
 	}

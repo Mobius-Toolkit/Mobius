@@ -1160,9 +1160,6 @@ UPDATE issues SET triage_ended_at = sqlc.arg(ended_at)
 WHERE repository = sqlc.arg(repository) AND number = CAST(sqlc.arg(number) AS INTEGER)
     AND (triage_ended_at IS NULL OR julianday(triage_ended_at) < julianday(CAST(sqlc.arg(since) AS TEXT)));
 
--- name: IsTriaging :one
-SELECT EXISTS (SELECT 1 FROM issues WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND triage AND workstream IS NULL);
-
 -- A row in a tree keeps its text.
 -- name: SetTriageIssueText :exec
 UPDATE issues SET title = sqlc.arg(title), body = sqlc.arg(body)
@@ -1368,15 +1365,8 @@ UPDATE tasks SET refused_review = ?, auto_merge = 0 WHERE id = ?;
 -- name: SetTaskAutoMerge :exec
 UPDATE tasks SET auto_merge = ? WHERE id = ?;
 
--- name: AddTriagerTurn :exec
-INSERT INTO triager_turns (repository, issue) VALUES (?, ?)
-ON CONFLICT (repository, issue) DO NOTHING;
-
 -- name: ListTriagerTurns :many
 SELECT issue FROM triager_turns WHERE repository = ? ORDER BY issue;
-
--- name: EndTriagerTurn :exec
-DELETE FROM triager_turns WHERE repository = ? AND issue = ?;
 
 -- name: ListCuratorReasonsAfter :many
 SELECT file, reason FROM memory_versions WHERE repository = ? AND author = 'curator' AND id > ? ORDER BY id;

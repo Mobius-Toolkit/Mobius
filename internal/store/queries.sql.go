@@ -1160,21 +1160,6 @@ func (q *Queries) AddTranscriptRow(ctx context.Context, arg AddTranscriptRowPara
 	return i, err
 }
 
-const addTriagerTurn = `-- name: AddTriagerTurn :exec
-INSERT INTO triager_turns (repository, issue) VALUES (?, ?)
-ON CONFLICT (repository, issue) DO NOTHING
-`
-
-type AddTriagerTurnParams struct {
-	Repository string
-	Issue      int64
-}
-
-func (q *Queries) AddTriagerTurn(ctx context.Context, arg AddTriagerTurnParams) error {
-	_, err := q.db.ExecContext(ctx, addTriagerTurn, arg.Repository, arg.Issue)
-	return err
-}
-
 const addWorkerRestart = `-- name: AddWorkerRestart :one
 UPDATE tasks SET worker_restarts = worker_restarts + 1 WHERE id = ?1 AND worker_restarts < ?2
 RETURNING worker_restarts
@@ -2426,20 +2411,6 @@ UPDATE tasks SET state = 'ended', lead_findings = '', merge_queued_at = NULL, me
 
 func (q *Queries) EndTask(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, endTask, id)
-	return err
-}
-
-const endTriagerTurn = `-- name: EndTriagerTurn :exec
-DELETE FROM triager_turns WHERE repository = ? AND issue = ?
-`
-
-type EndTriagerTurnParams struct {
-	Repository string
-	Issue      int64
-}
-
-func (q *Queries) EndTriagerTurn(ctx context.Context, arg EndTriagerTurnParams) error {
-	_, err := q.db.ExecContext(ctx, endTriagerTurn, arg.Repository, arg.Issue)
 	return err
 }
 
@@ -5523,22 +5494,6 @@ SELECT EXISTS (SELECT 1 FROM copied_repositories WHERE repository = ?)
 
 func (q *Queries) IsRepositoryCopied(ctx context.Context, repository string) (bool, error) {
 	row := q.db.QueryRowContext(ctx, isRepositoryCopied, repository)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const isTriaging = `-- name: IsTriaging :one
-SELECT EXISTS (SELECT 1 FROM issues WHERE repository = ? AND number = CAST(?2 AS INTEGER) AND triage AND workstream IS NULL)
-`
-
-type IsTriagingParams struct {
-	Repository string
-	Number     int64
-}
-
-func (q *Queries) IsTriaging(ctx context.Context, arg IsTriagingParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, isTriaging, arg.Repository, arg.Number)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
