@@ -1316,9 +1316,6 @@ WHERE w.repository = sqlc.arg(repository) AND w.state = 'open' AND w.number IS N
 -- name: SetIssueParentAndWorkstream :exec
 UPDATE issues SET workstream = ?, parent = ? WHERE id = ?;
 
--- name: ListChildIssueIDs :many
-SELECT id FROM issues WHERE parent = ?;
-
 -- name: SetIssueWorkstream :exec
 UPDATE issues SET workstream = ? WHERE id = ?;
 
