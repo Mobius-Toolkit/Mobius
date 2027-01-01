@@ -295,7 +295,7 @@ func (e *Engine) addInboxOwnerMessage(ctx context.Context, item store.InboxItem,
 	if empty(text) && len(attachments.InboxItems) == 0 && len(attachments.Selections) == 0 {
 		return
 	}
-	if _, err := e.addDisplayOnlyChatMessage(ctx, inboxChat(item), text, cardFirst(item, attachments.InboxItems), attachments.Selections, attachments.Voice, attachments.VoiceSeconds); err != nil {
+	if err := e.addDisplayOnlyChatMessage(ctx, inboxChat(item), text, cardFirst(item, attachments.InboxItems), attachments.Selections, attachments.Voice, attachments.VoiceSeconds); err != nil {
 		log.Printf("add an inbox message to the chat of %s #%d: %v", item.WorkstreamRepository, item.Workstream, err)
 	}
 }
@@ -327,7 +327,7 @@ func (e *Engine) AddDisplayOnlyOwnerMessage(ctx context.Context, id int64, text 
 	if err != nil {
 		return err
 	}
-	_, err = e.addDisplayOnlyChatMessage(ctx, inboxChat(item), text, cardFirst(item, attachments.InboxItems), attachments.Selections, attachments.Voice, attachments.VoiceSeconds)
+	err = e.addDisplayOnlyChatMessage(ctx, inboxChat(item), text, cardFirst(item, attachments.InboxItems), attachments.Selections, attachments.Voice, attachments.VoiceSeconds)
 	return err
 }
 
