@@ -361,6 +361,11 @@ func (e *Engine) AddPauseMessage(ctx context.Context, key ChatKey, text string) 
 	return err
 }
 
+// PostChangelog adds the changelog text to the Coordinator chat of organization, for the Bun server program.
+func (e *Engine) PostChangelog(ctx context.Context, organization, text string) error {
+	return e.postChat(ctx, ChatKey{Organization: organization}, changelogAuthor, "", text, nil, nil, nil, false, 0)
+}
+
 // Organizations gives the organizations that Mobius has a repository of.
 func (e *Engine) Organizations() []string {
 	return e.github.Organizations()

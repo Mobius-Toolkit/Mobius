@@ -314,47 +314,6 @@ func (g *GitHub) CommitMessages(ctx context.Context, base, head string) ([]strin
 	}
 }
 
-// ClosingIssues gives the numbers of the issues that each pull request of Mobius in numbers closes, with one GraphQL
-// call. A number that is not a pull request has no closed issue. The call uses publicClient.
-func (g *GitHub) ClosingIssues(ctx context.Context, numbers []int) (map[int][]int, error) {
-	var query strings.Builder
-	query.WriteString(`query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {`)
-	for _, number := range numbers {
-		fmt.Fprintf(&query, ` pr%[1]d: pullRequest(number: %[1]d) { closingIssuesReferences(first: 100) { nodes { number } } }`, number)
-	}
-	query.WriteString(` } }`)
-	var data struct {
-		Repository map[string]*struct {
-			ClosingIssuesReferences struct {
-				Nodes []struct {
-					Number int `json:"number"`
-				} `json:"nodes"`
-			} `json:"closingIssuesReferences"`
-		} `json:"repository"`
-	}
-	client := Repository{Client: g.publicClient()}
-	errs, err := client.graphqlErrors(ctx, query.String(), map[string]any{"owner": "Mobius-Toolkit", "name": "Mobius"}, &data)
-	if err != nil {
-		return nil, err
-	}
-	for _, failure := range errs {
-		if failure.Type != "NOT_FOUND" {
-			return nil, errors.New(failure.Message)
-		}
-	}
-	closing := map[int][]int{}
-	for _, number := range numbers {
-		node := data.Repository[fmt.Sprintf("pr%d", number)]
-		if node == nil {
-			continue
-		}
-		for _, issue := range node.ClosingIssuesReferences.Nodes {
-			closing[number] = append(closing[number], issue.Number)
-		}
-	}
-	return closing, nil
-}
-
 // DownloadStallLimit is the longest time that DownloadReleaseAsset waits for a byte.
 var DownloadStallLimit = 60 * time.Second
 

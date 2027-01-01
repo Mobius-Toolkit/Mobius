@@ -159,6 +159,13 @@ type goLeadEvent struct {
 	Kind                 string            `json:"kind"`
 	Text                 string            `json:"text"`
 	Links                []engine.ChatLink `json:"links"`
+	// At is the time of the event. An empty At means now.
+	At string `json:"at"`
+}
+
+type goChangelogPost struct {
+	Organization string `json:"organization"`
+	Text         string `json:"text"`
 }
 
 type goResearcherRegister struct {
@@ -273,6 +280,11 @@ type goMergeItemsRequest struct {
 	Reason     string `json:"reason"`
 }
 
+type goApproveMergeRequest struct {
+	ID     int64  `json:"id"`
+	Commit string `json:"commit"`
+}
+
 type goApproveWaitingTaskRequest struct {
 	Task int64 `json:"task"`
 }
@@ -293,7 +305,7 @@ type goApproveWaitingTaskRequest struct {
 // /internal/inbox/with-merge-lock sets the merge state of the ready for review items while Go holds its merge lock, and POST
 // /internal/inbox/merge-queue-place and /internal/inbox/action give the Inbox format of Bun the merge queue place of a
 // ready for review item and the action of an approval item, and POST /internal/inbox/send-again cancels a waiting chat
-// message and adds its copy to the chat. POST
+// message and adds its copy to the chat, and POST /internal/inbox/approve-merge checks, approves and marks the merge of a ready for review item under the merge lock. POST
 // /internal/outgoing/send-labels sends the change of the state labels of an issue, and POST /internal/publish also sends an
 // Inbox item, a chat message or an unread count to the clients. POST
 // /internal/actions/withdraw, /internal/tasks/approve-waiting, /internal/lead-events/stop, /internal/comments/post and /internal/maintenance give the stop
@@ -377,6 +389,17 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		key := engine.ChatKey{Organization: body.Organization, Repository: body.Repository, Workstream: body.Workstream}
 		if err := e.AddPauseMessage(r.Context(), key, body.Text); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/changelog/post", func(w http.ResponseWriter, r *http.Request) {
+		var body goChangelogPost
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.PostChangelog(r.Context(), body.Organization, body.Text); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}
@@ -600,7 +623,7 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		if !readGoSocketBody(w, r, &body) {
 			return
 		}
-		if err := e.AddLeadEvent(r.Context(), body.WorkstreamRepository, body.Workstream, body.Repository, body.Issue, body.Kind, body.Text, body.Links...); err != nil {
+		if err := e.AddLeadEvent(r.Context(), body.WorkstreamRepository, body.Workstream, body.Repository, body.Issue, body.Kind, body.Text, body.At, body.Links...); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}
@@ -716,6 +739,17 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		writeGoSocketJSON(w, map[string]string{"outcome": outcome})
+	})
+	mux.HandleFunc("POST /internal/inbox/approve-merge", func(w http.ResponseWriter, r *http.Request) {
+		var body goApproveMergeRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.ApproveMerge(r.Context(), body.ID, body.Commit); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /internal/outgoing/send-labels", func(w http.ResponseWriter, r *http.Request) {
 		var body goSendOutgoingRequest

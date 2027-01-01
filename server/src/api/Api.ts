@@ -21,6 +21,7 @@ import { SessionLimitsApiGroup } from "./SessionLimits.ts";
 import { SessionOpenApiGroup } from "./SessionOpen.ts";
 import { SessionRepliesApiGroup } from "./SessionReplies.ts";
 import { SessionsApiGroup } from "./Sessions.ts";
+import { SkillsApiGroup } from "./Skills.ts";
 import { SkillUsageApiGroup } from "./SkillUsage.ts";
 import { SlotsApiGroup } from "./Slots.ts";
 import { DrainApiGroup } from "./Drain.ts";
@@ -33,6 +34,7 @@ import { IssueCreateApiGroup } from "./IssueCreate.ts";
 import { WorkstreamCreateApiGroup } from "./WorkstreamCreate.ts";
 import { CopyStateApiGroup } from "./CopyState.ts";
 import { IncomingEventsApiGroup } from "./IncomingEvents.ts";
+import { IncomingTreeChangesApiGroup } from "./IncomingTreeChanges.ts";
 import { IssueTriageApiGroup } from "./IssueTriage.ts";
 import { InboxApiGroup, InboxItemsApiGroup } from "./Inbox.ts";
 import { LabelsApiGroup } from "./Labels.ts";
@@ -101,8 +103,10 @@ export class Api extends HttpApi.make("mobius")
   .add(IssueTriageApiGroup)
   .add(CopyStateApiGroup)
   .add(IncomingEventsApiGroup)
+  .add(IncomingTreeChangesApiGroup)
   .add(IssueCreateApiGroup)
   .add(WorkstreamCreateApiGroup)
   .add(LabelsApiGroup)
   .add(CommentsApiGroup)
-  .add(TrustApiGroup) {}
+  .add(TrustApiGroup)
+  .add(SkillsApiGroup) {}

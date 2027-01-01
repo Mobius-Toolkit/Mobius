@@ -21,9 +21,11 @@ import { InboxHandlers, InboxItemsHandlers } from "./api/InboxHandlers.ts";
 import { DeploymentTodosHandlers } from "./api/DeploymentTodosHandlers.ts";
 import { CopyStateHandlers } from "./api/CopyStateHandlers.ts";
 import { IncomingEventsHandlers } from "./api/IncomingEventsHandlers.ts";
+import { IncomingTreeChangesHandlers } from "./api/IncomingTreeChangesHandlers.ts";
 import { IssueTriageHandlers } from "./api/IssueTriageHandlers.ts";
 import { LabelsHandlers } from "./api/LabelsHandlers.ts";
 import { CommentsHandlers } from "./api/CommentsHandlers.ts";
+import { SkillsHandlers } from "./api/SkillsHandlers.ts";
 import { TrustHandlers } from "./api/TrustHandlers.ts";
 import { NoticesHandlers } from "./api/NoticesHandlers.ts";
 import { SwitchControlHandlers, SwitchesHandlers } from "./api/SwitchesHandlers.ts";
@@ -103,6 +105,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     RolesHandlers,
     RoleReadsHandlers,
     SkillUsageHandlers,
+    SkillsHandlers,
     SwitchesHandlers,
     SwitchControlHandlers,
     InboxHandlers,
@@ -113,6 +116,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     IssueTriageHandlers,
     CopyStateHandlers,
     IncomingEventsHandlers,
+    IncomingTreeChangesHandlers,
     IssueCreateHandlers,
     WorkstreamCreateHandlers,
     LabelsHandlers,
