@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
-	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
 //go:embed prompts/curator.md
@@ -61,36 +60,6 @@ func (e *Engine) checkTellCurator(c caller, input tellCuratorInput) error {
 	}
 	_, err := e.organizationRepository(c.organization, input.Repository)
 	return err
-}
-
-// tellCurator saves the request of the Owner and gives it to a Curator of the repository of the input. While a Curator
-// of the repository runs, the request waits for the next Curator. The result goes to the Coordinator chat.
-func (e *Engine) tellCurator(ctx context.Context, c caller, _ github.Repository, input tellCuratorInput) (string, error) {
-	if err := e.checkTellCurator(c, input); err != nil {
-		return "", err
-	}
-	id, err := e.queries.AddCuratorRequest(ctx, store.AddCuratorRequestParams{Repository: input.Repository, Text: input.Text})
-	if err != nil {
-		return "", err
-	}
-	if err := e.startCurator(ctx, input.Repository); err != nil {
-		return "", errors.Join(err, e.queries.DeleteCuratorRequest(ctx, id))
-	}
-	return "Sent the request to the Curator. The result arrives later.", nil
-}
-
-// editMemory replaces the one occurrence of input.Old in input.File of the repository of c with input.New. An empty
-// input.Old adds input.New at the end of the file. It saves input.Reason in the version.
-func (e *Engine) editMemory(ctx context.Context, c caller, _ github.Repository, input editMemoryInput) (string, error) {
-	if slices.Contains(c.agent.memoryEdits, input) {
-		return "", refuse("Mobius already saved this edit. Do not call edit_memory again for it.")
-	}
-	answer, err := e.curatorEditMemory(ctx, c.repository, input.File, input.Old, input.New, input.Reason)
-	if err != nil {
-		return "", err
-	}
-	c.agent.memoryEdits = append(c.agent.memoryEdits, input)
-	return answer, nil
 }
 
 // curatorRolesSection writes the role files for each role of memoryRoleFiles to a directory below scratch/
@@ -154,19 +123,4 @@ var rolePrompts = map[string]string{
 
 type reportGapInput struct {
 	Text string `json:"text"`
-}
-
-func (e *Engine) reportGap(ctx context.Context, c caller, _ github.Repository, input reportGapInput) (string, error) {
-	if empty(input.Text) {
-		return "", refuse("text must not be empty.")
-	}
-	if slices.Contains(c.agent.reportedGaps, input.Text) {
-		return "", refuse("Mobius already posted this gap report. Do not call report_gap again for it.")
-	}
-	message := fmt.Sprintf("Gap of Mobius from the Curator %d of %s:\n\n%s", c.session, c.repository, input.Text)
-	if err := e.postChat(ctx, ChatKey{Organization: c.organization}, curatorAuthor, "", message, nil, nil, nil, false, 0); err != nil {
-		return "", err
-	}
-	c.agent.reportedGaps = append(c.agent.reportedGaps, input.Text)
-	return "Posted the gap report in the Coordinator chat.", nil
 }

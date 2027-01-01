@@ -953,13 +953,6 @@ type queryInput struct {
 	Query string `json:"query"`
 }
 
-type issueInput struct {
-	Title     string
-	Body      string
-	Parent    int64
-	BlockedBy []int64
-}
-
 type leadIssueInput struct {
 	repositoryInput
 	Title       string                   `json:"title"`
@@ -1464,66 +1457,6 @@ func (e *Engine) issueAtOf(c caller, reference string) (issueAt, error) {
 		return issueAt{}, err
 	}
 	return issueAt{repository, number}, nil
-}
-
-// createMaintenanceIssue creates an issue with mobius:triage below the maintenance Workstream of the Curator c. It
-// refuses an issue after the maximum of maintenanceIssues issues in the session.
-func (e *Engine) createMaintenanceIssue(ctx context.Context, c caller, repository github.Repository, input maintenanceIssueInput) (string, error) {
-	issue := issueInput{Title: input.Title, Body: input.Body, Parent: c.maintenance.number, BlockedBy: input.BlockedBy}
-	if err := checkIssue(issue); err != nil {
-		return "", err
-	}
-	c.agent.issuesMu.Lock()
-	defer c.agent.issuesMu.Unlock()
-	if c.agent.issues == maintenanceIssues {
-		return "", refuse("You created %d issues in this session. This is the maximum.", maintenanceIssues)
-	}
-	if slices.Contains(c.agent.issueTitles, input.Title) {
-		return "", refuse("You already created an issue with this title in this session. Do not call create_issue again for it.")
-	}
-	blockers := make([]issueAt, len(input.BlockedBy))
-	for i, number := range input.BlockedBy {
-		blockers[i] = issueAt{repository, number}
-	}
-	resolved, err := e.resolveBlockers(ctx, blockers)
-	if err != nil {
-		return "", err
-	}
-	mark, err := e.mark(ctx, c, repository.FullName)
-	if err != nil {
-		return "", err
-	}
-	workstream := issueRef{c.maintenance.repository.FullName, c.maintenance.number}
-	issueID, createID, err := e.addIssueToCreate(ctx, repository, workstream, input.Title, input.Body, mark, nil, resolved, nil, nil, true, false, nil)
-	if err != nil {
-		return "", err
-	}
-	if err := e.sendIssueCreateNow(ctx, repository, issueID, createID); err != nil {
-		return "", err
-	}
-	row, err := e.queries.GetIssueByID(ctx, issueID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", refuse("GitHub refused the write.")
-	}
-	if err != nil {
-		return "", err
-	}
-	c.agent.issues++
-	c.agent.issueTitles = append(c.agent.issueTitles, input.Title)
-	if !row.Number.Valid {
-		return fmt.Sprintf("Mobius creates the issue %q on GitHub later.", input.Title), nil
-	}
-	return fmt.Sprintf("Created %s.", eventRef(c.maintenance.repository.FullName, repository.FullName, row.Number.Int64)), nil
-}
-
-func checkIssue(input issueInput) error {
-	if empty(input.Title) {
-		return refuse("title must not be empty.")
-	}
-	if input.Parent < 1 || slices.ContainsFunc(input.BlockedBy, func(number int64) bool { return number < 1 }) {
-		return refuse("parent and each blocked_by must be 1 or more.")
-	}
-	return nil
 }
 
 type resolvedBlocker struct {

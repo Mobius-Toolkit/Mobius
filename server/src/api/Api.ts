@@ -11,7 +11,7 @@ import { KeptApiGroup } from "./Kept.ts";
 import { RoleReadsApiGroup, RolesApiGroup } from "./Roles.ts";
 import { McpHostApiGroup } from "./McpHost.ts";
 import { McpServersApiGroup } from "./McpServers.ts";
-import { MemoryApiGroup, MemoryControlApiGroup } from "./Memory.ts";
+import { MemoryApiGroup } from "./Memory.ts";
 import { PauseControlApiGroup, PausesApiGroup } from "./Pauses.ts";
 import { DiagnosersApiGroup } from "./Diagnosers.ts";
 import { OperatorsApiGroup } from "./Operators.ts";
@@ -24,7 +24,6 @@ import { SessionLimitsApiGroup } from "./SessionLimits.ts";
 import { SessionOpenApiGroup } from "./SessionOpen.ts";
 import { SessionRepliesApiGroup } from "./SessionReplies.ts";
 import { SessionsApiGroup } from "./Sessions.ts";
-import { CuratorPromptApiGroup } from "./CuratorPrompt.ts";
 import { SkillsApiGroup } from "./Skills.ts";
 import { SkillUsageApiGroup } from "./SkillUsage.ts";
 import { SlotsApiGroup } from "./Slots.ts";
@@ -68,7 +67,6 @@ export class Api extends HttpApi.make("mobius")
   .add(AgentsApiGroup)
   .add(McpServersApiGroup)
   .add(MemoryApiGroup)
-  .add(MemoryControlApiGroup)
   .add(SessionsApiGroup)
   .add(SessionOpenApiGroup)
   .add(SessionEndApiGroup)
@@ -115,5 +113,4 @@ export class Api extends HttpApi.make("mobius")
   .add(LabelsApiGroup)
   .add(CommentsApiGroup)
   .add(TrustApiGroup)
-  .add(SkillsApiGroup)
-  .add(CuratorPromptApiGroup) {}
+  .add(SkillsApiGroup) {}
