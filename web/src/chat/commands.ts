@@ -4,7 +4,6 @@ import { HttpApiClient } from "effect/http-api";
 import * as Command from "foldkit/command";
 import { Api } from "server/api";
 import {
-  answerInboxItem,
   approveAction,
   getActionBrief,
   getActionRecurring,
@@ -375,18 +374,15 @@ const bodyParts = ({ images, inboxItems, selections, voice, voiceSeconds }: Part
   voiceSeconds,
 });
 
-const doneForm = ({
-  note,
-  images,
-  inboxItems,
-  selections,
-  voice,
-  voiceSeconds,
-}: { note: string } & ReturnType<typeof bodyParts>) => {
+const textForm = (
+  field: "note" | "text",
+  text: string,
+  { images, inboxItems, selections, voice, voiceSeconds }: ReturnType<typeof bodyParts>,
+) => {
   const form = new FormData();
   images.forEach((image) => form.append("images", image));
   inboxItems.forEach((item) => form.append("inboxItems", JSON.stringify(item)));
-  form.append("note", note);
+  form.append(field, text);
   selections.forEach((selection) => form.append("selections", JSON.stringify(selection)));
   form.append("voice", voice.toString());
   form.append("voiceSeconds", voiceSeconds.toString());
@@ -410,10 +406,23 @@ export const AnswerInboxItem = Command.define("AnswerInboxItem", {
       Effect.gen(function* () {
         yield* Effect.sync(() => hideInboxItem({ id, repository, issue }));
         yield* clearDraft(answerDraftKey(id));
-        const refusal = yield* request(() =>
-          answerInboxItem(id, { text: answer, ...bodyParts(parts) }),
-        ).pipe(Effect.map(recorded), Effect.catchTag("RequestFailed", unreachable));
+        const answered = yield* inboxItemAction(
+          inboxItemsClient.pipe(
+            Effect.flatMap((items) =>
+              items
+                .answerInboxItem({
+                  params: { id },
+                  payload: textForm("text", answer, bodyParts(parts)),
+                })
+                .pipe(Effect.map(({ record }) => ({ record }))),
+            ),
+          ),
+          "The server cannot answer the item.",
+        );
+        const refusal =
+          answered.error === "" ? null : { error: answered.error, status: answered.status };
         if (refusal === null) {
+          yield* showRecordOf(answered.record);
           return { message: Message.AnswerCompleted({ id, error: "" }) };
         }
         yield* restoreParts(answerDraftKey(id), answer, parts);
@@ -445,7 +454,7 @@ export const DoneInboxItem = Command.define("DoneInboxItem", {
             Effect.flatMap((items) =>
               items.doneInboxItem({
                 params: { id },
-                payload: doneForm({ note, ...bodyParts(parts) }),
+                payload: textForm("note", note, bodyParts(parts)),
               }),
             ),
           ),

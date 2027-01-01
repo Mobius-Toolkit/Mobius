@@ -1105,7 +1105,7 @@ test("a send in an Answer panel input removes the card and sends the voice mark"
   const bodies: string[] = [];
   await page.route("**/api/inbox/211/answer", (route) => {
     bodies.push(route.request().postData() ?? "");
-    return route.fulfill({ json: { data: { url: "" } } });
+    return route.fulfill({ json: { data: { url: "" }, record: "" } });
   });
   await page.goto("/inbox");
   await page
