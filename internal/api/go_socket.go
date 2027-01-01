@@ -1098,6 +1098,17 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("POST /internal/workstreams/change", func(w http.ResponseWriter, r *http.Request) {
+		var body engine.WorkstreamOp
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.ApplyWorkstreamOp(r.Context(), body); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("POST /internal/issues/set-state", func(w http.ResponseWriter, r *http.Request) {
 		var body goSetIssueStateRequest
 		if !readGoSocketBody(w, r, &body) {

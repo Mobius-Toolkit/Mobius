@@ -21,6 +21,21 @@ export const TriageChange = Schema.Struct({
   metadata: Schema.String,
 });
 
+export const FieldChange = Schema.Struct({
+  repository: Schema.String,
+  number: Schema.Int,
+  field: Schema.String,
+  change: Schema.String,
+  actor: Schema.String,
+  metadata: Schema.String,
+});
+
+const fieldPayload = Schema.Struct({
+  repository: Schema.String,
+  change: FieldChange,
+  trusted: Schema.Boolean,
+});
+
 export class IncomingChangesApiGroup extends HttpApiGroup.make("incomingChanges")
   .add(
     HttpApiEndpoint.post("applyStart", "/internal/incoming/apply-start", {
@@ -40,6 +55,27 @@ export class IncomingChangesApiGroup extends HttpApiGroup.make("incomingChanges"
         change: TriageChange,
         trusted: Schema.Boolean,
       }),
+      success: Schema.Struct({}),
+      error: [DatabaseError, GitHubError, UnknownRepository],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("applyWorkstream", "/internal/incoming/apply-workstream", {
+      payload: fieldPayload,
+      success: Schema.Struct({}),
+      error: [DatabaseError, GitHubError, UnknownRepository],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("applySetting", "/internal/incoming/apply-setting", {
+      payload: fieldPayload,
+      success: Schema.Struct({}),
+      error: [DatabaseError, GitHubError, UnknownRepository],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("applyReopen", "/internal/incoming/apply-reopen", {
+      payload: fieldPayload,
       success: Schema.Struct({}),
       error: [DatabaseError, GitHubError, UnknownRepository],
     }),

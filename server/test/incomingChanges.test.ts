@@ -7,13 +7,19 @@ import { SqlClient } from "effect/sql";
 import { GitHub, type Repository } from "../src/GitHub.ts";
 import { GoSocket } from "../src/GoSocket.ts";
 import { IncomingChanges } from "../src/IncomingChanges.ts";
+import { IncomingTreeChanges } from "../src/IncomingTreeChanges.ts";
 import { IssueStarts } from "../src/IssueStarts.ts";
 import { IssueTriage } from "../src/IssueTriage.ts";
 import { Trust } from "../src/Trust.ts";
 import { testDatabase } from "./testDatabase.ts";
 
 const calls: Array<string> = [];
-const github: { events: ReadonlyArray<unknown>; status: number } = { events: [], status: 200 };
+const github: { events: ReadonlyArray<unknown>; status: number; stateReason: string | null } = {
+  events: [],
+  status: 200,
+  stateReason: null,
+};
+let inTree = false;
 
 const fakeFetch = async (url: string | URL | Request) => {
   const address = new URL(String(url));
@@ -23,6 +29,12 @@ const fakeFetch = async (url: string | URL | Request) => {
       status: github.status,
       headers: { "content-type": "application/json" },
     });
+  }
+  if (address.pathname === "/repos/owner/shop/issues/5") {
+    return new Response(
+      JSON.stringify({ number: 5, state: "closed", state_reason: github.stateReason }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
   }
   return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
 };
@@ -47,7 +59,25 @@ const database = Layer.unwrap(
 const services = IncomingChanges.layer.pipe(
   Layer.provide([
     Layer.mock(GitHub)({ repository: () => Effect.succeed(repository) }),
+    Layer.mock(IncomingTreeChanges)({
+      applyTreeIssue: () => Effect.succeed({ inTree }),
+    }),
     Layer.mock(GoSocket)({
+      workstreamChange: (request) =>
+        Effect.sync(() => {
+          calls.push(
+            [
+              request.op,
+              request.number,
+              request.actor,
+              request.title,
+              request.body,
+              request.level,
+              request.reason,
+              request.on,
+            ].join("|"),
+          );
+        }),
       sendOutgoing: (name, id) =>
         Effect.sync(() => {
           calls.push(`send ${name} ${id}`);
@@ -81,7 +111,10 @@ const reset = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`DELETE FROM incoming_changes`;
   yield* sql`DELETE FROM outgoing_changes`;
+  yield* sql`DELETE FROM workstreams`;
   calls.length = 0;
+  inTree = false;
+  github.stateReason = null;
   github.events = [];
   github.status = 200;
 });
@@ -338,6 +371,217 @@ describe("IncomingChanges.applyTriage", () => {
       yield* changes.applyTriage("owner/shop", triageChange("labeled", 10), true);
 
       assert.strictEqual(calls.length, 1);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+const fieldChange = (field: string, change: string, actor: string, metadata = "{}") => ({
+  repository: "owner/shop",
+  number: 5,
+  field,
+  change,
+  actor,
+  metadata,
+});
+
+const addWorkstream = (sql: SqlClient.SqlClient, flags = "") =>
+  sql.unsafe(
+    `INSERT INTO workstreams (repository, number, state, title${flags === "" ? "" : ", " + flags.split("=")[0]}) VALUES ('owner/shop', 5, 'open', 'Shop'${flags === "" ? "" : ", " + flags.split("=")[1]})`,
+  );
+
+describe("IncomingChanges.applyWorkstream", () => {
+  it.effect("adds a Workstream for the label of a trusted user, and writes back for another", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const changes = yield* IncomingChanges;
+      const sql = yield* SqlClient.SqlClient;
+
+      yield* changes.applyWorkstream(
+        "owner/shop",
+        fieldChange("workstream", "labeled", "alice"),
+        true,
+      );
+      yield* changes.applyWorkstream(
+        "owner/shop",
+        fieldChange("workstream", "labeled", "mallory"),
+        false,
+      );
+
+      assert.deepStrictEqual(calls.slice(0, 1), ["add|5|alice|||||false"]);
+      assert.deepStrictEqual(
+        (yield* outgoing(sql)).map((row) => [row.number, row.field]),
+        [[5, "workstream"]],
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("removes the Workstream for an unlabel, and ignores a label of a known row", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const changes = yield* IncomingChanges;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addWorkstream(sql);
+
+      yield* changes.applyWorkstream(
+        "owner/shop",
+        fieldChange("workstream", "labeled", "alice"),
+        true,
+      );
+      yield* changes.applyWorkstream(
+        "owner/shop",
+        fieldChange("workstream", "unlabeled", "alice"),
+        true,
+      );
+
+      assert.deepStrictEqual(calls, ["remove|5|alice|||||false"]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("closes with the reason of the issue for the App, and reopens", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const changes = yield* IncomingChanges;
+      github.stateReason = "not_planned";
+
+      yield* changes.applyWorkstream(
+        "owner/shop",
+        fieldChange("state", "closed", "mobius[bot]"),
+        false,
+      );
+      yield* changes.applyWorkstream("owner/shop", fieldChange("state", "reopened", "alice"), true);
+
+      assert.deepStrictEqual(calls, [
+        "close|5|mobius[bot]||||not planned|false",
+        "reopen|5|alice|||||false",
+      ]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("sets the title and the brief of a trusted user, and writes back for another", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const changes = yield* IncomingChanges;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addWorkstream(sql);
+
+      yield* changes.applyWorkstream(
+        "owner/shop",
+        fieldChange("title", "renamed", "alice", '{"title":"New"}'),
+        true,
+      );
+      yield* changes.applyWorkstream(
+        "owner/shop",
+        fieldChange("body", "edited", "alice", '{"body":"Text"}'),
+        true,
+      );
+      yield* changes.applyWorkstream(
+        "owner/shop",
+        fieldChange("title", "renamed", "mallory", '{"title":"Bad"}'),
+        false,
+      );
+
+      assert.deepStrictEqual(calls.slice(0, 2), [
+        "title|5|alice|New||||false",
+        "brief|5|alice||Text|||false",
+      ]);
+      assert.deepStrictEqual(
+        (yield* outgoing(sql)).map((row) => row.field),
+        ["title"],
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("reopens an issue with no row only when the actor may change it", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const changes = yield* IncomingChanges;
+
+      yield* changes.applyReopen("owner/shop", fieldChange("state", "reopened", "mallory"), false);
+      yield* changes.applyReopen(
+        "owner/shop",
+        fieldChange("state", "reopened", "mobius[bot]"),
+        false,
+      );
+
+      assert.deepStrictEqual(calls, ["reopen|5|mobius[bot]|||||false"]);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("IncomingChanges.applySetting", () => {
+  it.effect("changes the level from the stored settings", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const changes = yield* IncomingChanges;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addWorkstream(sql, "auto_merge=1");
+
+      yield* changes.applySetting("owner/shop", fieldChange("autopilot", "labeled", "alice"), true);
+
+      assert.deepStrictEqual(calls, ["level|5|alice|Shop||start_and_merge||false"]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("sets a setting, and writes the evergreen label back for a managed Workstream", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const changes = yield* IncomingChanges;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addWorkstream(sql);
+
+      yield* changes.applySetting("owner/shop", fieldChange("skills", "labeled", "alice"), true);
+      yield* changes.applySetting(
+        "owner/shop",
+        fieldChange("maintenance", "unlabeled", "alice"),
+        true,
+      );
+      yield* sql`UPDATE workstreams SET skills = 1`;
+      yield* changes.applySetting("owner/shop", fieldChange("evergreen", "labeled", "alice"), true);
+
+      assert.deepStrictEqual(calls.slice(0, 2), [
+        "skills|5|alice|||||true",
+        "maintenance|5|alice|||||false",
+      ]);
+      assert.deepStrictEqual(
+        (yield* outgoing(sql)).map((row) => row.field),
+        ["evergreen"],
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("writes back for an actor that is not trusted", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const changes = yield* IncomingChanges;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addWorkstream(sql);
+
+      yield* changes.applySetting(
+        "owner/shop",
+        fieldChange("autopilot", "labeled", "mallory"),
+        false,
+      );
+
+      assert.deepStrictEqual(
+        (yield* outgoing(sql)).map((row) => row.field),
+        ["autopilot"],
+      );
+      assert.strictEqual(calls.length, 1);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("changes nothing for a Workstream with no copy", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const changes = yield* IncomingChanges;
+      const sql = yield* SqlClient.SqlClient;
+      inTree = true;
+
+      yield* changes.applySetting("owner/shop", fieldChange("evergreen", "labeled", "alice"), true);
+      yield* changes.applySetting("owner/shop", fieldChange("skills", "labeled", "alice"), true);
+
+      assert.strictEqual(calls.length, 0);
+      assert.strictEqual((yield* outgoing(sql)).length, 0);
     }).pipe(Effect.provide(services)),
   );
 });

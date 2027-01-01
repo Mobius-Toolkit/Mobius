@@ -279,6 +279,7 @@ const Application = Layer.mergeAll(
           Trust.layer,
           IssueStarts.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
           IssueTriage.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, TriagersLive])),
+          IncomingTreeChanges.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
         ]),
       ),
       IncomingTreeChanges.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),

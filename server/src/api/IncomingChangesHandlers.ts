@@ -20,6 +20,21 @@ export const IncomingChangesHandlers = HttpApiBuilder.group(
         changes
           .applyTriage(payload.repository, payload.change, payload.trusted)
           .pipe(Effect.catchTag("GoSocketError", Effect.die), Effect.as({})),
+      )
+      .handle("applyWorkstream", ({ payload }) =>
+        changes
+          .applyWorkstream(payload.repository, payload.change, payload.trusted)
+          .pipe(Effect.catchTag("GoSocketError", Effect.die), Effect.as({})),
+      )
+      .handle("applySetting", ({ payload }) =>
+        changes
+          .applySetting(payload.repository, payload.change, payload.trusted)
+          .pipe(Effect.catchTag("GoSocketError", Effect.die), Effect.as({})),
+      )
+      .handle("applyReopen", ({ payload }) =>
+        changes
+          .applyReopen(payload.repository, payload.change, payload.trusted)
+          .pipe(Effect.catchTag("GoSocketError", Effect.die), Effect.as({})),
       );
   }),
 );

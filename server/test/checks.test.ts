@@ -159,6 +159,7 @@ const fakes = Layer.mergeAll(
         skillNamesEver: () => unused,
         sendOutgoing: () => unused,
         setCopiedIssueState: () => unused,
+        workstreamChange: () => unused,
         publishWorkstreams: Effect.void,
         publishPauses: Effect.void,
         publishSwitches: Effect.void,
