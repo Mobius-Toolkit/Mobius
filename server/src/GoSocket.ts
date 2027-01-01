@@ -174,12 +174,12 @@ export class GoSocket extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<string>, GoSocketError>;
     // sendOutgoing sends the outgoing change id and each older pending change of its item.
     readonly sendOutgoing: (repository: string, id: number) => Effect.Effect<void, GoSocketError>;
-    // setCopiedIssueState sets the state of the copied row of the issue, and gives the number of changed rows. Go adds
-    // the Lead event project_done when the change closes the last open sub-issue of a Project.
     // workstreamChange runs the Go Workstream function that the op names.
     readonly workstreamChange: (
       request: typeof WorkstreamOp.Type,
     ) => Effect.Effect<void, GoSocketError>;
+    // setCopiedIssueState sets the state of the copied row of the issue, and gives the number of changed rows. Go adds
+    // the Lead event project_done when the change closes the last open sub-issue of a Project.
     readonly setCopiedIssueState: (
       repository: string,
       number: number,
