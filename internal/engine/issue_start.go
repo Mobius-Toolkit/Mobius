@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
@@ -10,11 +9,6 @@ import (
 )
 
 const readyUpgradeEndpoint = "ready_upgrade"
-
-type startMetadata struct {
-	Label   string `json:"label"`
-	Upgrade bool   `json:"upgrade,omitempty"`
-}
 
 // requestStart sets the Start of the issue number in the Bun server program. It gives false when the issue has no row
 // and GitHub does not give it or gives it closed.
@@ -37,37 +31,21 @@ func (e *Engine) upgradeReadyStarts(ctx context.Context, repository github.Repos
 	return e.bunCall(ctx, http.MethodPost, "/internal/issues/upgrade-ready-starts", map[string]any{"repository": repository.FullName}, nil)
 }
 
-// applyStartChange requests a Start for an add of mobius:ready by a trusted user, and adds an outgoing change that
-// removes mobius:ready as an own write. An upgrade event also accepts the Mobius App, because an open mobius:ready
-// from before the upgrade can have the App as its actor. A removal of mobius:ready changes nothing. After the stored Start of
-// a trusted person and the write back, it adds the Record "@actor started #N" for the chat of the issue.
+// applyStartChange asks the Bun server program to apply the incoming start change. After the stored Start of a trusted
+// person and the write back, it adds the Record "@actor started #N" for the chat of the issue.
 func (e *Engine) applyStartChange(ctx context.Context, repository github.Repository, change store.IncomingChange) error {
-	if change.Change != labeledChange {
-		return nil
+	request := map[string]any{
+		"repository": repository.FullName,
+		"change":     map[string]any{"repository": change.Repository, "number": change.Number, "change": change.Change, "actor": change.Actor, "metadata": change.Metadata},
+		"trusted":    e.trustedUser(change.Actor),
+	}
+	var answer struct {
+		Started bool `json:"started"`
+	}
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/incoming/apply-start", request, &answer); err != nil || !answer.Started {
+		return err
 	}
 	repository = e.changeRepository(change.Repository, repository)
-	var meta startMetadata
-	if err := json.Unmarshal([]byte(change.Metadata), &meta); err != nil {
-		return err
-	}
-	person := e.trustedUser(change.Actor)
-	trusted := person
-	if meta.Upgrade {
-		var err error
-		if trusted, err = e.TrustedAuthor(ctx, repository.AppSlug, change.Actor); err != nil {
-			return err
-		}
-	}
-	started := false
-	if trusted {
-		var err error
-		if started, err = e.requestStart(ctx, repository, change.Number, change.Actor); err != nil {
-			return err
-		}
-	}
-	if err := e.writeBack(ctx, repository, change); err != nil || !person || !started {
-		return err
-	}
 	e.AddRecord(ctx, e.issueRecord(ctx, repository, change.Number, "@"+change.Actor+" started"))
 	return nil
 }
