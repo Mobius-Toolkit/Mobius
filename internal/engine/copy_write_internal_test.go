@@ -3,16 +3,10 @@ package engine
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
-	"fmt"
-	"net"
-	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
@@ -26,34 +20,6 @@ func copyWriteEngine(t *testing.T) *Engine {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	return New(db, nil, &config.Config{}, Agents{})
-}
-
-// serveLeafSubtree answers the subtree read of the Bun server program for an issue with no child.
-func serveLeafSubtree(t *testing.T, e *Engine) {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "bun")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	socket := filepath.Join(dir, "b.sock")
-	listener, err := net.Listen("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /internal/tree/subtree", func(w http.ResponseWriter, r *http.Request) {
-		var request struct{ Root int64 }
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		_, _ = fmt.Fprintf(w, `{"ids":[%d]}`, request.Root)
-	})
-	server := &http.Server{Handler: mux, ReadHeaderTimeout: time.Minute}
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(func() { _ = server.Close() })
-	e.bunSocket.Store(&socket)
 }
 
 func setEtag(e *Engine, etag string) error {
