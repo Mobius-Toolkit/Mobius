@@ -21,6 +21,7 @@ import { InboxHandlers, InboxItemsHandlers } from "./api/InboxHandlers.ts";
 import { DeploymentTodosHandlers } from "./api/DeploymentTodosHandlers.ts";
 import { CopyStateHandlers } from "./api/CopyStateHandlers.ts";
 import { IncomingEventsHandlers } from "./api/IncomingEventsHandlers.ts";
+import { IncomingChangesHandlers } from "./api/IncomingChangesHandlers.ts";
 import { IncomingTreeChangesHandlers } from "./api/IncomingTreeChangesHandlers.ts";
 import { IssueTriageHandlers } from "./api/IssueTriageHandlers.ts";
 import { LabelsHandlers } from "./api/LabelsHandlers.ts";
@@ -120,6 +121,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     IssueTriageHandlers,
     CopyStateHandlers,
     IncomingEventsHandlers,
+    IncomingChangesHandlers,
     IncomingTreeChangesHandlers,
     IssueCreateHandlers,
     WorkstreamCreateHandlers,

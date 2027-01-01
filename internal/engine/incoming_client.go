@@ -71,18 +71,6 @@ func (e *Engine) readEvents(ctx context.Context, repository github.Repository, i
 	return e.bunCall(ctx, http.MethodPost, "/internal/incoming/read-events", request, nil)
 }
 
-// eventFieldIs tells if the Bun server program gives the field to the event.
-func (e *Engine) eventFieldIs(ctx context.Context, event *gh.IssueEvent, field string) (bool, error) {
-	var answer struct {
-		Fields []*string `json:"fields"`
-	}
-	request := map[string]any{"events": []incomingEvent{incomingEventOf(event)}}
-	if err := e.bunCall(ctx, http.MethodPost, "/internal/incoming/fields", request, &answer); err != nil {
-		return false, err
-	}
-	return len(answer.Fields) == 1 && answer.Fields[0] != nil && *answer.Fields[0] == field, nil
-}
-
 type ownWriteAnswer struct {
 	ID int64 `json:"id"`
 }

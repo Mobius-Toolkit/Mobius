@@ -111,24 +111,12 @@ const includes = (item: typeof EventItem.Type, event: IncomingEvent) => {
   );
 };
 
-const fieldsOf = (events: ReadonlyArray<IncomingEvent>) =>
-  Effect.succeed(
-    events.map((event) => {
-      const found = fieldOf(event);
-      return Option.isSome(found) ? found.value.field : null;
-    }),
-  );
-
 const database = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.mapError((cause) => new DatabaseError({ cause })));
 
 export class IncomingEvents extends Context.Service<
   IncomingEvents,
   {
-    // fieldsOf gives the field of each event, or null for an event that is no change of a field.
-    readonly fieldsOf: (
-      events: ReadonlyArray<IncomingEvent>,
-    ) => Effect.Effect<ReadonlyArray<string | null>>;
     // addOwnWrite stores that the send of the field of the issue writes the change kind, so the poll finds no incoming
     // change in the event of that write. The label is "" for a write with no label. It gives the id of the row.
     readonly addOwnWrite: (
@@ -384,7 +372,6 @@ export class IncomingEvents extends Context.Service<
       });
 
       return IncomingEvents.of({
-        fieldsOf,
         addOwnWrite,
         addParentOwnWrite,
         addBlockerOwnWrite,

@@ -10,9 +10,6 @@ export const IncomingEventsHandlers = HttpApiBuilder.group(
     const incoming = yield* IncomingEvents;
 
     return handlers
-      .handle("fieldsOf", ({ payload }) =>
-        incoming.fieldsOf(payload.events).pipe(Effect.map((fields) => ({ fields }))),
-      )
       .handle("readEvents", ({ payload }) => incoming.readEvents(payload).pipe(Effect.as({})))
       .handle("addOwnWrite", ({ payload }) =>
         incoming

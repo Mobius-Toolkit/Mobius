@@ -414,7 +414,7 @@ export class GitHub extends Context.Service<
   );
 }
 
-const isGone = (cause: unknown) =>
+export const isGone = (cause: unknown) =>
   Predicate.hasProperty(cause, "status") && (cause.status === 404 || cause.status === 410);
 
 const listPages = Effect.fn("GitHub.listPages")(function* <A>(

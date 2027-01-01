@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
-import { IncomingEvent, ReadEvents } from "../IncomingEvents.ts";
+import { ReadEvents } from "../IncomingEvents.ts";
 import { DatabaseError } from "./DatabaseError.ts";
 
 const OwnWriteId = Schema.Struct({ id: Schema.Int });
@@ -12,12 +12,6 @@ const OwnWriteItem = Schema.Struct({
 });
 
 export class IncomingEventsApiGroup extends HttpApiGroup.make("incomingEvents")
-  .add(
-    HttpApiEndpoint.post("fieldsOf", "/internal/incoming/fields", {
-      payload: Schema.Struct({ events: Schema.Array(IncomingEvent) }),
-      success: Schema.Struct({ fields: Schema.Array(Schema.NullOr(Schema.String)) }),
-    }),
-  )
   .add(
     HttpApiEndpoint.post("readEvents", "/internal/incoming/read-events", {
       payload: ReadEvents,

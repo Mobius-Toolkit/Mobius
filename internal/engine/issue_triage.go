@@ -3,13 +3,9 @@ package engine
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"strconv"
-	"strings"
-	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
@@ -18,20 +14,10 @@ import (
 
 // setTriage sets the triage state of the issue number in the Bun server program, and it tells if the state changed.
 func (e *Engine) setTriage(ctx context.Context, repository github.Repository, number int64, triage bool) (bool, error) {
-	return e.setTriageAt(ctx, repository, number, triage, time.Time{})
-}
-
-// setTriageAt is setTriage with the text of the issue at the time at, when at is not zero. The time of the label event
-// of an incoming change is such a time, so an edit of the author after the label does not change the text.
-func (e *Engine) setTriageAt(ctx context.Context, repository github.Repository, number int64, triage bool, at time.Time) (bool, error) {
-	request := map[string]any{"repository": repository.FullName, "number": number, "triage": triage}
-	if !at.IsZero() {
-		request["at"] = at.UTC().Format(time.RFC3339Nano)
-	}
 	var answer struct {
 		Changed bool `json:"changed"`
 	}
-	err := e.bunCall(ctx, http.MethodPost, "/internal/issues/set-triage", request, &answer)
+	err := e.bunCall(ctx, http.MethodPost, "/internal/issues/set-triage", map[string]any{"repository": repository.FullName, "number": number, "triage": triage}, &answer)
 	return answer.Changed, err
 }
 
@@ -51,80 +37,18 @@ func (e *Engine) hasTriageState(ctx context.Context, repository string, issue *g
 	return answer.Triage, err
 }
 
-// applyTriageChange sets the triage state from the incoming change of the label mobius:triage, when its actor is a
-// trusted user. For another actor, it adds an outgoing change, so the send writes the state of issues back. A change
-// changes nothing when the Mobius App wrote the label later, because the row already has that state. The poll can read
-// the event after the copy of the tree gave the row its state from the label, or after accept_issue changed the state.
+// applyTriageChange asks the Bun server program to apply the incoming change of the label mobius:triage.
 func (e *Engine) applyTriageChange(ctx context.Context, repository github.Repository, change store.IncomingChange) error {
-	repository = e.changeRepository(change.Repository, repository)
-	if !e.trustedUser(change.Actor) {
-		return e.writeBack(ctx, repository, change)
-	}
-	old, err := e.triageWrittenLater(ctx, repository, change)
-	if err != nil || old {
-		return err
-	}
-	var at time.Time
-	if change.Change == labeledChange {
-		var metadata struct{ At string }
-		if err := json.Unmarshal([]byte(change.Metadata), &metadata); err != nil {
-			return err
-		}
-		if metadata.At != "" {
-			if at, err = time.Parse(time.RFC3339Nano, metadata.At); err != nil {
-				return err
-			}
-		}
-	}
-	_, err = e.setTriageAt(ctx, repository, change.Number, change.Change == labeledChange, at)
-	return err
-}
-
-// triageWrittenLater tells if the Mobius App wrote the label mobius:triage of the issue of the incoming change after
-// the event of the change, or is about to write it. A pending outgoing change of the triage has not reached GitHub, so
-// each event on GitHub is older than it, and its send writes the state of the row. The poll can also store the event
-// of a person before it reads the event of a write of the App, so when it has no later event of the App, the function
-// reads the events of the issue from GitHub. An issue that GitHub does not have has no write of the App.
-func (e *Engine) triageWrittenLater(ctx context.Context, repository github.Repository, change store.IncomingChange) (bool, error) {
 	id, err := strconv.ParseInt(change.ExternalID, 10, 64)
 	if err != nil {
-		return false, err
+		return err
 	}
-	app := appLogin(repository.AppSlug)
-	later, err := e.queries.HasLaterTriageChangeOfActor(ctx, store.HasLaterTriageChangeOfActorParams{
-		Repository: change.Repository,
-		Number:     change.Number,
-		Actor:      app,
-		After:      id,
-	})
-	if later || err != nil {
-		return later, err
+	request := map[string]any{
+		"repository": repository.FullName,
+		"change":     map[string]any{"repository": change.Repository, "number": change.Number, "change": change.Change, "actor": change.Actor, "id": id, "metadata": change.Metadata},
+		"trusted":    e.trustedUser(change.Actor),
 	}
-	pending, err := e.queries.ListPendingOutgoingChanges(ctx, change.Repository)
-	if err != nil {
-		return false, err
-	}
-	if slices.ContainsFunc(pending, func(outgoing store.OutgoingChange) bool {
-		return outgoing.Field == triageField && outgoing.Number.Int64 == change.Number
-	}) {
-		return true, nil
-	}
-	events, err := repository.IssueEvents(ctx, change.Number)
-	if github.NotFound(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	for _, event := range events {
-		if event.GetID() > id && strings.EqualFold(event.GetActor().GetLogin(), app) {
-			triage, err := e.eventFieldIs(ctx, event, triageField)
-			if triage || err != nil {
-				return triage, err
-			}
-		}
-	}
-	return false, nil
+	return e.bunCall(ctx, http.MethodPost, "/internal/incoming/apply-triage", request, nil)
 }
 
 // sendTriage writes the label mobius:triage to the issue when GitHub differs from issues.triage, and then copies the

@@ -5,12 +5,10 @@ import { GitHubError, UnknownRepository } from "./GitHubErrors.ts";
 
 const done = Schema.Struct({});
 
-// at is the time of the label event, and it is empty when the text of the issue is the current text.
 export const SetTriage = Schema.Struct({
   repository: Schema.String,
   number: Schema.Int,
   triage: Schema.Boolean,
-  at: Schema.optional(Schema.String),
 });
 
 export const AddTriageRows = Schema.Struct({ repository: Schema.String });
