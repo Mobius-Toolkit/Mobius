@@ -5065,6 +5065,7 @@ SELECT EXISTS (
     SELECT 1 FROM inbox_items, json_each(inbox_items.metadata, '$.github.answers') AS answer
     WHERE inbox_items.repository = ?1 AND inbox_items.issue = CAST(?2 AS INTEGER)
         AND answer.value = CAST(?3 AS INTEGER)
+        AND coalesce(json_extract(inbox_items.metadata, '$.github.handledAnswer'), 0) <> CAST(?3 AS INTEGER)
 )
 `
 

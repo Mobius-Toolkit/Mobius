@@ -1457,6 +1457,7 @@ SELECT EXISTS (
     SELECT 1 FROM inbox_items, json_each(inbox_items.metadata, '$.github.answers') AS answer
     WHERE inbox_items.repository = sqlc.arg(repository) AND inbox_items.issue = CAST(sqlc.arg(issue) AS INTEGER)
         AND answer.value = CAST(sqlc.arg(comment) AS INTEGER)
+        AND coalesce(json_extract(inbox_items.metadata, '$.github.handledAnswer'), 0) <> CAST(sqlc.arg(comment) AS INTEGER)
 );
 
 -- name: IsAnsweringIssue :one
