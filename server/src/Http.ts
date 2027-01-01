@@ -12,7 +12,7 @@ import { HarnessesHandlers, HarnessReadsHandlers } from "./api/HarnessesHandlers
 import { IssueBindingsHandlers, IssueSettingsHandlers } from "./api/IssueSettingsHandlers.ts";
 import { RolesHandlers, RoleReadsHandlers } from "./api/RolesHandlers.ts";
 import { McpHostHandlers } from "./api/McpHostHandlers.ts";
-import { McpServersHandlers, OperatorServersHandlers } from "./api/McpServersHandlers.ts";
+import { McpServersHandlers } from "./api/McpServersHandlers.ts";
 import { MemoryControlHandlers, MemoryHandlers } from "./api/MemoryHandlers.ts";
 import { IssueCreateHandlers } from "./api/IssueCreateHandlers.ts";
 import { WorkstreamCreateHandlers } from "./api/WorkstreamCreateHandlers.ts";
@@ -43,7 +43,9 @@ import { DrainHandlers } from "./api/DrainHandlers.ts";
 import { StepsHandlers } from "./api/StepsHandlers.ts";
 import { TranscriptRowsHandlers } from "./api/TranscriptRowsHandlers.ts";
 import { TurnUsageHandlers } from "./api/TurnUsageHandlers.ts";
+import { OperatorsHandlers } from "./api/OperatorsHandlers.ts";
 import { ResearchersHandlers } from "./api/ResearchersHandlers.ts";
+import { TriagersHandlers } from "./api/TriagersHandlers.ts";
 import { QueryErrorsLayer, UsageHandlers } from "./api/UsageHandlers.ts";
 import { RequestLimitsLayer, VoiceHandlers } from "./api/VoiceHandlers.ts";
 
@@ -75,13 +77,14 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     VoiceHandlers,
     AgentsHandlers,
     McpServersHandlers,
-    OperatorServersHandlers,
     MemoryHandlers,
     MemoryControlHandlers,
     SessionsHandlers,
     SessionOpenHandlers,
     SessionEndHandlers,
     ResearchersHandlers,
+    TriagersHandlers,
+    OperatorsHandlers,
     SessionLimitsHandlers,
     SessionRepliesHandlers,
     McpHostHandlers,

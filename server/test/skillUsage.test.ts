@@ -39,9 +39,6 @@ const fakeGoSocket = (found: boolean) =>
         names[organization] === undefined
           ? Effect.fail(new GoSocketError({ message: "no skill repository" }))
           : Effect.succeed(names[organization]),
-      stopTriager: () => Effect.die("unused"),
-      restartTriager: () => Effect.die("unused"),
-      triaging: () => Effect.die("unused"),
       sendOutgoing: () => Effect.die("unused"),
       publishWorkstreams: Effect.void,
       publishPauses: Effect.void,

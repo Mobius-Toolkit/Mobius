@@ -937,7 +937,9 @@ func (e *Engine) stopLead(repository string, workstream int64) {
 	if err := e.stopResearchers(ctx, repository, workstream); err != nil {
 		log.Printf("stop the Researchers of %s#%d: %v", repository, workstream, err)
 	}
-	e.stopOperators(repository, workstream)
+	if err := e.stopOperators(ctx, repository, workstream); err != nil {
+		log.Printf("stop the Operators of %s#%d: %v", repository, workstream, err)
+	}
 	key := leadChat(repository, workstream)
 	e.chatsMu.Lock()
 	defer e.chatsMu.Unlock()
@@ -963,7 +965,7 @@ func (e *Engine) dropWaitingMessages(c *chat) {
 	}
 }
 
-// stopAgents ends each chat and each Triager at once, and waits for their ends.
+// stopAgents ends each chat at once, and waits for their ends.
 func (e *Engine) stopAgents() {
 	var done []chan struct{}
 	e.chatsMu.Lock()
@@ -973,12 +975,6 @@ func (e *Engine) stopAgents() {
 		done = append(done, c.done)
 	}
 	e.chatsMu.Unlock()
-	e.triagesMu.Lock()
-	for _, triage := range e.triages {
-		triage.stop()
-		done = append(done, triage.done)
-	}
-	e.triagesMu.Unlock()
 	for _, ch := range done {
 		<-ch
 	}

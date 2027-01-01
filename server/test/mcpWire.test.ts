@@ -141,19 +141,4 @@ layer(Seeded, { excludeTestServices: true })("the MCP server routes of the Bun p
       });
     }),
   );
-
-  it.effect("give the servers of an Operator with no selection as an empty list", () =>
-    Effect.gen(function* () {
-      const server = yield* TestServer;
-
-      const response = yield* server.client.execute(
-        HttpClientRequest.post("/internal/operator-mcp-servers").pipe(
-          HttpClientRequest.bodyJsonUnsafe({ repository: "owner/shop", workstream: 12 }),
-        ),
-      );
-
-      assert.strictEqual(response.status, 200);
-      assert.deepStrictEqual(yield* response.json, { servers: [] });
-    }),
-  );
 });

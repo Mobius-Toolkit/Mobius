@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { BunHttpServer } from "@effect/platform-bun";
-import { DateTime, Effect, Schema } from "effect";
+import { DateTime, Effect, Path, Schema } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { AgentsMemory, ChatRecord, GoTool, GoToolResult } from "../src/GoSocket.ts";
 import { Row } from "../src/transcript/Line.ts";
@@ -82,12 +82,30 @@ const defaultSessionAnswers: Record<string, Schema.Json> = {
     paused: noWait,
     noAccess: noWait,
     queue: [],
-    maxes: { implementer: 5, reviewer: 5, researcher: 5 },
+    maxes: { implementer: 5, reviewer: 5, researcher: 5, triager: 5, operator: 5 },
     slots: null,
   },
   "slot-taken": { inQueue: true, harness: "claude-code", model: "opus", effort: "" },
-  "open-inputs": { ghMark: "", servers: [] },
+  "open-inputs": { ghMark: "" },
 };
+
+const triagerSettings = (dataDir: string) => ({
+  dataDir,
+  agentsAddr: "127.0.0.1:1",
+  toolsTimeout: 200,
+  startTimeout: 30_000,
+  maxRestarts: 0,
+  limits: {
+    hangTimeout: 900_000,
+    backgroundTimeout: 3_600_000,
+    absorbTimeout: 30_000,
+    startTimeout: 30_000,
+    maxRetries: 3,
+  },
+  texts: { retry: "Retry.", hangFor: "15m0s", backgroundFor: "1h0m0s", absorbFor: "30s" },
+  detailsPrefix: "New details.\n\n",
+  wait: { prompt: "Wait.", interval: 300_000, timeout: 3_600_000, note: "Wait ended." },
+});
 
 const defaultToolsList = (): ReadonlyArray<typeof GoTool.Type> => [];
 const defaultToolsCall = (request: typeof ToolsCallRequest.Type): typeof GoToolResult.Type => ({
@@ -100,6 +118,7 @@ const defaultGhToken = ():
 
 // The internal API of the Go host on the Unix socket: it keeps the calls that the Bun server sends.
 export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
+  const path = yield* Path.Path;
   const calls: {
     readonly records: Array<typeof ChatRecord.Type>;
     readonly publishes: Array<typeof Publish.Type>;
@@ -115,6 +134,8 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     }>;
     readonly doneOwnerActions: Array<typeof DoneOwnerActionRequest.Type>;
     readonly researchers: Array<{ readonly route: string; readonly body: Schema.Json }>;
+    readonly triagers: Array<{ readonly route: string; readonly body: Schema.Json }>;
+    readonly operators: Array<{ readonly route: string; readonly body: Schema.Json }>;
     readonly sessionCalls: Array<{
       readonly session: string;
       readonly route: string;
@@ -132,6 +153,8 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
     ownerMessages: [],
     doneOwnerActions: [],
     researchers: [],
+    triagers: [],
+    operators: [],
     sessionCalls: [],
   };
   const mergeQueues = new Map<number, { place: number | null; size: number }>();
@@ -187,6 +210,41 @@ export const makeFakeGo = Effect.fn("FakeGo.make")(function* (socket: string) {
         }
         return name === "prepare"
           ? yield* HttpServerResponse.json({ prompt: "Where is the price?", images: [] })
+          : HttpServerResponse.empty({ status: 204 });
+      }
+      if (request.method === "POST" && request.url.startsWith("/internal/triagers/")) {
+        const name = request.url.slice("/internal/triagers/".length);
+        const body = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Json))(
+          yield* request.text,
+        );
+        calls.triagers.push({ route: name, body });
+        if (name === "register") {
+          const { session } = yield* Schema.decodeUnknownEffect(
+            Schema.Struct({ session: Schema.Int }),
+          )(body);
+          const dataDir = path.dirname(socket);
+          const dir = path.join(dataDir, "scratch", String(session));
+          mkdirSync(dir, { recursive: true });
+          return yield* HttpServerResponse.json({ dir, settings: triagerSettings(dataDir) });
+        }
+        return name === "prepare"
+          ? yield* HttpServerResponse.json({ over: false, prompt: "Read the issue." })
+          : HttpServerResponse.empty({ status: 204 });
+      }
+      if (request.method === "POST" && request.url.startsWith("/internal/operators/")) {
+        const name = request.url.slice("/internal/operators/".length);
+        const body = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Json))(
+          yield* request.text,
+        );
+        calls.operators.push({ route: name, body });
+        if (name === "register") {
+          const { spec } = yield* Schema.decodeUnknownEffect(
+            Schema.Struct({ spec: Schema.Struct({ dir: Schema.String }) }),
+          )(body);
+          mkdirSync(spec.dir, { recursive: true });
+        }
+        return name === "prepare"
+          ? yield* HttpServerResponse.json({ prompt: "Do the work.", images: [] })
           : HttpServerResponse.empty({ status: 204 });
       }
       switch (route) {

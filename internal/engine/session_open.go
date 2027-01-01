@@ -333,11 +333,10 @@ func (e *Engine) PublishSessionNode(ctx context.Context, session string) error {
 
 // OpenInputs is what the start of the Harness of a session reads from the state of the Go roles.
 type OpenInputs struct {
-	GHMark  string          `json:"ghMark"`
-	Servers []sessionServer `json:"servers"`
+	GHMark string `json:"ghMark"`
 }
 
-// OpenInputs gives the gh mark and the MCP servers of the session.
+// OpenInputs gives the gh mark of the session.
 func (e *Engine) OpenInputs(ctx context.Context, session string) (OpenInputs, error) {
 	a, err := e.livePauseAgent(session)
 	if err != nil {
@@ -358,18 +357,5 @@ func (e *Engine) OpenInputs(ctx context.Context, session string) (OpenInputs, er
 			return OpenInputs{}, err
 		}
 	}
-	var servers []sessionMCPServer
-	if spec.Role == OperatorRole {
-		ids, err := e.workstreamMcpServerIDs(ctx, spec.Repository, spec.Workstream)
-		if err != nil {
-			return OpenInputs{}, err
-		}
-		if len(ids) > 0 {
-			if servers, err = e.operatorMcpServers(ctx, spec.Repository, spec.Workstream); err != nil {
-				return OpenInputs{}, err
-			}
-		}
-	}
-	inputs.Servers = sessionServers(servers)
 	return inputs, nil
 }

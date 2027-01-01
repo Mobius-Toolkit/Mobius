@@ -193,6 +193,22 @@ type goResearcherRegister struct {
 	Level string `json:"level"`
 }
 
+func (r goResearcherRegister) engineValues() (engine.OpenRequest, config.RoleBinding) {
+	spec := engine.OpenRequest{
+		Role: r.Spec.Role, Organization: r.Spec.Organization, Repository: r.Spec.Repository,
+		WorkstreamRepository: r.Spec.WorkstreamRepository, Workstream: r.Spec.Workstream, Task: r.Spec.Task,
+		Dir: r.Spec.Dir,
+	}
+	if r.Spec.Issue != nil {
+		spec.Issue = sql.NullInt64{Int64: *r.Spec.Issue, Valid: true}
+	}
+	if r.Spec.Parent != nil {
+		spec.Parent = sql.NullInt64{Int64: *r.Spec.Parent, Valid: true}
+	}
+	binding := config.RoleBinding{Harness: config.Harness(r.Binding.Harness), Model: r.Binding.Model, Effort: r.Binding.Effort, Context: r.Binding.Context}
+	return spec, binding
+}
+
 type goResearcherPrepare struct {
 	Session    int64  `json:"session"`
 	Repository string `json:"repository"`
@@ -210,6 +226,18 @@ type goResearcherPrepared struct {
 	Images []goResearcherImage `json:"images"`
 }
 
+type goOperatorPrepare struct {
+	Session   int64  `json:"session"`
+	Directory string `json:"directory"`
+	Text      string `json:"text"`
+}
+
+type goOperatorReport struct {
+	Repository string `json:"repository"`
+	Workstream int64  `json:"workstream"`
+	Text       string `json:"text"`
+}
+
 type goResearcherCopy struct {
 	Repository string `json:"repository"`
 	Dir        string `json:"dir"`
@@ -222,15 +250,14 @@ type goStopEventRequest struct {
 	Text  string `json:"text"`
 }
 
-type goTriagerRequest struct {
+type goTriagerPrepare struct {
 	Repository string `json:"repository"`
 	Number     int64  `json:"number"`
 }
 
-type goTriagingRequest struct {
-	goTriagerRequest
-	State  string   `json:"state"`
-	Labels []string `json:"labels"`
+type goTriagerFinish struct {
+	goTriagerPrepare
+	Text string `json:"text"`
 }
 
 type goSendOutgoingRequest struct {
@@ -326,8 +353,9 @@ type goApproveWaitingTaskRequest struct {
 // Inbox item, a chat message or an unread count to the clients. POST
 // /internal/actions/withdraw, /internal/tasks/approve-waiting, /internal/lead-events/stop, /internal/comments/post and /internal/maintenance give the stop
 // notices, the missing Workstream check, the todo close and the withdraw of the Bun server program their writes and reads, and POST
-// /internal/triager/stop, /internal/triager/restart, /internal/triager/triaging and /internal/outgoing/send give the
-// triage state of the Bun server program the Triager and the send of its change.
+// /internal/outgoing/send gives the triage state of the Bun server program the send of its change, and POST
+// /internal/triagers/register, /internal/triagers/prepare and /internal/triagers/finish give the Triagers of the Bun
+// server program the reads and the writes of the Go roles.
 func GoSocketHandler(e *engine.Engine) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /internal/publish", func(w http.ResponseWriter, r *http.Request) {
@@ -644,26 +672,17 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("POST /internal/researchers/register", func(w http.ResponseWriter, r *http.Request) {
+	registerSession := func(w http.ResponseWriter, r *http.Request) {
 		var body goResearcherRegister
 		if !readGoSocketBody(w, r, &body) {
 			return
 		}
-		spec := engine.OpenRequest{
-			Role: body.Spec.Role, Organization: body.Spec.Organization, Repository: body.Spec.Repository,
-			WorkstreamRepository: body.Spec.WorkstreamRepository, Workstream: body.Spec.Workstream, Task: body.Spec.Task,
-			Dir: body.Spec.Dir,
-		}
-		if body.Spec.Issue != nil {
-			spec.Issue = sql.NullInt64{Int64: *body.Spec.Issue, Valid: true}
-		}
-		if body.Spec.Parent != nil {
-			spec.Parent = sql.NullInt64{Int64: *body.Spec.Parent, Valid: true}
-		}
-		binding := config.RoleBinding{Harness: config.Harness(body.Binding.Harness), Model: body.Binding.Model, Effort: body.Binding.Effort, Context: body.Binding.Context}
-		e.RegisterResearcher(body.Session, spec, binding, body.Level)
+		spec, binding := body.engineValues()
+		e.RegisterBunSession(body.Session, spec, binding, body.Level)
 		w.WriteHeader(http.StatusNoContent)
-	})
+	}
+	mux.HandleFunc("POST /internal/researchers/register", registerSession)
+	mux.HandleFunc("POST /internal/operators/register", registerSession)
 	mux.HandleFunc("POST /internal/researchers/prepare", func(w http.ResponseWriter, r *http.Request) {
 		var body goResearcherPrepare
 		if !readGoSocketBody(w, r, &body) {
@@ -697,6 +716,33 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		if err := e.DeliverResearcherReport(r.Context(), body); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/operators/prepare", func(w http.ResponseWriter, r *http.Request) {
+		var body goOperatorPrepare
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		prompt, images, err := e.PrepareOperator(r.Context(), body.Session, body.Directory, body.Text)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		encoded := make([]goResearcherImage, 0, len(images))
+		for _, image := range images {
+			encoded = append(encoded, goResearcherImage{MIMEType: image.MIMEType, Data: base64.StdEncoding.EncodeToString(image.Data)})
+		}
+		writeGoSocketJSON(w, goResearcherPrepared{Prompt: prompt, Images: encoded})
+	})
+	mux.HandleFunc("POST /internal/operators/deliver", func(w http.ResponseWriter, r *http.Request) {
+		var body goOperatorReport
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.DeliverOperatorReport(r.Context(), body.Repository, body.Workstream, body.Text); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}
@@ -875,39 +921,41 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("POST /internal/triager/stop", func(w http.ResponseWriter, r *http.Request) {
-		var body goTriagerRequest
+	mux.HandleFunc("POST /internal/triagers/register", func(w http.ResponseWriter, r *http.Request) {
+		var body goResearcherRegister
 		if !readGoSocketBody(w, r, &body) {
 			return
 		}
-		if err := e.StopTriager(r.Context(), body.Repository, body.Number); err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("POST /internal/triager/restart", func(w http.ResponseWriter, r *http.Request) {
-		var body goTriagerRequest
-		if !readGoSocketBody(w, r, &body) {
-			return
-		}
-		if err := e.RestartTriager(r.Context(), body.Repository, body.Number); err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("POST /internal/triager/triaging", func(w http.ResponseWriter, r *http.Request) {
-		var body goTriagingRequest
-		if !readGoSocketBody(w, r, &body) {
-			return
-		}
-		triaging, err := e.Triaging(r.Context(), body.Repository, body.Number, body.State, body.Labels)
+		spec, binding := body.engineValues()
+		dir, settings, err := e.RegisterTriager(body.Session, spec, binding, body.Level)
 		if err != nil {
 			writeGoSocketError(w, err)
 			return
 		}
-		writeGoSocketJSON(w, map[string]bool{"triaging": triaging})
+		writeGoSocketJSON(w, map[string]any{"dir": dir, "settings": settings})
+	})
+	mux.HandleFunc("POST /internal/triagers/prepare", func(w http.ResponseWriter, r *http.Request) {
+		var body goTriagerPrepare
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		over, prompt, err := e.PrepareTriager(r.Context(), body.Repository, body.Number)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]any{"over": over, "prompt": prompt})
+	})
+	mux.HandleFunc("POST /internal/triagers/finish", func(w http.ResponseWriter, r *http.Request) {
+		var body goTriagerFinish
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.FinishTriager(r.Context(), body.Repository, body.Number, body.Text); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /internal/outgoing/send", func(w http.ResponseWriter, r *http.Request) {
 		var body goSendOutgoingRequest

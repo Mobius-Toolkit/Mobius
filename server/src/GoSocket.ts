@@ -70,7 +70,6 @@ const ReplyMessageBody = Schema.Struct({ id: Schema.Int });
 const ToolsListBody = Schema.Struct({ tools: Schema.Array(GoTool) });
 const TokenBody = Schema.Struct({ token: Schema.String });
 const ErrorBody = Schema.Struct({ error: Schema.String });
-const TriagingBody = Schema.Struct({ triaging: Schema.Boolean });
 
 const decodeAgentsMemory = HttpClientResponse.schemaBodyJson(AgentsMemory);
 const decodeToolsList = HttpClientResponse.schemaBodyJson(ToolsListBody);
@@ -79,7 +78,6 @@ const decodeReplyMessage = HttpClientResponse.schemaBodyJson(ReplyMessageBody);
 const decodeToken = HttpClientResponse.schemaBodyJson(TokenBody);
 const decodeSkillRepository = HttpClientResponse.schemaBodyJson(SkillRepository);
 const decodeSkillNames = HttpClientResponse.schemaBodyJson(SkillNamesBody);
-const decodeTriaging = HttpClientResponse.schemaBodyJson(TriagingBody);
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 
 export class GoSocketFailed extends Schema.TaggedError<GoSocketFailed>()("GoSocketFailed", {
@@ -149,21 +147,6 @@ export class GoSocket extends Context.Service<
     readonly skillNamesEver: (
       organization: string,
     ) => Effect.Effect<ReadonlyArray<string>, GoSocketError>;
-    readonly stopTriager: (
-      repository: string,
-      number: number,
-    ) => Effect.Effect<void, GoSocketError>;
-    readonly restartTriager: (
-      repository: string,
-      number: number,
-    ) => Effect.Effect<void, GoSocketError>;
-    // triaging tells if the open issue that is no bucket has the triage state and no Workstream.
-    readonly triaging: (issue: {
-      readonly repository: string;
-      readonly number: number;
-      readonly state: string;
-      readonly labels: ReadonlyArray<string>;
-    }) => Effect.Effect<boolean, GoSocketError>;
     // sendOutgoing sends the outgoing change id and each older pending change of its item.
     readonly sendOutgoing: (repository: string, id: number) => Effect.Effect<void, GoSocketError>;
   }
@@ -304,33 +287,6 @@ export class GoSocket extends Context.Service<
       return body.names;
     });
 
-    const stopTriager = Effect.fn("GoSocket.stopTriager")(function* (
-      repository: string,
-      number: number,
-    ) {
-      yield* postRaw("/internal/triager/stop", { repository, number });
-    });
-
-    const restartTriager = Effect.fn("GoSocket.restartTriager")(function* (
-      repository: string,
-      number: number,
-    ) {
-      yield* postRaw("/internal/triager/restart", { repository, number });
-    });
-
-    const triaging = Effect.fn("GoSocket.triaging")(function* (issue: {
-      readonly repository: string;
-      readonly number: number;
-      readonly state: string;
-      readonly labels: ReadonlyArray<string>;
-    }) {
-      const response = yield* postRaw("/internal/triager/triaging", issue);
-      const body = yield* decodeTriaging(response).pipe(
-        Effect.mapError((cause) => new GoSocketError({ message: String(cause) })),
-      );
-      return body.triaging;
-    });
-
     const sendOutgoing = Effect.fn("GoSocket.sendOutgoing")(function* (
       repository: string,
       id: number,
@@ -389,9 +345,6 @@ export class GoSocket extends Context.Service<
       ghToken,
       skillRepository,
       skillNamesEver,
-      stopTriager,
-      restartTriager,
-      triaging,
       sendOutgoing,
     });
   });

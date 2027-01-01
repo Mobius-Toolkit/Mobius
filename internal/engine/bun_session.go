@@ -20,23 +20,6 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 )
 
-// sessionEnvPair is a header or an environment variable of an MCP server. Its value is a secret.
-type sessionEnvPair struct {
-	Name  string
-	Value string
-}
-
-// sessionMCPServer is an MCP server that a session gets after the Mobius MCP server. A server with a Command is a stdio server
-// with Args and Env. Any other server is an http server with URL and Headers.
-type sessionMCPServer struct {
-	Name    string
-	URL     string
-	Headers []sessionEnvPair
-	Command string
-	Args    []string
-	Env     []sessionEnvPair
-}
-
 // sessionTurn is one Prompt of a session for the Bun server program. FollowsRole tells that the session got its binding
 // from its Role. Dir and Subject are the fields of the usage row of the turn. The limits and the texts are the settings
 // of the loop of the retries, the pauses and the autonomous turns.
@@ -117,43 +100,6 @@ type bunSession struct {
 	received int
 	ended    bool
 	changed  chan struct{}
-}
-
-// sessionPair is a header or an environment variable in the JSON of a session route.
-type sessionPair struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
-}
-
-// sessionServer is an MCP server in the JSON of a session route.
-type sessionServer struct {
-	Name    string        `json:"name"`
-	URL     string        `json:"url"`
-	Headers []sessionPair `json:"headers"`
-	Command string        `json:"command"`
-	Args    []string      `json:"args"`
-	Env     []sessionPair `json:"env"`
-}
-
-func sessionPairs(pairs []sessionEnvPair) []sessionPair {
-	converted := make([]sessionPair, 0, len(pairs))
-	for _, pair := range pairs {
-		converted = append(converted, sessionPair(pair))
-	}
-	return converted
-}
-
-// sessionServers gives servers in the JSON of a session route.
-func sessionServers(servers []sessionMCPServer) []sessionServer {
-	converted := make([]sessionServer, 0, len(servers))
-	for _, server := range servers {
-		args := server.Args
-		if args == nil {
-			args = []string{}
-		}
-		converted = append(converted, sessionServer{Name: server.Name, URL: server.URL, Headers: sessionPairs(server.Headers), Command: server.Command, Args: args, Env: sessionPairs(server.Env)})
-	}
-	return converted
 }
 
 func unixClient(socket string) *http.Client {

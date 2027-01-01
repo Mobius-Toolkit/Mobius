@@ -18,9 +18,6 @@ const fakeGoSocket = Layer.succeed(
   GoSocket.of({
     skillRepository: () => Effect.die("unused"),
     skillNamesEver: () => Effect.die("unused"),
-    stopTriager: () => Effect.die("unused"),
-    restartTriager: () => Effect.die("unused"),
-    triaging: () => Effect.die("unused"),
     sendOutgoing: () => Effect.die("unused"),
     publishWorkstreams: Effect.void,
     publishPauses: Effect.void,
