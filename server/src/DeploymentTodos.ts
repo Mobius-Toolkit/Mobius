@@ -199,7 +199,7 @@ const failureText = (error: DatabaseError | GoSocketError) =>
 const marksText = (mandatory: boolean, afterMerge: boolean) =>
   `${mandatory ? "mandatory" : "optional"}${afterMerge ? ", after merge" : ""}`;
 
-const eventRef = (workstreamRepository: string, repository: string, number: number) =>
+export const eventRef = (workstreamRepository: string, repository: string, number: number) =>
   repository === workstreamRepository ? `#${number}` : `${repository}#${number}`;
 
 const database = <A, E, R>(effect: Effect.Effect<A, E, R>) =>

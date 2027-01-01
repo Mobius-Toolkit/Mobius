@@ -10528,48 +10528,6 @@ func (q *Queries) SetInboxItemChatAnswer(ctx context.Context, arg SetInboxItemCh
 	return err
 }
 
-const setInboxItemMerge = `-- name: SetInboxItemMerge :one
-UPDATE inbox_items SET merging = ?, merge_refusal = ? WHERE id = ?
-RETURNING id, kind, repository, workstream, issue, text, link, time, dismissed_at, organization, title, reason, pull_request, report_link, chat_message, merging, merge_refusal, workstream_repository, questions, answer, withdrawn, metadata, answered_in_chat
-`
-
-type SetInboxItemMergeParams struct {
-	Merging      int64
-	MergeRefusal string
-	ID           int64
-}
-
-func (q *Queries) SetInboxItemMerge(ctx context.Context, arg SetInboxItemMergeParams) (InboxItem, error) {
-	row := q.db.QueryRowContext(ctx, setInboxItemMerge, arg.Merging, arg.MergeRefusal, arg.ID)
-	var i InboxItem
-	err := row.Scan(
-		&i.ID,
-		&i.Kind,
-		&i.Repository,
-		&i.Workstream,
-		&i.Issue,
-		&i.Text,
-		&i.Link,
-		&i.Time,
-		&i.DismissedAt,
-		&i.Organization,
-		&i.Title,
-		&i.Reason,
-		&i.PullRequest,
-		&i.ReportLink,
-		&i.ChatMessage,
-		&i.Merging,
-		&i.MergeRefusal,
-		&i.WorkstreamRepository,
-		&i.Questions,
-		&i.Answer,
-		&i.Withdrawn,
-		&i.Metadata,
-		&i.AnsweredInChat,
-	)
-	return i, err
-}
-
 const setInboxItemReportLink = `-- name: SetInboxItemReportLink :one
 UPDATE inbox_items SET report_link = ? WHERE id = ?
 RETURNING id, kind, repository, workstream, issue, text, link, time, dismissed_at, organization, title, reason, pull_request, report_link, chat_message, merging, merge_refusal, workstream_repository, questions, answer, withdrawn, metadata, answered_in_chat

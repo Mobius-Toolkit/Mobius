@@ -246,10 +246,6 @@ UPDATE inbox_items SET answer = ?, answered_in_chat = 1 WHERE id = ?;
 -- name: GetQuestionByChatMessage :one
 SELECT * FROM inbox_items WHERE chat_message = ? AND kind = 'question';
 
--- name: SetInboxItemMerge :one
-UPDATE inbox_items SET merging = ?, merge_refusal = ? WHERE id = ?
-RETURNING *;
-
 -- name: SetQuestionComment :exec
 UPDATE inbox_items SET metadata = json_set(metadata, '$.github.question', CAST(sqlc.arg(comment) AS INTEGER))
 WHERE id = (

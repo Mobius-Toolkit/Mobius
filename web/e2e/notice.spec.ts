@@ -97,7 +97,10 @@ test("a merge shows its notice for 4 seconds", async ({ page }) => {
   await routeInbox(page, [readyItem]);
   await page.route("**/api/inbox/4/merge", (route) =>
     route.fulfill({
-      json: { data: { merging: true }, record: "You started the merge of PR #44." },
+      json: {
+        data: { ...readyItem, merging: true },
+        record: "You started the merge of PR #44.",
+      },
     }),
   );
   await page.goto("/inbox");

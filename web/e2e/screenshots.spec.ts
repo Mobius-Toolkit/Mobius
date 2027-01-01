@@ -3248,7 +3248,37 @@ test("screenshots", async ({ page }) => {
   ]);
   await page.route("**/api/inbox/103/merge", (route) =>
     route.fulfill({
-      json: { data: { merging: true }, record: "You started the merge of PR #44." },
+      json: {
+        data: {
+          dismissedAt: null,
+          action: null,
+          answer: "",
+          mergeRefusal: "",
+          merging: true,
+          todo: null,
+          withdrawn: false,
+          questions: [],
+          organization: "owner",
+          repository: "owner/shop",
+          workstreamRepository: "owner/shop",
+          workstream: 12,
+          time: "2026-09-28T09:30:00Z",
+          id: 103,
+          issue: 30,
+          kind: "ready for review",
+          title: "Name the plan tiers",
+          reason: "PR #44 is ready to merge",
+          text: 'Pull request #44 of #30 "Name the plan tiers" is ready for review.',
+          link: "https://github.com/owner/shop/issues/30",
+          pullRequest: 44,
+          pullRequestUrl: "https://github.com/owner/shop/pull/44",
+          reportUrl: "https://github.com/owner/shop/pull/44#issuecomment-1",
+          blockingTodos: [],
+          mergeQueuePlace: null,
+          mergeQueueSize: 0,
+        },
+        record: "You started the merge of PR #44.",
+      },
     }),
   );
   await screenshot(
