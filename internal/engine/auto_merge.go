@@ -147,8 +147,6 @@ func (e *Engine) continuePausedMerge(ctx context.Context, repository github.Repo
 // approveAsOwner writes no review when an open ready for review Inbox item of the task is merging, because the Owner
 // already approved with "Merge".
 func (e *Engine) approveAsOwner(ctx context.Context, repository github.Repository, task store.Task, pullRequest *gh.PullRequest) error {
-	e.mergeMu.Lock()
-	defer e.mergeMu.Unlock()
 	items, err := e.openReadyItems(ctx, task)
 	if err != nil {
 		return err
@@ -171,7 +169,11 @@ func (e *Engine) approveAsOwner(ctx context.Context, repository github.Repositor
 	if err := e.queries.SetTaskApprovedReview(ctx, store.SetTaskApprovedReviewParams{ApprovedReview: sql.NullString{String: review, Valid: true}, ID: task.ID}); err != nil {
 		return err
 	}
-	if err := e.setMergeItems(ctx, task, 1, ""); err != nil {
+	readReason := ""
+	if len(items) > 0 {
+		readReason = items[0].MergeRefusal
+	}
+	if _, err := e.startMergeItems(ctx, task, readReason); err != nil {
 		return err
 	}
 	select {

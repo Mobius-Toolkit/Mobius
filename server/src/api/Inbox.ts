@@ -232,8 +232,9 @@ export class InboxApiGroup extends HttpApiGroup.make("inbox").add(
       ...IssueRequest.fields,
       merging: Schema.Int,
       reason: Schema.String,
+      unchangedFrom: Schema.optional(Schema.String),
     }),
-    success: done,
+    success: Schema.Struct({ applied: Schema.Boolean }),
     error: DatabaseError,
   }),
 ) {}

@@ -54,8 +54,6 @@ const services = Inbox.layer.pipe(
       publishUnread: (key) =>
         record(`unread ${key.organization} ${key.repository}#${key.workstream}`),
       sendLabels: (repo, id) => record(`labels ${repo} ${id}`),
-      withMergeLock: (request) =>
-        record(`lock ${request.repository}#${request.issue}:${request.merging}:${request.reason}`),
     }),
   ]),
   Layer.provideMerge(
@@ -581,14 +579,37 @@ describe("the ready for review items", () => {
       }).pipe(Effect.provide(services)),
   );
 
-  it.effect("run the locked set under the merge lock of Go", () =>
+  it.effect("start the merge of an item one time when two starts run together", () =>
     Effect.gen(function* () {
       yield* reset;
       const inbox = yield* Inbox;
+      const item = yield* inbox.add(newItem("ready for review", { pullRequest: 42 }));
 
-      yield* inbox.setMergeItemsLocked(shop, 41, 0, "No merge");
+      const results = yield* Effect.all(
+        [inbox.setMergeItems(shop, 41, 1, "", ""), inbox.setMergeItems(shop, 41, 1, "", "")],
+        { concurrency: "unbounded" },
+      );
 
-      assert.deepStrictEqual(yield* Ref.get(calls), [`lock ${shop}#41:0:No merge`]);
+      assert.deepStrictEqual(results.toSorted(), [false, true]);
+      assert.deepStrictEqual(
+        Option.map(yield* inbox.get(item.id), (found) => found.merging),
+        Option.some(1),
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("start no merge when a refusal changed the reason after the read", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const inbox = yield* Inbox;
+      const item = yield* inbox.add(newItem("ready for review", { pullRequest: 42 }));
+      yield* inbox.setMergeItems(shop, 41, 0, "No merge");
+
+      assert.strictEqual(yield* inbox.setMergeItems(shop, 41, 1, "", ""), false);
+      assert.deepStrictEqual(
+        Option.map(yield* inbox.get(item.id), (found) => [found.merging, found.mergeRefusal]),
+        Option.some([0, "No merge"]),
+      );
     }).pipe(Effect.provide(services)),
   );
 

@@ -94,15 +94,11 @@ type Engine struct {
 	// pushed holds the pull requests that a Worker pushed to after the poll read them. The poll reads them from GitHub
 	// at the next read.
 	pushed map[pullKey]bool
-	// mergeMu makes MergeInboxItem, and the write of a merge refusal on an Inbox item, take turns. Else a refusal that
-	// the poll writes between the approval and the mark of the item can leave the item in the merging state.
-	mergeMu sync.Mutex
 	// levelMu makes SetAutopilot, and the part of continuePausedMerges from the read of the merge level to the approval,
 	// take turns. Else an approval can follow the change of the level to a level with no merge.
 	levelMu sync.Mutex
 	// approvalMu makes the approval of a task head (finishApproval), and the call of mergeApproved in a poll, take turns. Else
-	// a poll between the steps of the approval can remove the task from the merge queue. A poll does not wait for it. It
-	// is taken before mergeMu.
+	// a poll between the steps of the approval can remove the task from the merge queue. A poll does not wait for it.
 	approvalMu sync.Mutex
 	// stopMu makes StopIssue, stopTaskTool, resumeNeedsHuman and dispatchReady take turns. Else a poll that read its
 	// issue page before a Stop can read the stopped task after the Stop, end it and dispatch the issue again from the

@@ -1,4 +1,4 @@
-import { Context, Deferred, Effect, Layer, Option, Ref, Schema, Semaphore } from "effect";
+import { Context, Deferred, Effect, Layer, Option, Ref, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 import { FileSystem } from "effect/FileSystem";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -229,7 +229,6 @@ export class InboxItems extends Context.Service<
       const goSocket = yield* GoSocket;
       const github = yield* GitHub;
       const fs = yield* FileSystem;
-      const mergeLock = yield* Semaphore.make(1);
 
       const todoOfItem = SqlSchema.findOneOption({
         Request: Schema.Int,
@@ -470,7 +469,7 @@ export class InboxItems extends Context.Service<
           }),
         );
         return { data: yield* format(id), record };
-      }, mergeLock.withPermits(1));
+      });
 
       const messageOf = Effect.fn("InboxItems.messageOf")(function* (
         text: string,

@@ -157,13 +157,11 @@ func (e *Engine) CloseQuestionItems(ctx context.Context, repository string, issu
 }
 
 // ApproveMerge approves the commit of the pull request of the open ready for review Inbox item id with the user token
-// of the Owner, and marks the item as merging. The checks, the approval and the write are one step under mergeMu. It
-// returns a refusal when the item is not open, when the task of its issue is not in ready_for_review with the pull
+// of the Owner, and marks the item as merging. The mark is one transaction that compares the items with the read before
+// the approval, so a concurrent merge or refusal of the item gives a refusal. It returns a refusal when the item is not open, when the task of its issue is not in ready_for_review with the pull
 // request of the item, when a todo of the task blocks (blockedByTodos), and when the Owner did not authorize the
 // Mobius App.
 func (e *Engine) ApproveMerge(ctx context.Context, id int64, commit string) error {
-	e.mergeMu.Lock()
-	defer e.mergeMu.Unlock()
 	item, err := e.queries.GetInboxItem(ctx, id)
 	if err != nil {
 		return err
@@ -197,7 +195,14 @@ func (e *Engine) ApproveMerge(ctx context.Context, id int64, commit string) erro
 	if _, err := asOwner.Approve(context.WithoutCancel(ctx), item.PullRequest, commit); err != nil {
 		return err
 	}
-	return e.setMergeItems(context.WithoutCancel(ctx), task, 1, "")
+	started, err := e.startMergeItems(context.WithoutCancel(ctx), task, item.MergeRefusal)
+	if err != nil {
+		return err
+	}
+	if !started {
+		return refuse("This item is not waiting for a merge.")
+	}
+	return nil
 }
 
 func inboxChat(item store.InboxItem) ChatKey {

@@ -53,8 +53,14 @@ export const InboxHandlers = HttpApiBuilder.group(
       )
       .handle("setMergeItems", ({ payload }) =>
         inbox
-          .setMergeItems(payload.repository, payload.issue, payload.merging, payload.reason)
-          .pipe(Effect.as({})),
+          .setMergeItems(
+            payload.repository,
+            payload.issue,
+            payload.merging,
+            payload.reason,
+            payload.unchangedFrom,
+          )
+          .pipe(Effect.map((applied) => ({ applied }))),
       );
   }),
 );

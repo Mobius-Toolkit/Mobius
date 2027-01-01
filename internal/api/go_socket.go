@@ -361,10 +361,9 @@ type goApproveWaitingTaskRequest struct {
 // /internal/repositories/known tells if the Mobius App has access to a repository, POST /internal/roles/check
 // runs the checks of a Role change, POST /internal/clock gives the time of the engine, POST /internal/roles/applied
 // wakes the sessions that wait for a check slot, POST /internal/lead-events adds a Lead event, and POST
-// /internal/inbox/with-merge-lock sets the merge state of the ready for review items while Go holds its merge lock, and POST
 // /internal/inbox/merge-queue-place and /internal/inbox/action give the Inbox format of Bun the merge queue place of a
 // ready for review item and the action of an approval item, and POST /internal/inbox/send-again cancels a waiting chat
-// message and adds its copy to the chat, and POST /internal/inbox/with-answer-lock, /internal/inbox/owner-comment, /internal/inbox/answer-comment-events and /internal/inbox/close-question-items serve the answer route of the Inbox in Bun, and POST /internal/inbox/approve-merge checks, approves and marks the merge of a ready for review item under the merge lock. POST
+// message and adds its copy to the chat, and POST /internal/inbox/with-answer-lock, /internal/inbox/owner-comment, /internal/inbox/answer-comment-events and /internal/inbox/close-question-items serve the answer route of the Inbox in Bun, and POST /internal/inbox/approve-merge checks, approves and marks the merge of a ready for review item. POST
 // /internal/outgoing/send-labels sends the change of the state labels of an issue, and POST /internal/publish also sends an
 // Inbox item, a chat message or an unread count to the clients. POST
 // /internal/actions/withdraw, /internal/tasks/approve-waiting, /internal/lead-events/stop, /internal/comments/post and /internal/maintenance give the stop
@@ -759,17 +758,6 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		if err := e.DeliverOperatorReport(r.Context(), body.Repository, body.Workstream, body.Text); err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("POST /internal/inbox/with-merge-lock", func(w http.ResponseWriter, r *http.Request) {
-		var body goMergeItemsRequest
-		if !readGoSocketBody(w, r, &body) {
-			return
-		}
-		if err := e.SetMergeItemsLocked(r.Context(), body.Repository, body.Issue, body.Merging, body.Reason); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}
