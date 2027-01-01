@@ -471,6 +471,24 @@ export const issueBlockedBy = Effect.fn("GitHub.issueBlockedBy")(function* (
   );
 });
 
+// subIssues gives the sub-issues of the issue number.
+export const subIssues = Effect.fn("GitHub.subIssues")(function* (
+  repository: Repository,
+  number: number,
+) {
+  return yield* listPages((page) =>
+    attempt(() =>
+      repository.octokit.request("GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues", {
+        owner: repository.owner,
+        repo: repository.name,
+        issue_number: number,
+        per_page: pageSize,
+        page,
+      }),
+    ).pipe(Effect.map((response) => response.data)),
+  );
+});
+
 // pullRequestBody gives the description of the pull request number.
 export const pullRequestBody = Effect.fn("GitHub.pullRequestBody")(function* (
   repository: Repository,
