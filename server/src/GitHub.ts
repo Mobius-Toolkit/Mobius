@@ -446,6 +446,31 @@ export const issue = Effect.fn("GitHub.issue")(function* (repository: Repository
   );
 });
 
+// issueBlockedBy gives the issues that block the issue number. It gives none when the repository has no such issue.
+export const issueBlockedBy = Effect.fn("GitHub.issueBlockedBy")(function* (
+  repository: Repository,
+  number: number,
+) {
+  return yield* listPages((page) =>
+    attempt(() =>
+      repository.octokit.request(
+        "GET /repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by",
+        {
+          owner: repository.owner,
+          repo: repository.name,
+          issue_number: number,
+          per_page: pageSize,
+          page,
+        },
+      ),
+    ).pipe(Effect.map((response) => response.data)),
+  ).pipe(
+    Effect.catchTag("GitHubError", (error) =>
+      isGone(error.cause) ? Effect.succeed([]) : Effect.fail(error),
+    ),
+  );
+});
+
 // pullRequestBody gives the description of the pull request number.
 export const pullRequestBody = Effect.fn("GitHub.pullRequestBody")(function* (
   repository: Repository,

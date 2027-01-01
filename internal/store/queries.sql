@@ -1322,9 +1322,6 @@ SET metadata = CASE
 END
 WHERE id = sqlc.arg(id);
 
--- name: DeleteBlocker :exec
-DELETE FROM blockers WHERE issue = ? AND blocker = ?;
-
 -- A blocker that stays after the close of its Workstream keeps the id of that Workstream in its metadata, so a task
 -- still shows the title of the Workstream of the blocker.
 -- name: KeepWorkstreamOfBlockers :exec

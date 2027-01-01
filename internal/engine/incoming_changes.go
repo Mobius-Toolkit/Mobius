@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -563,111 +564,18 @@ func (e *Engine) readChildIssue(ctx context.Context, repository github.Repositor
 }
 
 func (e *Engine) applyBlockersChange(ctx context.Context, repository github.Repository, change store.IncomingChange) error {
-	node, err := e.queries.GetIssueTreeNode(ctx, store.GetIssueTreeNodeParams{Repository: change.Repository, Number: change.Number})
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && !node.Workstream.Valid) {
-		return nil
+	request := map[string]any{
+		"repository": repository.FullName,
+		"change":     map[string]any{"repository": change.Repository, "number": change.Number, "change": change.Change, "metadata": change.Metadata},
+		"trusted":    e.trustedUser(change.Actor),
 	}
-	if err != nil {
+	var answer struct {
+		WriteBack *int64 `json:"writeBack"`
+	}
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/incoming/apply-blockers", request, &answer); err != nil || answer.WriteBack == nil {
 		return err
 	}
-	if !e.trustedUser(change.Actor) {
-		return e.writeBackTreeIssue(ctx, repository, node.ID, change.Repository, change.Number, blockersField)
-	}
-	var meta blockerMetadata
-	if err := json.Unmarshal([]byte(change.Metadata), &meta); err != nil {
-		return err
-	}
-	blockerRepoName := meta.BlockerRepository
-	if repo, ok := e.namedRepository(meta.BlockerRepository, repository); ok {
-		blockerRepoName = repo.FullName
-	}
-	if change.Change == removedChange {
-		err := e.inTx(ctx, func(q *store.Queries) error {
-			blockerRow, err := q.GetTreeIssue(ctx, store.GetTreeIssueParams{Repository: blockerRepoName, Number: meta.Blocker})
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			if err := q.DeleteBlocker(ctx, store.DeleteBlockerParams{Issue: node.ID, Blocker: blockerRow.ID}); err != nil {
-				return err
-			}
-			return deleteUnusedIssues(ctx, q)
-		})
-		if err == nil {
-			e.publish(Change{Workstreams: true})
-		}
-		return err
-	}
-	var found *gh.Issue
-	_, err = e.queries.GetTreeIssue(ctx, store.GetTreeIssueParams{Repository: blockerRepoName, Number: meta.Blocker})
-	if errors.Is(err, sql.ErrNoRows) {
-		found, blockerRepoName, err = e.readBlockerIssue(ctx, repository, blockerRepoName, meta.Blocker, change.Repository, change.Number)
-		if err != nil || found == nil {
-			return err
-		}
-	} else if err != nil {
-		return err
-	}
-	err = e.inTx(ctx, func(q *store.Queries) error {
-		blockerRow, err := q.GetTreeIssue(ctx, store.GetTreeIssueParams{Repository: blockerRepoName, Number: meta.Blocker})
-		var blockerID int64
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			if found == nil {
-				return nil
-			}
-			metadata, err := githubMetadata(found, 0)
-			if err != nil {
-				return err
-			}
-			blockerID, err = q.AddCopiedBlockerIssue(ctx, store.AddCopiedBlockerIssueParams{
-				Repository: blockerRepoName,
-				Number:     int64(found.GetNumber()),
-				Title:      found.GetTitle(),
-				Body:       found.GetBody(),
-				State:      found.GetState(),
-				Author:     found.GetUser().GetLogin(),
-				Kind:       issueKind(labelNames(found)),
-				Github:     metadata,
-			})
-			if err != nil {
-				return err
-			}
-		case err != nil:
-			return err
-		default:
-			blockerID = blockerRow.ID
-		}
-		return q.AddCopiedBlocker(ctx, store.AddCopiedBlockerParams{Issue: node.ID, Blocker: blockerID})
-	})
-	if err == nil {
-		e.publish(Change{Workstreams: true})
-	}
-	return err
-}
-
-func (e *Engine) readBlockerIssue(ctx context.Context, repository github.Repository, blockerRepoName string, blockerNumber int64, issueRepoName string, issueNumber int64) (*gh.Issue, string, error) {
-	if blockerRepo, readable := e.namedRepository(blockerRepoName, repository); readable {
-		found, err := blockerRepo.Issue(ctx, blockerNumber)
-		return found, blockerRepo.FullName, err
-	}
-	issueRepo, ok := e.namedRepository(issueRepoName, repository)
-	if !ok {
-		return nil, blockerRepoName, nil
-	}
-	blockers, err := allBlockers(ctx, issueRepo, issueNumber)
-	if err != nil {
-		return nil, blockerRepoName, err
-	}
-	for _, blocker := range blockers {
-		name := blockerRepository(blocker, issueRepo.FullName)
-		if strings.EqualFold(name, blockerRepoName) && int64(blocker.GetNumber()) == blockerNumber {
-			return blocker, name, nil
-		}
-	}
-	return nil, blockerRepoName, nil
+	return e.writeBackTreeIssue(ctx, repository, *answer.WriteBack, change.Repository, change.Number, blockersField)
 }
 
 func (e *Engine) detachIssueSubtree(ctx context.Context, rootID int64) error {
