@@ -882,7 +882,8 @@ func (e *Engine) replies(ctx context.Context, repository github.Repository, numb
 
 // commentIsEvent tells if the comment is an event for the Lead: a comment of a trusted user. A comment of the Lead
 // session has a trusted user as its author and the Mobius App in performed_via_github_app, so it is no event. An
-// answer of the Owner from the app has the same marks, and its id is in $.github.answers of an Inbox item of the issue.
+// answer of the Owner from the app has the same marks, and its id is in $.github.answers of an Inbox item of the issue. The Lead already has the answer of a question when
+// its id is in $.github.handledAnswer.
 func (e *Engine) commentIsEvent(ctx context.Context, repository github.Repository, comment *gh.IssueComment) (bool, error) {
 	if !e.trustedUser(comment.GetUser().GetLogin()) {
 		return false, nil
@@ -890,7 +891,32 @@ func (e *Engine) commentIsEvent(ctx context.Context, repository github.Repositor
 	if comment.GetPerformedViaGithubApp().GetSlug() != repository.AppSlug {
 		return true, nil
 	}
+	if ctx.Value(ownAnswerKey{}) == nil {
+		if err := e.waitForAnswer(ctx, repository.FullName, issueCommentNumber(comment)); err != nil {
+			return false, err
+		}
+	}
 	return e.queries.IsAnswerComment(ctx, store.IsAnswerCommentParams{Repository: repository.FullName, Issue: issueCommentNumber(comment), Comment: comment.GetID()})
+}
+
+// ownAnswerKey marks the context of AnswerCommentEvents, which runs inside the answer that the mark covers.
+type ownAnswerKey struct{}
+
+// waitForAnswer returns when no answer of the Owner on the issue is between its start and its end. The Bun server
+// program marks the answer with the SQLite time in $.github.answering, and the query ignores a mark older than a
+// minute.
+func (e *Engine) waitForAnswer(ctx context.Context, repository string, issue int64) error {
+	for {
+		answering, err := e.queries.IsAnsweringIssue(ctx, store.IsAnsweringIssueParams{Repository: repository, Issue: issue})
+		if err != nil || !answering {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 }
 
 func issueCommentNumber(comment *gh.IssueComment) int64 {

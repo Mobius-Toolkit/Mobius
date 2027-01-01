@@ -742,7 +742,7 @@ export class DeploymentTodos extends Context.Service<
       ) {
         const { has } = yield* database(hasBlockedReadyItem({ repository, issue }));
         if (has) {
-          yield* inbox.setMergeItemsLocked(repository, issue, 0, "");
+          yield* inbox.setMergeItems(repository, issue, 0, "");
         }
       });
 
@@ -806,7 +806,7 @@ export class DeploymentTodos extends Context.Service<
         }
         yield* clearBlockReason(step.repository, step.issue);
         if (step.awaitsMerge) {
-          yield* inbox.setMergeItemsLocked(step.repository, step.issue, 1, "");
+          yield* inbox.setMergeItems(step.repository, step.issue, 1, "");
           return;
         }
         if (step.mergesPullRequests) {

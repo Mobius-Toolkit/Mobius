@@ -110,6 +110,29 @@ func TestTheMergeRouteApprovesOnceAndMobiusMergesEndsTheTaskAndDismissesTheItem(
 	}
 }
 
+func TestTwoMergesOfTheSameItemAtTheSameTimeGiveOneMerge(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	server, item := readyToMerge(t, fake, "")
+	statuses := make(chan int, 2)
+
+	for range 2 {
+		go func() {
+			status, _ := merge(t, server, item.ID)
+			statuses <- status
+		}()
+	}
+
+	first, second := <-statuses, <-statuses
+	if first+second != http.StatusOK+http.StatusConflict {
+		t.Errorf("statuses = %d and %d, want one 200 and one 409", first, second)
+	}
+	testkit.WaitFor(t, func() bool { return taskState(t, server) == "" })
+	if calls := fake.MergeCalls(); calls != 1 {
+		t.Errorf("merge calls = %d", calls)
+	}
+}
+
 func TestTheMergeRouteRefusesATaskThatLeftReadyForReviewAndSendsNoReview(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)

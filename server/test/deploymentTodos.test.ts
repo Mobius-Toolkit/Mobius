@@ -107,11 +107,11 @@ const services = DeploymentTodos.layer.pipe(
                 Effect.orDie,
                 Effect.andThen(Ref.update(published, (all) => [...all, `dismiss ${id}`])),
               ),
-            setMergeItemsLocked: (repo, issue, merging, reason) =>
+            setMergeItems: (repo, issue, merging, reason) =>
               Ref.update(published, (all) => [
                 ...all,
                 `merge ${repo}#${issue}:${merging}:${reason}`,
-              ]),
+              ]).pipe(Effect.as(true)),
           }),
           Layer.mock(GoNotices)({
             approveWaitingTask: (task) =>

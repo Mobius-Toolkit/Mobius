@@ -53,8 +53,14 @@ export const InboxHandlers = HttpApiBuilder.group(
       )
       .handle("setMergeItems", ({ payload }) =>
         inbox
-          .setMergeItems(payload.repository, payload.issue, payload.merging, payload.reason)
-          .pipe(Effect.as({})),
+          .setMergeItems(
+            payload.repository,
+            payload.issue,
+            payload.merging,
+            payload.reason,
+            payload.unchangedFrom,
+          )
+          .pipe(Effect.map((applied) => ({ applied }))),
       );
   }),
 );
@@ -83,9 +89,6 @@ export const InboxItemsHandlers = HttpApiBuilder.group(
         "text" in payload
           ? items.answer(params.id, payload)
           : Effect.die("The server decodes a multipart request to its fields."),
-      )
-      .handle("runAnswerLocked", ({ payload }) =>
-        items.runLocked(payload.token).pipe(Effect.as({})),
       )
       .handle("formatInboxItem", ({ payload }) => items.format(payload.id));
   }),

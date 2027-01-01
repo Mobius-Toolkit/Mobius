@@ -110,22 +110,16 @@ export class Inbox extends Context.Service<
       repository: string,
       issue: number,
     ) => Effect.Effect<ReadonlyArray<typeof InboxItem.Type>, DatabaseError>;
-    // setMergeItems sets merging and the reason on each open ready for review item of the issue. A dismissed item
-    // changes only to end its merging state. The caller must hold the merge lock of Go.
+    // setMergeItems sets merging and the reason on each open ready for review item of the issue in one transaction. A
+    // dismissed item changes only to end its merging state. With unchangedFrom, it changes nothing and gives false
+    // when an open item is merging or has another reason than unchangedFrom.
     readonly setMergeItems: (
       repository: string,
       issue: number,
       merging: number,
       reason: string,
-    ) => Effect.Effect<void, DatabaseError>;
-    // setMergeItemsLocked is setMergeItems that runs while Go holds its merge lock. A caller that runs in Go with the
-    // lock held calls setMergeItems.
-    readonly setMergeItemsLocked: (
-      repository: string,
-      issue: number,
-      merging: number,
-      reason: string,
-    ) => Effect.Effect<void, GoSocketError>;
+      unchangedFrom?: string,
+    ) => Effect.Effect<boolean, DatabaseError>;
   }
 >()("mobius/server/Inbox") {
   static readonly layer = Layer.effect(
@@ -523,15 +517,41 @@ export class Inbox extends Context.Service<
         issue: number,
         merging: number,
         reason: string,
+        unchangedFrom?: string,
       ) {
-        const items = yield* issueItems({ repository, issue, kind: readyKind });
-        for (const item of items) {
-          if (item.dismissedAt !== null && (merging !== 0 || item.merging === 0)) {
-            continue;
-          }
-          yield* mergeRow({ id: item.id, merging, reason });
-          yield* go.publishInbox(item.id);
+        const changed = yield* database(
+          sql.withTransaction(
+            Effect.gen(function* () {
+              const items = yield* issueItems({ repository, issue, kind: readyKind });
+              if (
+                unchangedFrom !== undefined &&
+                items.some(
+                  (item) =>
+                    item.dismissedAt === null &&
+                    (item.merging !== 0 || item.mergeRefusal !== unchangedFrom),
+                )
+              ) {
+                return undefined;
+              }
+              const ids: Array<number> = [];
+              for (const item of items) {
+                if (item.dismissedAt !== null && (merging !== 0 || item.merging === 0)) {
+                  continue;
+                }
+                yield* mergeRow({ id: item.id, merging, reason });
+                ids.push(item.id);
+              }
+              return ids;
+            }),
+          ),
+        );
+        if (changed === undefined) {
+          return false;
         }
+        for (const id of changed) {
+          yield* go.publishInbox(id);
+        }
+        return true;
       });
 
       return Inbox.of({
@@ -593,10 +613,7 @@ export class Inbox extends Context.Service<
               Effect.map((items) => items.filter((item) => item.dismissedAt === null)),
             ),
           ),
-        setMergeItems: (repository, issue, merging, reason) =>
-          database(setMergeItems(repository, issue, merging, reason)),
-        setMergeItemsLocked: (repository, issue, merging, reason) =>
-          go.withMergeLock({ repository, issue, merging, reason }),
+        setMergeItems,
       });
     }),
   );

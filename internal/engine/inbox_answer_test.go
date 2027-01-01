@@ -176,6 +176,27 @@ func TestACommentOfTheLeadWithGhOnTheIssueOfAQuestionIsNoAnswerAndAnAnswerFromTh
 	testkit.WaitFor(t, func() bool { return !slices.Contains(fake.Labels(shop, 41), "mobius:question") })
 }
 
+func TestThePollWaitsForAnAnswerOfTheOwnerToStoreItsCommentIdAndThenReadsTheCommentAsTheAnswer(t *testing.T) {
+	t.Parallel()
+	fake := testkit.NewFakeGitHub(t)
+	fake.AddUserCode(testkit.AppID, "user-code", "owner")
+	server := askedServer(t, fake)
+	authorize(t, server)
+	item := waitForItem(t, server, "question")
+	if _, err := server.DB.Exec(`UPDATE inbox_items SET metadata = json_set(metadata, '$.github.answering', json_object('n', 1, 'at', CAST(strftime('%s', 'now') AS INTEGER))) WHERE id = ?`, item.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	fake.AddAppComment(shop, 41, "owner", "Cents.")
+	comments := fake.CommentIDs(shop, 41)
+	if _, err := server.DB.Exec(`UPDATE inbox_items SET metadata = json_remove(json_insert(metadata, '$.github.answers[#]', CAST(? AS INTEGER)), '$.github.answering') WHERE id = ?`, comments[len(comments)-1], item.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	testkit.WaitFor(t, func() bool { return !slices.Contains(fake.Labels(shop, 41), "mobius:question") })
+	waitForLeadPrompt(t, server, ` answer of #41 "Add plan model" by @owner:`)
+}
+
 func TestAnAnswerFromTheInboxOnTheIssueOfAStoppedTaskContinuesTheTask(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
