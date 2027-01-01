@@ -90,6 +90,7 @@ export class GoNotices extends Context.Service<
       repository: string,
       issue: number,
       body: string,
+      events: boolean,
     ) => Effect.Effect<typeof OwnerComment.Type, GoSocketError>;
     // answerCommentEvents gives the Lead and the task of the issue the comment as the poll does when it reads it.
     readonly answerCommentEvents: (
@@ -214,8 +215,8 @@ export class GoNotices extends Context.Service<
         ),
       approveMerge: (id, commit) =>
         post("/internal/inbox/approve-merge", { id, commit }).pipe(Effect.asVoid),
-      ownerComment: (repository, issue, body) =>
-        post("/internal/inbox/owner-comment", { repository, issue, body }).pipe(
+      ownerComment: (repository, issue, body, events) =>
+        post("/internal/inbox/owner-comment", { repository, issue, body, events }).pipe(
           Effect.flatMap((response) => decodeOwnerComment(response).pipe(Effect.mapError(failed))),
         ),
       answerCommentEvents: (repository, issue, comment) =>

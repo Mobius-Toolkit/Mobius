@@ -594,7 +594,12 @@ export class InboxItems extends Context.Service<
           }
           return yield* Effect.gen(function* () {
             const comment = yield* dieOnGo(
-              notices.ownerComment(latest.repository, latest.issue, written),
+              notices.ownerComment(
+                latest.repository,
+                latest.issue,
+                written,
+                latest.kind === questionKind,
+              ),
             );
             if (comment.refused !== "") {
               return yield* new InboxRefused({ error: comment.refused });

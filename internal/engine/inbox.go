@@ -99,7 +99,8 @@ var ErrNoInboxItem = errors.New("the Inbox has no such item")
 
 // OwnerComment posts body as a comment on the issue of repository with the user token of the Owner. It returns a
 // refusal when the Mobius App has no access to the repository, and when the Owner did not authorize the Mobius App.
-func (e *Engine) OwnerComment(ctx context.Context, repository string, issue int64, body string) (*gh.IssueComment, error) {
+// When events is true, the comment stays until AnswerCommentEvents takes it.
+func (e *Engine) OwnerComment(ctx context.Context, repository string, issue int64, body string, events bool) (*gh.IssueComment, error) {
 	found, err := e.repository(repository)
 	if err != nil {
 		return nil, err
@@ -112,6 +113,9 @@ func (e *Engine) OwnerComment(ctx context.Context, repository string, issue int6
 	comment, err := asOwner.AddComment(context.WithoutCancel(ctx), issue, body)
 	if err != nil {
 		return nil, err
+	}
+	if !events {
+		return comment, nil
 	}
 	e.ownerCommentsMu.Lock()
 	if e.ownerComments == nil {

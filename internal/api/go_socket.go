@@ -352,6 +352,7 @@ type goOwnerCommentRequest struct {
 	Repository string `json:"repository"`
 	Issue      int64  `json:"issue"`
 	Body       string `json:"body"`
+	Events     bool   `json:"events"`
 }
 
 type goAnswerCommentRequest struct {
@@ -881,7 +882,7 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		if !readGoSocketBody(w, r, &body) {
 			return
 		}
-		comment, err := e.OwnerComment(r.Context(), body.Repository, body.Issue, body.Body)
+		comment, err := e.OwnerComment(r.Context(), body.Repository, body.Issue, body.Body, body.Events)
 		if engine.Refused(err) {
 			writeGoSocketJSON(w, map[string]any{"refused": err.Error(), "id": 0, "url": ""})
 			return
