@@ -298,8 +298,9 @@ type goApproveWaitingTaskRequest struct {
 // Inbox item, a chat message or an unread count to the clients. POST
 // /internal/actions/withdraw, /internal/tasks/approve-waiting, /internal/lead-events/stop, /internal/comments/post and /internal/maintenance give the stop
 // notices, the missing Workstream check, the todo close and the withdraw of the Bun server program their writes and reads, and POST
-// /internal/triager/stop, /internal/triager/restart, /internal/triager/triaging and /internal/outgoing/send give the
-// triage state of the Bun server program the Triager and the send of its change.
+// /internal/outgoing/send gives the triage state of the Bun server program the send of its change, and POST
+// /internal/triagers/register, /internal/triagers/prepare and /internal/triagers/finish give the Triagers of the Bun
+// server program the reads and the writes of the Go roles.
 func GoSocketHandler(e *engine.Engine) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /internal/publish", func(w http.ResponseWriter, r *http.Request) {
