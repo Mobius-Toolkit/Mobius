@@ -105,6 +105,16 @@ export const WorkstreamOp = Schema.Struct({
   on: Schema.Boolean,
 });
 
+// The incoming change that a Go handler applies.
+export const GoIncomingChange = Schema.Struct({
+  repository: Schema.String,
+  number: Schema.Int,
+  field: Schema.String,
+  change: Schema.String,
+  actor: Schema.String,
+  metadata: Schema.String,
+});
+
 export class GoSocketFailed extends Schema.TaggedError<GoSocketFailed>()("GoSocketFailed", {
   cause: Schema.Defect(),
 }) {}
@@ -177,6 +187,16 @@ export class GoSocket extends Context.Service<
     // workstreamChange runs the Go Workstream function that the op names.
     readonly workstreamChange: (
       request: typeof WorkstreamOp.Type,
+    ) => Effect.Effect<void, GoSocketError>;
+    // applyStateLabels runs the Go handler of the incoming state labels change. repository is the polled repository.
+    readonly applyStateLabels: (
+      repository: string,
+      change: typeof GoIncomingChange.Type,
+    ) => Effect.Effect<void, GoSocketError>;
+    // addStartedRecord adds the Record "@actor started #N" of the incoming start change of a trusted person.
+    readonly addStartedRecord: (
+      repository: string,
+      change: typeof GoIncomingChange.Type,
     ) => Effect.Effect<void, GoSocketError>;
     // setCopiedIssueState sets the state of the copied row of the issue, and gives the number of changed rows. Go adds
     // the Lead event project_done when the change closes the last open sub-issue of a Project.
@@ -330,6 +350,20 @@ export class GoSocket extends Context.Service<
       yield* postRaw("/internal/outgoing/send", { repository, id });
     });
 
+    const applyStateLabels = Effect.fn("GoSocket.applyStateLabels")(function* (
+      repository: string,
+      change: typeof GoIncomingChange.Type,
+    ) {
+      yield* postRaw("/internal/incoming/apply-state-labels", { repository, change });
+    });
+
+    const addStartedRecord = Effect.fn("GoSocket.addStartedRecord")(function* (
+      repository: string,
+      change: typeof GoIncomingChange.Type,
+    ) {
+      yield* postRaw("/internal/incoming/started", { repository, change });
+    });
+
     const setCopiedIssueState = Effect.fn("GoSocket.setCopiedIssueState")(function* (
       repository: string,
       number: number,
@@ -400,6 +434,8 @@ export class GoSocket extends Context.Service<
       skillRepository,
       skillNamesEver,
       sendOutgoing,
+      applyStateLabels,
+      addStartedRecord,
       setCopiedIssueState,
       workstreamChange,
     });

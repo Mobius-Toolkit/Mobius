@@ -30,53 +30,19 @@ export const FieldChange = Schema.Struct({
   metadata: Schema.String,
 });
 
-const fieldPayload = Schema.Struct({
+export const PendingChanges = Schema.Struct({
   repository: Schema.String,
-  change: FieldChange,
-  trusted: Schema.Boolean,
+  target: Schema.String,
 });
 
-export class IncomingChangesApiGroup extends HttpApiGroup.make("incomingChanges")
-  .add(
-    HttpApiEndpoint.post("applyStart", "/internal/incoming/apply-start", {
-      payload: Schema.Struct({
-        repository: Schema.String,
-        change: StartChange,
-        trusted: Schema.Boolean,
-      }),
-      success: Schema.Struct({ started: Schema.Boolean }),
-      error: [DatabaseError, GitHubError, UnknownRepository],
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("applyTriage", "/internal/incoming/apply-triage", {
-      payload: Schema.Struct({
-        repository: Schema.String,
-        change: TriageChange,
-        trusted: Schema.Boolean,
-      }),
-      success: Schema.Struct({}),
-      error: [DatabaseError, GitHubError, UnknownRepository],
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("applyWorkstream", "/internal/incoming/apply-workstream", {
-      payload: fieldPayload,
-      success: Schema.Struct({}),
-      error: [DatabaseError, GitHubError, UnknownRepository],
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("applySetting", "/internal/incoming/apply-setting", {
-      payload: fieldPayload,
-      success: Schema.Struct({}),
-      error: [DatabaseError, GitHubError, UnknownRepository],
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("applyReopen", "/internal/incoming/apply-reopen", {
-      payload: fieldPayload,
-      success: Schema.Struct({}),
-      error: [DatabaseError, GitHubError, UnknownRepository],
-    }),
-  ) {}
+export const EnteredIssues = Schema.Struct({
+  entered: Schema.Array(Schema.Struct({ repository: Schema.String, number: Schema.Int })),
+});
+
+export class IncomingChangesApiGroup extends HttpApiGroup.make("incomingChanges").add(
+  HttpApiEndpoint.post("applyPending", "/internal/incoming/apply", {
+    payload: PendingChanges,
+    success: EnteredIssues,
+    error: [DatabaseError, GitHubError, UnknownRepository],
+  }),
+) {}

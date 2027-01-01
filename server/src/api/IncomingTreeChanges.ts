@@ -1,7 +1,6 @@
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { DatabaseError } from "./DatabaseError.ts";
-import { GitHubError, UnknownRepository } from "./GitHubErrors.ts";
 
 export const TreeIssue = Schema.Struct({
   id: Schema.Int,
@@ -66,38 +65,5 @@ export class IncomingTreeChangesApiGroup extends HttpApiGroup.make("incomingTree
       payload: Schema.Struct({ root: Schema.Int }),
       success: Schema.Struct({ ids: Schema.Array(Schema.Int) }),
       error: DatabaseError,
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("applyBlockers", "/internal/incoming/apply-blockers", {
-      payload: Schema.Struct({
-        repository: Schema.String,
-        change: BlockersChange,
-        trusted: Schema.Boolean,
-      }),
-      success: BlockersApplied,
-      error: [DatabaseError, GitHubError, UnknownRepository],
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("applyParent", "/internal/incoming/apply-parent", {
-      payload: Schema.Struct({
-        repository: Schema.String,
-        change: ParentChange,
-        trusted: Schema.Boolean,
-      }),
-      success: ParentApplied,
-      error: [DatabaseError, GitHubError, UnknownRepository],
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("applyTreeIssue", "/internal/incoming/apply-tree-issue", {
-      payload: Schema.Struct({
-        repository: Schema.String,
-        change: TreeIssueChange,
-        trusted: Schema.Boolean,
-      }),
-      success: TreeIssueApplied,
-      error: [DatabaseError, GitHubError, UnknownRepository],
     }),
   ) {}
