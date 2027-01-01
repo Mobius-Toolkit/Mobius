@@ -157,15 +157,3 @@ func (e *Engine) rejectSkillProposal(ctx context.Context, c caller, _ github.Rep
 	}
 	return answer.result()
 }
-
-// skillRejectionsSection gives the stored rejections of the skills of organization as a prompt section, or "" when the
-// organization has none.
-func (e *Engine) skillRejectionsSection(ctx context.Context, organization string) (string, error) {
-	var answer struct {
-		Section string `json:"section"`
-	}
-	if err := e.bunCall(ctx, http.MethodPost, "/internal/skills/rejections", map[string]any{"organization": organization}, &answer); err != nil {
-		return "", err
-	}
-	return answer.Section, nil
-}

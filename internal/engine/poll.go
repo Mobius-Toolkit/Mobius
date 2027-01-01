@@ -139,14 +139,8 @@ func (e *Engine) recover(ctx context.Context, repository github.Repository) erro
 			return err
 		}
 	}
-	requests, err := e.queries.ListCuratorRequests(ctx, repository.FullName)
-	if err != nil {
+	if err := e.startCuratorForRequests(ctx, repository.FullName); err != nil {
 		return err
-	}
-	if len(requests) > 0 {
-		if err := e.startCurator(ctx, repository.FullName); err != nil {
-			return err
-		}
 	}
 	if err := e.startHeldTriagers(ctx, repository); err != nil {
 		return err

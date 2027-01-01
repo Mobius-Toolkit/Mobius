@@ -6,28 +6,20 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
-	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
 //go:embed prompts/curator.md
 var curatorPrompt string
 
-// curatorEvery is the number of ended sessions of a repository, with no Curator session, that start a Curator.
-const curatorEvery = 10
-
 // maintenanceIssues is the maximum number of task issues that a Curator session creates.
 const maintenanceIssues = 3
-
-// curatorKey is the key in e.stops of the Worker of the Curator with this session id.
-type curatorKey int64
 
 type tellCuratorInput struct {
 	Repository string `json:"repository"`
@@ -63,34 +55,6 @@ func (e *Engine) organizationMaintenance(ctx context.Context, organization strin
 	return issueAt{repository, number}, err
 }
 
-// startCuratorAfterEnds starts a Curator for repository when curatorEvery sessions of the repository ended since the
-// last Curator session. It also starts the Curator of the skill repository of the organization of repository when
-// curatorEvery sessions of the organization ended since the last Curator session of the skill repository.
-func (e *Engine) startCuratorAfterEnds(ctx context.Context, repository string) error {
-	e.curatorsMu.Lock()
-	defer e.curatorsMu.Unlock()
-	ended, err := e.queries.CountSessionsEndedSinceCurator(ctx, repository)
-	if err != nil {
-		return err
-	}
-	var start []string
-	if ended >= curatorEvery {
-		start = append(start, repository)
-		if err := e.startCuratorLocked(ctx, repository); err != nil {
-			return err
-		}
-	}
-	return e.startSkillsCuratorLocked(ctx, owner(repository), start)
-}
-
-// startCurator starts a Curator for repository. While a Curator of repository runs, it makes one more Curator wait
-// for the end of the running Curator.
-func (e *Engine) startCurator(ctx context.Context, repository string) error {
-	e.curatorsMu.Lock()
-	defer e.curatorsMu.Unlock()
-	return e.startCuratorLocked(ctx, repository)
-}
-
 func (e *Engine) checkTellCurator(c caller, input tellCuratorInput) error {
 	if empty(input.Text) {
 		return refuse("text must not be empty.")
@@ -105,194 +69,14 @@ func (e *Engine) tellCurator(ctx context.Context, c caller, _ github.Repository,
 	if err := e.checkTellCurator(c, input); err != nil {
 		return "", err
 	}
-	e.curatorsMu.Lock()
-	defer e.curatorsMu.Unlock()
 	id, err := e.queries.AddCuratorRequest(ctx, store.AddCuratorRequestParams{Repository: input.Repository, Text: input.Text})
 	if err != nil {
 		return "", err
 	}
-	if err := e.startCuratorLocked(ctx, input.Repository); err != nil {
+	if err := e.startCurator(ctx, input.Repository); err != nil {
 		return "", errors.Join(err, e.queries.DeleteCuratorRequest(ctx, id))
 	}
 	return "Sent the request to the Curator. The result arrives later.", nil
-}
-
-// startCuratorLocked is startCurator for a caller that holds curatorsMu.
-func (e *Engine) startCuratorLocked(ctx context.Context, repository string) error {
-	if _, running := e.curators[repository]; running {
-		e.curators[repository] = true
-		return nil
-	}
-	e.curators[repository] = false
-	return e.runCurator(ctx, repository)
-}
-
-// runCurator adds a Curator session for repository and runs it in the background. It takes the requests of the Owner
-// that wait. A request stays in the store until the Coordinator chat gets the result, so a restart of Mobius keeps it. At
-// its end, the Curator that waits starts. The caller holds curatorsMu and has set e.curators[repository].
-func (e *Engine) runCurator(ctx context.Context, repository string) error {
-	if e.ended() {
-		delete(e.curators, repository)
-		return refuse("Mobius stops, so no Curator starts now.")
-	}
-	organization, _, _ := strings.Cut(repository, "/")
-	a, err := e.newAgent(ctx, OpenRequest{Role: CuratorRole, Organization: organization, Repository: repository})
-	if err != nil {
-		delete(e.curators, repository)
-		return err
-	}
-	requests, err := e.queries.ListCuratorRequests(ctx, repository)
-	if err != nil {
-		delete(e.curators, repository)
-		return a.Fail(context.WithoutCancel(ctx), err)
-	}
-	key := curatorKey(a.id)
-	started := e.startWorker(key, func(ctx context.Context) {
-		defer e.stop(key)
-		err := e.curate(ctx, a, requests)
-		moved := errors.Is(err, errMoved)
-		if err != nil && !moved {
-			log.Printf("Curator %d of %s: %v", a.id, repository, err)
-		}
-		e.curatorsMu.Lock()
-		defer e.curatorsMu.Unlock()
-		if moved {
-			e.curators[repository] = true
-		}
-		if !e.curators[repository] || ctx.Err() != nil {
-			delete(e.curators, repository)
-			return
-		}
-		e.curators[repository] = false
-		if err := e.runCurator(ctx, repository); err != nil {
-			log.Printf("start the next Curator of %s: %v", repository, err)
-		}
-	})
-	if !started {
-		delete(e.curators, repository)
-		return errors.Join(refuse("Mobius stops, so no Curator starts now."), a.End(context.WithoutCancel(ctx), "declined"))
-	}
-	return nil
-}
-
-// curate runs the session a of the Curator in a worktree that is detached at the default branch. When requests of the
-// Owner are not empty, the Coordinator chat gets the result.
-func (e *Engine) curate(ctx context.Context, a *Agent, requests []store.ListCuratorRequestsRow) error {
-	repository := a.spec.Repository
-	newest, err := e.newestMemoryVersionID(ctx, repository)
-	if err != nil {
-		return errors.Join(a.Fail(context.WithoutCancel(ctx), err), e.answerRequests(ctx, a, requests, newest, "The Curator failed: "+err.Error()))
-	}
-	if err := a.waitForSlot(ctx); err != nil {
-		if ctx.Err() != nil {
-			return nil
-		}
-		return errors.Join(err, e.answerRequests(ctx, a, requests, newest, "The Curator failed: "+err.Error()))
-	}
-	a.dir = runner.CuratorDir(e.config.DataDir, repository, a.id)
-	err = e.curateTurn(ctx, a, requests)
-	a.closeHarness()
-	ended := context.WithoutCancel(ctx)
-	err = errors.Join(err, e.removeCopy(ended, repository, a.dir), os.RemoveAll(curatorScratch(e.config.DataDir, a.id)))
-	var endErr error
-	var failure string
-	switch {
-	case ctx.Err() != nil:
-		return a.End(ended, "stopped")
-	case errors.Is(err, errHung):
-		endErr, failure = a.endHung(ended), "The Curator hung: "+err.Error()
-	case errors.Is(err, errMoved):
-		return errors.Join(errMoved, a.End(ended, "moved"))
-	case err != nil:
-		endErr, failure = a.Fail(ended, err), "The Curator failed: "+err.Error()
-	default:
-		endErr = a.End(ended, "done")
-	}
-	return errors.Join(endErr, e.answerRequests(ended, a, requests, newest, failure))
-}
-
-// answerRequests gives the result of the session a of the Curator on requests to the Coordinator chat, and then removes the
-// requests from the store. When the delivery fails, the requests stay, so the next Curator or the next run of Mobius
-// answers them. A stop of Mobius does not call it, so the next run of Mobius starts a Curator for them.
-func (e *Engine) answerRequests(ctx context.Context, a *Agent, requests []store.ListCuratorRequestsRow, newest int64, failure string) error {
-	if len(requests) == 0 {
-		return nil
-	}
-	if err := e.deliverCuratorResult(ctx, a, requests, newest, failure); err != nil {
-		return err
-	}
-	return e.queries.DeleteCuratorRequestsUpTo(ctx, store.DeleteCuratorRequestsUpToParams{Repository: a.spec.Repository, ID: requests[len(requests)-1].ID})
-}
-
-// deliverCuratorResult gives the result of the session a of the Curator on requests to the Coordinator chat as a Curator
-// message. newest is the newest version of the memory file before the session. failure is "" when the session is done.
-func (e *Engine) deliverCuratorResult(ctx context.Context, a *Agent, requests []store.ListCuratorRequestsRow, newest int64, failure string) error {
-	reasons, err := e.queries.ListCuratorReasonsAfter(ctx, store.ListCuratorReasonsAfterParams{Repository: a.spec.Repository, ID: newest})
-	if err != nil {
-		return err
-	}
-	var text strings.Builder
-	fmt.Fprintf(&text, "Result of the Curator %d on the requests of the Owner:\n\n", a.id)
-	for _, request := range requests {
-		fmt.Fprintf(&text, "- %s\n", request.Text)
-	}
-	if len(reasons) == 0 {
-		text.WriteString("\nThe Curator did not change the memory files.\n")
-	} else {
-		text.WriteString("\nThe Curator changed the memory files. The reasons of the changes:\n\n")
-		for _, reason := range reasons {
-			fmt.Fprintf(&text, "- %s: %s\n", reason.File, reason.Reason)
-		}
-	}
-	if failure != "" {
-		fmt.Fprintf(&text, "\n%s\n", failure)
-	}
-	if reply := strings.TrimSpace(a.replyText()); reply != "" {
-		fmt.Fprintf(&text, "\nReply of the Curator:\n\n%s", reply)
-	}
-	return e.postChat(ctx, ChatKey{Organization: a.spec.Organization}, curatorAuthor, "", text.String(), nil, nil, nil, false, 0)
-}
-
-// curateTurn makes the worktree of the Curator a and runs its turn.
-func (e *Engine) curateTurn(ctx context.Context, a *Agent, requests []store.ListCuratorRequestsRow) error {
-	repository, err := e.repository(a.spec.Repository)
-	if err != nil {
-		return err
-	}
-	if err := e.addCopy(ctx, repository, a.dir); err != nil {
-		return err
-	}
-	sections, _, err := e.repositorySections(ctx, repository, CuratorRole)
-	if err != nil {
-		return err
-	}
-	sizes, err := e.memorySizesSection(ctx, repository.FullName)
-	if err != nil {
-		return err
-	}
-	rejections, err := e.skillRejectionsSection(ctx, a.spec.Organization)
-	if err != nil {
-		return err
-	}
-	roles, err := e.curatorRolesSection(a)
-	if err != nil {
-		return err
-	}
-	inputs, err := e.toolInputsOf(ctx, a)
-	if err != nil {
-		return err
-	}
-	bun, err := e.curatorSections(ctx, a, inputs.maintenance, requests)
-	if err != nil {
-		return err
-	}
-	if err := a.open(ctx); err != nil {
-		return err
-	}
-	if err := a.Prompt(ctx, curatorPrompt+"\n"+bun.Maintenance+bun.Requests+roles+bun.Skills+rejections+sections+sizes+bun.Versions+bun.Problems+bun.Leads, nil); err != nil {
-		return err
-	}
-	return a.waitBackground(ctx, backgroundPrompt)
 }
 
 // editMemory replaces the one occurrence of input.Old in input.File of the repository of c with input.New. An empty
