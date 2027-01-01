@@ -72,7 +72,15 @@ const services = Curators.layer.pipe(
     }),
     Layer.mock(SessionReplies)({}),
     Layer.mock(Steps)({}),
-    Layer.mock(Memory)({ newestVersionId: () => Effect.succeed(0) }),
+    Layer.mock(Memory)({
+      newestVersionId: () => Effect.succeed(0),
+      curatorEdit: ({ file }) =>
+        Effect.succeed(
+          file === "shared"
+            ? { text: "Saved the edit.", refused: "" }
+            : { text: "", refused: "There is no memory file." },
+        ),
+    }),
     Layer.mock(SkillProposals)({}),
     Layer.mock(CuratorPrompt)({}),
     Layer.mock(Git)({}),
@@ -270,6 +278,112 @@ describe("start", () => {
 
       const left = yield* sql`SELECT id FROM curator_requests`;
       assert.lengthOf(left, 1);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("tell", () => {
+  it.effect("saves the request and starts a Curator of the repository", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      const curators = yield* Curators;
+      delivered = yield* Deferred.make<string>();
+
+      const started = yield* curators.tell(shop, "Add the lesson.");
+      const text = yield* Deferred.await(delivered);
+
+      assert.deepStrictEqual(started, { refused: false });
+      assert.deepStrictEqual(added, [shop]);
+      assert.include(text, "- Add the lesson.");
+      yield* Effect.yieldNow;
+      assert.deepStrictEqual(yield* sql`SELECT id FROM curator_requests`, []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("removes the request when the drain is sealed", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      const curators = yield* Curators;
+      refused = true;
+
+      const started = yield* curators.tell(shop, "Add the lesson.");
+
+      assert.deepStrictEqual(started, { refused: true });
+      assert.deepStrictEqual(yield* sql`SELECT id FROM curator_requests`, []);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("editMemory", () => {
+  const edit = { repository: shop, file: "shared", old: "", new: "A lesson.", reason: "add" };
+
+  it.effect("refuses the same edit again in the same session only", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const curators = yield* Curators;
+
+      const first = yield* curators.editMemory({ session: 1, ...edit });
+      const again = yield* curators.editMemory({ session: 1, ...edit });
+      const other = yield* curators.editMemory({ session: 2, ...edit });
+
+      assert.deepStrictEqual(first, { text: "Saved the edit.", refused: "" });
+      assert.strictEqual(
+        again.refused,
+        "Mobius already saved this edit. Do not call edit_memory again for it.",
+      );
+      assert.strictEqual(other.refused, "");
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("does not remember a refused edit", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const curators = yield* Curators;
+
+      const first = yield* curators.editMemory({ session: 3, ...edit, file: "lead" });
+      const again = yield* curators.editMemory({ session: 3, ...edit, file: "lead" });
+
+      assert.deepStrictEqual(
+        [first.refused, again.refused],
+        ["There is no memory file.", "There is no memory file."],
+      );
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("reportGap", () => {
+  it.effect("posts the gap to the Coordinator chat and refuses the same text again", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const curators = yield* Curators;
+      delivered = yield* Deferred.make<string>();
+
+      const first = yield* curators.reportGap({ session: 4, repository: shop, text: "A gap." });
+      const text = yield* Deferred.await(delivered);
+      const again = yield* curators.reportGap({ session: 4, repository: shop, text: "A gap." });
+
+      assert.deepStrictEqual(first, {
+        text: "Posted the gap report in the Coordinator chat.",
+        refused: "",
+      });
+      assert.strictEqual(text, `Gap of Mobius from the Curator 4 of ${shop}:\n\nA gap.`);
+      assert.strictEqual(
+        again.refused,
+        "Mobius already posted this gap report. Do not call report_gap again for it.",
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses an empty text", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const curators = yield* Curators;
+
+      const result = yield* curators.reportGap({ session: 5, repository: shop, text: "  " });
+
+      assert.strictEqual(result.refused, "text must not be empty.");
     }).pipe(Effect.provide(services)),
   );
 });

@@ -16,6 +16,9 @@ export const CuratorsHandlers = HttpApiBuilder.group(
       )
       .handle("startCuratorAfterEnds", ({ payload }) =>
         curators.startAfterEnds(payload.repository).pipe(Effect.as({})),
-      );
+      )
+      .handle("tellCurator", ({ payload }) => curators.tell(payload.repository, payload.text))
+      .handle("editCuratorMemory", ({ payload }) => curators.editMemory(payload))
+      .handle("reportCuratorGap", ({ payload }) => curators.reportGap(payload));
   }),
 );

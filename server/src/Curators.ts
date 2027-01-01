@@ -60,6 +60,7 @@ class TurnFailed extends Schema.TaggedError<TurnFailed>()("TurnFailed", {
 
 const Count = Schema.Struct({ count: Schema.Int });
 const Request = Schema.Struct({ id: Schema.Int, text: Schema.String });
+const Id = Schema.Struct({ id: Schema.Int });
 const Reason = Schema.Struct({ file: Schema.String, reason: Schema.String });
 
 type Request = typeof Request.Type;
@@ -170,6 +171,28 @@ export class Curators extends Context.Service<
     readonly startAfterEnds: (
       repository: string,
     ) => Effect.Effect<void, SessionFailed | DatabaseError>;
+    // tell saves the request of the Owner and starts a Curator of the repository. A refused start removes the request again.
+    readonly tell: (
+      repository: string,
+      text: string,
+    ) => Effect.Effect<{ readonly refused: boolean }, SessionFailed | DatabaseError>;
+    // editMemory is the tool edit_memory of the Curator session. refused is "" when the edit is saved. The same edit in the
+    // same session is refused.
+    readonly editMemory: (input: {
+      readonly session: number;
+      readonly repository: string;
+      readonly file: string;
+      readonly old: string;
+      readonly new: string;
+      readonly reason: string;
+    }) => Effect.Effect<{ readonly text: string; readonly refused: string }, DatabaseError>;
+    // reportGap is the tool report_gap of the Curator session. refused is "" when the report is posted. The same text in the
+    // same session is refused.
+    readonly reportGap: (input: {
+      readonly session: number;
+      readonly repository: string;
+      readonly text: string;
+    }) => Effect.Effect<{ readonly text: string; readonly refused: string }, SessionFailed>;
   }
 >()("mobius/server/Curators") {
   static readonly layer = Layer.effect(
@@ -233,6 +256,18 @@ export class Curators extends Context.Service<
           sql`DELETE FROM curator_requests WHERE repository = ${repository} AND id <= ${id}`,
       });
 
+      const addRequest = SqlSchema.findOne({
+        Request: Schema.Struct({ repository: Schema.String, text: Schema.String }),
+        Result: Id,
+        execute: ({ repository, text }) =>
+          sql`INSERT INTO curator_requests (repository, text) VALUES (${repository}, ${text}) RETURNING id`,
+      });
+
+      const deleteRequest = SqlSchema.void({
+        Request: Schema.Int,
+        execute: (id) => sql`DELETE FROM curator_requests WHERE id = ${id}`,
+      });
+
       const listReasonsAfter = SqlSchema.findAll({
         Request: Schema.Struct({ repository: Schema.String, id: Schema.Int }),
         Result: Reason,
@@ -243,6 +278,16 @@ export class Curators extends Context.Service<
       // running holds each repository with a Curator that runs. The value tells that one more Curator waits.
       const running = new Map<string, boolean>();
       const startLock = Semaphore.makeUnsafe(1);
+      // saved holds the edits and the gap texts that the tools of each Curator session saved, by the session row.
+      const saved = new Map<
+        number,
+        { readonly edits: Array<string>; readonly gaps: Array<string> }
+      >();
+      const savedOf = (row: number) => {
+        const found = saved.get(row) ?? { edits: [], gaps: [] };
+        saved.set(row, found);
+        return found;
+      };
 
       const closeHarness = Effect.fn("Curators.closeHarness")(function* (attempt: Attempt) {
         if (attempt.acp !== "") {
@@ -261,6 +306,7 @@ export class Curators extends Context.Service<
         error: string | undefined,
       ) {
         attempt.ended = true;
+        saved.delete(attempt.row);
         yield* closeHarness(attempt);
         const request = {
           reason: error === undefined ? reason : "failed",
@@ -726,7 +772,74 @@ export class Curators extends Context.Service<
         );
       });
 
-      return Curators.of({ start, startForRequests, startAfterEnds });
+      const tell = Effect.fn("Curators.tell")(function* (repository: string, text: string) {
+        const { id } = yield* addRequest({ repository, text }).pipe(
+          Effect.mapError((cause) => new DatabaseError({ cause })),
+        );
+        const remove = query(deleteRequest(id)).pipe(Effect.ignore);
+        const started = yield* start(repository).pipe(Effect.onError(() => remove));
+        if (started.refused) {
+          yield* remove;
+        }
+        return started;
+      });
+
+      const editMemory = Effect.fn("Curators.editMemory")(function* (input: {
+        readonly session: number;
+        readonly repository: string;
+        readonly file: string;
+        readonly old: string;
+        readonly new: string;
+        readonly reason: string;
+      }) {
+        const { edits } = savedOf(input.session);
+        const key = JSON.stringify([input.file, input.old, input.new, input.reason]);
+        if (edits.includes(key)) {
+          return {
+            text: "",
+            refused: "Mobius already saved this edit. Do not call edit_memory again for it.",
+          };
+        }
+        const result = yield* memory.curatorEdit(input);
+        if (result.refused === "") {
+          edits.push(key);
+        }
+        return result;
+      });
+
+      const reportGap = Effect.fn("Curators.reportGap")(function* (input: {
+        readonly session: number;
+        readonly repository: string;
+        readonly text: string;
+      }) {
+        if (input.text.trim() === "") {
+          return { text: "", refused: "text must not be empty." };
+        }
+        const { gaps } = savedOf(input.session);
+        if (gaps.includes(input.text)) {
+          return {
+            text: "",
+            refused: "Mobius already posted this gap report. Do not call report_gap again for it.",
+          };
+        }
+        yield* go
+          .deliver({
+            organization: ownerOf(input.repository),
+            text: `Gap of Mobius from the Curator ${input.session} of ${input.repository}:\n\n${input.text}`,
+          })
+          .pipe(Effect.mapError((error) => new SessionFailed({ error: error.message })));
+        gaps.push(input.text);
+        return { text: "Posted the gap report in the Coordinator chat.", refused: "" };
+      });
+
+      return Curators.of({
+        start,
+        startForRequests,
+        startAfterEnds,
+        tell,
+        editMemory,
+        reportGap,
+      });
     }),
   );
 }

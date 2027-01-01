@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
+	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 )
 
@@ -46,6 +47,62 @@ func (e *Engine) startCuratorAfterEnds(ctx context.Context, repository string) e
 // curator_requests.
 func (e *Engine) startCuratorForRequests(ctx context.Context, repository string) error {
 	return e.bunCall(ctx, http.MethodPost, "/internal/curators/start-waiting", map[string]any{"repository": repository}, nil)
+}
+
+// tellCurator saves the request of the Owner and gives it to a Curator of the repository of the input in the Bun server
+// program. While a Curator of the repository runs, the request waits for the next Curator. The result goes to the
+// Coordinator chat.
+func (e *Engine) tellCurator(ctx context.Context, c caller, _ github.Repository, input tellCuratorInput) (string, error) {
+	if err := e.checkTellCurator(c, input); err != nil {
+		return "", err
+	}
+	var started struct {
+		Refused bool `json:"refused"`
+	}
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/curators/tell", input, &started); err != nil {
+		return "", err
+	}
+	if started.Refused {
+		return "", refuse("Mobius stops, so no Curator starts now.")
+	}
+	return "Sent the request to the Curator. The result arrives later.", nil
+}
+
+type curatorToolResult struct {
+	Text    string `json:"text"`
+	Refused string `json:"refused"`
+}
+
+func (e *Engine) curatorTool(ctx context.Context, path string, request any) (string, error) {
+	var result curatorToolResult
+	if err := e.bunCall(ctx, http.MethodPost, path, request, &result); err != nil {
+		return "", err
+	}
+	if result.Refused != "" {
+		return "", refuse("%s", result.Refused)
+	}
+	return result.Text, nil
+}
+
+// editMemory replaces the one occurrence of input.Old in input.File of the repository of c with input.New in the Bun
+// server program. An empty input.Old adds input.New at the end of the file. It saves input.Reason in the version.
+func (e *Engine) editMemory(ctx context.Context, c caller, _ github.Repository, input editMemoryInput) (string, error) {
+	return e.curatorTool(ctx, "/internal/curators/edit-memory", map[string]any{
+		"session":    c.session,
+		"repository": c.repository,
+		"file":       input.File,
+		"old":        input.Old,
+		"new":        input.New,
+		"reason":     input.Reason,
+	})
+}
+
+func (e *Engine) reportGap(ctx context.Context, c caller, _ github.Repository, input reportGapInput) (string, error) {
+	return e.curatorTool(ctx, "/internal/curators/report-gap", map[string]any{
+		"session":    c.session,
+		"repository": c.repository,
+		"text":       input.Text,
+	})
 }
 
 // RegisterCurator gives the Go roles the session row of a Curator that the Bun server program added, so that the routes
