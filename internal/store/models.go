@@ -35,19 +35,6 @@ type ChatMessage struct {
 	Links        string
 }
 
-type CheckTimeout struct {
-	ID         int64
-	Repository string
-	TaskIssue  int64
-	Session    int64
-	Timeout    string
-	Output     string
-	Issue      int64
-	CreatedAt  string
-	EndedAt    string
-	IssueRow   sql.NullInt64
-}
-
 type CiBreak struct {
 	ID           int64
 	Repository   string
@@ -76,30 +63,6 @@ type CiDiagnosis struct {
 	Session     sql.NullInt64
 	CreatedAt   string
 	EndedAt     string
-}
-
-type CiFailure struct {
-	ID         int64
-	Repository string
-	Reason     string
-	Test       string
-	Location   string
-	Issue      int64
-	CreatedAt  string
-	EndedAt    string
-	IssueRow   sql.NullInt64
-}
-
-type CiFailurePlace struct {
-	ID              int64
-	Failure         int64
-	PullRequest     int64
-	CiBreak         int64
-	Head            string
-	JobUrls         string
-	Lines           string
-	CreatedAt       string
-	BranchUpdatedAt string
 }
 
 type DeploymentNeed struct {
@@ -182,20 +145,6 @@ type InboxItem struct {
 	Withdrawn            int64
 	Metadata             string
 	AnsweredInChat       int64
-}
-
-type InitFailure struct {
-	ID         int64
-	Repository string
-	TaskIssue  int64
-	Session    int64
-	CommitSha  string
-	Result     string
-	Output     string
-	Issue      int64
-	CreatedAt  string
-	EndedAt    string
-	IssueRow   sql.NullInt64
 }
 
 type IssueBinding struct {

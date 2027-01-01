@@ -519,6 +519,23 @@ export const pullRequest = Effect.fn("GitHub.pullRequest")(function* (
   return response.data;
 });
 
+// updatePullRequestBranch merges the base branch of the pull request number into its head branch, if the head is sha.
+// GitHub answers 202 Accepted when it starts the update, which is a success.
+export const updatePullRequestBranch = Effect.fn("GitHub.updatePullRequestBranch")(function* (
+  repository: Repository,
+  number: number,
+  sha: string,
+) {
+  yield* attempt(() =>
+    repository.octokit.request("PUT /repos/{owner}/{repo}/pulls/{pull_number}/update-branch", {
+      owner: repository.owner,
+      repo: repository.name,
+      pull_number: number,
+      expected_head_sha: sha,
+    }),
+  );
+});
+
 // markReadyForReview makes the draft pull request with the GraphQL node id ready for review.
 export const markReadyForReview = Effect.fn("GitHub.markReadyForReview")(function* (
   repository: Repository,
