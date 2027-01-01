@@ -229,6 +229,29 @@ describe("IncomingChanges.applyTriage", () => {
     }).pipe(Effect.provide(services)),
   );
 
+  it.effect("stores the write back under the repository of the change", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const changes = yield* IncomingChanges;
+      const sql = yield* SqlClient.SqlClient;
+
+      yield* changes.applyTriage(
+        "owner/shop",
+        { ...triageChange("labeled", 10), repository: "Owner/Shop" },
+        false,
+      );
+
+      assert.deepStrictEqual(
+        (yield* outgoing(sql)).map((row) => row.number),
+        [5],
+      );
+      assert.deepStrictEqual(yield* sql`SELECT repository FROM outgoing_changes`, [
+        { repository: "Owner/Shop" },
+      ]);
+      assert.match(calls[0] ?? "", /^send owner\/shop \d+$/);
+    }).pipe(Effect.provide(services)),
+  );
+
   it.effect("sets the state at the time of the label event for a trusted actor", () =>
     Effect.gen(function* () {
       yield* reset;

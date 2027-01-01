@@ -115,19 +115,19 @@ export class IncomingChanges extends Context.Service<
       });
 
       const writeBack = Effect.fn("IncomingChanges.writeBack")(function* (
-        repository: Repository,
-        number: number,
+        target: Repository,
+        change: { readonly repository: string; readonly number: number },
         field: string,
       ) {
         const created = yield* database(
           addFieldChange({
-            repository: repository.fullName,
-            number,
+            repository: change.repository,
+            number: change.number,
             field,
             at: DateTime.formatIso(yield* DateTime.now),
           }),
         );
-        yield* goSocket.sendOutgoing(repository.fullName, created.id);
+        yield* goSocket.sendOutgoing(target.fullName, created.id);
       });
 
       const applyStart = Effect.fn("IncomingChanges.applyStart")(function* (
@@ -148,7 +148,7 @@ export class IncomingChanges extends Context.Service<
         const started = trusted
           ? yield* starts.requestStart(target.fullName, change.number, change.actor)
           : false;
-        yield* writeBack(target, change.number, startField);
+        yield* writeBack(target, change, startField);
         return person && started;
       });
 
@@ -207,7 +207,7 @@ export class IncomingChanges extends Context.Service<
           yield* github.repository(repository),
         );
         if (!trusted) {
-          return yield* writeBack(target, change.number, triageField);
+          return yield* writeBack(target, change, triageField);
         }
         if (yield* triageWrittenLater(target, change)) {
           return;
