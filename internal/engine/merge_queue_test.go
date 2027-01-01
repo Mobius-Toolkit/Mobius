@@ -850,7 +850,7 @@ func TestMergeQueueMergeSwitchOffWhileUpdatedHeadWaitsForApprovalAgainLeavesQueu
 	sendChat(t, server, leadChat, "Approve #43")
 	item43 := testkit.WaitForValue(t, func() (inboxItem, bool) {
 		for _, item := range itemsOf(t, server, "ready for review") {
-			if item.Issue == 43 {
+			if item.Issue == 43 && item.MergeRefusal == mergePaused {
 				return item, true
 			}
 		}
