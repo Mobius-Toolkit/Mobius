@@ -370,13 +370,6 @@ func (e *Engine) startedAfter(key any, start int) bool {
 	return e.stops[key].starts > start
 }
 
-// ended tells that Run ended.
-func (e *Engine) ended() bool {
-	e.stopsMu.Lock()
-	defer e.stopsMu.Unlock()
-	return e.closed
-}
-
 // stop ends the context of the Workers of key.
 func (e *Engine) stop(key any) {
 	e.stopsMu.Lock()
