@@ -1,8 +1,11 @@
+import { tmpdir } from "node:os";
+import { unlinkSync, writeFileSync } from "node:fs";
 import { BunServices } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { assert, describe, it } from "@effect/vitest";
 import { Octokit } from "@octokit/core";
-import { Effect, Layer, Ref } from "effect";
+import { Effect, Layer, Ref, Schema } from "effect";
+import { Multipart } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { InboxNotFound, InboxRefused, type PendingAction } from "../src/api/Inbox.ts";
 import { DeploymentTodos } from "../src/DeploymentTodos.ts";
@@ -834,6 +837,40 @@ describe("the answer of the Owner", () => {
           "Yes.",
         ].join("\n"),
       );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("names the chat in the comment of an answer that has only an image", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, { id: 3, kind: "question" });
+      const items = yield* answerer;
+      const path = `${tmpdir()}/answer-image-${process.pid}.png`;
+      writeFileSync(path, new Uint8Array([1, 2, 3]));
+      const image = yield* Schema.decodeUnknownEffect(
+        Schema.toCodecJson(Multipart.PersistedFileSchema),
+      )({
+        key: "images",
+        name: "a.png",
+        contentType: "image/png",
+        path,
+      });
+
+      yield* items.answer(3, {
+        text: "",
+        images: [image],
+      });
+
+      assert.strictEqual(
+        (yield* Ref.get(goCalls))[1],
+        "comment acme/shop#41 The images of my answer are in the Lead chat.",
+      );
+      assert.strictEqual(
+        (yield* Ref.get(ownerMessages)).at(-1),
+        "post 3 Images of my answer on #41: https://github.com/acme/shop/issues/41#c555 ",
+      );
+      unlinkSync(path);
     }).pipe(Effect.provide(services)),
   );
 

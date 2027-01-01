@@ -582,12 +582,15 @@ export class InboxItems extends Context.Service<
               });
             }
             const markdown = attachmentsMarkdown(message);
-            const written =
+            const joined =
               markdown === ""
                 ? message.text
                 : isEmpty(message.text)
                   ? markdown
                   : `${markdown}\n\n${message.text}`;
+            const written = isEmpty(joined)
+              ? `The images of my answer are in the ${latest.workstream === 0 ? "Coordinator" : "Lead"} chat.`
+              : joined;
             const comment = yield* dieOnGo(
               notices.ownerComment(latest.repository, latest.issue, written),
             );
