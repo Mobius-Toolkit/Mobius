@@ -1406,6 +1406,25 @@ func (q *Queries) CountActiveTasks(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const countBlockerChange = `-- name: CountBlockerChange :exec
+INSERT INTO blocker_changes (repository, number, count, changed_at)
+VALUES (?1, ?2,
+        (SELECT COALESCE(MAX(count), 0) + 1 FROM blocker_changes WHERE repository = ?1),
+        ?3)
+ON CONFLICT (repository, number) DO UPDATE SET count = excluded.count, changed_at = excluded.changed_at
+`
+
+type CountBlockerChangeParams struct {
+	Repository string
+	Number     int64
+	ChangedAt  string
+}
+
+func (q *Queries) CountBlockerChange(ctx context.Context, arg CountBlockerChangeParams) error {
+	_, err := q.db.ExecContext(ctx, countBlockerChange, arg.Repository, arg.Number, arg.ChangedAt)
+	return err
+}
+
 const countDrainSessions = `-- name: CountDrainSessions :one
 SELECT count(*) FROM drain_sessions WHERE uncounted = 0
 `
@@ -2451,6 +2470,23 @@ func (q *Queries) FreeLeadEvents(ctx context.Context, arg FreeLeadEventsParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const getBlockerChange = `-- name: GetBlockerChange :one
+SELECT CAST(COALESCE(MAX(count), 0) AS INTEGER) AS count FROM blocker_changes
+WHERE repository = ?1 AND number = CAST(?2 AS INTEGER)
+`
+
+type GetBlockerChangeParams struct {
+	Repository string
+	Number     int64
+}
+
+func (q *Queries) GetBlockerChange(ctx context.Context, arg GetBlockerChangeParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getBlockerChange, arg.Repository, arg.Number)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const getCIBreakFailureIssue = `-- name: GetCIBreakFailureIssue :one
@@ -5429,6 +5465,39 @@ func (q *Queries) ListAutopilotWorkstreams(ctx context.Context, repository strin
 			return nil, err
 		}
 		items = append(items, number)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBlockerChanges = `-- name: ListBlockerChanges :many
+SELECT repository, number, count FROM blocker_changes
+`
+
+type ListBlockerChangesRow struct {
+	Repository string
+	Number     int64
+	Count      int64
+}
+
+func (q *Queries) ListBlockerChanges(ctx context.Context) ([]ListBlockerChangesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBlockerChanges)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBlockerChangesRow
+	for rows.Next() {
+		var i ListBlockerChangesRow
+		if err := rows.Scan(&i.Repository, &i.Number, &i.Count); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

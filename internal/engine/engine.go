@@ -61,14 +61,11 @@ type Engine struct {
 	// sealedApprovals holds the Approval messages that storeChat stored while Mobius was sealed. abortDrain gives
 	// them to the agents, because no restart follows. The holder of chatOrder uses it.
 	sealedApprovals map[ChatKey][]item
-	// blockerChanges counts the local blocker changes of each repository. blockerChangedAt holds, for each changed
-	// issue, the count of its repository after its newest change. The table label_changes holds the same counts for
-	// the label changes. labelChangeMu makes a blocker change with its count, and the check of the counts with the
+	// The tables label_changes and blocker_changes hold, for each changed issue, the count of its repository after
+	// its newest change. labelChangeMu makes a blocker change with its count, and the check of the counts with the
 	// write of a tree that GitHub reads gave, take turns. Else a tree or issue read that GitHub gave before the local
 	// change can replace the change.
-	labelChangeMu    sync.Mutex
-	blockerChanges   map[string]int
-	blockerChangedAt map[issueRef]int
+	labelChangeMu sync.Mutex
 	// ownerComments holds the comments that OwnerComment posted, by id, until AnswerCommentEvents takes them.
 	ownerComments   map[int64]*gh.IssueComment
 	ownerCommentsMu sync.Mutex
@@ -256,36 +253,34 @@ func (e *Engine) BunRelease() (string, bool) {
 // New gives the Engine of the database db and of the GitHub Apps of gh with the settings of cfg.
 func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engine {
 	return &Engine{
-		gitMu:            gitLock{path: filepath.Join(cfg.DataDir, "git.lock")},
-		db:               db,
-		upgradeState:     UpgradeState{Step: UpgradeIdle},
-		queries:          store.New(db),
-		github:           gh,
-		config:           cfg,
-		agents:           agents,
-		labelsFixed:      map[string]bool{},
-		recovered:        map[string]bool{},
-		handedChats:      map[ChatKey]bool{},
-		sealedApprovals:  map[ChatKey][]item{},
-		blockerChanges:   map[string]int{},
-		blockerChangedAt: map[issueRef]int{},
-		quiet:            map[int64]quietItem{},
-		pulls:            map[pullKey]*pullState{},
-		pushed:           map[pullKey]bool{},
-		pollWake:         make(chan struct{}, 1),
-		dispatchWake:     make(chan struct{}, 1),
-		closing:          map[pullKey]bool{},
-		ciWait:           map[int64]ciWait{},
-		refusedRuns:      map[int64]refusedRun{},
-		newest:           map[string]newestVersion{},
-		upgrades:         map[string]bool{},
-		chats:            map[ChatKey]*chat{},
-		stops:            map[any]stopper{},
-		live:             map[any]int{},
-		implementers:     map[int64]*Agent{},
-		keptReaders:      map[int64]*bunSession{},
-		listeners:        map[chan Change]bool{},
-		liveAgents:       map[int64]*Agent{},
+		gitMu:           gitLock{path: filepath.Join(cfg.DataDir, "git.lock")},
+		db:              db,
+		upgradeState:    UpgradeState{Step: UpgradeIdle},
+		queries:         store.New(db),
+		github:          gh,
+		config:          cfg,
+		agents:          agents,
+		labelsFixed:     map[string]bool{},
+		recovered:       map[string]bool{},
+		handedChats:     map[ChatKey]bool{},
+		sealedApprovals: map[ChatKey][]item{},
+		quiet:           map[int64]quietItem{},
+		pulls:           map[pullKey]*pullState{},
+		pushed:          map[pullKey]bool{},
+		pollWake:        make(chan struct{}, 1),
+		dispatchWake:    make(chan struct{}, 1),
+		closing:         map[pullKey]bool{},
+		ciWait:          map[int64]ciWait{},
+		refusedRuns:     map[int64]refusedRun{},
+		newest:          map[string]newestVersion{},
+		upgrades:        map[string]bool{},
+		chats:           map[ChatKey]*chat{},
+		stops:           map[any]stopper{},
+		live:            map[any]int{},
+		implementers:    map[int64]*Agent{},
+		keptReaders:     map[int64]*bunSession{},
+		listeners:       map[chan Change]bool{},
+		liveAgents:      map[int64]*Agent{},
 	}
 }
 

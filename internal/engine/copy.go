@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
-	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -1321,7 +1320,15 @@ func (e *Engine) labelChangesNow(ctx context.Context) (copySnapshots, error) {
 	for _, row := range rows {
 		labels[issueRef{row.Repository, row.Number}] = int(row.Count)
 	}
-	return copySnapshots{labels: labels, blockers: maps.Clone(e.blockerChangedAt)}, nil
+	blockerRows, err := e.queries.ListBlockerChanges(ctx)
+	if err != nil {
+		return copySnapshots{}, err
+	}
+	blockers := make(map[issueRef]int, len(blockerRows))
+	for _, row := range blockerRows {
+		blockers[issueRef{row.Repository, row.Number}] = int(row.Count)
+	}
+	return copySnapshots{labels: labels, blockers: blockers}, nil
 }
 
 // writeRead runs write in a transaction, to store the trees that GitHub gave. An issue that a local change changed
@@ -1341,7 +1348,11 @@ func (e *Engine) writeRead(ctx context.Context, before copySnapshots, trees []co
 					return err
 				}
 				labelsChanged := int(labelChangedAt) != before.labels[ref]
-				blockersChanged := e.blockerChangedAt[ref] != before.blockers[ref]
+				blockerChangedAt, err := q.GetBlockerChange(ctx, store.GetBlockerChangeParams{Repository: ref.repository, Number: ref.number})
+				if err != nil {
+					return err
+				}
+				blockersChanged := int(blockerChangedAt) != before.blockers[ref]
 				if !labelsChanged && !blockersChanged {
 					continue
 				}
