@@ -1,4 +1,4 @@
-import { Context, Deferred, Effect, Layer, Option, Ref, Schema, Semaphore } from "effect";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 import { FileSystem } from "effect/FileSystem";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -185,8 +185,6 @@ export class InboxItems extends Context.Service<
       { readonly data: { readonly url: string }; readonly record: string },
       BadRequest | InboxNotFound | InboxRefused | DatabaseError | GitHubError | UnknownRepository
     >;
-    // runLocked runs the step of answer that Go calls while it holds the lock of the answers of the Owner.
-    readonly runLocked: (token: string) => Effect.Effect<void, DatabaseError>;
     // done marks the todo or the action of the Owner of the open Inbox item id as done with the note. A note with an
     // image, an Inbox item or a selection goes to the chat of the item in a message that the agent gets. It gives the
     // changed item and the text of the Record, and it refuses an item that is not an open todo or an open action of
@@ -229,7 +227,6 @@ export class InboxItems extends Context.Service<
       const goSocket = yield* GoSocket;
       const github = yield* GitHub;
       const fs = yield* FileSystem;
-      const mergeLock = yield* Semaphore.make(1);
 
       const todoOfItem = SqlSchema.findOneOption({
         Request: Schema.Int,
@@ -470,7 +467,7 @@ export class InboxItems extends Context.Service<
           }),
         );
         return { data: yield* format(id), record };
-      }, mergeLock.withPermits(1));
+      });
 
       const messageOf = Effect.fn("InboxItems.messageOf")(function* (
         text: string,
@@ -508,35 +505,35 @@ export class InboxItems extends Context.Service<
         return message;
       });
 
-      const answerTokens = yield* Ref.make(0);
-      const waiting = new Map<string, Effect.Effect<void>>();
+      // answering counts the answers of the item that run, and it holds the SQLite time in seconds of the newest start.
+      // answerClaim holds the start time of the answer of a question. A mark older than a minute is stale: its answer
+      // ended with no clear.
+      const claimAnswering = (id: number, exclusive: boolean) =>
+        database(
+          sql<{
+            id: number;
+          }>`UPDATE inbox_items SET metadata = json_set(metadata, '$.github.answering', json_object('n', coalesce(json_extract(metadata, '$.github.answering.n'), 0) + 1, 'at', CAST(strftime('%s', 'now') AS INTEGER)), '$.github.answerClaim', CAST(strftime('%s', 'now') AS INTEGER))
+            WHERE id = ${id}
+              AND (${exclusive ? 0 : 1} = 1 OR (dismissed_at IS NULL
+                AND coalesce(json_extract(metadata, '$.github.answerClaim'), 0) <= CAST(strftime('%s', 'now') AS INTEGER) - 60))
+            RETURNING id`,
+        ).pipe(Effect.map((rows) => rows.length > 0));
 
-      // locked runs effect while Go holds the lock of the answers of the Owner, which the poll read of the comments
-      // shares. Go calls runLocked with the token.
-      const locked = <A, E>(effect: Effect.Effect<A, E>) =>
-        Effect.gen(function* () {
-          const token = String(yield* Ref.updateAndGet(answerTokens, (count) => count + 1));
-          const result = yield* Deferred.make<A, E>();
-          waiting.set(
-            token,
-            Effect.exit(effect).pipe(
-              Effect.flatMap((exit) => Deferred.done(result, exit)),
-              Effect.asVoid,
-            ),
-          );
-          yield* dieOnGo(notices.withAnswerLock(token)).pipe(
-            Effect.ensuring(Effect.sync(() => waiting.delete(token))),
-          );
-          return yield* Deferred.await(result);
-        });
+      const releaseAnswering = (id: number) => sql`UPDATE inbox_items SET metadata =
+        CASE WHEN json_extract(metadata, '$.github.answering.n') > 1
+          THEN json_set(metadata, '$.github.answering.n', json_extract(metadata, '$.github.answering.n') - 1)
+          ELSE json_remove(metadata, '$.github.answering') END
+        WHERE id = ${id}`;
 
-      const runLocked = Effect.fn("InboxItems.runLocked")(function* (token: string) {
-        const run = waiting.get(token);
-        if (run === undefined) {
-          return yield* new DatabaseError({ cause: `no answer waits for the lock ${token}` });
-        }
-        yield* run;
-      });
+      const endAnswering = (id: number) =>
+        Effect.ignore(
+          database(
+            Effect.gen(function* () {
+              yield* releaseAnswering(id);
+              yield* sql`UPDATE inbox_items SET metadata = json_remove(metadata, '$.github.answerClaim') WHERE id = ${id}`;
+            }),
+          ),
+        );
 
       const answer = Effect.fn("InboxItems.answer")(function* (id: number, body: AnswerBody) {
         const message = yield* messageOf(unixLines(body.text), body);
@@ -569,30 +566,40 @@ export class InboxItems extends Context.Service<
         if (item.issue === 0) {
           return yield* new BadRequest({ error: "The Inbox item has no issue." });
         }
-        return yield* locked(
-          Effect.gen(function* () {
-            const current = yield* inbox.get(id);
-            if (Option.isNone(current)) {
-              return yield* new DatabaseError({ cause: `the Inbox has no item ${id}` });
-            }
-            const latest = current.value;
-            if (latest.kind === questionKind && latest.dismissedAt !== null) {
-              return yield* new InboxRefused({
-                error: "This question is already answered or closed.",
-              });
-            }
-            const markdown = attachmentsMarkdown(message);
-            const joined =
-              markdown === ""
-                ? message.text
-                : isEmpty(message.text)
-                  ? markdown
-                  : `${markdown}\n\n${message.text}`;
-            const written = isEmpty(joined)
-              ? `The images of my answer are in the ${latest.workstream === 0 ? "Coordinator" : "Lead"} chat.`
-              : joined;
+        return yield* Effect.gen(function* () {
+          const current = yield* inbox.get(id);
+          if (Option.isNone(current)) {
+            return yield* new DatabaseError({ cause: `the Inbox has no item ${id}` });
+          }
+          const latest = current.value;
+          if (latest.kind === questionKind && latest.dismissedAt !== null) {
+            return yield* new InboxRefused({
+              error: "This question is already answered or closed.",
+            });
+          }
+          const markdown = attachmentsMarkdown(message);
+          const joined =
+            markdown === ""
+              ? message.text
+              : isEmpty(message.text)
+                ? markdown
+                : `${markdown}\n\n${message.text}`;
+          const written = isEmpty(joined)
+            ? `The images of my answer are in the ${latest.workstream === 0 ? "Coordinator" : "Lead"} chat.`
+            : joined;
+          if (!(yield* claimAnswering(id, latest.kind === questionKind))) {
+            return yield* new InboxRefused({
+              error: "This question is already answered or closed.",
+            });
+          }
+          return yield* Effect.gen(function* () {
             const comment = yield* dieOnGo(
-              notices.ownerComment(latest.repository, latest.issue, written),
+              notices.ownerComment(
+                latest.repository,
+                latest.issue,
+                written,
+                latest.kind === questionKind,
+              ),
             );
             if (comment.refused !== "") {
               return yield* new InboxRefused({ error: comment.refused });
@@ -637,8 +644,8 @@ export class InboxItems extends Context.Service<
             const { text, links } = yield* itemRecordText("answered", latest);
             yield* goSocket.record({ text, chats: [inboxChat(latest)], links });
             return { data: { url: comment.url }, record: text };
-          }),
-        );
+          }).pipe(Effect.ensuring(endAnswering(id)));
+        });
       });
 
       const done = Effect.fn("InboxItems.done")(function* (
@@ -701,7 +708,6 @@ export class InboxItems extends Context.Service<
 
       return InboxItems.of({
         answer,
-        runLocked,
         done,
         list: Effect.gen(function* () {
           const items = yield* inbox.open;

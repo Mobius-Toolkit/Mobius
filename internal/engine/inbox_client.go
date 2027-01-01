@@ -195,22 +195,24 @@ func (e *Engine) openReadyItems(ctx context.Context, task store.Task) ([]store.I
 }
 
 // setMergeItems sets merging and the reason on each open ready for review Inbox item of the issue of the task. A
-// dismissed item changes only to end its merging state. The caller must hold mergeMu.
+// dismissed item changes only to end its merging state.
 func (e *Engine) setMergeItems(ctx context.Context, task store.Task, merging int64, reason string) error {
 	return e.inboxCall(ctx, "set-merge", map[string]any{"repository": task.Repository, "issue": task.Issue, "merging": merging, "reason": reason}, nil)
 }
 
-// SetMergeItemsLocked is setMergeItems for the Bun server program, which does not hold mergeMu.
-func (e *Engine) SetMergeItemsLocked(ctx context.Context, repository string, issue, merging int64, reason string) error {
-	e.mergeMu.Lock()
-	defer e.mergeMu.Unlock()
-	return e.setMergeItems(ctx, store.Task{Repository: repository, Issue: issue}, merging, reason)
+// startMergeItems sets merging on each open ready for review Inbox item of the issue of the task in one transaction of
+// the Bun server program, when no such item is merging and each has the reason that the caller read before its GitHub
+// call. It tells if it set the items.
+func (e *Engine) startMergeItems(ctx context.Context, task store.Task, readReason string) (bool, error) {
+	var answer struct {
+		Applied bool `json:"applied"`
+	}
+	err := e.inboxCall(ctx, "set-merge", map[string]any{"repository": task.Repository, "issue": task.Issue, "merging": 1, "reason": "", "unchangedFrom": readReason}, &answer)
+	return answer.Applied, err
 }
 
 // refuseMergeItem sets the reason of a refusal of GitHub on each open ready for review Inbox item of the issue of the
 // task, and ends the merging state of each such item, also a dismissed one.
 func (e *Engine) refuseMergeItem(ctx context.Context, task store.Task, reason string) error {
-	e.mergeMu.Lock()
-	defer e.mergeMu.Unlock()
 	return e.setMergeItems(ctx, task, 0, reason)
 }

@@ -232,8 +232,9 @@ export class InboxApiGroup extends HttpApiGroup.make("inbox").add(
       ...IssueRequest.fields,
       merging: Schema.Int,
       reason: Schema.String,
+      unchangedFrom: Schema.optional(Schema.String),
     }),
-    success: done,
+    success: Schema.Struct({ applied: Schema.Boolean }),
     error: DatabaseError,
   }),
 ) {}
@@ -355,11 +356,6 @@ export class InboxItemsApiGroup extends HttpApiGroup.make("inboxItems")
         UnknownRepository,
         DatabaseError,
       ],
-    }),
-    HttpApiEndpoint.post("runAnswerLocked", "/internal/inbox/answer-locked", {
-      payload: Schema.Struct({ token: Schema.String }),
-      success: done,
-      error: DatabaseError,
     }),
     HttpApiEndpoint.post("formatInboxItem", "/internal/inbox/format", {
       payload: Schema.Struct({ id: Schema.Int }),

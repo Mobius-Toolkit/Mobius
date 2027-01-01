@@ -97,17 +97,10 @@ func (e *Engine) SendAgainCopy(ctx context.Context, id int64) (string, error) {
 // ErrNoInboxItem is the error of an Inbox item that does not exist.
 var ErrNoInboxItem = errors.New("the Inbox has no such item")
 
-// WithAnswerLock calls the route answer-locked of the Bun server program for token while it holds ownerAnswerMu,
-// which the poll read of the new comments shares.
-func (e *Engine) WithAnswerLock(ctx context.Context, token string) error {
-	e.ownerAnswerMu.Lock()
-	defer e.ownerAnswerMu.Unlock()
-	return e.inboxCall(ctx, "answer-locked", map[string]any{"token": token}, nil)
-}
-
 // OwnerComment posts body as a comment on the issue of repository with the user token of the Owner. It returns a
 // refusal when the Mobius App has no access to the repository, and when the Owner did not authorize the Mobius App.
-func (e *Engine) OwnerComment(ctx context.Context, repository string, issue int64, body string) (*gh.IssueComment, error) {
+// When events is true, the comment stays until AnswerCommentEvents takes it.
+func (e *Engine) OwnerComment(ctx context.Context, repository string, issue int64, body string, events bool) (*gh.IssueComment, error) {
 	found, err := e.repository(repository)
 	if err != nil {
 		return nil, err
@@ -121,8 +114,14 @@ func (e *Engine) OwnerComment(ctx context.Context, repository string, issue int6
 	if err != nil {
 		return nil, err
 	}
+	if !events {
+		return comment, nil
+	}
 	e.ownerCommentsMu.Lock()
-	e.ownerComment = comment
+	if e.ownerComments == nil {
+		e.ownerComments = map[int64]*gh.IssueComment{}
+	}
+	e.ownerComments[comment.GetID()] = comment
 	e.ownerCommentsMu.Unlock()
 	return comment, nil
 }
@@ -131,10 +130,10 @@ func (e *Engine) OwnerComment(ctx context.Context, repository string, issue int6
 // comment: the Lead gets its event, and a task in asked continues.
 func (e *Engine) AnswerCommentEvents(ctx context.Context, repository string, issue, comment int64) error {
 	e.ownerCommentsMu.Lock()
-	posted := e.ownerComment
-	e.ownerComment = nil
+	posted := e.ownerComments[comment]
+	delete(e.ownerComments, comment)
 	e.ownerCommentsMu.Unlock()
-	if posted.GetID() != comment {
+	if posted == nil {
 		return fmt.Errorf("the comment %d of %s#%d is not known", comment, repository, issue)
 	}
 	found, err := e.repository(repository)
@@ -148,7 +147,7 @@ func (e *Engine) AnswerCommentEvents(ctx context.Context, repository string, iss
 	if issueRead == nil {
 		return nil
 	}
-	return e.commentEvents(ctx, found, issueRead, []*gh.IssueComment{posted})
+	return e.commentEvents(context.WithValue(ctx, ownAnswerKey{}, true), found, issueRead, []*gh.IssueComment{posted})
 }
 
 // CloseQuestionItems dismisses the open question items of the issue.
@@ -157,13 +156,11 @@ func (e *Engine) CloseQuestionItems(ctx context.Context, repository string, issu
 }
 
 // ApproveMerge approves the commit of the pull request of the open ready for review Inbox item id with the user token
-// of the Owner, and marks the item as merging. The checks, the approval and the write are one step under mergeMu. It
-// returns a refusal when the item is not open, when the task of its issue is not in ready_for_review with the pull
+// of the Owner, and marks the item as merging. The mark is one transaction that compares the items with the read before
+// the approval, so a concurrent merge or refusal of the item gives a refusal. It returns a refusal when the item is not open, when the task of its issue is not in ready_for_review with the pull
 // request of the item, when a todo of the task blocks (blockedByTodos), and when the Owner did not authorize the
 // Mobius App.
 func (e *Engine) ApproveMerge(ctx context.Context, id int64, commit string) error {
-	e.mergeMu.Lock()
-	defer e.mergeMu.Unlock()
 	item, err := e.queries.GetInboxItem(ctx, id)
 	if err != nil {
 		return err
@@ -197,7 +194,14 @@ func (e *Engine) ApproveMerge(ctx context.Context, id int64, commit string) erro
 	if _, err := asOwner.Approve(context.WithoutCancel(ctx), item.PullRequest, commit); err != nil {
 		return err
 	}
-	return e.setMergeItems(context.WithoutCancel(ctx), task, 1, "")
+	started, err := e.startMergeItems(context.WithoutCancel(ctx), task, item.MergeRefusal)
+	if err != nil {
+		return err
+	}
+	if !started {
+		return refuse("This item is not waiting for a merge.")
+	}
+	return nil
 }
 
 func inboxChat(item store.InboxItem) ChatKey {

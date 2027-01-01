@@ -5040,6 +5040,7 @@ SELECT EXISTS (
     SELECT 1 FROM inbox_items, json_each(inbox_items.metadata, '$.github.answers') AS answer
     WHERE inbox_items.repository = ?1 AND inbox_items.issue = CAST(?2 AS INTEGER)
         AND answer.value = CAST(?3 AS INTEGER)
+        AND coalesce(json_extract(inbox_items.metadata, '$.github.handledAnswer'), 0) <> CAST(?3 AS INTEGER)
 )
 `
 
@@ -5051,6 +5052,27 @@ type IsAnswerCommentParams struct {
 
 func (q *Queries) IsAnswerComment(ctx context.Context, arg IsAnswerCommentParams) (bool, error) {
 	row := q.db.QueryRowContext(ctx, isAnswerComment, arg.Repository, arg.Issue, arg.Comment)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const isAnsweringIssue = `-- name: IsAnsweringIssue :one
+SELECT EXISTS (
+    SELECT 1 FROM inbox_items
+    WHERE repository = ?1 AND issue = CAST(?2 AS INTEGER)
+        AND coalesce(json_extract(metadata, '$.github.answering.n'), 0) > 0
+        AND json_extract(metadata, '$.github.answering.at') > CAST(strftime('%s', 'now') AS INTEGER) - 60
+)
+`
+
+type IsAnsweringIssueParams struct {
+	Repository string
+	Issue      int64
+}
+
+func (q *Queries) IsAnsweringIssue(ctx context.Context, arg IsAnsweringIssueParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isAnsweringIssue, arg.Repository, arg.Issue)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

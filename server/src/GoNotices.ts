@@ -65,14 +65,6 @@ export class GoNotices extends Context.Service<
     // sendLabels sends the outgoing change id of the state labels. A repository that the Mobius App cannot reach keeps
     // the change pending.
     readonly sendLabels: (repository: string, id: number) => Effect.Effect<void, GoSocketError>;
-    // withMergeLock runs the set of the merge state of the open ready for review Inbox items of the issue while Go
-    // holds its merge lock.
-    readonly withMergeLock: (request: {
-      readonly repository: string;
-      readonly issue: number;
-      readonly merging: number;
-      readonly reason: string;
-    }) => Effect.Effect<void, GoSocketError>;
     // mergeQueuePlace gives the place from 1 and the size of the merge queue of the task of the ready for review item.
     // The place is null when the task is not in the queue.
     readonly mergeQueuePlace: (
@@ -89,18 +81,16 @@ export class GoNotices extends Context.Service<
       message: number,
     ) => Effect.Effect<typeof SendAgainOutcome.Type.outcome, GoSocketError>;
     // approveMerge checks the open ready for review item, approves the commit of its pull request with the user token
-    // of the Owner, and marks the item as merging, as one step under the merge lock of Go. A refusal and a failure give
+    // of the Owner, and marks the item as merging. The mark fails when a concurrent merge or refusal changed the item. A refusal and a failure give
     // an error whose message is the text for the Owner.
     readonly approveMerge: (id: number, commit: string) => Effect.Effect<void, GoSocketError>;
-    // withAnswerLock calls runLocked of the Inbox items with the token while Go holds the lock of the answers of the
-    // Owner, which the poll read of the comments shares.
-    readonly withAnswerLock: (token: string) => Effect.Effect<void, GoSocketError>;
     // ownerComment posts the comment on the issue with the user token of the Owner. The refusal text is not empty when
     // the Mobius App cannot reach the repository, or when the Owner did not authorize it.
     readonly ownerComment: (
       repository: string,
       issue: number,
       body: string,
+      events: boolean,
     ) => Effect.Effect<typeof OwnerComment.Type, GoSocketError>;
     // answerCommentEvents gives the Lead and the task of the issue the comment as the poll does when it reads it.
     readonly answerCommentEvents: (
@@ -205,8 +195,6 @@ export class GoNotices extends Context.Service<
       publishUnread: (key) => publish({ workstreams: false, unread: key }),
       sendLabels: (repository, id) =>
         post("/internal/outgoing/send-labels", { repository, id }).pipe(Effect.asVoid),
-      withMergeLock: (request) =>
-        post("/internal/inbox/with-merge-lock", request).pipe(Effect.asVoid),
       mergeQueuePlace: (id) =>
         post("/internal/inbox/merge-queue-place", { id }).pipe(
           Effect.flatMap((response) =>
@@ -227,10 +215,8 @@ export class GoNotices extends Context.Service<
         ),
       approveMerge: (id, commit) =>
         post("/internal/inbox/approve-merge", { id, commit }).pipe(Effect.asVoid),
-      withAnswerLock: (token) =>
-        post("/internal/inbox/with-answer-lock", { token }).pipe(Effect.asVoid),
-      ownerComment: (repository, issue, body) =>
-        post("/internal/inbox/owner-comment", { repository, issue, body }).pipe(
+      ownerComment: (repository, issue, body, events) =>
+        post("/internal/inbox/owner-comment", { repository, issue, body, events }).pipe(
           Effect.flatMap((response) => decodeOwnerComment(response).pipe(Effect.mapError(failed))),
         ),
       answerCommentEvents: (repository, issue, comment) =>
