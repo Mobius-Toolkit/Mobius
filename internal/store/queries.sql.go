@@ -6151,33 +6151,6 @@ func (q *Queries) ListChatMessagesPage(ctx context.Context, arg ListChatMessages
 	return items, nil
 }
 
-const listChildIssueIDs = `-- name: ListChildIssueIDs :many
-SELECT id FROM issues WHERE parent = ?
-`
-
-func (q *Queries) ListChildIssueIDs(ctx context.Context, parent sql.NullInt64) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, listChildIssueIDs, parent)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listClosePendingWorkstreams = `-- name: ListClosePendingWorkstreams :many
 SELECT CAST(number AS INTEGER) AS number FROM workstreams WHERE repository = ? AND close_pending != 0 AND number IS NOT NULL ORDER BY number
 `
@@ -10256,48 +10229,6 @@ type SetInboxItemChatAnswerParams struct {
 func (q *Queries) SetInboxItemChatAnswer(ctx context.Context, arg SetInboxItemChatAnswerParams) error {
 	_, err := q.db.ExecContext(ctx, setInboxItemChatAnswer, arg.Answer, arg.ID)
 	return err
-}
-
-const setInboxItemMerge = `-- name: SetInboxItemMerge :one
-UPDATE inbox_items SET merging = ?, merge_refusal = ? WHERE id = ?
-RETURNING id, kind, repository, workstream, issue, text, link, time, dismissed_at, organization, title, reason, pull_request, report_link, chat_message, merging, merge_refusal, workstream_repository, questions, answer, withdrawn, metadata, answered_in_chat
-`
-
-type SetInboxItemMergeParams struct {
-	Merging      int64
-	MergeRefusal string
-	ID           int64
-}
-
-func (q *Queries) SetInboxItemMerge(ctx context.Context, arg SetInboxItemMergeParams) (InboxItem, error) {
-	row := q.db.QueryRowContext(ctx, setInboxItemMerge, arg.Merging, arg.MergeRefusal, arg.ID)
-	var i InboxItem
-	err := row.Scan(
-		&i.ID,
-		&i.Kind,
-		&i.Repository,
-		&i.Workstream,
-		&i.Issue,
-		&i.Text,
-		&i.Link,
-		&i.Time,
-		&i.DismissedAt,
-		&i.Organization,
-		&i.Title,
-		&i.Reason,
-		&i.PullRequest,
-		&i.ReportLink,
-		&i.ChatMessage,
-		&i.Merging,
-		&i.MergeRefusal,
-		&i.WorkstreamRepository,
-		&i.Questions,
-		&i.Answer,
-		&i.Withdrawn,
-		&i.Metadata,
-		&i.AnsweredInChat,
-	)
-	return i, err
 }
 
 const setInboxItemReportLink = `-- name: SetInboxItemReportLink :one

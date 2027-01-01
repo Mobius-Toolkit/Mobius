@@ -207,6 +207,18 @@ type goResearcherPrepared struct {
 	Images []goResearcherImage `json:"images"`
 }
 
+type goOperatorPrepare struct {
+	Session   int64  `json:"session"`
+	Directory string `json:"directory"`
+	Text      string `json:"text"`
+}
+
+type goOperatorReport struct {
+	Repository string `json:"repository"`
+	Workstream int64  `json:"workstream"`
+	Text       string `json:"text"`
+}
+
 type goResearcherCopy struct {
 	Repository string `json:"repository"`
 	Dir        string `json:"dir"`
@@ -265,6 +277,11 @@ type goMergeItemsRequest struct {
 	Reason     string `json:"reason"`
 }
 
+type goApproveMergeRequest struct {
+	ID     int64  `json:"id"`
+	Commit string `json:"commit"`
+}
+
 type goApproveWaitingTaskRequest struct {
 	Task int64 `json:"task"`
 }
@@ -285,7 +302,7 @@ type goApproveWaitingTaskRequest struct {
 // /internal/inbox/with-merge-lock sets the merge state of the ready for review items while Go holds its merge lock, and POST
 // /internal/inbox/merge-queue-place and /internal/inbox/action give the Inbox format of Bun the merge queue place of a
 // ready for review item and the action of an approval item, and POST /internal/inbox/send-again cancels a waiting chat
-// message and adds its copy to the chat. POST
+// message and adds its copy to the chat, and POST /internal/inbox/approve-merge checks, approves and marks the merge of a ready for review item under the merge lock. POST
 // /internal/outgoing/send-labels sends the change of the state labels of an issue, and POST /internal/publish also sends an
 // Inbox item, a chat message or an unread count to the clients. POST
 // /internal/actions/withdraw, /internal/tasks/approve-waiting, /internal/lead-events/stop, /internal/comments/post and /internal/maintenance give the stop
@@ -608,7 +625,7 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("POST /internal/researchers/register", func(w http.ResponseWriter, r *http.Request) {
+	registerSession := func(w http.ResponseWriter, r *http.Request) {
 		var body goResearcherRegister
 		if !readGoSocketBody(w, r, &body) {
 			return
@@ -625,9 +642,11 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			spec.Parent = sql.NullInt64{Int64: *body.Spec.Parent, Valid: true}
 		}
 		binding := config.RoleBinding{Harness: config.Harness(body.Binding.Harness), Model: body.Binding.Model, Effort: body.Binding.Effort, Context: body.Binding.Context}
-		e.RegisterResearcher(body.Session, spec, binding, body.Level)
+		e.RegisterBunSession(body.Session, spec, binding, body.Level)
 		w.WriteHeader(http.StatusNoContent)
-	})
+	}
+	mux.HandleFunc("POST /internal/researchers/register", registerSession)
+	mux.HandleFunc("POST /internal/operators/register", registerSession)
 	mux.HandleFunc("POST /internal/researchers/prepare", func(w http.ResponseWriter, r *http.Request) {
 		var body goResearcherPrepare
 		if !readGoSocketBody(w, r, &body) {
@@ -661,6 +680,33 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		if err := e.DeliverResearcherReport(r.Context(), body); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/operators/prepare", func(w http.ResponseWriter, r *http.Request) {
+		var body goOperatorPrepare
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		prompt, images, err := e.PrepareOperator(r.Context(), body.Session, body.Directory, body.Text)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		encoded := make([]goResearcherImage, 0, len(images))
+		for _, image := range images {
+			encoded = append(encoded, goResearcherImage{MIMEType: image.MIMEType, Data: base64.StdEncoding.EncodeToString(image.Data)})
+		}
+		writeGoSocketJSON(w, goResearcherPrepared{Prompt: prompt, Images: encoded})
+	})
+	mux.HandleFunc("POST /internal/operators/deliver", func(w http.ResponseWriter, r *http.Request) {
+		var body goOperatorReport
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.DeliverOperatorReport(r.Context(), body.Repository, body.Workstream, body.Text); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}
@@ -729,6 +775,17 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		writeGoSocketJSON(w, map[string]string{"outcome": outcome})
+	})
+	mux.HandleFunc("POST /internal/inbox/approve-merge", func(w http.ResponseWriter, r *http.Request) {
+		var body goApproveMergeRequest
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.ApproveMerge(r.Context(), body.ID, body.Commit); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /internal/outgoing/send-labels", func(w http.ResponseWriter, r *http.Request) {
 		var body goSendOutgoingRequest

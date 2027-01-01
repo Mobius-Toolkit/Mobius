@@ -432,11 +432,8 @@ func (a *Agent) backgroundCall(ctx context.Context) (background, waiting bool, e
 // server program acts only while a turn sends a prompt, and it sends the cancel when steering gives no injection.
 func (a *Agent) resendDetails(ctx context.Context) {
 	subject := "task"
-	switch a.spec.Role {
-	case ResearcherRole:
+	if a.spec.Role == ResearcherRole {
 		subject = "question"
-	case OperatorRole:
-		subject = "work"
 	}
 	err := a.engine.bunCall(ctx, http.MethodPost, "/internal/sessions/"+url.PathEscape(a.session.ID())+"/resend-details", map[string]any{
 		"row": a.id, "steering": a.session.Steering(), "detailsPrefix": detailsPrompt(subject, ""),

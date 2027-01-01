@@ -313,7 +313,7 @@ func (e *Engine) reopenWorkstream(ctx context.Context, repository github.Reposit
 			return err
 		}
 		reopened = true
-		if err := detachIssueNode(ctx, q, repository.FullName, number, false); err != nil {
+		if err := e.detachIssueNode(ctx, q, repository.FullName, number, false); err != nil {
 			return err
 		}
 		changeID, err = addFieldChange(ctx, q, repository.FullName, number, stateField)
@@ -362,7 +362,7 @@ func (e *Engine) reopenWorkstream(ctx context.Context, repository github.Reposit
 	return copyFailed, e.addLeadEvent(ctx, repository.FullName, number, "", sql.NullInt64{}, "reopen", eventText(time.Now(), "reopen of Workstream", fmt.Sprintf("#%d", number), issue, actor, issue.GetBody()), link)
 }
 
-func detachIssueNode(ctx context.Context, q *store.Queries, repository string, number int64, cleanup bool) error {
+func (e *Engine) detachIssueNode(ctx context.Context, q *store.Queries, repository string, number int64, cleanup bool) error {
 	node, err := q.GetIssueTreeNode(ctx, store.GetIssueTreeNodeParams{Repository: repository, Number: number})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -370,7 +370,7 @@ func detachIssueNode(ctx context.Context, q *store.Queries, repository string, n
 	if err != nil {
 		return err
 	}
-	if err := detachIssueSubtreeTx(ctx, q, node.ID); err != nil {
+	if err := e.detachIssueSubtreeTx(ctx, q, node.ID); err != nil {
 		return err
 	}
 	if cleanup {
@@ -402,7 +402,7 @@ func (e *Engine) addWorkstreamFromEvent(ctx context.Context, repository github.R
 				if err != nil {
 					return err
 				}
-				if err := detachIssueNode(ctx, q, repository.FullName, number, false); err != nil {
+				if err := e.detachIssueNode(ctx, q, repository.FullName, number, false); err != nil {
 					return err
 				}
 				return replaceTree(ctx, q, repository.FullName, number, tree)
@@ -418,7 +418,7 @@ func (e *Engine) addWorkstreamFromEvent(ctx context.Context, repository github.R
 				if err != nil {
 					return err
 				}
-				return detachIssueNode(ctx, q, repository.FullName, number, true)
+				return e.detachIssueNode(ctx, q, repository.FullName, number, true)
 			})
 			if err == nil && added > 0 {
 				e.publish(Change{Workstreams: true})
@@ -430,7 +430,7 @@ func (e *Engine) addWorkstreamFromEvent(ctx context.Context, repository github.R
 			if err != nil {
 				return err
 			}
-			return detachIssueNode(ctx, q, repository.FullName, number, true)
+			return e.detachIssueNode(ctx, q, repository.FullName, number, true)
 		})
 		if err == nil && added > 0 {
 			e.publish(Change{Workstreams: true})
@@ -1307,4 +1307,18 @@ func eventRef(workstreamRepository, repository string, number int64) string {
 // taskEventRef gives the reference of an issue or a pull request of the task, as eventRef does.
 func taskEventRef(task store.Task, number int64) string {
 	return eventRef(task.WorkstreamRepository, task.Repository, number)
+}
+
+// workstreamMcpServerIDs gives the ids of the servers that the Owner selected for the Workstream, in name order of the
+// servers.
+func (e *Engine) workstreamMcpServerIDs(ctx context.Context, repository string, workstream int64) ([]int64, error) {
+	rows, err := e.queries.ListWorkstreamMcpServers(ctx, store.ListWorkstreamMcpServersParams{Repository: repository, Workstream: workstream})
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	return ids, nil
 }

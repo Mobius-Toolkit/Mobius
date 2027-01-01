@@ -10,10 +10,11 @@ import { IssueBindingsApiGroup, IssueSettingsApiGroup } from "./IssueSettings.ts
 import { KeptApiGroup } from "./Kept.ts";
 import { RoleReadsApiGroup, RolesApiGroup } from "./Roles.ts";
 import { McpHostApiGroup } from "./McpHost.ts";
-import { McpServersApiGroup, OperatorServersApiGroup } from "./McpServers.ts";
+import { McpServersApiGroup } from "./McpServers.ts";
 import { MemoryApiGroup, MemoryControlApiGroup } from "./Memory.ts";
 import { PauseControlApiGroup, PausesApiGroup } from "./Pauses.ts";
 import { DiagnosersApiGroup } from "./Diagnosers.ts";
+import { OperatorsApiGroup } from "./Operators.ts";
 import { ResearchersApiGroup } from "./Researchers.ts";
 import { RepositoryFilesApiGroup } from "./RepositoryFiles.ts";
 import { SessionEndApiGroup } from "./SessionEnd.ts";
@@ -34,6 +35,7 @@ import { IssueCreateApiGroup } from "./IssueCreate.ts";
 import { WorkstreamCreateApiGroup } from "./WorkstreamCreate.ts";
 import { CopyStateApiGroup } from "./CopyState.ts";
 import { IncomingEventsApiGroup } from "./IncomingEvents.ts";
+import { IncomingTreeChangesApiGroup } from "./IncomingTreeChanges.ts";
 import { IssueTriageApiGroup } from "./IssueTriage.ts";
 import { InboxApiGroup, InboxItemsApiGroup } from "./Inbox.ts";
 import { LabelsApiGroup } from "./Labels.ts";
@@ -62,7 +64,6 @@ export class Api extends HttpApi.make("mobius")
   .add(VoiceApiGroup)
   .add(AgentsApiGroup)
   .add(McpServersApiGroup)
-  .add(OperatorServersApiGroup)
   .add(MemoryApiGroup)
   .add(MemoryControlApiGroup)
   .add(SessionsApiGroup)
@@ -70,6 +71,7 @@ export class Api extends HttpApi.make("mobius")
   .add(SessionEndApiGroup)
   .add(ResearchersApiGroup)
   .add(DiagnosersApiGroup)
+  .add(OperatorsApiGroup)
   .add(SessionLimitsApiGroup)
   .add(SessionRepliesApiGroup)
   .add(McpHostApiGroup)
@@ -102,6 +104,7 @@ export class Api extends HttpApi.make("mobius")
   .add(IssueTriageApiGroup)
   .add(CopyStateApiGroup)
   .add(IncomingEventsApiGroup)
+  .add(IncomingTreeChangesApiGroup)
   .add(IssueCreateApiGroup)
   .add(WorkstreamCreateApiGroup)
   .add(LabelsApiGroup)

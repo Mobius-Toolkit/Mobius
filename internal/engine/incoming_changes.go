@@ -281,17 +281,6 @@ func (e *Engine) applyTreeIssueChange(ctx context.Context, repository github.Rep
 	return e.applyTreeIssueRowChange(ctx, repository, row, change)
 }
 
-func (e *Engine) treeIssueOf(ctx context.Context, repository string, number int64) (store.GetTreeIssueRow, bool, error) {
-	row, err := e.queries.GetTreeIssue(ctx, store.GetTreeIssueParams{Repository: repository, Number: number})
-	if errors.Is(err, sql.ErrNoRows) {
-		return store.GetTreeIssueRow{}, false, nil
-	}
-	if err != nil {
-		return store.GetTreeIssueRow{}, false, err
-	}
-	return row, row.Workstream.Valid && row.WorkstreamRepository.Valid && row.WorkstreamNumber.Valid, nil
-}
-
 // applyTreeIssueRowChange applies the change of a field of a tree issue from an actor that may change it to issues, or
 // adds an outgoing change that writes the field of the row back for another actor.
 func (e *Engine) applyTreeIssueRowChange(ctx context.Context, repository github.Repository, row store.GetTreeIssueRow, change store.IncomingChange) error {
@@ -490,7 +479,7 @@ func (e *Engine) applyParentChange(ctx context.Context, repository github.Reposi
 		if err != nil || !ok {
 			return err
 		}
-		subtree, err := subtreeIDs(ctx, q, node.ID)
+		subtree, err := e.subtreeIDs(ctx, node.ID)
 		if err != nil {
 			return err
 		}
@@ -683,7 +672,7 @@ func (e *Engine) readBlockerIssue(ctx context.Context, repository github.Reposit
 
 func (e *Engine) detachIssueSubtree(ctx context.Context, rootID int64) error {
 	err := e.inTx(ctx, func(q *store.Queries) error {
-		if err := detachIssueSubtreeTx(ctx, q, rootID); err != nil {
+		if err := e.detachIssueSubtreeTx(ctx, q, rootID); err != nil {
 			return err
 		}
 		return deleteUnusedIssues(ctx, q)
@@ -694,8 +683,8 @@ func (e *Engine) detachIssueSubtree(ctx context.Context, rootID int64) error {
 	return err
 }
 
-func detachIssueSubtreeTx(ctx context.Context, q *store.Queries, rootID int64) error {
-	ids, err := subtreeIDs(ctx, q, rootID)
+func (e *Engine) detachIssueSubtreeTx(ctx context.Context, q *store.Queries, rootID int64) error {
+	ids, err := e.subtreeIDs(ctx, rootID)
 	if err != nil {
 		return err
 	}
@@ -705,23 +694,4 @@ func detachIssueSubtreeTx(ctx context.Context, q *store.Queries, rootID int64) e
 		}
 	}
 	return nil
-}
-
-func subtreeIDs(ctx context.Context, q *store.Queries, rootID int64) ([]int64, error) {
-	seen := map[int64]bool{rootID: true}
-	order := []int64{rootID}
-	for i := 0; i < len(order); i++ {
-		children, err := q.ListChildIssueIDs(ctx, sql.NullInt64{Int64: order[i], Valid: true})
-		if err != nil {
-			return nil, err
-		}
-		for _, child := range children {
-			if seen[child] {
-				continue
-			}
-			seen[child] = true
-			order = append(order, child)
-		}
-	}
-	return order, nil
 }

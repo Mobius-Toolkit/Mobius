@@ -328,7 +328,7 @@ export class SessionOpen extends Context.Service<
                 cwd: spec.dir,
                 dataDir: request.dataDir,
                 mcpUrl: `${base}/mcp/${opened}`,
-                servers: inputs.servers,
+                servers: request.servers ?? [],
                 ghTokenUrl: `${base}/gh-token/${opened}`,
                 ghMark: inputs.ghMark,
                 portUrl: `${base}/ports/${opened}`,

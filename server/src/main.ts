@@ -20,6 +20,7 @@ import { WorkstreamCreate } from "./WorkstreamCreate.ts";
 import { IssueStarts } from "./IssueStarts.ts";
 import { CopyState } from "./CopyState.ts";
 import { IncomingEvents } from "./IncomingEvents.ts";
+import { IncomingTreeChanges } from "./IncomingTreeChanges.ts";
 import { IssueTriage } from "./IssueTriage.ts";
 import { Labels } from "./Labels.ts";
 import { Comments } from "./Comments.ts";
@@ -43,6 +44,7 @@ import { RoleReads } from "./RoleReads.ts";
 import { Roles } from "./Roles.ts";
 import { Diagnosers } from "./Diagnosers.ts";
 import { GoResearchers } from "./GoResearchers.ts";
+import { Operators } from "./Operators.ts";
 import { Researchers } from "./Researchers.ts";
 import { Session } from "./Session.ts";
 import { SessionEnd } from "./SessionEnd.ts";
@@ -123,7 +125,7 @@ const RolesLive = Roles.layer.pipe(
 
 const SessionBindingLive = SessionBinding.layer.pipe(Layer.provide(RolesLive));
 
-const SessionRunLive = Layer.mergeAll(
+const HarnessRoleLive = Layer.mergeAll(
   AcpRunner.layer,
   McpHost.layer,
   Session.layer.pipe(Layer.provide([AcpRunner.layer, PausesLive, GoSession.layer, Holds])),
@@ -143,7 +145,6 @@ const SessionRunLive = Layer.mergeAll(
     ]),
   ),
   Steps.layer,
-  GoResearchers.layer,
 );
 
 const Application = Layer.mergeAll(
@@ -183,9 +184,19 @@ const Application = Layer.mergeAll(
         ]),
       ),
       SessionBindingLive,
-      Researchers.layer.pipe(Layer.provide(SessionRunLive)),
+      Researchers.layer.pipe(Layer.provide([HarnessRoleLive, GoResearchers.layer])),
+      Operators.layer.pipe(
+        Layer.provide([HarnessRoleLive, McpServers.layer, McpOAuth.layer, GoResearchers.layer]),
+      ),
       Diagnosers.layer.pipe(
-        Layer.provide([SessionRunLive, FilesLive, GitHub.layer, Git.layer, GitLock.layer]),
+        Layer.provide([
+          HarnessRoleLive,
+          GoResearchers.layer,
+          FilesLive,
+          GitHub.layer,
+          Git.layer,
+          GitLock.layer,
+        ]),
       ),
       RolesLive,
       AccessLive,
@@ -222,6 +233,7 @@ const Application = Layer.mergeAll(
           InboxLive,
           DeploymentTodosLive,
           MissingWorkstreamsLive,
+          GitHub.layer,
           GoNotices.layer,
           GoSocket.layer,
         ]),
@@ -230,6 +242,7 @@ const Application = Layer.mergeAll(
       IssueTriage.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
       CopyState.layer.pipe(Layer.provide(GoSocket.layer)),
       IncomingEvents.layer,
+      IncomingTreeChanges.layer,
       Labels.layer.pipe(Layer.provide(GitHub.layer)),
       Comments.layer.pipe(Layer.provide(GitHub.layer)),
       Trust.layer,

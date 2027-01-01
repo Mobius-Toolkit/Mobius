@@ -10,7 +10,6 @@ import {
   getActionBrief,
   getActionRecurring,
   getChat,
-  mergeInboxItem,
   rejectAction,
   resumeIssue,
   seeChat,
@@ -637,30 +636,54 @@ export const ResumeIssue = Command.define("ResumeIssue", {
 });
 
 const inboxItemAction = (
-  action: "dismissInboxItemByOwner" | "sendInboxItemAgain",
+  action: "dismissInboxItemByOwner" | "sendInboxItemAgain" | "mergeInboxItem",
   id: number,
   failure: string,
 ) =>
   HttpApiClient.make(Api).pipe(
     Effect.flatMap((client) => client.inboxItems[action]({ params: { id } })),
-    Effect.map(({ record }) => ({ status: 200, record, error: "" })),
+    Effect.map(
+      (result: { readonly record: string; readonly data?: { readonly merging: boolean } }) => ({
+        status: 200,
+        record: result.record,
+        error: "",
+        merging: result.data?.merging ?? false,
+      }),
+    ),
     Effect.catchTags({
-      BadRequest: (error) => Effect.succeed({ status: 400, record: "", error: error.error }),
-      InboxRefused: (error) => Effect.succeed({ status: 409, record: "", error: error.error }),
+      BadRequest: (error) =>
+        Effect.succeed({ status: 400, record: "", error: error.error, merging: false }),
+      InboxNotFound: (error) =>
+        Effect.succeed({ status: 404, record: "", error: error.error, merging: false }),
+      InboxRefused: (error) =>
+        Effect.succeed({ status: 409, record: "", error: error.error, merging: false }),
       UnknownRepository: () =>
-        Effect.succeed({ status: 404, record: "", error: "The repository is unknown." }),
+        Effect.succeed({
+          status: 404,
+          record: "",
+          error: "The repository is unknown.",
+          merging: false,
+        }),
       GitHubError: () =>
-        Effect.succeed({ status: 502, record: "", error: "GitHub did not answer." }),
-      DatabaseError: () => Effect.succeed({ status: 500, record: "", error: failure }),
+        Effect.succeed({
+          status: 502,
+          record: "",
+          error: "GitHub did not answer.",
+          merging: false,
+        }),
+      DatabaseError: () =>
+        Effect.succeed({ status: 500, record: "", error: failure, merging: false }),
       HttpClientError: (error) =>
         failureOf(error).pipe(
           Effect.map(({ status, error: text }) => ({
             status,
             record: "",
             error: text || unavailable(status),
+            merging: false,
           })),
         ),
-      SchemaError: () => Effect.succeed({ status: 200, record: "", error: unreadable }),
+      SchemaError: () =>
+        Effect.succeed({ status: 200, record: "", error: unreadable, merging: false }),
     }),
     Effect.provide(FetchHttpClient.layer),
   );
@@ -686,12 +709,16 @@ export const RunTrayAction = Command.define("RunTrayAction", {
           status,
         });
         if (kind === "merge") {
-          const res = yield* request(() => mergeInboxItem(id));
-          if (res.status === 200) {
-            yield* showRecordOf(res.data.record);
-            return done("", undefined, res.data.data.merging);
+          const merged = yield* inboxItemAction(
+            "mergeInboxItem",
+            id,
+            "The server cannot merge the item.",
+          );
+          if (merged.error === "") {
+            yield* showRecordOf(merged.record);
+            return done("", undefined, merged.merging);
           }
-          return done(res.status === 401 ? "" : res.data.error, res.status);
+          return done(merged.status === 401 ? "" : merged.error, merged.status);
         }
         if (kind === "dismiss") {
           const dismissed = yield* inboxItemAction(
@@ -720,17 +747,6 @@ export const RunTrayAction = Command.define("RunTrayAction", {
           return done("");
         }
         return done(sent.status === 401 ? "" : sent.error, sent.status);
-      }).pipe(
-        Effect.catchTag("RequestFailed", (error) =>
-          Effect.succeed({
-            message: Message.TrayActionDone({
-              id: item.id,
-              kind: kind === "merge" ? "merge" : kind === "dismiss" ? "dismiss" : "action",
-              error: error.message,
-              merging: false,
-            }),
-          }),
-        ),
-      ),
+      }),
     ),
 });

@@ -246,10 +246,6 @@ UPDATE inbox_items SET answer = ?, answered_in_chat = 1 WHERE id = ?;
 -- name: GetQuestionByChatMessage :one
 SELECT * FROM inbox_items WHERE chat_message = ? AND kind = 'question';
 
--- name: SetInboxItemMerge :one
-UPDATE inbox_items SET merging = ?, merge_refusal = ? WHERE id = ?
-RETURNING *;
-
 -- name: SetQuestionComment :exec
 UPDATE inbox_items SET metadata = json_set(metadata, '$.github.question', CAST(sqlc.arg(comment) AS INTEGER))
 WHERE id = (
@@ -1310,9 +1306,6 @@ WHERE w.repository = sqlc.arg(repository) AND w.state = 'open' AND w.number IS N
 
 -- name: SetIssueParentAndWorkstream :exec
 UPDATE issues SET workstream = ?, parent = ? WHERE id = ?;
-
--- name: ListChildIssueIDs :many
-SELECT id FROM issues WHERE parent = ?;
 
 -- name: SetIssueWorkstream :exec
 UPDATE issues SET workstream = ? WHERE id = ?;

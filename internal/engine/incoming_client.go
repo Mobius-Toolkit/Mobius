@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"time"
 
@@ -107,4 +108,66 @@ func (e *Engine) addBlockerOwnWrite(ctx context.Context, repository string, numb
 	request := map[string]any{"repository": repository, "number": number, "blockerRepository": blockerRepository, "blocker": blocker, "kind": kind}
 	err := e.bunCall(ctx, http.MethodPost, "/internal/own-writes/add-blocker", request, &answer)
 	return answer.ID, err
+}
+
+type treeIssueAnswer struct {
+	Issue *struct {
+		ID                   int64   `json:"id"`
+		Repository           string  `json:"repository"`
+		Number               *int64  `json:"number"`
+		Body                 string  `json:"body"`
+		State                string  `json:"state"`
+		Workstream           *int64  `json:"workstream"`
+		Kind                 string  `json:"kind"`
+		Metadata             string  `json:"metadata"`
+		WorkstreamRepository *string `json:"workstreamRepository"`
+		WorkstreamNumber     *int64  `json:"workstreamNumber"`
+	} `json:"issue"`
+	InTree bool `json:"inTree"`
+}
+
+// treeIssueOf reads the row of the issue through the Bun server program, and tells if the issue is in a Workstream tree.
+func (e *Engine) treeIssueOf(ctx context.Context, repository string, number int64) (store.GetTreeIssueRow, bool, error) {
+	var answer treeIssueAnswer
+	request := map[string]any{"repository": repository, "number": number}
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/tree/issue", request, &answer); err != nil || answer.Issue == nil {
+		return store.GetTreeIssueRow{}, false, err
+	}
+	issue := answer.Issue
+	return store.GetTreeIssueRow{
+		ID:                   issue.ID,
+		Repository:           issue.Repository,
+		Number:               nullInt64Of(issue.Number),
+		Body:                 issue.Body,
+		State:                issue.State,
+		Workstream:           nullInt64Of(issue.Workstream),
+		Kind:                 issue.Kind,
+		Metadata:             issue.Metadata,
+		WorkstreamRepository: nullStringOf(issue.WorkstreamRepository),
+		WorkstreamNumber:     nullInt64Of(issue.WorkstreamNumber),
+	}, answer.InTree, nil
+}
+
+// subtreeIDs gives the id of the issue root and the ids of its descendants. The Bun server program reads the committed
+// state, so a caller inside a transaction has made no tree write before the call.
+func (e *Engine) subtreeIDs(ctx context.Context, rootID int64) ([]int64, error) {
+	var answer struct {
+		IDs []int64 `json:"ids"`
+	}
+	err := e.bunCall(ctx, http.MethodPost, "/internal/tree/subtree", map[string]any{"root": rootID}, &answer)
+	return answer.IDs, err
+}
+
+func nullInt64Of(value *int64) sql.NullInt64 {
+	if value == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: *value, Valid: true}
+}
+
+func nullStringOf(value *string) sql.NullString {
+	if value == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: *value, Valid: true}
 }

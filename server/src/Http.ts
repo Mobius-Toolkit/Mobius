@@ -12,7 +12,7 @@ import { HarnessesHandlers, HarnessReadsHandlers } from "./api/HarnessesHandlers
 import { IssueBindingsHandlers, IssueSettingsHandlers } from "./api/IssueSettingsHandlers.ts";
 import { RolesHandlers, RoleReadsHandlers } from "./api/RolesHandlers.ts";
 import { McpHostHandlers } from "./api/McpHostHandlers.ts";
-import { McpServersHandlers, OperatorServersHandlers } from "./api/McpServersHandlers.ts";
+import { McpServersHandlers } from "./api/McpServersHandlers.ts";
 import { MemoryControlHandlers, MemoryHandlers } from "./api/MemoryHandlers.ts";
 import { IssueCreateHandlers } from "./api/IssueCreateHandlers.ts";
 import { WorkstreamCreateHandlers } from "./api/WorkstreamCreateHandlers.ts";
@@ -21,6 +21,7 @@ import { InboxHandlers, InboxItemsHandlers } from "./api/InboxHandlers.ts";
 import { DeploymentTodosHandlers } from "./api/DeploymentTodosHandlers.ts";
 import { CopyStateHandlers } from "./api/CopyStateHandlers.ts";
 import { IncomingEventsHandlers } from "./api/IncomingEventsHandlers.ts";
+import { IncomingTreeChangesHandlers } from "./api/IncomingTreeChangesHandlers.ts";
 import { IssueTriageHandlers } from "./api/IssueTriageHandlers.ts";
 import { LabelsHandlers } from "./api/LabelsHandlers.ts";
 import { CommentsHandlers } from "./api/CommentsHandlers.ts";
@@ -43,6 +44,7 @@ import { StepsHandlers } from "./api/StepsHandlers.ts";
 import { TranscriptRowsHandlers } from "./api/TranscriptRowsHandlers.ts";
 import { TurnUsageHandlers } from "./api/TurnUsageHandlers.ts";
 import { DiagnosersHandlers } from "./api/DiagnosersHandlers.ts";
+import { OperatorsHandlers } from "./api/OperatorsHandlers.ts";
 import { ResearchersHandlers } from "./api/ResearchersHandlers.ts";
 import { QueryErrorsLayer, UsageHandlers } from "./api/UsageHandlers.ts";
 import { RequestLimitsLayer, VoiceHandlers } from "./api/VoiceHandlers.ts";
@@ -75,7 +77,6 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     VoiceHandlers,
     AgentsHandlers,
     McpServersHandlers,
-    OperatorServersHandlers,
     MemoryHandlers,
     MemoryControlHandlers,
     SessionsHandlers,
@@ -83,6 +84,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     SessionEndHandlers,
     ResearchersHandlers,
     DiagnosersHandlers,
+    OperatorsHandlers,
     SessionLimitsHandlers,
     SessionRepliesHandlers,
     McpHostHandlers,
@@ -115,6 +117,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     IssueTriageHandlers,
     CopyStateHandlers,
     IncomingEventsHandlers,
+    IncomingTreeChangesHandlers,
     IssueCreateHandlers,
     WorkstreamCreateHandlers,
     LabelsHandlers,
