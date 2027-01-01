@@ -30,20 +30,3 @@ export const MemoryHandlers = HttpApiBuilder.group(
       );
   }),
 );
-
-export const MemoryControlHandlers = HttpApiBuilder.group(
-  Api,
-  "memoryControl",
-  Effect.fn(function* (handlers) {
-    const memory = yield* Memory;
-
-    return handlers
-      .handle("editInternalMemory", ({ payload }) => memory.curatorEdit(payload))
-      .handle("memorySizes", ({ payload }) =>
-        memory.sizesSection(payload.repository).pipe(Effect.map((section) => ({ section }))),
-      )
-      .handle("newestMemory", ({ payload }) =>
-        memory.newestVersionId(payload.repository).pipe(Effect.map((id) => ({ id }))),
-      );
-  }),
-);

@@ -4,6 +4,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Deferred, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { AcpRunner } from "../src/AcpRunner.ts";
+import { DatabaseError } from "../src/api/DatabaseError.ts";
 import { CuratorPrompt } from "../src/CuratorPrompt.ts";
 import { Curators } from "../src/Curators.ts";
 import { Git } from "../src/Git.ts";
@@ -11,6 +12,7 @@ import { GitHub, type Repository } from "../src/GitHub.ts";
 import { GitLock } from "../src/GitLock.ts";
 import { GoCurators } from "../src/GoCurators.ts";
 import { GoSocketError } from "../src/GoSocket.ts";
+import { IssueCreate } from "../src/IssueCreate.ts";
 import { McpHost } from "../src/McpHost.ts";
 import { Memory } from "../src/Memory.ts";
 import { Session } from "../src/Session.ts";
@@ -31,6 +33,10 @@ let deliveryFails = false;
 let hasSkillRepository = false;
 const added: Array<string> = [];
 const failed: Array<string> = [];
+let issueNumber: number | null = 41;
+let dropRow = false;
+let requestFails = false;
+const sentIssues: Array<number> = [];
 let delivered: Deferred.Deferred<string> | undefined;
 
 const repositoryNamed = (fullName: string) => ({ fullName }) as Repository;
@@ -72,23 +78,80 @@ const services = Curators.layer.pipe(
     }),
     Layer.mock(SessionReplies)({}),
     Layer.mock(Steps)({}),
-    Layer.mock(Memory)({ newestVersionId: () => Effect.succeed(0) }),
+    Layer.mock(Memory)({
+      newestVersionId: () => Effect.succeed(0),
+      curatorEdit: ({ file }) =>
+        Effect.succeed(
+          file === "shared"
+            ? { text: "Saved the edit.", refused: "" }
+            : { text: "", refused: "There is no memory file." },
+        ),
+    }),
     Layer.mock(SkillProposals)({}),
     Layer.mock(CuratorPrompt)({}),
     Layer.mock(Git)({}),
     Layer.mock(GitLock)({}),
-    Layer.mock(GoCurators)({
-      register: () => Effect.fail(new GoSocketError({ message: "no Go host" })),
-      deliver: ({ text }) =>
-        Effect.gen(function* () {
-          if (delivered !== undefined) {
-            yield* Deferred.succeed(delivered, text);
-          }
-          if (deliveryFails) {
-            return yield* new GoSocketError({ message: "the chat refuses" });
-          }
-        }),
-    }),
+    Layer.effect(
+      IssueCreate,
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        return IssueCreate.of({
+          addToCreate: (request) =>
+            sql`INSERT INTO issues (repository, number, title, body, state, author)
+              VALUES (${request.repository}, NULL, ${request.title}, ${request.body}, 'open', 'mobius')
+              RETURNING id`.pipe(
+              Effect.map((rows) => ({ issueId: Number(rows[0]?.id), createId: 7 })),
+              Effect.mapError((cause) => new DatabaseError({ cause })),
+            ),
+          sendCreate: () => Effect.die("unused"),
+          sendParent: () => Effect.die("unused"),
+        });
+      }),
+    ),
+    Layer.effect(
+      GoCurators,
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        return GoCurators.of({
+          register: () => Effect.fail(new GoSocketError({ message: "no Go host" })),
+          prepare: () => Effect.die("unused"),
+          issueRequest: (request) =>
+            requestFails
+              ? Effect.fail(new GoSocketError({ message: "#40 is not an issue." }))
+              : Effect.succeed({
+                  repository: request.repository,
+                  author: "app[bot]",
+                  workstreamRepository: request.maintenanceRepository,
+                  workstream: request.maintenanceNumber,
+                  title: request.title,
+                  body: request.body,
+                  mark: "— Curator",
+                  blockers: [],
+                  labels: [],
+                  curator: true,
+                  start: false,
+                }),
+          issueSend: ({ issue }) =>
+            Effect.gen(function* () {
+              sentIssues.push(issue);
+              if (dropRow) {
+                yield* sql`DELETE FROM issues WHERE id = ${issue}`;
+              } else {
+                yield* sql`UPDATE issues SET number = ${issueNumber === null ? null : issueNumber + sentIssues.length - 1} WHERE id = ${issue}`;
+              }
+            }).pipe(Effect.mapError((cause) => new GoSocketError({ message: String(cause) }))),
+          deliver: ({ text }) =>
+            Effect.gen(function* () {
+              if (delivered !== undefined) {
+                yield* Deferred.succeed(delivered, text);
+              }
+              if (deliveryFails) {
+                return yield* new GoSocketError({ message: "the chat refuses" });
+              }
+            }),
+        });
+      }),
+    ),
   ]),
   Layer.provideMerge(
     Layer.unwrap(
@@ -100,7 +163,7 @@ const services = Curators.layer.pipe(
 
 const reset = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  for (const table of ["sessions", "curator_requests"]) {
+  for (const table of ["sessions", "curator_requests", "issues"]) {
     yield* sql.unsafe(`DELETE FROM ${table}`);
   }
   refused = false;
@@ -109,6 +172,10 @@ const reset = Effect.gen(function* () {
   added.length = 0;
   failed.length = 0;
   delivered = undefined;
+  issueNumber = 41;
+  dropRow = false;
+  requestFails = false;
+  sentIssues.length = 0;
 });
 
 const addEnded = (sql: SqlClient.SqlClient, repository: string, role: string, count: number) =>
@@ -270,6 +337,240 @@ describe("start", () => {
 
       const left = yield* sql`SELECT id FROM curator_requests`;
       assert.lengthOf(left, 1);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("tell", () => {
+  it.effect("saves the request and starts a Curator of the repository", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      const curators = yield* Curators;
+      delivered = yield* Deferred.make<string>();
+
+      const started = yield* curators.tell(shop, "Add the lesson.");
+      const text = yield* Deferred.await(delivered);
+
+      assert.deepStrictEqual(started, { refused: false });
+      assert.deepStrictEqual(added, [shop]);
+      assert.include(text, "- Add the lesson.");
+      yield* Effect.yieldNow;
+      assert.deepStrictEqual(yield* sql`SELECT id FROM curator_requests`, []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("removes the request when the drain is sealed", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      const curators = yield* Curators;
+      refused = true;
+
+      const started = yield* curators.tell(shop, "Add the lesson.");
+
+      assert.deepStrictEqual(started, { refused: true });
+      assert.deepStrictEqual(yield* sql`SELECT id FROM curator_requests`, []);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("editMemory", () => {
+  const edit = { repository: shop, file: "shared", old: "", new: "A lesson.", reason: "add" };
+
+  it.effect("refuses the same edit again in the same session only", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const curators = yield* Curators;
+
+      const first = yield* curators.editMemory({ session: 1, ...edit });
+      const again = yield* curators.editMemory({ session: 1, ...edit });
+      const other = yield* curators.editMemory({ session: 2, ...edit });
+
+      assert.deepStrictEqual(first, { text: "Saved the edit.", refused: "" });
+      assert.strictEqual(
+        again.refused,
+        "Mobius already saved this edit. Do not call edit_memory again for it.",
+      );
+      assert.strictEqual(other.refused, "");
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("does not remember a refused edit", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const curators = yield* Curators;
+
+      const first = yield* curators.editMemory({ session: 3, ...edit, file: "lead" });
+      const again = yield* curators.editMemory({ session: 3, ...edit, file: "lead" });
+
+      assert.deepStrictEqual(
+        [first.refused, again.refused],
+        ["There is no memory file.", "There is no memory file."],
+      );
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("reportGap", () => {
+  it.effect("posts the gap to the Coordinator chat and refuses the same text again", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const curators = yield* Curators;
+      delivered = yield* Deferred.make<string>();
+
+      const first = yield* curators.reportGap({ session: 4, repository: shop, text: "A gap." });
+      const text = yield* Deferred.await(delivered);
+      const again = yield* curators.reportGap({ session: 4, repository: shop, text: "A gap." });
+
+      assert.deepStrictEqual(first, {
+        text: "Posted the gap report in the Coordinator chat.",
+        refused: "",
+      });
+      assert.strictEqual(text, `Gap of Mobius from the Curator 4 of ${shop}:\n\nA gap.`);
+      assert.strictEqual(
+        again.refused,
+        "Mobius already posted this gap report. Do not call report_gap again for it.",
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses an empty text", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const curators = yield* Curators;
+
+      const result = yield* curators.reportGap({ session: 5, repository: shop, text: "  " });
+
+      assert.strictEqual(result.refused, "text must not be empty.");
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+const issue = (session: number, title: string, over = {}) => ({
+  session,
+  repository: shop,
+  maintenanceRepository: shop,
+  maintenanceNumber: 20,
+  title,
+  body: "The test fails in CI.",
+  blockedBy: [40],
+  ...over,
+});
+
+describe("createIssue", () => {
+  it.effect("creates the issue and names its number", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const curators = yield* Curators;
+
+      const result = yield* curators.createIssue(issue(10, "Fix the flaky test"));
+
+      assert.deepStrictEqual(result, { text: "Created #41.", refused: "" });
+      assert.lengthOf(sentIssues, 1);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("names the repository of an issue in another repository than the Workstream", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const curators = yield* Curators;
+
+      const result = yield* curators.createIssue(
+        issue(11, "Fix it", { maintenanceRepository: "acme/plans" }),
+      );
+
+      assert.strictEqual(result.text, `Created ${shop}#41.`);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("tells that the issue comes later when GitHub gave no number", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      issueNumber = null;
+      const curators = yield* Curators;
+
+      const result = yield* curators.createIssue(issue(12, "Fix it"));
+
+      assert.strictEqual(result.text, 'Mobius creates the issue "Fix it" on GitHub later.');
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses when GitHub refused the write and does not count the issue", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      dropRow = true;
+      const curators = yield* Curators;
+
+      const result = yield* curators.createIssue(issue(13, "Fix it"));
+      dropRow = false;
+      const again = yield* curators.createIssue(issue(13, "Fix it"));
+
+      assert.strictEqual(result.refused, "GitHub refused the write.");
+      assert.strictEqual(again.refused, "");
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses the fourth issue of a session", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const curators = yield* Curators;
+
+      for (const title of ["a", "b", "c"]) {
+        yield* curators.createIssue(issue(14, title));
+      }
+      const fourth = yield* curators.createIssue(issue(14, "d"));
+      const other = yield* curators.createIssue(issue(15, "d"));
+
+      assert.strictEqual(
+        fourth.refused,
+        "You created 3 issues in this session. This is the maximum.",
+      );
+      assert.strictEqual(other.refused, "");
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses a title of an issue of the same session", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const curators = yield* Curators;
+
+      yield* curators.createIssue(issue(16, "Fix it"));
+      const again = yield* curators.createIssue(issue(16, "Fix it"));
+
+      assert.strictEqual(
+        again.refused,
+        "You already created an issue with this title in this session. Do not call create_issue again for it.",
+      );
+      assert.lengthOf(sentIssues, 1);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses an empty title and a blocker below 1", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const curators = yield* Curators;
+
+      const empty = yield* curators.createIssue(issue(17, " "));
+      const blocker = yield* curators.createIssue(issue(17, "Fix it", { blockedBy: [0] }));
+
+      assert.strictEqual(empty.refused, "title must not be empty.");
+      assert.strictEqual(blocker.refused, "parent and each blocked_by must be 1 or more.");
+      assert.deepStrictEqual(sentIssues, []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("fails with the refusal of Go for the blockers and adds no row", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      requestFails = true;
+      const sql = yield* SqlClient.SqlClient;
+      const curators = yield* Curators;
+
+      const failure = yield* curators.createIssue(issue(18, "Fix it")).pipe(Effect.flip);
+
+      assert.strictEqual(failure._tag, "SessionFailed");
+      assert.deepStrictEqual(yield* sql`SELECT id FROM issues`, []);
     }).pipe(Effect.provide(services)),
   );
 });

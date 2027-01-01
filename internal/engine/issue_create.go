@@ -57,25 +57,27 @@ func copiedIssueOf(at issueAt, issue *gh.Issue, body string) *copiedIssueRequest
 	}
 }
 
-// addIssueToCreate asks the Bun server program for the create handler of a tree issue. It gives the id of the row of
-// issues with no number and the id of its create change. A non-nil record is the handler of a record of Mobius.
-func (e *Engine) addIssueToCreate(ctx context.Context, repository github.Repository, workstream issueRef, title, body, mark string, parent *parentToAdd, blockers []resolvedBlocker, labels []string, setting *implementerSettingInput, curator, start bool, record *recordRef) (int64, int64, error) {
-	request := struct {
-		Repository           string                   `json:"repository"`
-		Author               string                   `json:"author"`
-		WorkstreamRepository string                   `json:"workstreamRepository"`
-		Workstream           int64                    `json:"workstream"`
-		Title                string                   `json:"title"`
-		Body                 string                   `json:"body"`
-		Mark                 string                   `json:"mark"`
-		Parent               *issueToLinkRequest      `json:"parent,omitempty"`
-		Blockers             []issueToLinkRequest     `json:"blockers"`
-		Labels               []string                 `json:"labels"`
-		Setting              *implementerSettingInput `json:"setting,omitempty"`
-		Curator              bool                     `json:"curator"`
-		Start                bool                     `json:"start"`
-		Record               *recordRef               `json:"record,omitempty"`
-	}{
+type addToCreateRequest struct {
+	Repository           string                   `json:"repository"`
+	Author               string                   `json:"author"`
+	WorkstreamRepository string                   `json:"workstreamRepository"`
+	Workstream           int64                    `json:"workstream"`
+	Title                string                   `json:"title"`
+	Body                 string                   `json:"body"`
+	Mark                 string                   `json:"mark"`
+	Parent               *issueToLinkRequest      `json:"parent,omitempty"`
+	Blockers             []issueToLinkRequest     `json:"blockers"`
+	Labels               []string                 `json:"labels"`
+	Setting              *implementerSettingInput `json:"setting,omitempty"`
+	Curator              bool                     `json:"curator"`
+	Start                bool                     `json:"start"`
+	Record               *recordRef               `json:"record,omitempty"`
+}
+
+// addToCreateOf gives the request of the create handler of a tree issue. A non-nil record is the handler of a record of
+// Mobius.
+func (e *Engine) addToCreateOf(repository github.Repository, workstream issueRef, title, body, mark string, parent *parentToAdd, blockers []resolvedBlocker, labels []string, setting *implementerSettingInput, curator, start bool, record *recordRef) addToCreateRequest {
+	request := addToCreateRequest{
 		Repository:           repository.FullName,
 		Author:               appLogin(repository.AppSlug),
 		WorkstreamRepository: workstream.repository,
@@ -103,6 +105,13 @@ func (e *Engine) addIssueToCreate(ctx context.Context, repository github.Reposit
 		}
 		request.Blockers = append(request.Blockers, link)
 	}
+	return request
+}
+
+// addIssueToCreate asks the Bun server program for the create handler of a tree issue. It gives the id of the row of
+// issues with no number and the id of its create change. A non-nil record is the handler of a record of Mobius.
+func (e *Engine) addIssueToCreate(ctx context.Context, repository github.Repository, workstream issueRef, title, body, mark string, parent *parentToAdd, blockers []resolvedBlocker, labels []string, setting *implementerSettingInput, curator, start bool, record *recordRef) (int64, int64, error) {
+	request := e.addToCreateOf(repository, workstream, title, body, mark, parent, blockers, labels, setting, curator, start, record)
 	var answer struct {
 		IssueID  int64 `json:"issueId"`
 		CreateID int64 `json:"createId"`

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
+	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 )
 
@@ -46,6 +47,107 @@ func (e *Engine) startCuratorAfterEnds(ctx context.Context, repository string) e
 // curator_requests.
 func (e *Engine) startCuratorForRequests(ctx context.Context, repository string) error {
 	return e.bunCall(ctx, http.MethodPost, "/internal/curators/start-waiting", map[string]any{"repository": repository}, nil)
+}
+
+// tellCurator saves the request of the Owner and gives it to a Curator of the repository of the input in the Bun server
+// program. While a Curator of the repository runs, the request waits for the next Curator. The result goes to the
+// Coordinator chat.
+func (e *Engine) tellCurator(ctx context.Context, c caller, _ github.Repository, input tellCuratorInput) (string, error) {
+	if err := e.checkTellCurator(c, input); err != nil {
+		return "", err
+	}
+	var started struct {
+		Refused bool `json:"refused"`
+	}
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/curators/tell", input, &started); err != nil {
+		return "", err
+	}
+	if started.Refused {
+		return "", refuse("Mobius stops, so no Curator starts now.")
+	}
+	return "Sent the request to the Curator. The result arrives later.", nil
+}
+
+type curatorToolResult struct {
+	Text    string `json:"text"`
+	Refused string `json:"refused"`
+}
+
+func (e *Engine) curatorTool(ctx context.Context, path string, request any) (string, error) {
+	var result curatorToolResult
+	if err := e.bunCall(ctx, http.MethodPost, path, request, &result); err != nil {
+		return "", err
+	}
+	if result.Refused != "" {
+		return "", refuse("%s", result.Refused)
+	}
+	return result.Text, nil
+}
+
+// editMemory replaces the one occurrence of input.Old in input.File of the repository of c with input.New in the Bun
+// server program. An empty input.Old adds input.New at the end of the file. It saves input.Reason in the version.
+func (e *Engine) editMemory(ctx context.Context, c caller, _ github.Repository, input editMemoryInput) (string, error) {
+	return e.curatorTool(ctx, "/internal/curators/edit-memory", map[string]any{
+		"session":    c.session,
+		"repository": c.repository,
+		"file":       input.File,
+		"old":        input.Old,
+		"new":        input.New,
+		"reason":     input.Reason,
+	})
+}
+
+func (e *Engine) reportGap(ctx context.Context, c caller, _ github.Repository, input reportGapInput) (string, error) {
+	return e.curatorTool(ctx, "/internal/curators/report-gap", map[string]any{
+		"session":    c.session,
+		"repository": c.repository,
+		"text":       input.Text,
+	})
+}
+
+// createMaintenanceIssue creates an issue with mobius:triage below the maintenance Workstream of the Curator c in the Bun
+// server program.
+func (e *Engine) createMaintenanceIssue(ctx context.Context, c caller, repository github.Repository, input maintenanceIssueInput) (string, error) {
+	return e.curatorTool(ctx, "/internal/curators/create-issue", map[string]any{
+		"session":               c.session,
+		"repository":            repository.FullName,
+		"maintenanceRepository": c.maintenance.repository.FullName,
+		"maintenanceNumber":     c.maintenance.number,
+		"title":                 input.Title,
+		"body":                  input.Body,
+		"blockedBy":             append([]int64{}, input.BlockedBy...),
+	})
+}
+
+// PrepareCuratorIssue gives the Bun server program the create handler request of an issue of a Curator below the
+// maintenance Workstream. It resolves the blockers and writes the mark of the Curator.
+func (e *Engine) PrepareCuratorIssue(ctx context.Context, repositoryName, maintenanceRepository string, maintenanceNumber int64, title, body string, blockedBy []int64) (any, error) {
+	repository, err := e.repository(repositoryName)
+	if err != nil {
+		return nil, err
+	}
+	blockers := make([]issueAt, len(blockedBy))
+	for i, number := range blockedBy {
+		blockers[i] = issueAt{repository, number}
+	}
+	resolved, err := e.resolveBlockers(ctx, blockers)
+	if err != nil {
+		return nil, err
+	}
+	mark, err := e.mark(ctx, caller{role: CuratorRole}, repositoryName)
+	if err != nil {
+		return nil, err
+	}
+	return e.addToCreateOf(repository, issueRef{maintenanceRepository, maintenanceNumber}, title, body, mark, nil, resolved, nil, nil, true, false, nil), nil
+}
+
+// SendCuratorIssue sends the create change of the issue of a Curator to GitHub.
+func (e *Engine) SendCuratorIssue(ctx context.Context, repositoryName string, issue, change int64) error {
+	repository, err := e.repository(repositoryName)
+	if err != nil {
+		return err
+	}
+	return e.sendIssueCreateNow(ctx, repository, issue, change)
 }
 
 // RegisterCurator gives the Go roles the session row of a Curator that the Bun server program added, so that the routes
