@@ -30,6 +30,20 @@ export const BlockersChange = Schema.Struct({
 
 export const BlockersApplied = Schema.Struct({ writeBack: Schema.NullOr(Schema.Int) });
 
+export const ParentChange = Schema.Struct({
+  repository: Schema.String,
+  number: Schema.Int,
+  change: Schema.String,
+  actor: Schema.String,
+  metadata: Schema.String,
+});
+
+export const ParentApplied = Schema.Struct({
+  added: Schema.Boolean,
+  treeWriteBack: Schema.NullOr(Schema.Int),
+  detachedWriteBack: Schema.Boolean,
+});
+
 export class IncomingTreeChangesApiGroup extends HttpApiGroup.make("incomingTreeChanges")
   .add(
     HttpApiEndpoint.post("treeIssueOf", "/internal/tree/issue", {
@@ -53,6 +67,17 @@ export class IncomingTreeChangesApiGroup extends HttpApiGroup.make("incomingTree
         trusted: Schema.Boolean,
       }),
       success: BlockersApplied,
+      error: [DatabaseError, GitHubError, UnknownRepository],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("applyParent", "/internal/incoming/apply-parent", {
+      payload: Schema.Struct({
+        repository: Schema.String,
+        change: ParentChange,
+        trusted: Schema.Boolean,
+      }),
+      success: ParentApplied,
       error: [DatabaseError, GitHubError, UnknownRepository],
     }),
   ) {}

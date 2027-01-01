@@ -7,10 +7,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"slices"
-	"strings"
-
-	gh "github.com/google/go-github/v93/github"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
@@ -391,176 +387,26 @@ func (e *Engine) changeRepository(name string, fallback github.Repository) githu
 }
 
 func (e *Engine) applyParentChange(ctx context.Context, repository github.Repository, change store.IncomingChange) (bool, error) {
-	node, err := e.queries.GetIssueTreeNode(ctx, store.GetIssueTreeNodeParams{Repository: change.Repository, Number: change.Number})
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	request := map[string]any{
+		"repository": repository.FullName,
+		"change":     map[string]any{"repository": change.Repository, "number": change.Number, "change": change.Change, "actor": change.Actor, "metadata": change.Metadata},
+		"trusted":    e.trustedUser(change.Actor),
+	}
+	var answer struct {
+		Added             bool   `json:"added"`
+		TreeWriteBack     *int64 `json:"treeWriteBack"`
+		DetachedWriteBack bool   `json:"detachedWriteBack"`
+	}
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/incoming/apply-parent", request, &answer); err != nil {
 		return false, err
 	}
-	inTree := err == nil && node.Workstream.Valid
-	var meta parentMetadata
-	if err := json.Unmarshal([]byte(change.Metadata), &meta); err != nil {
-		return false, err
+	if answer.TreeWriteBack != nil {
+		return false, e.writeBackTreeIssue(ctx, repository, *answer.TreeWriteBack, change.Repository, change.Number, parentField)
 	}
-	if e.isTreeAppActor(repository, change.Actor, change.Repository, meta) {
-		if inTree || change.Change != addedChange {
-			return false, nil
-		}
-	} else if !e.trustedUser(change.Actor) {
-		if inTree {
-			return false, e.writeBackTreeIssue(ctx, repository, node.ID, change.Repository, change.Number, parentField)
-		}
-		if change.Change == addedChange {
-			return false, e.writeBackDetachedParent(ctx, repository, change)
-		}
-		return false, nil
+	if answer.DetachedWriteBack {
+		return false, e.writeBackDetachedParent(ctx, repository, change)
 	}
-	if change.Change == removedChange {
-		if !inTree {
-			return false, nil
-		}
-		return false, e.detachIssueSubtree(ctx, node.ID)
-	}
-	parentRepoName := meta.ParentRepository
-	if repo, ok := e.namedRepository(meta.ParentRepository, repository); ok {
-		parentRepoName = repo.FullName
-	}
-	wsID, wsRepo, wsNum, parentID, ok, err := e.resolveParentTarget(ctx, e.queries, parentRepoName, meta.Parent)
-	if err != nil {
-		return false, err
-	}
-	if !ok {
-		if inTree {
-			return false, e.detachIssueSubtree(ctx, node.ID)
-		}
-		return false, nil
-	}
-	if !inTree {
-		found, err := e.readChildIssue(ctx, repository, change.Repository, change.Number, parentRepoName, meta.Parent)
-		if err != nil || found == nil || hasLabel(found, workstreamLabel) {
-			return false, err
-		}
-		metadata, err := githubMetadata(found, 0)
-		if err != nil {
-			return false, err
-		}
-		body := e.WithoutChatLink(wsRepo, wsNum, withoutWriteMarker(found.GetBody()))
-		err = e.inTx(ctx, func(q *store.Queries) error {
-			wsID, wsRepo, wsNum, parentID, ok, err = e.resolveParentTarget(ctx, q, parentRepoName, meta.Parent)
-			if err != nil || !ok {
-				return err
-			}
-			_, err = q.AddCopiedIssue(ctx, store.AddCopiedIssueParams{
-				Repository: change.Repository,
-				Number:     change.Number,
-				Title:      found.GetTitle(),
-				Body:       body,
-				State:      found.GetState(),
-				Author:     found.GetUser().GetLogin(),
-				Workstream: sql.NullInt64{Int64: wsID, Valid: true},
-				Parent:     parentID,
-				Kind:       issueKind(labelNames(found)),
-				Github:     metadata,
-			})
-			return err
-		})
-		if err == nil && ok {
-			e.publish(Change{Workstreams: true})
-			return true, nil
-		}
-		return false, err
-	}
-	err = e.inTx(ctx, func(q *store.Queries) error {
-		node, err := q.GetIssueTreeNode(ctx, store.GetIssueTreeNodeParams{Repository: change.Repository, Number: change.Number})
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		wsID, _, _, parentID, ok, err := e.resolveParentTarget(ctx, q, parentRepoName, meta.Parent)
-		if err != nil || !ok {
-			return err
-		}
-		subtree, err := e.subtreeIDs(ctx, node.ID)
-		if err != nil {
-			return err
-		}
-		if parentID.Valid && slices.Contains(subtree, parentID.Int64) {
-			return nil
-		}
-		ws := sql.NullInt64{Int64: wsID, Valid: true}
-		if err := q.SetIssueParentAndWorkstream(ctx, store.SetIssueParentAndWorkstreamParams{Workstream: ws, Parent: parentID, ID: node.ID}); err != nil {
-			return err
-		}
-		if parentID.Valid || !node.Workstream.Valid || node.Workstream.Int64 != wsID {
-			if err := q.SetIssueBucket(ctx, store.SetIssueBucketParams{Bucket: 0, ID: node.ID}); err != nil {
-				return err
-			}
-		}
-		if !node.Workstream.Valid || node.Workstream.Int64 != wsID {
-			for _, id := range subtree {
-				if id == node.ID {
-					continue
-				}
-				if err := q.SetIssueWorkstream(ctx, store.SetIssueWorkstreamParams{Workstream: ws, ID: id}); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	})
-	if err == nil {
-		e.publish(Change{Workstreams: true})
-		return !inTree, nil
-	}
-	return false, err
-}
-
-func (e *Engine) resolveParentTarget(ctx context.Context, q *store.Queries, repository string, number int64) (wsID int64, wsRepo string, wsNumber int64, parent sql.NullInt64, ok bool, err error) {
-	ws, err := q.GetOpenWorkstreamByNumber(ctx, store.GetOpenWorkstreamByNumberParams{Repository: repository, Number: number})
-	if err == nil {
-		return ws.ID, ws.Repository, ws.Number, sql.NullInt64{}, true, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return 0, "", 0, sql.NullInt64{}, false, err
-	}
-	bucketWS, err := q.FindBucketWorkstream(ctx, store.FindBucketWorkstreamParams{Repository: repository, Bucket: number})
-	if err == nil {
-		return bucketWS.ID, bucketWS.Repository, bucketWS.Number, sql.NullInt64{}, true, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return 0, "", 0, sql.NullInt64{}, false, err
-	}
-	parentNode, err := q.GetIssueTreeNode(ctx, store.GetIssueTreeNodeParams{Repository: repository, Number: number})
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, "", 0, sql.NullInt64{}, false, nil
-	}
-	if err != nil {
-		return 0, "", 0, sql.NullInt64{}, false, err
-	}
-	if !parentNode.Workstream.Valid || parentNode.WorkstreamState.String != "open" {
-		return 0, "", 0, sql.NullInt64{}, false, nil
-	}
-	return parentNode.Workstream.Int64, parentNode.WorkstreamRepository.String, parentNode.WorkstreamNumber.Int64, sql.NullInt64{Int64: parentNode.ID, Valid: true}, true, nil
-}
-
-func (e *Engine) readChildIssue(ctx context.Context, repository github.Repository, childRepoName string, childNumber int64, parentRepoName string, parentNumber int64) (*gh.Issue, error) {
-	if childRepo, readable := e.namedRepository(childRepoName, repository); readable {
-		return childRepo.Issue(ctx, childNumber)
-	}
-	parentRepo, ok := e.namedRepository(parentRepoName, repository)
-	if !ok {
-		return nil, nil
-	}
-	children, err := parentRepo.SubIssues(ctx, parentNumber)
-	if github.NotFound(err) || err != nil {
-		return nil, err
-	}
-	for _, child := range children {
-		if strings.EqualFold(blockerRepository(child, parentRepo.FullName), childRepoName) && int64(child.GetNumber()) == childNumber {
-			return child, nil
-		}
-	}
-	return nil, nil
+	return answer.Added, nil
 }
 
 func (e *Engine) applyBlockersChange(ctx context.Context, repository github.Repository, change store.IncomingChange) error {

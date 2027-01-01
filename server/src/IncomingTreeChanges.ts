@@ -1,17 +1,52 @@
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Config, Context, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
 import {
   BlockersApplied,
   BlockersChange,
+  ParentApplied,
+  ParentChange,
   TreeIssue,
   TreeIssueOf,
 } from "./api/IncomingTreeChanges.ts";
-import { GitHub, issue as readIssue, issueBlockedBy, issueFields } from "./GitHub.ts";
+import {
+  GitHub,
+  issue as readIssue,
+  issueBlockedBy,
+  issueFields,
+  subIssues as readSubIssues,
+} from "./GitHub.ts";
 import type { GitHubError, Repository, UnknownRepository } from "./GitHub.ts";
 import { GoSocket } from "./GoSocket.ts";
 
 const removedChange = "removed";
+const addedChange = "added";
+const workstreamLabel = "mobius:workstream";
+const writeMarkerPrefix = "<!-- mobius:write ";
+
+const ParentMetadata = Schema.fromJsonString(
+  Schema.Struct({ parent_repository: Schema.String, parent: Schema.Int }),
+);
+
+// withoutWriteMarker gives the body of a comment with no hidden marker of an outgoing change.
+const withoutWriteMarker = (body: string) => {
+  const end = body.indexOf(`\n\n${writeMarkerPrefix}`);
+  return end < 0 ? body : body.slice(0, end);
+};
+
+// isAppActor tells if actor is the bot of the App of one of the repositories.
+const isAppActor = (actor: string, ...repositories: ReadonlyArray<Option.Option<Repository>>) =>
+  repositories.some(
+    (found) =>
+      Option.isSome(found) && actor.toLowerCase() === `${found.value.appSlug}[bot]`.toLowerCase(),
+  );
+
+interface ParentTarget {
+  readonly workstreamID: number;
+  readonly workstreamRepository: string;
+  readonly workstreamNumber: number;
+  readonly parent: number | null;
+}
 
 const BlockerMetadata = Schema.fromJsonString(
   Schema.Struct({ blocker_repository: Schema.String, blocker: Schema.Int }),
@@ -56,6 +91,15 @@ export class IncomingTreeChanges extends Context.Service<
       typeof BlockersApplied.Type,
       DatabaseError | GitHubError | UnknownRepository
     >;
+    // applyParent applies the incoming parent change of an issue, read from the polled repository. trusted tells if the
+    // actor is a trusted user. For an actor that is not, it changes nothing and tells Go which parent to write back:
+    // treeWriteBack is the id of the issue row in a tree, and detachedWriteBack is true for an added parent of an
+    // issue in no tree. added is true when the change put an issue that had no row in a tree into it.
+    readonly applyParent: (
+      repository: string,
+      change: typeof ParentChange.Type,
+      trusted: boolean,
+    ) => Effect.Effect<typeof ParentApplied.Type, DatabaseError | GitHubError | UnknownRepository>;
   }
 >()("mobius/server/IncomingTreeChanges") {
   static readonly layer = Layer.effect(
@@ -64,6 +108,7 @@ export class IncomingTreeChanges extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const github = yield* GitHub;
       const goSocket = yield* GoSocket;
+      const uiURL = yield* Config.String("MOBIUS_UI_URL").pipe(Config.withDefault(""));
 
       const findTreeIssue = SqlSchema.findOneOption({
         Request: Schema.Struct({ repository: Schema.String, number: Schema.Int }),
@@ -100,11 +145,11 @@ export class IncomingTreeChanges extends Context.Service<
         };
       });
 
-      const subtreeIDs = Effect.fn("IncomingTreeChanges.subtreeIDs")(function* (rootID: number) {
+      const walk = Effect.fnUntraced(function* (rootID: number) {
         const order = [rootID];
         const seen = new Set(order);
         for (let i = 0; i < order.length; i++) {
-          const children = yield* database(childIDs(order[i]));
+          const children = yield* childIDs(order[i]);
           for (const child of children) {
             if (!seen.has(child.id)) {
               seen.add(child.id);
@@ -113,6 +158,10 @@ export class IncomingTreeChanges extends Context.Service<
           }
         }
         return order;
+      });
+
+      const subtreeIDs = Effect.fn("IncomingTreeChanges.subtreeIDs")(function* (rootID: number) {
+        return yield* database(walk(rootID));
       });
 
       const findNode = SqlSchema.findOneOption({
@@ -294,7 +343,337 @@ export class IncomingTreeChanges extends Context.Service<
         return { writeBack: null };
       });
 
-      return IncomingTreeChanges.of({ treeIssueOf, subtreeIDs, applyBlockers });
+      const ParentNode = Schema.Struct({
+        id: Schema.Int,
+        workstream: Schema.NullOr(Schema.Int),
+        workstreamRepository: Schema.NullOr(Schema.String),
+        workstreamNumber: Schema.NullOr(Schema.Int),
+        workstreamState: Schema.NullOr(Schema.String),
+      });
+
+      const findParentNode = SqlSchema.findOneOption({
+        Request: RepositoryNumber,
+        Result: ParentNode,
+        execute: (row) => sql`
+          SELECT i.id, i.workstream, w.repository AS workstreamRepository, w.number AS workstreamNumber,
+                 w.state AS workstreamState
+          FROM issues i
+          LEFT JOIN workstreams w ON w.id = i.workstream
+          WHERE i.repository = ${row.repository} AND i.number = ${row.number}`,
+      });
+
+      const WorkstreamRow = Schema.Struct({
+        id: Schema.Int,
+        repository: Schema.String,
+        number: Schema.Int,
+      });
+
+      const findOpenWorkstream = SqlSchema.findOneOption({
+        Request: RepositoryNumber,
+        Result: WorkstreamRow,
+        execute: (row) => sql`
+          SELECT id, repository, CAST(number AS INTEGER) AS number FROM workstreams
+          WHERE repository = ${row.repository} AND number = ${row.number} AND state = 'open'`,
+      });
+
+      const findBucketWorkstream = SqlSchema.findOneOption({
+        Request: RepositoryNumber,
+        Result: WorkstreamRow,
+        execute: (row) => sql`
+          SELECT w.id, w.repository, CAST(w.number AS INTEGER) AS number
+          FROM workstreams w
+          WHERE w.repository = ${row.repository} AND w.state = 'open' AND w.number IS NOT NULL
+            AND EXISTS (
+              SELECT 1 FROM json_each(coalesce(json_extract(w.metadata, '$.github.buckets'), '[]')) b
+              WHERE json_extract(b.value, '$.number') = ${row.number})`,
+      });
+
+      // resolveParentTarget gives the open Workstream that the parent issue belongs to, and the parent row in its tree.
+      // The parent is a Workstream issue, a bucket of a Workstream, or an issue in the tree of an open Workstream.
+      const resolveParentTarget = Effect.fnUntraced(function* (repository: string, number: number) {
+        const workstream = yield* findOpenWorkstream({ repository, number });
+        if (Option.isSome(workstream)) {
+          return Option.some<ParentTarget>({
+            workstreamID: workstream.value.id,
+            workstreamRepository: workstream.value.repository,
+            workstreamNumber: workstream.value.number,
+            parent: null,
+          });
+        }
+        const bucket = yield* findBucketWorkstream({ repository, number });
+        if (Option.isSome(bucket)) {
+          return Option.some<ParentTarget>({
+            workstreamID: bucket.value.id,
+            workstreamRepository: bucket.value.repository,
+            workstreamNumber: bucket.value.number,
+            parent: null,
+          });
+        }
+        const node = yield* findParentNode({ repository, number });
+        if (Option.isNone(node)) {
+          return Option.none<ParentTarget>();
+        }
+        const found = node.value;
+        if (
+          found.workstream === null ||
+          found.workstreamState !== "open" ||
+          found.workstreamRepository === null ||
+          found.workstreamNumber === null
+        ) {
+          return Option.none<ParentTarget>();
+        }
+        return Option.some<ParentTarget>({
+          workstreamID: found.workstream,
+          workstreamRepository: found.workstreamRepository,
+          workstreamNumber: found.workstreamNumber,
+          parent: found.id,
+        });
+      });
+
+      const addCopiedIssue = SqlSchema.void({
+        Request: Schema.Struct({
+          ...RepositoryNumber.fields,
+          title: Schema.String,
+          body: Schema.String,
+          state: Schema.String,
+          author: Schema.String,
+          workstream: Schema.Int,
+          parent: Schema.NullOr(Schema.Int),
+          kind: Schema.String,
+          github: Schema.String,
+        }),
+        execute: (row) => sql`
+          INSERT INTO issues (repository, number, title, body, state, author, workstream, parent, kind, evergreen, triage, metadata)
+          VALUES (${row.repository}, ${row.number}, ${row.title}, ${row.body}, ${row.state}, ${row.author},
+                  ${row.workstream}, ${row.parent}, ${row.kind},
+                  ${row.kind} = 'project' AND EXISTS (SELECT 1 FROM json_each(${row.github}, '$.labels') l WHERE l.value = 'mobius:evergreen'),
+                  EXISTS (SELECT 1 FROM json_each(${row.github}, '$.labels') l WHERE l.value = 'mobius:triage'),
+                  json_object('github', json(${row.github})))
+          ON CONFLICT (repository, number) DO UPDATE SET
+            title = CASE WHEN issues.workstream IS NULL THEN excluded.title ELSE issues.title END,
+            body = CASE WHEN issues.workstream IS NULL THEN excluded.body ELSE issues.body END,
+            state = CASE WHEN issues.workstream IS NULL THEN excluded.state ELSE issues.state END,
+            kind = CASE WHEN issues.workstream IS NULL THEN excluded.kind ELSE issues.kind END,
+            evergreen = CASE WHEN issues.workstream IS NULL THEN excluded.evergreen ELSE issues.evergreen END,
+            author = excluded.author,
+            workstream = excluded.workstream,
+            parent = CASE
+              WHEN EXISTS (SELECT 1 FROM outgoing_changes c WHERE c.issue = issues.id AND c.field = 'parent' AND c.status = 'pending')
+              THEN issues.parent
+              ELSE excluded.parent
+            END,
+            metadata = json_set(issues.metadata, '$.github', json(json_extract(excluded.metadata, '$.github')))`,
+      });
+
+      const setParentAndWorkstream = SqlSchema.void({
+        Request: Schema.Struct({
+          id: Schema.Int,
+          workstream: Schema.Int,
+          parent: Schema.NullOr(Schema.Int),
+        }),
+        execute: (row) =>
+          sql`UPDATE issues SET workstream = ${row.workstream}, parent = ${row.parent} WHERE id = ${row.id}`,
+      });
+
+      const clearBucket = SqlSchema.void({
+        Request: Schema.Int,
+        execute: (id) =>
+          sql`UPDATE issues SET metadata = json_remove(metadata, '$.github.bucket') WHERE id = ${id}`,
+      });
+
+      const setWorkstream = SqlSchema.void({
+        Request: Schema.Struct({ id: Schema.Int, workstream: Schema.Int }),
+        execute: (row) =>
+          sql`UPDATE issues SET workstream = ${row.workstream} WHERE id = ${row.id}`,
+      });
+
+      const detachIssue = SqlSchema.void({
+        Request: Schema.Int,
+        execute: (id) => sql`UPDATE issues
+          SET workstream = NULL, parent = NULL, metadata = json_remove(metadata, '$.github.bucket')
+          WHERE id = ${id}`,
+      });
+
+      // detachIssueSubtreeTx removes the root and its descendants from their Workstream, and deletes the issue rows that
+      // nothing uses.
+      const detachIssueSubtree = Effect.fnUntraced(function* (rootID: number) {
+        const ids = yield* walk(rootID);
+        for (const id of ids) {
+          yield* detachIssue(id);
+        }
+        yield* deleteUnusedIssues;
+      });
+
+      const withoutChatLink = (repository: string, workstream: number, body: string) => {
+        const link = `[Open the Lead chat in Mobius](${uiURL}/workstreams/${repository}/${workstream})`;
+        const kept =
+          uiURL === ""
+            ? body
+            : body
+                .split("\n")
+                .filter((line) => line.trim() !== link)
+                .join("\n");
+        return kept.replace(/[ \t\r\n]+$/, "");
+      };
+
+      // readChildIssue reads the child from its own repository, or else from the sub-issues of its parent.
+      const readChildIssue = Effect.fn("IncomingTreeChanges.readChildIssue")(function* (
+        from: Repository,
+        childRepoName: string,
+        childNumber: number,
+        parentRepoName: string,
+        parentNumber: number,
+      ) {
+        const childRepo = yield* namedRepository(childRepoName, from);
+        if (Option.isSome(childRepo)) {
+          return yield* readIssue(childRepo.value, childNumber);
+        }
+        const parentRepo = yield* namedRepository(parentRepoName, from);
+        if (Option.isNone(parentRepo)) {
+          return Option.none();
+        }
+        const children = yield* readSubIssues(parentRepo.value, parentNumber);
+        return Option.fromNullishOr(
+          children.find(
+            (child) =>
+              blockerRepository(child, parentRepo.value.fullName).toLowerCase() ===
+                childRepoName.toLowerCase() && child.number === childNumber,
+          ),
+        );
+      });
+
+      const applyParent = Effect.fn("IncomingTreeChanges.applyParent")(function* (
+        repository: string,
+        change: typeof ParentChange.Type,
+        trusted: boolean,
+      ) {
+        const unchanged = { added: false, treeWriteBack: null, detachedWriteBack: false };
+        const node = yield* database(findNode(change));
+        const inTree = Option.isSome(node) && node.value.workstream !== null;
+        const meta = yield* database(Schema.decodeEffect(ParentMetadata)(change.metadata));
+        const from = yield* github.repository(repository);
+        const parentRepo = yield* namedRepository(meta.parent_repository, from);
+        const targetRepo = yield* namedRepository(change.repository, from);
+        const fromApp = isAppActor(change.actor, Option.some(from), targetRepo, parentRepo);
+        if (fromApp) {
+          if (inTree || change.change !== addedChange) {
+            return unchanged;
+          }
+        } else if (!trusted) {
+          if (inTree) {
+            return { ...unchanged, treeWriteBack: node.value.id };
+          }
+          return { ...unchanged, detachedWriteBack: change.change === addedChange };
+        }
+        if (change.change === removedChange) {
+          if (!inTree) {
+            return unchanged;
+          }
+          yield* database(sql.withTransaction(detachIssueSubtree(node.value.id)));
+          yield* goSocket.publishWorkstreams;
+          return unchanged;
+        }
+        const parentRepoName = Option.match(parentRepo, {
+          onNone: () => meta.parent_repository,
+          onSome: (value) => value.fullName,
+        });
+        const target = yield* database(resolveParentTarget(parentRepoName, meta.parent));
+        if (Option.isNone(target)) {
+          if (inTree) {
+            yield* database(sql.withTransaction(detachIssueSubtree(node.value.id)));
+            yield* goSocket.publishWorkstreams;
+          }
+          return unchanged;
+        }
+        if (!inTree) {
+          const read = yield* readChildIssue(
+            from,
+            change.repository,
+            change.number,
+            parentRepoName,
+            meta.parent,
+          );
+          if (Option.isNone(read)) {
+            return unchanged;
+          }
+          const fields = issueFields(read.value);
+          if (fields.labels.includes(workstreamLabel)) {
+            return unchanged;
+          }
+          const body = withoutChatLink(
+            target.value.workstreamRepository,
+            target.value.workstreamNumber,
+            withoutWriteMarker(fields.body),
+          );
+          const added = yield* database(
+            sql.withTransaction(
+              Effect.gen(function* () {
+                const again = yield* resolveParentTarget(parentRepoName, meta.parent);
+                if (Option.isNone(again)) {
+                  return false;
+                }
+                yield* addCopiedIssue({
+                  repository: change.repository,
+                  number: change.number,
+                  title: fields.title,
+                  body,
+                  state: fields.state,
+                  author: fields.author,
+                  workstream: again.value.workstreamID,
+                  parent: again.value.parent,
+                  kind: fields.kind,
+                  github: fields.github,
+                });
+                return true;
+              }),
+            ),
+          );
+          if (added) {
+            yield* goSocket.publishWorkstreams;
+          }
+          return { ...unchanged, added };
+        }
+        yield* database(
+          sql.withTransaction(
+            Effect.gen(function* () {
+              const current = yield* findNode(change);
+              if (Option.isNone(current)) {
+                return;
+              }
+              const moved = current.value;
+              const again = yield* resolveParentTarget(parentRepoName, meta.parent);
+              if (Option.isNone(again)) {
+                return;
+              }
+              const subtree = yield* walk(moved.id);
+              if (again.value.parent !== null && subtree.includes(again.value.parent)) {
+                return;
+              }
+              const workstream = again.value.workstreamID;
+              yield* setParentAndWorkstream({
+                id: moved.id,
+                workstream,
+                parent: again.value.parent,
+              });
+              const sameWorkstream = moved.workstream === workstream;
+              if (again.value.parent !== null || !sameWorkstream) {
+                yield* clearBucket(moved.id);
+              }
+              if (!sameWorkstream) {
+                for (const id of subtree) {
+                  if (id !== moved.id) {
+                    yield* setWorkstream({ id, workstream });
+                  }
+                }
+              }
+            }),
+          ),
+        );
+        yield* goSocket.publishWorkstreams;
+        return unchanged;
+      });
+
+      return IncomingTreeChanges.of({ treeIssueOf, subtreeIDs, applyBlockers, applyParent });
     }),
   );
 }

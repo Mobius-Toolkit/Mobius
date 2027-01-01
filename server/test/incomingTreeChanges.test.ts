@@ -15,11 +15,16 @@ const requests: Array<string> = [];
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-const blockerIssue = (repository: string, number: number, labels: ReadonlyArray<string> = []) => ({
+const blockerIssue = (
+  repository: string,
+  number: number,
+  labels: ReadonlyArray<string> = [],
+  body = "text",
+) => ({
   id: 5000 + number,
   number,
   title: `Blocker ${number}`,
-  body: "text",
+  body,
   state: "open",
   user: { login: "maker" },
   labels: labels.map((name) => ({ name })),
@@ -36,6 +41,26 @@ const fakeFetch = async (url: string | URL | Request) => {
     return jsonResponse(
       address.searchParams.get("page") === "1"
         ? [blockerIssue("other/hidden", 7), blockerIssue("owner/shop", 7)]
+        : [],
+    );
+  }
+  if (address.pathname === "/repos/owner/shop/issues/30") {
+    return jsonResponse(
+      blockerIssue(
+        "owner/shop",
+        30,
+        ["mobius:project", "mobius:evergreen"],
+        "text\n\n<!-- mobius:write 4 -->",
+      ),
+    );
+  }
+  if (address.pathname === "/repos/owner/shop/issues/31") {
+    return jsonResponse(blockerIssue("owner/shop", 31, ["mobius:workstream"]));
+  }
+  if (address.pathname === "/repos/owner/shop/issues/10/sub_issues") {
+    return jsonResponse(
+      address.searchParams.get("page") === "1"
+        ? [blockerIssue("other/hidden", 8), blockerIssue("owner/shop", 8)]
         : [],
     );
   }
@@ -299,6 +324,224 @@ describe("IncomingTreeChanges.applyBlockers", () => {
       const far = yield* sql`SELECT id FROM issues WHERE id = 20`;
       assert.deepStrictEqual(far, []);
       assert.strictEqual(yield* Ref.get(publishes), 1);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+const parentChange = (
+  number: number,
+  change: string,
+  parent: number,
+  options: { repository?: string; parentRepository?: string; actor?: string } = {},
+) => ({
+  repository: options.repository ?? "owner/shop",
+  number,
+  change,
+  actor: options.actor ?? "boss",
+  metadata: JSON.stringify({
+    parent_repository: options.parentRepository ?? "owner/shop",
+    parent,
+  }),
+});
+
+const rowOf = (sql: SqlClient.SqlClient, repositoryName: string, number: number) =>
+  sql<{
+    workstream: number | null;
+    parent: number | null;
+    kind: string;
+    evergreen: number;
+    body: string;
+  }>`
+    SELECT workstream, parent, kind, evergreen, body FROM issues
+    WHERE repository = ${repositoryName} AND number = ${number}`;
+
+describe("IncomingTreeChanges.applyParent", () => {
+  it.effect("writes back to GitHub for an actor that is not trusted", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const tree = yield* IncomingTreeChanges;
+
+      const inTree = yield* tree.applyParent("owner/shop", parentChange(11, "added", 13), false);
+      const loose = yield* tree.applyParent("owner/shop", parentChange(14, "added", 13), false);
+      const looseRemoved = yield* tree.applyParent(
+        "owner/shop",
+        parentChange(14, "removed", 13),
+        false,
+      );
+
+      assert.deepStrictEqual(inTree, { added: false, treeWriteBack: 11, detachedWriteBack: false });
+      assert.deepStrictEqual(loose, { added: false, treeWriteBack: null, detachedWriteBack: true });
+      assert.deepStrictEqual(looseRemoved, {
+        added: false,
+        treeWriteBack: null,
+        detachedWriteBack: false,
+      });
+      assert.strictEqual(yield* Ref.get(publishes), 0);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("puts an issue with no row below a Workstream issue, and reads it from GitHub", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const tree = yield* IncomingTreeChanges;
+      const sql = yield* SqlClient.SqlClient;
+
+      const answer = yield* tree.applyParent("owner/shop", parentChange(30, "added", 1), true);
+
+      assert.isTrue(answer.added);
+      assert.deepStrictEqual(yield* rowOf(sql, "owner/shop", 30), [
+        { workstream: 1, parent: null, kind: "project", evergreen: 1, body: "text" },
+      ]);
+      assert.strictEqual(yield* Ref.get(publishes), 1);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("puts an issue below an issue of the tree of a Workstream", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const tree = yield* IncomingTreeChanges;
+      const sql = yield* SqlClient.SqlClient;
+
+      yield* tree.applyParent("owner/shop", parentChange(30, "added", 11), true);
+
+      assert.deepStrictEqual(
+        (yield* rowOf(sql, "owner/shop", 30)).map(({ workstream, parent }) => ({
+          workstream,
+          parent,
+        })),
+        [{ workstream: 1, parent: 11 }],
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("does not copy a Workstream issue", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const tree = yield* IncomingTreeChanges;
+      const sql = yield* SqlClient.SqlClient;
+
+      const answer = yield* tree.applyParent("owner/shop", parentChange(31, "added", 1), true);
+
+      assert.isFalse(answer.added);
+      assert.deepStrictEqual(yield* rowOf(sql, "owner/shop", 31), []);
+      assert.strictEqual(yield* Ref.get(publishes), 0);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect(
+    "reads the child from the sub-issues of its parent when it cannot read its repository",
+    () =>
+      Effect.gen(function* () {
+        yield* reset;
+        const tree = yield* IncomingTreeChanges;
+        const sql = yield* SqlClient.SqlClient;
+
+        const answer = yield* tree.applyParent(
+          "owner/shop",
+          parentChange(8, "added", 10, { repository: "other/hidden" }),
+          true,
+        );
+
+        assert.isTrue(answer.added);
+        assert.deepStrictEqual(requests, ["/repos/owner/shop/issues/10/sub_issues"]);
+        assert.deepStrictEqual(
+          (yield* rowOf(sql, "other/hidden", 8)).map(({ workstream, parent }) => ({
+            workstream,
+            parent,
+          })),
+          [{ workstream: 1, parent: 10 }],
+        );
+      }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("accepts an added parent of the App only for an issue with no row in a tree", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const tree = yield* IncomingTreeChanges;
+      const sql = yield* SqlClient.SqlClient;
+
+      const inTree = yield* tree.applyParent(
+        "owner/shop",
+        parentChange(13, "added", 11, { actor: "Mobius[bot]" }),
+        false,
+      );
+      const removed = yield* tree.applyParent(
+        "owner/shop",
+        parentChange(14, "removed", 11, { actor: "mobius[bot]" }),
+        false,
+      );
+      const added = yield* tree.applyParent(
+        "owner/shop",
+        parentChange(30, "added", 1, { actor: "mobius[bot]" }),
+        false,
+      );
+
+      assert.isFalse(inTree.added);
+      assert.isFalse(removed.added);
+      assert.isTrue(added.added);
+      assert.strictEqual((yield* rowOf(sql, "owner/shop", 13))[0]?.parent, 10);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("moves an issue with its subtree to another parent", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const tree = yield* IncomingTreeChanges;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO workstreams (id, repository, number, state, title)
+        VALUES (2, 'owner/shop', 2, 'open', 'Other')`;
+
+      yield* tree.applyParent("owner/shop", parentChange(11, "added", 2), true);
+
+      assert.deepStrictEqual(
+        (yield* rowOf(sql, "owner/shop", 11)).map(({ workstream, parent }) => ({
+          workstream,
+          parent,
+        })),
+        [{ workstream: 2, parent: null }],
+      );
+      assert.strictEqual((yield* rowOf(sql, "owner/shop", 12))[0]?.workstream, 2);
+      assert.strictEqual((yield* rowOf(sql, "owner/shop", 13))[0]?.workstream, 1);
+      assert.strictEqual(yield* Ref.get(publishes), 1);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("does not move an issue below its own descendant", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const tree = yield* IncomingTreeChanges;
+      const sql = yield* SqlClient.SqlClient;
+
+      yield* tree.applyParent("owner/shop", parentChange(10, "added", 12), true);
+
+      assert.strictEqual((yield* rowOf(sql, "owner/shop", 10))[0]?.parent, null);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("detaches the subtree of a removed parent and deletes the unused rows", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const tree = yield* IncomingTreeChanges;
+      const sql = yield* SqlClient.SqlClient;
+
+      yield* tree.applyParent("owner/shop", parentChange(11, "removed", 10), true);
+
+      assert.deepStrictEqual(yield* rowOf(sql, "owner/shop", 11), []);
+      assert.deepStrictEqual(yield* rowOf(sql, "owner/shop", 12), []);
+      assert.strictEqual((yield* rowOf(sql, "owner/shop", 13))[0]?.workstream, 1);
+      assert.strictEqual(yield* Ref.get(publishes), 1);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("detaches an issue in a tree when its new parent is in no open Workstream", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const tree = yield* IncomingTreeChanges;
+      const sql = yield* SqlClient.SqlClient;
+
+      yield* tree.applyParent("owner/shop", parentChange(13, "added", 14), true);
+
+      assert.deepStrictEqual(yield* rowOf(sql, "owner/shop", 13), []);
     }).pipe(Effect.provide(services)),
   );
 });
