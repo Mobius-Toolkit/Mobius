@@ -21,12 +21,12 @@ type reportFailureInput struct {
 }
 
 type diagnoserSettings struct {
-	bunSettings
+	SessionSettings
 	Prompt string `json:"prompt"`
 }
 
 func (e *Engine) diagnoserSettings() diagnoserSettings {
-	return diagnoserSettings{bunSettings: e.bunSettings(DiagnoserRole, "question"), Prompt: diagnoserPrompt}
+	return diagnoserSettings{SessionSettings: e.bunSettings(DiagnoserRole, "question"), Prompt: diagnoserPrompt}
 }
 
 type diagnosisAnswer struct {
