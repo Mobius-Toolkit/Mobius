@@ -1,12 +1,11 @@
 import { Effect, Schema } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, type HttpClient } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import * as Command from "foldkit/command";
 import { Api } from "server/api";
 import {
   answerInboxItem,
   approveAction,
-  doneInboxItem,
   getActionBrief,
   getActionRecurring,
   getChat,
@@ -376,6 +375,24 @@ const bodyParts = ({ images, inboxItems, selections, voice, voiceSeconds }: Part
   voiceSeconds,
 });
 
+const doneForm = ({
+  note,
+  images,
+  inboxItems,
+  selections,
+  voice,
+  voiceSeconds,
+}: { note: string } & ReturnType<typeof bodyParts>) => {
+  const form = new FormData();
+  images.forEach((image) => form.append("images", image));
+  inboxItems.forEach((item) => form.append("inboxItems", JSON.stringify(item)));
+  form.append("note", note);
+  selections.forEach((selection) => form.append("selections", JSON.stringify(selection)));
+  form.append("voice", voice.toString());
+  form.append("voiceSeconds", voiceSeconds.toString());
+  return form;
+};
+
 const restoreParts = (key: string, text: string, parts: Parts) =>
   restoreDraft(key, { text, ...parts });
 
@@ -423,11 +440,20 @@ export const DoneInboxItem = Command.define("DoneInboxItem", {
       Effect.gen(function* () {
         yield* Effect.sync(() => hideInboxItem({ id, repository, issue }));
         yield* clearDraft(answerDraftKey(id));
-        const refusal = yield* request(() => doneInboxItem(id, { note, ...bodyParts(parts) })).pipe(
-          Effect.map(recorded),
-          Effect.catchTag("RequestFailed", unreachable),
+        const done = yield* inboxItemAction(
+          inboxItemsClient.pipe(
+            Effect.flatMap((items) =>
+              items.doneInboxItem({
+                params: { id },
+                payload: doneForm({ note, ...bodyParts(parts) }),
+              }),
+            ),
+          ),
+          "The server cannot mark the item as done.",
         );
+        const refusal = done.error === "" ? null : { error: done.error, status: done.status };
         if (refusal === null) {
+          yield* showRecordOf(done.record);
           return { message: Message.AnswerCompleted({ id, error: "" }) };
         }
         yield* restoreParts(answerDraftKey(id), note, parts);
@@ -635,13 +661,21 @@ export const ResumeIssue = Command.define("ResumeIssue", {
     ),
 });
 
+const inboxItemsClient = HttpApiClient.make(Api).pipe(Effect.map((client) => client.inboxItems));
+
+type InboxItemsClient = Effect.Success<typeof inboxItemsClient>;
+
+type ItemFailure = Effect.Error<ReturnType<InboxItemsClient["mergeInboxItem"]>>;
+
 const inboxItemAction = (
-  action: "dismissInboxItemByOwner" | "sendInboxItemAgain" | "mergeInboxItem",
-  id: number,
+  send: Effect.Effect<
+    { readonly record: string; readonly data?: { readonly merging: boolean } },
+    ItemFailure,
+    HttpClient.HttpClient
+  >,
   failure: string,
 ) =>
-  HttpApiClient.make(Api).pipe(
-    Effect.flatMap((client) => client.inboxItems[action]({ params: { id } })),
+  send.pipe(
     Effect.map(
       (result: { readonly record: string; readonly data?: { readonly merging: boolean } }) => ({
         status: 200,
@@ -710,8 +744,9 @@ export const RunTrayAction = Command.define("RunTrayAction", {
         });
         if (kind === "merge") {
           const merged = yield* inboxItemAction(
-            "mergeInboxItem",
-            id,
+            inboxItemsClient.pipe(
+              Effect.flatMap((items) => items.mergeInboxItem({ params: { id } })),
+            ),
             "The server cannot merge the item.",
           );
           if (merged.error === "") {
@@ -722,8 +757,9 @@ export const RunTrayAction = Command.define("RunTrayAction", {
         }
         if (kind === "dismiss") {
           const dismissed = yield* inboxItemAction(
-            "dismissInboxItemByOwner",
-            id,
+            inboxItemsClient.pipe(
+              Effect.flatMap((items) => items.dismissInboxItemByOwner({ params: { id } })),
+            ),
             "The server cannot dismiss the item.",
           );
           if (dismissed.error === "") {
@@ -738,8 +774,9 @@ export const RunTrayAction = Command.define("RunTrayAction", {
           return done(dismissed.status === 401 ? "" : dismissed.error, dismissed.status);
         }
         const sent = yield* inboxItemAction(
-          "sendInboxItemAgain",
-          id,
+          inboxItemsClient.pipe(
+            Effect.flatMap((items) => items.sendInboxItemAgain({ params: { id } })),
+          ),
           "The server cannot send the message again.",
         );
         if (sent.error === "") {

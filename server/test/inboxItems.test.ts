@@ -24,6 +24,8 @@ const actions = new Map<number, typeof PendingAction.Type>();
 const mandatoryTodos = new Set<string>();
 const refusedTodo = { value: "" };
 const copies = Ref.makeUnsafe<ReadonlyArray<number>>([]);
+const ownerMessages = Ref.makeUnsafe<ReadonlyArray<string>>([]);
+const todoDones = Ref.makeUnsafe<ReadonlyArray<string>>([]);
 const copyOutcome = { value: "sent" as "sent" | "closed" | "sealed" };
 
 const pullState = { state: "open" };
@@ -80,6 +82,14 @@ const services = InboxItems.layer.pipe(
             afterMerge: todo.afterMerge === 1,
             text: "",
           }),
+        doneTodo: (id, note) =>
+          Ref.update(todoDones, (all) => [...all, `${id} ${note}`]).pipe(
+            Effect.as(
+              refusedTodo.value === ""
+                ? { status: "ok" as const, refused: "" }
+                : { status: "refused" as const, refused: refusedTodo.value },
+            ),
+          ),
         dismissTodo: (id) =>
           Ref.update(todoDismissals, (all) => [...all, id]).pipe(
             Effect.as(
@@ -114,6 +124,13 @@ const services = InboxItems.layer.pipe(
         publishInbox: () => Effect.void,
         mergeQueuePlace: (id) => Effect.succeed(queue.get(id) ?? { place: null, size: 0 }),
         actionOfItem: (id) => Effect.succeed(actions.get(id) ?? null),
+        postOwnerMessage: (id, message) =>
+          Ref.update(ownerMessages, (all) => [
+            ...all,
+            `post ${id} ${message.text} ${message.inboxItems.map((card) => card.reference).join(",")}`,
+          ]),
+        addDisplayOnlyOwnerMessage: (id, message) =>
+          Ref.update(ownerMessages, (all) => [...all, `display ${id} ${message.text}`]),
         approveMerge: (id, commit) =>
           mergeRefusal.value === ""
             ? Ref.update(merges, (all) => [...all, `approve ${id} ${commit}`])
@@ -147,6 +164,8 @@ const reset = Effect.gen(function* () {
   yield* Ref.set(missingDismissals, []);
   yield* Ref.set(todoDismissals, []);
   yield* Ref.set(copies, []);
+  yield* Ref.set(ownerMessages, []);
+  yield* Ref.set(todoDones, []);
   copyOutcome.value = "sent";
   yield* Ref.set(merges, []);
   pullState.state = "open";
@@ -643,6 +662,73 @@ describe("the merge of the Owner", () => {
         "Pull request #9 is already merged or closed.",
       );
       assert.deepStrictEqual(yield* Ref.get(merges), []);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+const addTodo = (sql: SqlClient.SqlClient, id: number) =>
+  sql`INSERT INTO deployment_todos (task, inbox_item, kind, name, path, line, reason, mandatory, note, after_merge)
+    VALUES (1, ${id}, 'secret', ${`FOO${id}`}, 'a.go', 3, 'why', 0, '', 0)`;
+
+describe("the done of a todo item", () => {
+  const files = { images: [], inboxItems: [], selections: [] };
+  it.effect("stores the note, posts it to the chat for the agent and gives the Record", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, { id: 5, kind: "todo", title: "Set FOO", pullRequest: 9 });
+      yield* addTodo(sql, 5);
+
+      const done = yield* (yield* InboxItems).done(5, { note: "Set in prod.\r\nDone.", ...files });
+
+      assert.strictEqual(done.record, 'You marked the todo "Set FOO" of PR #9 Fix as done.');
+      assert.deepStrictEqual(yield* Ref.get(todoDones), ["5 Set in prod.\nDone."]);
+      assert.deepStrictEqual(yield* Ref.get(ownerMessages), ["post 5 Set in prod.\nDone. "]);
+      assert.deepStrictEqual(
+        (yield* Ref.get(records)).map((record) => record.text),
+        [done.record],
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("adds no message for an empty note with no attachment", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, { id: 5, kind: "todo" });
+      yield* addTodo(sql, 5);
+
+      yield* (yield* InboxItems).done(5, { note: " ", ...files });
+
+      assert.deepStrictEqual(yield* Ref.get(ownerMessages), []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses a dismissed item, a refused todo and an item of another kind", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, { id: 5, kind: "todo", dismissedAt: "2026-12-02T00:00:00Z" });
+      yield* addItem(sql, { id: 6, kind: "stopped" });
+      yield* addItem(sql, { id: 7, kind: "todo" });
+      yield* addTodo(sql, 5);
+      yield* addTodo(sql, 7);
+      refusedTodo.value = "Close it first.";
+      const items = yield* InboxItems;
+
+      const errors = yield* Effect.forEach([5, 6, 7], (id) =>
+        items.done(id, { note: "", ...files }).pipe(Effect.flip),
+      );
+
+      assert.deepStrictEqual(
+        errors.map((error) => error instanceof InboxRefused && error.error),
+        [
+          "This item is not an open todo or an open action of the Owner.",
+          "This item is not an open todo or an open action of the Owner.",
+          "Close it first.",
+        ],
+      );
+      assert.deepStrictEqual(yield* Ref.get(records), []);
     }).pipe(Effect.provide(services)),
   );
 });
