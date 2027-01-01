@@ -414,7 +414,7 @@ func (e *Engine) changedIssues(ctx context.Context, repository github.Repository
 		}
 		// After a failed update, the next poll copies the repository again.
 		if e.isCopied(ctx, repository.FullName) {
-			copyChanged, err := e.updateCopy(ctx, repository, issue, labelChanges)
+			copyChanged, err := e.updateCopiedIssue(ctx, issue, repository.FullName, labelChanges)
 			if err != nil {
 				log.Printf("update the copy of %s: %v", repository.FullName, err)
 				e.breakCopy(ctx, repository.FullName)

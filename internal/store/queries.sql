@@ -58,9 +58,6 @@ ON CONFLICT (repository, endpoint) DO UPDATE SET since = excluded.since, etag = 
 -- name: DeleteSyncCursor :exec
 DELETE FROM sync_cursors WHERE repository = ? AND endpoint = ?;
 
--- name: IsRepositoryCopied :one
-SELECT EXISTS (SELECT 1 FROM copied_repositories WHERE repository = ?);
-
 -- name: SetRepositoryCopied :exec
 INSERT OR IGNORE INTO copied_repositories (repository) VALUES (?);
 
@@ -725,14 +722,8 @@ WHERE workstream_repository = ? AND workstream = ? AND pull_request IS NOT NULL 
 -- name: ListWorkstreamLiveTasks :many
 SELECT * FROM tasks WHERE workstream_repository = ? AND workstream = ? AND state <> 'ended' ORDER BY id;
 
--- name: ListCopiedRepositories :many
-SELECT DISTINCT repository FROM workstreams;
-
 -- name: ListRepositoriesWithOpenWorkstreams :many
 SELECT DISTINCT repository FROM workstreams WHERE state = 'open';
-
--- name: DeleteCopiedWorkstreamsOf :exec
-DELETE FROM workstreams WHERE repository = ?;
 
 -- name: ListOpenWorkstreamNumbers :many
 SELECT CAST(number AS INTEGER) AS number FROM workstreams WHERE repository = ? AND state = 'open' AND number IS NOT NULL ORDER BY number;
@@ -748,17 +739,6 @@ SELECT CAST(number AS INTEGER) AS number FROM workstreams WHERE repository = ? A
 
 -- name: IsWorkstreamClosePending :one
 SELECT EXISTS (SELECT 1 FROM workstreams WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND close_pending != 0);
-
--- name: DeleteCopiedBlockersOfTrees :exec
-DELETE FROM blockers WHERE issue IN (
-    SELECT i.id FROM issues i JOIN workstreams w ON w.id = i.workstream WHERE w.repository = ?
-) AND NOT EXISTS (
-    SELECT 1 FROM outgoing_changes c WHERE c.issue = blockers.issue AND c.field = 'blockers' AND c.status = 'pending'
-);
-
--- name: DetachCopiedTrees :exec
-UPDATE issues SET workstream = NULL, parent = NULL
-WHERE workstream IN (SELECT w.id FROM workstreams w WHERE w.repository = ?);
 
 -- The tree of a Workstream with a pending close stays, because the close reads it.
 -- An issue with no number, a pending create or parent change, or a recent parent change stays.
@@ -971,12 +951,6 @@ FROM workstreams WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTE
 -- name: HasCopiedWorkstream :one
 SELECT EXISTS (SELECT 1 FROM workstreams WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND state = 'open');
 
--- name: GetCopiedIssueWorkstream :one
-SELECT CAST(w.number AS INTEGER) AS number FROM issues i
-JOIN workstreams w ON w.id = i.workstream
-WHERE w.repository = sqlc.arg(workstream_repository) AND i.repository = sqlc.arg(repository) AND i.number = CAST(sqlc.arg(number) AS INTEGER)
-LIMIT 1;
-
 -- name: HasCopiedWorkstreamAnyCase :one
 SELECT EXISTS (SELECT 1 FROM workstreams WHERE repository = ? COLLATE NOCASE AND number = CAST(sqlc.arg(number) AS INTEGER) AND state = 'open');
 
@@ -1041,12 +1015,6 @@ UPDATE workstreams SET autopilot = CAST(sqlc.arg(autopilot) AS BOOLEAN), auto_me
 WHERE repository = sqlc.arg(repository) AND number = CAST(sqlc.arg(number) AS INTEGER);
 
 -- The labels in the metadata are a copy of GitHub. The change of the author gives the number of changed rows.
--- name: UpdateCopiedIssue :execrows
-UPDATE issues
-SET author = sqlc.arg(author)
-WHERE issues.repository = sqlc.arg(repository) AND issues.number = CAST(sqlc.arg(number) AS INTEGER)
-  AND issues.author != sqlc.arg(author);
-
 -- name: RefreshCopiedTreeIssue :exec
 UPDATE issues
 SET author = sqlc.arg(author),
