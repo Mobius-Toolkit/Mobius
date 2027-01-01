@@ -28,7 +28,7 @@ export const BlockersChange = Schema.Struct({
   metadata: Schema.String,
 });
 
-export const BlockersApplied = Schema.Struct({ writeBack: Schema.NullOr(Schema.Int) });
+export const BlockersApplied = Schema.Struct({});
 
 export const ParentChange = Schema.Struct({
   repository: Schema.String,
@@ -40,8 +40,6 @@ export const ParentChange = Schema.Struct({
 
 export const ParentApplied = Schema.Struct({
   added: Schema.Boolean,
-  treeWriteBack: Schema.NullOr(Schema.Int),
-  detachedWriteBack: Schema.Boolean,
 });
 
 export const TreeIssueChange = Schema.Struct({

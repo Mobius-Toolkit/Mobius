@@ -5537,7 +5537,6 @@ type ListBlockersOfIssueRow struct {
 	Metadata   string
 }
 
-// A task is never evergreen.
 func (q *Queries) ListBlockersOfIssue(ctx context.Context, issue int64) ([]ListBlockersOfIssueRow, error) {
 	rows, err := q.db.QueryContext(ctx, listBlockersOfIssue, issue)
 	if err != nil {

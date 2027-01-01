@@ -15,10 +15,14 @@ export const IncomingTreeChangesHandlers = HttpApiBuilder.group(
         tree.subtreeIDs(payload.root).pipe(Effect.map((ids) => ({ ids }))),
       )
       .handle("applyBlockers", ({ payload }) =>
-        tree.applyBlockers(payload.repository, payload.change, payload.trusted),
+        tree
+          .applyBlockers(payload.repository, payload.change, payload.trusted)
+          .pipe(Effect.catchTag("GoSocketError", Effect.die)),
       )
       .handle("applyParent", ({ payload }) =>
-        tree.applyParent(payload.repository, payload.change, payload.trusted),
+        tree
+          .applyParent(payload.repository, payload.change, payload.trusted)
+          .pipe(Effect.catchTag("GoSocketError", Effect.die)),
       )
       .handle("applyTreeIssue", ({ payload }) =>
         tree

@@ -172,6 +172,7 @@ describe("IncomingTreeChanges", () => {
 const reset = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`DELETE FROM blockers`;
+  yield* sql`DELETE FROM outgoing_changes`;
   yield* seed;
   requests.length = 0;
   goCalls.length = 0;
@@ -208,7 +209,12 @@ describe("IncomingTreeChanges.applyBlockers", () => {
         false,
       );
 
-      assert.deepStrictEqual(answer, { writeBack: 10 });
+      assert.deepStrictEqual(answer, {});
+      assert.deepStrictEqual(
+        yield* sql`SELECT issue, field, text FROM outgoing_changes WHERE repository = 'owner/shop' AND number = 10`,
+        [{ issue: 10, field: "blockers", text: null }],
+      );
+      assert.strictEqual(goCalls.length, 1);
       assert.deepStrictEqual(yield* blockersOf(sql, 10), []);
       assert.strictEqual(yield* Ref.get(publishes), 0);
     }).pipe(Effect.provide(services)),
@@ -230,8 +236,8 @@ describe("IncomingTreeChanges.applyBlockers", () => {
         false,
       );
 
-      assert.deepStrictEqual(loose, { writeBack: null });
-      assert.deepStrictEqual(missing, { writeBack: null });
+      assert.deepStrictEqual(loose, {});
+      assert.deepStrictEqual(missing, {});
       assert.deepStrictEqual(requests, []);
     }).pipe(Effect.provide(services)),
   );
@@ -248,7 +254,7 @@ describe("IncomingTreeChanges.applyBlockers", () => {
         true,
       );
 
-      assert.deepStrictEqual(answer, { writeBack: null });
+      assert.deepStrictEqual(answer, {});
       assert.deepStrictEqual(yield* blockersOf(sql, 10), [{ repository: "acme/lib", number: 5 }]);
       const rows = yield* sql<{
         title: string;
@@ -373,6 +379,7 @@ describe("IncomingTreeChanges.applyParent", () => {
     Effect.gen(function* () {
       yield* reset;
       const tree = yield* IncomingTreeChanges;
+      const sql = yield* SqlClient.SqlClient;
 
       const inTree = yield* tree.applyParent("owner/shop", parentChange(11, "added", 13), false);
       const loose = yield* tree.applyParent("owner/shop", parentChange(14, "added", 13), false);
@@ -382,13 +389,22 @@ describe("IncomingTreeChanges.applyParent", () => {
         false,
       );
 
-      assert.deepStrictEqual(inTree, { added: false, treeWriteBack: 11, detachedWriteBack: false });
-      assert.deepStrictEqual(loose, { added: false, treeWriteBack: null, detachedWriteBack: true });
-      assert.deepStrictEqual(looseRemoved, {
-        added: false,
-        treeWriteBack: null,
-        detachedWriteBack: false,
-      });
+      assert.deepStrictEqual(inTree, { added: false });
+      assert.deepStrictEqual(loose, { added: false });
+      assert.deepStrictEqual(looseRemoved, { added: false });
+      assert.deepStrictEqual(
+        yield* sql`SELECT number, issue, field, text FROM outgoing_changes ORDER BY id`,
+        [
+          { number: 11, issue: 11, field: "parent", text: null },
+          {
+            number: 14,
+            issue: null,
+            field: "parent",
+            text: parentChange(14, "added", 13).metadata,
+          },
+        ],
+      );
+      assert.strictEqual(goCalls.length, 2);
       assert.strictEqual(yield* Ref.get(publishes), 0);
     }).pipe(Effect.provide(services)),
   );

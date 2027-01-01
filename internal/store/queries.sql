@@ -1169,7 +1169,6 @@ UPDATE issues SET start_requested_at = NULL, start_requested_by = ''
 WHERE repository = sqlc.arg(repository) AND number = CAST(sqlc.arg(number) AS INTEGER)
   AND (start_requested_at IS NOT NULL OR start_requested_by != '');
 
--- A task is never evergreen.
 -- name: ListBlockersOfIssue :many
 SELECT bi.id, bi.repository, bi.number, bi.state, bi.metadata
 FROM blockers b

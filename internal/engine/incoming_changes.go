@@ -281,22 +281,6 @@ func (e *Engine) applyTreeIssueChange(ctx context.Context, repository github.Rep
 	return answer.InTree, nil
 }
 
-func (e *Engine) writeBackTreeIssue(ctx context.Context, repository github.Repository, issueID int64, targetRepo string, number int64, field string) error {
-	id, err := addIssueChange(ctx, e.queries, targetRepo, number, issueID, field)
-	if err != nil {
-		return err
-	}
-	return e.sendNow(ctx, e.changeRepository(targetRepo, repository), id)
-}
-
-func (e *Engine) writeBackDetachedParent(ctx context.Context, repository github.Repository, change store.IncomingChange) error {
-	id, err := e.addOutgoingChange(ctx, e.queries, change.Repository, change.Number, 0, parentField, change.Metadata)
-	if err != nil {
-		return err
-	}
-	return e.sendNow(ctx, e.changeRepository(change.Repository, repository), id)
-}
-
 func (e *Engine) changeRepository(name string, fallback github.Repository) github.Repository {
 	if repo, ok := e.namedRepository(name, fallback); ok {
 		return repo
@@ -311,18 +295,10 @@ func (e *Engine) applyParentChange(ctx context.Context, repository github.Reposi
 		"trusted":    e.trustedUser(change.Actor),
 	}
 	var answer struct {
-		Added             bool   `json:"added"`
-		TreeWriteBack     *int64 `json:"treeWriteBack"`
-		DetachedWriteBack bool   `json:"detachedWriteBack"`
+		Added bool `json:"added"`
 	}
 	if err := e.bunCall(ctx, http.MethodPost, "/internal/incoming/apply-parent", request, &answer); err != nil {
 		return false, err
-	}
-	if answer.TreeWriteBack != nil {
-		return false, e.writeBackTreeIssue(ctx, repository, *answer.TreeWriteBack, change.Repository, change.Number, parentField)
-	}
-	if answer.DetachedWriteBack {
-		return false, e.writeBackDetachedParent(ctx, repository, change)
 	}
 	return answer.Added, nil
 }
@@ -333,13 +309,7 @@ func (e *Engine) applyBlockersChange(ctx context.Context, repository github.Repo
 		"change":     map[string]any{"repository": change.Repository, "number": change.Number, "change": change.Change, "metadata": change.Metadata},
 		"trusted":    e.trustedUser(change.Actor),
 	}
-	var answer struct {
-		WriteBack *int64 `json:"writeBack"`
-	}
-	if err := e.bunCall(ctx, http.MethodPost, "/internal/incoming/apply-blockers", request, &answer); err != nil || answer.WriteBack == nil {
-		return err
-	}
-	return e.writeBackTreeIssue(ctx, repository, *answer.WriteBack, change.Repository, change.Number, blockersField)
+	return e.bunCall(ctx, http.MethodPost, "/internal/incoming/apply-blockers", request, nil)
 }
 
 func (e *Engine) detachIssueSubtreeTx(ctx context.Context, q *store.Queries, rootID int64) error {
