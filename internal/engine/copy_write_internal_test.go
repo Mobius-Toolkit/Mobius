@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/config"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
@@ -50,7 +51,7 @@ func serveLeafSubtree(t *testing.T, e *Engine) {
 		}
 		_, _ = fmt.Fprintf(w, `{"ids":[%d]}`, request.Root)
 	})
-	server := &http.Server{Handler: mux}
+	server := &http.Server{Handler: mux, ReadHeaderTimeout: time.Minute}
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
 	e.bunSocket.Store(&socket)
