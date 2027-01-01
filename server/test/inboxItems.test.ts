@@ -913,7 +913,7 @@ describe("the answer of the Owner", () => {
       yield* items.answer(3, { text: "Cents.", ...files });
       duringPost.run = Effect.void;
 
-      assert.isAbove(JSON.parse(yield* Ref.get(seen)).github.answering, 0);
+      assert.isAbove(JSON.parse(yield* Ref.get(seen)).github.answering.n, 0);
       const after = JSON.parse(yield* metadataOf(sql, 3)).github;
       assert.strictEqual(after.answering, undefined);
       assert.strictEqual(after.answerClaim, undefined);
@@ -941,6 +941,27 @@ describe("the answer of the Owner", () => {
       const answered = yield* items.answer(3, { text: "Dollars.", ...files });
 
       assert.strictEqual(answered.data.url, "https://github.com/acme/shop/issues/41#c555");
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("keeps the mark of an answer while another answer to the same item ends", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* addItem(sql, { id: 3, kind: "stopped" });
+      const items = yield* answerer;
+      const seen = yield* Ref.make("");
+      duringPost.run = Effect.gen(function* () {
+        duringPost.run = Effect.void;
+        yield* items.answer(3, { text: "Second.", ...files });
+        yield* Ref.set(seen, yield* metadataOf(sql, 3));
+      }).pipe(Effect.orDie);
+
+      yield* items.answer(3, { text: "First.", ...files });
+      duringPost.run = Effect.void;
+
+      assert.strictEqual(JSON.parse(yield* Ref.get(seen)).github.answering.n, 1);
+      assert.strictEqual(JSON.parse(yield* metadataOf(sql, 3)).github.answering, undefined);
     }).pipe(Effect.provide(services)),
   );
 

@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option, Ref, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 import { FileSystem } from "effect/FileSystem";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -505,23 +505,35 @@ export class InboxItems extends Context.Service<
         return message;
       });
 
-      // The marks answering (until the comment id is stored) and answerClaim (until the answer ends) hold the SQLite
-      // time in seconds. A mark older than a minute is stale: its answer ended with no clear.
+      // answering counts the answers of the item between their start and the store of their comment id, and it holds the
+      // SQLite time in seconds of the newest start. answerClaim holds the start time of the answer of a question until
+      // that answer ends. A mark older than a minute is stale: its answer ended with no clear.
       const claimAnswering = (id: number, exclusive: boolean) =>
         database(
           sql<{
             id: number;
-          }>`UPDATE inbox_items SET metadata = json_set(metadata, '$.github.answering', CAST(strftime('%s', 'now') AS INTEGER), '$.github.answerClaim', CAST(strftime('%s', 'now') AS INTEGER))
+          }>`UPDATE inbox_items SET metadata = json_set(metadata, '$.github.answering', json_object('n', coalesce(json_extract(metadata, '$.github.answering.n'), 0) + 1, 'at', CAST(strftime('%s', 'now') AS INTEGER)), '$.github.answerClaim', CAST(strftime('%s', 'now') AS INTEGER))
             WHERE id = ${id}
               AND (${exclusive ? 0 : 1} = 1 OR (dismissed_at IS NULL
                 AND coalesce(json_extract(metadata, '$.github.answerClaim'), 0) <= CAST(strftime('%s', 'now') AS INTEGER) - 60))
             RETURNING id`,
         ).pipe(Effect.map((rows) => rows.length > 0));
 
-      const clearAnswering = (id: number) =>
+      const releaseAnswering = (id: number) => sql`UPDATE inbox_items SET metadata =
+        CASE WHEN json_extract(metadata, '$.github.answering.n') > 1
+          THEN json_set(metadata, '$.github.answering.n', json_extract(metadata, '$.github.answering.n') - 1)
+          ELSE json_remove(metadata, '$.github.answering') END
+        WHERE id = ${id}`;
+
+      const endAnswering = (id: number, stored: Ref.Ref<boolean>) =>
         Effect.ignore(
           database(
-            sql`UPDATE inbox_items SET metadata = json_remove(metadata, '$.github.answering', '$.github.answerClaim') WHERE id = ${id}`,
+            Effect.gen(function* () {
+              if (!(yield* Ref.get(stored))) {
+                yield* releaseAnswering(id);
+              }
+              yield* sql`UPDATE inbox_items SET metadata = json_remove(metadata, '$.github.answerClaim') WHERE id = ${id}`;
+            }),
           ),
         );
 
@@ -582,6 +594,7 @@ export class InboxItems extends Context.Service<
               error: "This question is already answered or closed.",
             });
           }
+          const stored = yield* Ref.make(false);
           return yield* Effect.gen(function* () {
             const comment = yield* dieOnGo(
               notices.ownerComment(latest.repository, latest.issue, written),
@@ -590,8 +603,14 @@ export class InboxItems extends Context.Service<
               return yield* new InboxRefused({ error: comment.refused });
             }
             yield* database(
-              sql`UPDATE inbox_items SET metadata = json_remove(json_insert(metadata, '$.github.answers[#]', CAST(${comment.id} AS INTEGER)), '$.github.answering') WHERE id = ${id}`,
+              sql.withTransaction(
+                Effect.gen(function* () {
+                  yield* sql`UPDATE inbox_items SET metadata = json_insert(metadata, '$.github.answers[#]', CAST(${comment.id} AS INTEGER)) WHERE id = ${id}`;
+                  yield* releaseAnswering(id);
+                }),
+              ),
             );
+            yield* Ref.set(stored, true);
             if (
               !isEmpty(message.text) ||
               message.inboxItems.length > 0 ||
@@ -629,7 +648,7 @@ export class InboxItems extends Context.Service<
             const { text, links } = yield* itemRecordText("answered", latest);
             yield* goSocket.record({ text, chats: [inboxChat(latest)], links });
             return { data: { url: comment.url }, record: text };
-          }).pipe(Effect.ensuring(clearAnswering(id)));
+          }).pipe(Effect.ensuring(endAnswering(id, stored)));
         });
       });
 
