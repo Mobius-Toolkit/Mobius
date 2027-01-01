@@ -92,10 +92,10 @@ func (e *Engine) triaging(ctx context.Context, repository github.Repository, iss
 // RegisterTriager gives the Go roles the session row of a Triager that the Bun server program added, so that the routes
 // of the session find it. It adds the scratch directory of the session, and gives its path and the settings of the
 // session. The end of the session removes the session again.
-func (e *Engine) RegisterTriager(session int64, spec OpenRequest, binding config.RoleBinding, level string) (string, sessionSettings, error) {
+func (e *Engine) RegisterTriager(session int64, spec OpenRequest, binding config.RoleBinding, level string) (string, SessionSettings, error) {
 	scratch := filepath.Join(e.config.DataDir, "scratch", strconv.FormatInt(session, 10))
 	if err := os.MkdirAll(scratch, 0o750); err != nil {
-		return "", sessionSettings{}, err
+		return "", SessionSettings{}, err
 	}
 	e.addLiveAgent(&Agent{engine: e, id: session, spec: spec, dir: scratch, scratch: scratch, binding: binding, level: level, bunRuns: true})
 	return scratch, e.sessionSettings(), nil

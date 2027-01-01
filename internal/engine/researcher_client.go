@@ -43,9 +43,9 @@ type researcherWait struct {
 	Note     string `json:"note"`
 }
 
-// sessionSettings are the limits and the texts that the Bun server program takes from Go for the session of a Researcher
+// SessionSettings are the limits and the texts that the Bun server program takes from Go for the session of a Researcher
 // or of a Triager. The times are in milliseconds.
-type sessionSettings struct {
+type SessionSettings struct {
 	DataDir       string         `json:"dataDir"`
 	AgentsAddr    string         `json:"agentsAddr"`
 	ToolsTimeout  int64          `json:"toolsTimeout"`
@@ -57,8 +57,8 @@ type sessionSettings struct {
 	Wait          researcherWait `json:"wait"`
 }
 
-func (e *Engine) sessionSettings() sessionSettings {
-	return sessionSettings{
+func (e *Engine) sessionSettings() SessionSettings {
+	return SessionSettings{
 		DataDir:      e.config.DataDir,
 		AgentsAddr:   e.agents.Addr,
 		ToolsTimeout: toolsTimeout.Milliseconds(),
