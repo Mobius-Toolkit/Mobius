@@ -1308,3 +1308,17 @@ func eventRef(workstreamRepository, repository string, number int64) string {
 func taskEventRef(task store.Task, number int64) string {
 	return eventRef(task.WorkstreamRepository, task.Repository, number)
 }
+
+// workstreamMcpServerIDs gives the ids of the servers that the Owner selected for the Workstream, in name order of the
+// servers.
+func (e *Engine) workstreamMcpServerIDs(ctx context.Context, repository string, workstream int64) ([]int64, error) {
+	rows, err := e.queries.ListWorkstreamMcpServers(ctx, store.ListWorkstreamMcpServersParams{Repository: repository, Workstream: workstream})
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	return ids, nil
+}

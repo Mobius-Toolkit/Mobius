@@ -74,16 +74,6 @@ const ServerPath = {
 
 const errors = [BadRequestBody, McpNotFoundBody, McpNameTakenBody, McpRefusedBody, DatabaseError];
 
-export const OperatorServer = Schema.Struct({
-  name: Schema.String,
-  kind: Schema.Literals(["http", "stdio"]),
-  url: Schema.String,
-  headers: Schema.Array(McpPair),
-  command: Schema.String,
-  args: Schema.Array(Schema.String),
-  env: Schema.Array(McpPair),
-});
-
 export class McpServersApiGroup extends HttpApiGroup.make("mcpServers")
   .add(
     HttpApiEndpoint.get("listMcpServers", "/api/organizations/:organization/mcp-servers", {
@@ -158,12 +148,3 @@ export class McpServersApiGroup extends HttpApiGroup.make("mcpServers")
     }),
   )
   .middleware(QueryErrors) {}
-
-// The Go host calls this route to get the servers of an Operator. The proxy of the host sends no public request to it.
-export class OperatorServersApiGroup extends HttpApiGroup.make("operatorServers").add(
-  HttpApiEndpoint.post("operatorMcpServers", "/internal/operator-mcp-servers", {
-    payload: Schema.Struct({ repository: Schema.String, workstream: Schema.Int }),
-    success: Schema.Struct({ servers: Schema.Array(OperatorServer) }),
-    error: [McpRefusedBody, DatabaseError],
-  }),
-) {}

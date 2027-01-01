@@ -380,17 +380,17 @@ func (a *Agent) ReplyText() string {
 	return a.replyText()
 }
 
-// AddDetails gives text as new details to the session a, as for an open Operator. It tells if the session is open.
+// AddDetails gives text as new details to the session a, as for an open Implementer. It tells if the session is open.
 func (e *Engine) AddDetails(a *Agent, text string) bool {
 	e.detailsMu.Lock()
-	e.operators[a.id] = a
+	e.implementers[a.id] = a
 	e.detailsMu.Unlock()
-	return e.addDetails(e.operators, a.id, text)
+	return e.addDetails(e.implementers, a.id, text)
 }
 
 // TakeDetails gives the new details that wait for the session a, and clears them.
 func (e *Engine) TakeDetails(a *Agent) string {
-	return e.takeDetails(e.operators, a.id, a, false)
+	return e.takeDetails(e.implementers, a.id, a, false)
 }
 
 // RunStaleRecurringTasks reads the recurring tasks, calls change, and then runs the step for the rows that it read.
