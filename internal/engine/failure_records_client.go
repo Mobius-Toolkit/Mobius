@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"time"
 
@@ -56,31 +55,6 @@ func (e *Engine) createInitFailureIssue(ctx context.Context, repository github.R
 
 func (e *Engine) createCIFailureIssues(ctx context.Context, repository github.Repository) error {
 	return e.bunCall(ctx, http.MethodPost, "/internal/failure-records/ci-failure-issues", map[string]any{"repository": repository.FullName}, nil)
-}
-
-// CreateRecordIssue creates the issue of a record of Mobius for the Bun server program below the maintenance Workstream of
-// the organization of the repository. It gives no-workstream when the organization has no open maintenance Workstream,
-// and refused when Mobius has no issue repository for the organization.
-func (e *Engine) CreateRecordIssue(ctx context.Context, repositoryName, title, body string, start bool, kind string, id int64) (string, error) {
-	repository, err := e.repository(repositoryName)
-	if err != nil {
-		return "", err
-	}
-	workstream, err := e.organizationMaintenance(ctx, repository.Owner())
-	if Refused(err) {
-		log.Printf("find the maintenance Workstream for %s: %v", repository.FullName, err)
-		return "refused", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	if workstream.number == 0 {
-		return "no-workstream", nil
-	}
-	if err := e.createRecordIssue(ctx, repository, workstream, title, body, start, recordRef{kind, id}); err != nil {
-		return "", err
-	}
-	return "created", nil
 }
 
 // endCIFailures asks the Bun server program to end each open failure record of repository whose issue is closed. When a

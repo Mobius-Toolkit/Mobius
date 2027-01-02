@@ -157,7 +157,8 @@ const fakes = Layer.mergeAll(
       return GoSocket.of({
         skillRepository: () => unused,
         skillNamesEver: () => unused,
-        createRecordIssue: () => unused,
+        issueRepository: () => unused,
+        publishCIStops: Effect.void,
         sendOutgoing: () => unused,
         setCopiedIssueState: () => unused,
         applyStateLabels: () => unused,
