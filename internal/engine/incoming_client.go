@@ -185,19 +185,6 @@ func (e *Engine) changeRepository(name string, fallback github.Repository) githu
 	return fallback
 }
 
-func (e *Engine) detachIssueSubtreeTx(ctx context.Context, q *store.Queries, rootID int64) error {
-	ids, err := e.subtreeIDs(ctx, rootID)
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if err := q.DetachIssue(ctx, id); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // applyIncomingChanges asks the Bun server program to apply each pending incoming change of the repository.
 func (e *Engine) applyIncomingChanges(ctx context.Context, repository github.Repository) error {
 	_, err := e.applyIncomingChangesOf(ctx, repository.FullName, repository)

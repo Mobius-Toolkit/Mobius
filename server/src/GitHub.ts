@@ -965,6 +965,95 @@ export const workflowRuns = Effect.fn("GitHub.workflowRuns")(function* (
   );
 });
 
+// branchWorkflowRuns gives the first page of the workflow runs of GitHub Actions on the branch.
+export const branchWorkflowRuns = Effect.fn("GitHub.branchWorkflowRuns")(function* (
+  repository: Repository,
+  branch: string,
+) {
+  const response = yield* attempt(() =>
+    repository.octokit.request("GET /repos/{owner}/{repo}/actions/runs", {
+      owner: repository.owner,
+      repo: repository.name,
+      branch,
+      per_page: pageSize,
+    }),
+  );
+  return response.data.workflow_runs;
+});
+
+// workflowState gives the state of the workflow id, for example "active" or "disabled_manually". It gives "" when GitHub
+// does not find the workflow.
+export const workflowState = Effect.fn("GitHub.workflowState")(function* (
+  repository: Repository,
+  id: number,
+) {
+  return yield* attempt(() =>
+    repository.octokit.request("GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}", {
+      owner: repository.owner,
+      repo: repository.name,
+      workflow_id: id,
+    }),
+  ).pipe(
+    Effect.map((response): string => response.data.state),
+    Effect.catchTag("GitHubError", (error) =>
+      isGone(error.cause) ? Effect.succeed("") : Effect.fail(error),
+    ),
+  );
+});
+
+// workflowRun gives the workflow run id, or none when GitHub does not find it.
+export const workflowRun = Effect.fn("GitHub.workflowRun")(function* (
+  repository: Repository,
+  id: number,
+) {
+  return yield* attempt(() =>
+    repository.octokit.request("GET /repos/{owner}/{repo}/actions/runs/{run_id}", {
+      owner: repository.owner,
+      repo: repository.name,
+      run_id: id,
+    }),
+  ).pipe(
+    Effect.map((response) => Option.some(response.data)),
+    Effect.catchTag("GitHubError", (error) =>
+      isGone(error.cause) ? Effect.succeed(Option.none()) : Effect.fail(error),
+    ),
+  );
+});
+
+// rerunFailedJobs runs the failed jobs of the workflow run id again. It needs the permission actions: write.
+export const rerunFailedJobs = Effect.fn("GitHub.rerunFailedJobs")(function* (
+  repository: Repository,
+  id: number,
+) {
+  yield* attempt(() =>
+    repository.octokit.request(
+      "POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs",
+      {
+        owner: repository.owner,
+        repo: repository.name,
+        run_id: id,
+      },
+    ),
+  );
+});
+
+// closeIssue closes the issue number with the reason.
+export const closeIssue = Effect.fn("GitHub.closeIssue")(function* (
+  repository: Repository,
+  number: number,
+  reason: "completed" | "not_planned",
+) {
+  yield* attempt(() =>
+    repository.octokit.request("PATCH /repos/{owner}/{repo}/issues/{issue_number}", {
+      owner: repository.owner,
+      repo: repository.name,
+      issue_number: number,
+      state: "closed",
+      state_reason: reason,
+    }),
+  );
+});
+
 // runAttemptJobs gives the first page of the jobs of the attempt of the workflow run.
 export const runAttemptJobs = Effect.fn("GitHub.runAttemptJobs")(function* (
   repository: Repository,

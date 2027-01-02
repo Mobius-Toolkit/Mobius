@@ -49,7 +49,7 @@ func (e *Engine) createCIBreakIssues(ctx context.Context, repository github.Repo
 		return err
 	}
 	for _, ciBreak := range breaks {
-		if err := e.createCIBreakIssue(ctx, repository, workstream, ciBreak); err != nil {
+		if err := e.createCIBreakIssue(ctx, repository, ciBreak); err != nil {
 			log.Printf("create the issue of the CI break %d of %s: %v", ciBreak.ID, repository.FullName, err)
 		}
 	}
@@ -59,7 +59,7 @@ func (e *Engine) createCIBreakIssues(ctx context.Context, repository github.Repo
 // createCIBreakIssue creates the issue of ciBreak. The send of the create stores its number in ciBreak and in each open
 // failure record with a place of ciBreak and no issue. When such a record already has an issue that is open, ciBreak
 // takes that issue and Mobius creates none. When GitHub refuses the list of jobs, Mobius creates no issue.
-func (e *Engine) createCIBreakIssue(ctx context.Context, repository github.Repository, workstream issueAt, ciBreak store.CiBreak) error {
+func (e *Engine) createCIBreakIssue(ctx context.Context, repository github.Repository, ciBreak store.CiBreak) error {
 	shared, err := e.queries.GetCIBreakFailureIssue(ctx, ciBreak.ID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
@@ -90,7 +90,8 @@ func (e *Engine) createCIBreakIssue(ctx context.Context, repository github.Repos
 		return err
 	}
 	title := fmt.Sprintf("Fix the failed workflow \"%s\" on %s", ciBreak.WorkflowName, repository.DefaultBranch)
-	return e.createRecordIssue(ctx, repository, workstream, title, body, ciBreak.Result == "flaky", recordRef{"ci_break", ciBreak.ID})
+	_, err = e.createRecordIssue(ctx, repository.FullName, title, body, ciBreak.Result == "flaky", recordRef{"ci_break", ciBreak.ID})
+	return err
 }
 
 // ciBreakBody gives the body of the issue of ciBreak: the run, the result of the re-run, and each failed job of the
@@ -163,61 +164,44 @@ func jobLogTail(jobLog string, limit int) string {
 	return strings.Join(lines[first:], "\n")
 }
 
-// closeCIBreakIssue closes the task issue of ciBreak with a comment that links to the passed run, when the issue is
-// open. It tells whether the issue needs no more close: it is closed, or GitHub does not find it. A 4xx answer of GitHub
-// is no error, and the break stays open until the next poll tries again.
-func (e *Engine) closeCIBreakIssue(ctx context.Context, repository github.Repository, ciBreak store.CiBreak, passed *gh.WorkflowRun) (bool, error) {
-	number := ciBreak.Issue
-	issue, err := repository.Issue(ctx, number)
-	if err == nil && (issue == nil || issue.GetState() == "closed") {
-		return true, nil
+// timeLimitPrefix starts the message of the annotation that GitHub adds to a job that passed its time limit. GitHub gives
+// such a job, its run and its step the conclusion cancelled, as it does for a cancel by a newer push.
+const timeLimitPrefix = "The job has exceeded the maximum execution time"
+
+// jobTimeLimit gives the message of the annotation of a job that passed its time limit, or "" for another job. A 4xx
+// answer of GitHub for the annotations gives "".
+func jobTimeLimit(ctx context.Context, repository github.Repository, job *gh.WorkflowJob) (string, error) {
+	if job.GetConclusion() != "cancelled" {
+		return "", nil
 	}
-	if err == nil {
-		var ownWrite int64
-		ownWrite, err = e.addOwnWrite(ctx, repository.FullName, number, stateField, "", closedChange)
-		if err != nil {
-			return false, err
-		}
-		if _, err = repository.CloseIssue(ctx, number, "completed"); err != nil {
-			if delErr := e.queries.DeleteOwnWrite(ctx, ownWrite); delErr != nil {
-				return false, errors.Join(err, delErr)
-			}
-		}
-	}
-	if err == nil {
-		if changed, stateErr := e.setCopiedIssueState(ctx, repository.FullName, number, "closed"); stateErr != nil {
-			return false, stateErr
-		} else if changed > 0 {
-			e.publish(Change{Workstreams: true})
-		}
-		text := fmt.Sprintf("The workflow \"%s\" passed again on %s in the run %s. Mobius closes this issue.", ciBreak.WorkflowName, repository.DefaultBranch, passed.GetHTMLURL())
-		return true, e.postComment(ctx, repository, number, text)
-	}
-	if github.NotFound(err) {
-		return true, nil
-	}
+	annotations, err := repository.CheckRunAnnotations(ctx, job.GetID())
 	if refusedByGitHub(err) {
-		log.Printf("close the issue #%d of %s: %v", number, repository.FullName, err)
-		return false, nil
+		return "", nil
 	}
-	return false, err
+	if err != nil {
+		return "", err
+	}
+	for _, annotation := range annotations {
+		if strings.HasPrefix(annotation.GetMessage(), timeLimitPrefix) {
+			return annotation.GetMessage(), nil
+		}
+	}
+	return "", nil
 }
 
-// ciBreakIssueClosed tells whether the task issue number of a hard break is closed, or GitHub does not find it. A 4xx
-// answer of GitHub is no error, and the break stays open until the next poll tries again.
-func (e *Engine) ciBreakIssueClosed(ctx context.Context, repository github.Repository, number int64) (bool, error) {
-	issue, err := repository.Issue(ctx, number)
-	if err == nil {
-		return issue == nil || issue.GetState() == "closed", nil
+// failedBreakStep gives the name of the first failed step of job. A job that passed its time limit has no failed step,
+// so the first cancelled step is the one.
+func failedBreakStep(job *gh.WorkflowJob, timeLimit string) string {
+	for _, step := range job.Steps {
+		if failedRunConclusion(step.GetConclusion()) || timeLimit != "" && step.GetConclusion() == "cancelled" {
+			return step.GetName()
+		}
 	}
-	if github.NotFound(err) {
-		return true, nil
-	}
-	if refusedByGitHub(err) {
-		log.Printf("read the issue #%d of %s: %v", number, repository.FullName, err)
-		return false, nil
-	}
-	return false, err
+	return ""
+}
+
+func failedRunConclusion(conclusion string) bool {
+	return conclusion == "failure" || conclusion == "timed_out" || conclusion == "startup_failure"
 }
 
 // ciStop gives the task issue numbers of the open hard breaks of repository that have an issue, also an issue that is
