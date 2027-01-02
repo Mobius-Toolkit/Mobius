@@ -33,6 +33,7 @@ import { RecordIssues } from "./RecordIssues.ts";
 import { IssueTriage } from "./IssueTriage.ts";
 import { Labels } from "./Labels.ts";
 import { Comments } from "./Comments.ts";
+import { BlockerCycles } from "./BlockerCycles.ts";
 import { Trust } from "./Trust.ts";
 import { GoSocket } from "./GoSocket.ts";
 import { GoIssueBindings } from "./GoIssueBindings.ts";
@@ -377,6 +378,7 @@ const Application = Layer.mergeAll(
       Labels.layer.pipe(Layer.provide(GitHub.layer)),
       Comments.layer.pipe(Layer.provide(GitHub.layer)),
       Trust.layer,
+      BlockerCycles.layer.pipe(Layer.provide(GoSession.layer)),
       IssueCreateLive,
       WorkstreamCreate.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer])),
       WorkstreamsLive,
