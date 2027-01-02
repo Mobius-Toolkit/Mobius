@@ -150,33 +150,6 @@ func (q *Queries) AddChatMessage(ctx context.Context, arg AddChatMessageParams) 
 	return i, err
 }
 
-const addCheckTimeout = `-- name: AddCheckTimeout :exec
-INSERT INTO check_timeouts (repository, task_issue, session, timeout, output, created_at)
-SELECT ?1, ?2, ?3, ?4, ?5, ?6
-WHERE NOT EXISTS (SELECT 1 FROM check_timeouts WHERE repository = ?1 AND ended_at = '')
-`
-
-type AddCheckTimeoutParams struct {
-	Repository string
-	TaskIssue  int64
-	Session    int64
-	Timeout    string
-	Output     string
-	CreatedAt  string
-}
-
-func (q *Queries) AddCheckTimeout(ctx context.Context, arg AddCheckTimeoutParams) error {
-	_, err := q.db.ExecContext(ctx, addCheckTimeout,
-		arg.Repository,
-		arg.TaskIssue,
-		arg.Session,
-		arg.Timeout,
-		arg.Output,
-		arg.CreatedAt,
-	)
-	return err
-}
-
 const addCopiedBlocker = `-- name: AddCopiedBlocker :exec
 INSERT INTO blockers (issue, blocker) VALUES (?, ?)
 ON CONFLICT DO NOTHING
@@ -541,35 +514,6 @@ func (q *Queries) AddIncomingChange(ctx context.Context, arg AddIncomingChangePa
 		arg.Actor,
 		arg.Metadata,
 		arg.Status,
-		arg.CreatedAt,
-	)
-	return err
-}
-
-const addInitFailure = `-- name: AddInitFailure :exec
-INSERT INTO init_failures (repository, task_issue, session, commit_sha, result, output, created_at)
-SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
-WHERE NOT EXISTS (SELECT 1 FROM init_failures WHERE repository = ?1 AND ended_at = '')
-`
-
-type AddInitFailureParams struct {
-	Repository string
-	TaskIssue  int64
-	Session    int64
-	CommitSha  string
-	Result     string
-	Output     string
-	CreatedAt  string
-}
-
-func (q *Queries) AddInitFailure(ctx context.Context, arg AddInitFailureParams) error {
-	_, err := q.db.ExecContext(ctx, addInitFailure,
-		arg.Repository,
-		arg.TaskIssue,
-		arg.Session,
-		arg.CommitSha,
-		arg.Result,
-		arg.Output,
 		arg.CreatedAt,
 	)
 	return err
@@ -2017,34 +1961,6 @@ func (q *Queries) EndCIBreak(ctx context.Context, arg EndCIBreakParams) error {
 	return err
 }
 
-const endCIFailure = `-- name: EndCIFailure :exec
-UPDATE ci_failures SET ended_at = ? WHERE id = ?
-`
-
-type EndCIFailureParams struct {
-	EndedAt string
-	ID      int64
-}
-
-func (q *Queries) EndCIFailure(ctx context.Context, arg EndCIFailureParams) error {
-	_, err := q.db.ExecContext(ctx, endCIFailure, arg.EndedAt, arg.ID)
-	return err
-}
-
-const endCheckTimeout = `-- name: EndCheckTimeout :exec
-UPDATE check_timeouts SET ended_at = ? WHERE id = ?
-`
-
-type EndCheckTimeoutParams struct {
-	EndedAt string
-	ID      int64
-}
-
-func (q *Queries) EndCheckTimeout(ctx context.Context, arg EndCheckTimeoutParams) error {
-	_, err := q.db.ExecContext(ctx, endCheckTimeout, arg.EndedAt, arg.ID)
-	return err
-}
-
 const endDispatchedTask = `-- name: EndDispatchedTask :execrows
 UPDATE tasks SET state = 'ended', lead_findings = '', merge_queued_at = NULL, merge_head_at = NULL, state_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), long_wait_at = NULL
 WHERE id = ? AND state = 'dispatched' AND branch IS NULL AND pull_request IS NULL
@@ -2056,20 +1972,6 @@ func (q *Queries) EndDispatchedTask(ctx context.Context, id int64) (int64, error
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const endInitFailure = `-- name: EndInitFailure :exec
-UPDATE init_failures SET ended_at = ? WHERE id = ?
-`
-
-type EndInitFailureParams struct {
-	EndedAt string
-	ID      int64
-}
-
-func (q *Queries) EndInitFailure(ctx context.Context, arg EndInitFailureParams) error {
-	_, err := q.db.ExecContext(ctx, endInitFailure, arg.EndedAt, arg.ID)
-	return err
 }
 
 const endIssueTriage = `-- name: EndIssueTriage :execrows
@@ -3637,44 +3539,6 @@ func (q *Queries) GetNewestTaskOfPullRequest(ctx context.Context, arg GetNewestT
 	return i, err
 }
 
-const getNewestTaskPullRequest = `-- name: GetNewestTaskPullRequest :one
-SELECT pull_request FROM tasks WHERE repository = ? AND issue = ? ORDER BY id DESC LIMIT 1
-`
-
-type GetNewestTaskPullRequestParams struct {
-	Repository string
-	Issue      int64
-}
-
-func (q *Queries) GetNewestTaskPullRequest(ctx context.Context, arg GetNewestTaskPullRequestParams) (sql.NullInt64, error) {
-	row := q.db.QueryRowContext(ctx, getNewestTaskPullRequest, arg.Repository, arg.Issue)
-	var pull_request sql.NullInt64
-	err := row.Scan(&pull_request)
-	return pull_request, err
-}
-
-const getOpenCheckTimeout = `-- name: GetOpenCheckTimeout :one
-SELECT id, repository, task_issue, session, timeout, output, issue, created_at, ended_at, issue_row FROM check_timeouts WHERE repository = ? AND ended_at = ''
-`
-
-func (q *Queries) GetOpenCheckTimeout(ctx context.Context, repository string) (CheckTimeout, error) {
-	row := q.db.QueryRowContext(ctx, getOpenCheckTimeout, repository)
-	var i CheckTimeout
-	err := row.Scan(
-		&i.ID,
-		&i.Repository,
-		&i.TaskIssue,
-		&i.Session,
-		&i.Timeout,
-		&i.Output,
-		&i.Issue,
-		&i.CreatedAt,
-		&i.EndedAt,
-		&i.IssueRow,
-	)
-	return i, err
-}
-
 const getOpenCreatorOfWorkstream = `-- name: GetOpenCreatorOfWorkstream :one
 SELECT CAST(creator.number AS INTEGER) AS number, child.title AS title
 FROM workstreams child
@@ -3730,29 +3594,6 @@ func (q *Queries) GetOpenFailedItemOfMessage(ctx context.Context, chatMessage sq
 		&i.Withdrawn,
 		&i.Metadata,
 		&i.AnsweredInChat,
-	)
-	return i, err
-}
-
-const getOpenInitFailure = `-- name: GetOpenInitFailure :one
-SELECT id, repository, task_issue, session, commit_sha, result, output, issue, created_at, ended_at, issue_row FROM init_failures WHERE repository = ? AND ended_at = ''
-`
-
-func (q *Queries) GetOpenInitFailure(ctx context.Context, repository string) (InitFailure, error) {
-	row := q.db.QueryRowContext(ctx, getOpenInitFailure, repository)
-	var i InitFailure
-	err := row.Scan(
-		&i.ID,
-		&i.Repository,
-		&i.TaskIssue,
-		&i.Session,
-		&i.CommitSha,
-		&i.Result,
-		&i.Output,
-		&i.Issue,
-		&i.CreatedAt,
-		&i.EndedAt,
-		&i.IssueRow,
 	)
 	return i, err
 }
@@ -5640,142 +5481,6 @@ func (q *Queries) ListCIBreaksWithoutIssue(ctx context.Context, repository strin
 	return items, nil
 }
 
-const listCIFailurePlaces = `-- name: ListCIFailurePlaces :many
-SELECT ci_failure_places.id, ci_failure_places.failure, ci_failure_places.pull_request, ci_failure_places.ci_break, ci_failure_places.head, ci_failure_places.job_urls, ci_failure_places.lines, ci_failure_places.created_at, ci_failure_places.branch_updated_at, COALESCE(ci_breaks.run_url, '') AS run_url
-FROM ci_failure_places LEFT JOIN ci_breaks ON ci_breaks.id = ci_failure_places.ci_break
-WHERE ci_failure_places.failure = ?
-ORDER BY ci_failure_places.id
-`
-
-type ListCIFailurePlacesRow struct {
-	ID              int64
-	Failure         int64
-	PullRequest     int64
-	CiBreak         int64
-	Head            string
-	JobUrls         string
-	Lines           string
-	CreatedAt       string
-	BranchUpdatedAt string
-	RunUrl          string
-}
-
-func (q *Queries) ListCIFailurePlaces(ctx context.Context, failure int64) ([]ListCIFailurePlacesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listCIFailurePlaces, failure)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListCIFailurePlacesRow
-	for rows.Next() {
-		var i ListCIFailurePlacesRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Failure,
-			&i.PullRequest,
-			&i.CiBreak,
-			&i.Head,
-			&i.JobUrls,
-			&i.Lines,
-			&i.CreatedAt,
-			&i.BranchUpdatedAt,
-			&i.RunUrl,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listCIFailuresWithIssue = `-- name: ListCIFailuresWithIssue :many
-SELECT id, repository, reason, test, location, issue, created_at, ended_at, issue_row FROM ci_failures WHERE repository = ? AND issue <> 0 AND ended_at = '' ORDER BY id
-`
-
-func (q *Queries) ListCIFailuresWithIssue(ctx context.Context, repository string) ([]CiFailure, error) {
-	rows, err := q.db.QueryContext(ctx, listCIFailuresWithIssue, repository)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []CiFailure
-	for rows.Next() {
-		var i CiFailure
-		if err := rows.Scan(
-			&i.ID,
-			&i.Repository,
-			&i.Reason,
-			&i.Test,
-			&i.Location,
-			&i.Issue,
-			&i.CreatedAt,
-			&i.EndedAt,
-			&i.IssueRow,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listCIFailuresWithoutIssue = `-- name: ListCIFailuresWithoutIssue :many
-SELECT ci_failures.id, ci_failures.repository, ci_failures.reason, ci_failures.test, ci_failures.location, ci_failures.issue, ci_failures.created_at, ci_failures.ended_at, ci_failures.issue_row FROM ci_failures
-WHERE ci_failures.repository = ? AND issue = 0 AND issue_row IS NULL AND ended_at = ''
-  AND (SELECT COUNT(*) FROM ci_failure_places WHERE failure = ci_failures.id) >= 2
-  AND NOT EXISTS (
-    SELECT 1 FROM ci_failure_places JOIN ci_breaks ON ci_breaks.id = ci_failure_places.ci_break
-    WHERE ci_failure_places.failure = ci_failures.id AND ci_breaks.issue = 0
-      AND (ci_breaks.result = 'flaky' OR ci_breaks.result = 'hard' AND ci_breaks.ended_at = '')
-  )
-ORDER BY id
-`
-
-func (q *Queries) ListCIFailuresWithoutIssue(ctx context.Context, repository string) ([]CiFailure, error) {
-	rows, err := q.db.QueryContext(ctx, listCIFailuresWithoutIssue, repository)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []CiFailure
-	for rows.Next() {
-		var i CiFailure
-		if err := rows.Scan(
-			&i.ID,
-			&i.Repository,
-			&i.Reason,
-			&i.Test,
-			&i.Location,
-			&i.Issue,
-			&i.CreatedAt,
-			&i.EndedAt,
-			&i.IssueRow,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listChatMessagesBefore = `-- name: ListChatMessagesBefore :many
 SELECT id, repository, workstream, author, time, text, organization, browser_id, delivered_at, stopped_at, inbox_items, failed_at, cancelled_at, voice, selections, display_only, voice_seconds, links FROM chat_messages
 WHERE organization = ? AND repository = ? AND workstream = ? AND author != 'Record' AND id < ?
@@ -6357,51 +6062,6 @@ func (q *Queries) ListDrainRefusals(ctx context.Context) ([]DrainRefusal, error)
 			&i.Tool,
 			&i.Arguments,
 			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listEndedCIFailurePullRequestPlaces = `-- name: ListEndedCIFailurePullRequestPlaces :many
-SELECT ci_failure_places.id, ci_failure_places.failure, ci_failure_places.pull_request, ci_failure_places.ci_break, ci_failure_places.head, ci_failure_places.job_urls, ci_failure_places.lines, ci_failure_places.created_at, ci_failure_places.branch_updated_at FROM ci_failure_places JOIN ci_failures ON ci_failures.id = ci_failure_places.failure
-WHERE ci_failures.repository = ?1 AND ci_failures.ended_at <> '' AND ci_failure_places.pull_request <> 0
-  AND (ci_failure_places.branch_updated_at = '' OR ci_failure_places.branch_updated_at > ?2)
-ORDER BY ci_failure_places.id
-`
-
-type ListEndedCIFailurePullRequestPlacesParams struct {
-	Repository   string
-	UpdatedAfter string
-}
-
-func (q *Queries) ListEndedCIFailurePullRequestPlaces(ctx context.Context, arg ListEndedCIFailurePullRequestPlacesParams) ([]CiFailurePlace, error) {
-	rows, err := q.db.QueryContext(ctx, listEndedCIFailurePullRequestPlaces, arg.Repository, arg.UpdatedAfter)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []CiFailurePlace
-	for rows.Next() {
-		var i CiFailurePlace
-		if err := rows.Scan(
-			&i.ID,
-			&i.Failure,
-			&i.PullRequest,
-			&i.CiBreak,
-			&i.Head,
-			&i.JobUrls,
-			&i.Lines,
-			&i.CreatedAt,
-			&i.BranchUpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -9117,34 +8777,6 @@ type SetCIFailureIssueParams struct {
 
 func (q *Queries) SetCIFailureIssue(ctx context.Context, arg SetCIFailureIssueParams) error {
 	_, err := q.db.ExecContext(ctx, setCIFailureIssue, arg.Issue, arg.ID)
-	return err
-}
-
-const setCIFailurePlaceUpdated = `-- name: SetCIFailurePlaceUpdated :exec
-UPDATE ci_failure_places SET branch_updated_at = ? WHERE id = ?
-`
-
-type SetCIFailurePlaceUpdatedParams struct {
-	BranchUpdatedAt string
-	ID              int64
-}
-
-func (q *Queries) SetCIFailurePlaceUpdated(ctx context.Context, arg SetCIFailurePlaceUpdatedParams) error {
-	_, err := q.db.ExecContext(ctx, setCIFailurePlaceUpdated, arg.BranchUpdatedAt, arg.ID)
-	return err
-}
-
-const setCIFailurePlacesUpdated = `-- name: SetCIFailurePlacesUpdated :exec
-UPDATE ci_failure_places SET branch_updated_at = ? WHERE failure = ? AND branch_updated_at = ''
-`
-
-type SetCIFailurePlacesUpdatedParams struct {
-	BranchUpdatedAt string
-	Failure         int64
-}
-
-func (q *Queries) SetCIFailurePlacesUpdated(ctx context.Context, arg SetCIFailurePlacesUpdatedParams) error {
-	_, err := q.db.ExecContext(ctx, setCIFailurePlacesUpdated, arg.BranchUpdatedAt, arg.Failure)
 	return err
 }
 
