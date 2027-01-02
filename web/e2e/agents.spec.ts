@@ -119,6 +119,7 @@ test("a task that waits for a Harness pause shows the same badge on the Tasks bo
 }) => {
   const paused = /^paused until Sep 28, 12:00\sPM$/;
 
+  await page.addInitScript("localStorage.setItem('organization', 'owner')");
   await page.goto("/tasks");
   const card = page.getByRole("listitem").filter({ hasText: "Pick the plan limits" });
   await expect(card.getByText(paused)).toBeVisible();
