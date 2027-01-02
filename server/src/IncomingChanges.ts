@@ -12,6 +12,7 @@ import { IncomingTreeChanges } from "./IncomingTreeChanges.ts";
 import { IssueStarts } from "./IssueStarts.ts";
 import { IssueTriage } from "./IssueTriage.ts";
 import { Trust } from "./Trust.ts";
+import { Workstreams } from "./Workstreams.ts";
 
 const labeledChange = "labeled";
 const unlabeledChange = "unlabeled";
@@ -153,6 +154,7 @@ export class IncomingChanges extends Context.Service<
       const starts = yield* IssueStarts;
       const triage = yield* IssueTriage;
       const trees = yield* IncomingTreeChanges;
+      const workstreams = yield* Workstreams;
 
       const addFieldChange = SqlSchema.findOne({
         Request: Schema.Struct({
@@ -361,11 +363,8 @@ export class IncomingChanges extends Context.Service<
           op,
           number: change.number,
           actor: change.actor,
-          title: "",
-          body: "",
           level: "",
           reason: "",
-          on: false,
           ...input,
         });
 
@@ -421,9 +420,9 @@ export class IncomingChanges extends Context.Service<
         }
         const meta = yield* database(Schema.decodeEffect(TitleBodyMetadata)(change.metadata));
         if (change.field === titleField) {
-          yield* operation(repository, change, "title", { title: meta.title ?? "" });
+          yield* workstreams.setTitle(repository, change.number, meta.title ?? "");
         } else if (change.field === bodyField) {
-          yield* operation(repository, change, "brief", { body: meta.body ?? "" });
+          yield* workstreams.changeBrief(repository, change.number, change.actor, meta.body ?? "");
         }
       });
 
@@ -481,10 +480,14 @@ export class IncomingChanges extends Context.Service<
                 : autoMerge
                   ? "merge"
                   : "off";
-          return yield* operation(repository, change, "level", {
-            title: copied.value.title,
+          yield* workstreams.changeLevel(
+            repository,
+            change.number,
+            copied.value.title,
             level,
-          });
+            `@${change.actor}`,
+          );
+          return yield* operation(repository, change, "apply-level", { level });
         }
         if (
           change.field === evergreenField &&
@@ -492,12 +495,12 @@ export class IncomingChanges extends Context.Service<
         ) {
           return yield* writeBack(from, change, change.field);
         }
-        if (
-          change.field === evergreenField ||
-          change.field === "maintenance" ||
-          change.field === "skills"
-        ) {
-          yield* operation(repository, change, change.field, { on });
+        if (change.field === evergreenField) {
+          yield* workstreams.setEvergreen(repository, change.number, on);
+        } else if (change.field === maintenanceField) {
+          yield* workstreams.setMaintenance(repository, change.number, on);
+        } else if (change.field === skillsField) {
+          yield* workstreams.setSkills(repository, change.number, on);
         }
       });
 

@@ -704,12 +704,6 @@ SELECT title, body, state, created_at FROM workstreams WHERE repository = ? AND 
 -- name: HasWorkstream :one
 SELECT EXISTS (SELECT 1 FROM workstreams WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER));
 
--- name: SetWorkstreamBody :execrows
-UPDATE workstreams SET body = ? WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND state = 'open';
-
--- name: SetWorkstreamTitle :execrows
-UPDATE workstreams SET title = ? WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER);
-
 -- name: SetWorkstreamFinishedAt :execrows
 UPDATE workstreams SET finished_at = ? WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND state = 'open';
 
@@ -810,18 +804,6 @@ SELECT body, CAST(evergreen AS BOOLEAN) AS evergreen, CAST(maintenance AS BOOLEA
 FROM workstreams
 WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER);
 
--- name: SetCopiedEvergreen :exec
-UPDATE workstreams SET evergreen = CAST(sqlc.arg(evergreen) AS BOOLEAN)
-WHERE repository = sqlc.arg(repository) AND number = CAST(sqlc.arg(number) AS INTEGER);
-
--- name: SetCopiedMaintenance :exec
-UPDATE workstreams SET maintenance = CAST(sqlc.arg(maintenance) AS BOOLEAN)
-WHERE repository = sqlc.arg(repository) AND number = CAST(sqlc.arg(number) AS INTEGER);
-
--- name: SetCopiedSkills :exec
-UPDATE workstreams SET skills = CAST(sqlc.arg(skills) AS BOOLEAN)
-WHERE repository = sqlc.arg(repository) AND number = CAST(sqlc.arg(number) AS INTEGER);
-
 -- name: ListAutopilotWorkstreams :many
 SELECT CAST(number AS INTEGER) AS number FROM workstreams
 WHERE repository = ? AND state = 'open' AND number IS NOT NULL AND autopilot
@@ -830,10 +812,6 @@ ORDER BY number DESC;
 -- name: GetCopiedAutopilot :one
 SELECT CAST(autopilot AS BOOLEAN) AS autopilot, CAST(auto_merge AS BOOLEAN) AS auto_merge FROM workstreams
 WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND state = 'open';
-
--- name: SetCopiedAutopilot :exec
-UPDATE workstreams SET autopilot = CAST(sqlc.arg(autopilot) AS BOOLEAN), auto_merge = CAST(sqlc.arg(auto_merge) AS BOOLEAN)
-WHERE repository = sqlc.arg(repository) AND number = CAST(sqlc.arg(number) AS INTEGER);
 
 -- name: GetTreeIssue :one
 SELECT i.id, i.repository, i.number, i.body, i.state, i.workstream, i.kind, i.metadata,

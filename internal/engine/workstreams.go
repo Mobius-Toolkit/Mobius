@@ -80,66 +80,6 @@ func (e *Engine) CompleteWorkstream(ctx context.Context, repositoryName string, 
 	return workstreamRecord("You closed the Workstream %s.", repository.FullName, number, issue.GetTitle()), nil
 }
 
-// setBrief writes brief with no Lead chat link line into the open Workstream row and adds an outgoing body change in
-// the same transaction, then sends it. It gives the id of the outgoing change, or 0 when the Workstream is not open.
-func (e *Engine) setBrief(ctx context.Context, repository github.Repository, number int64, brief string) (int64, error) {
-	var id int64
-	err := e.inTx(ctx, func(q *store.Queries) error {
-		updated, err := q.SetWorkstreamBody(ctx, store.SetWorkstreamBodyParams{
-			Body:       e.WithoutChatLink(repository.FullName, number, brief),
-			Repository: repository.FullName,
-			Number:     number,
-		})
-		if err != nil || updated == 0 {
-			return err
-		}
-		id, err = addFieldChange(ctx, q, repository.FullName, number, bodyField)
-		return err
-	})
-	if err != nil || id == 0 {
-		return 0, err
-	}
-	e.publish(Change{Workstreams: true})
-	if err := e.sendNow(ctx, repository, id); err != nil {
-		return 0, err
-	}
-	return id, nil
-}
-
-// changeBrief is setBrief for the change of the Brief by actor on GitHub. When the Workstream is open, it also adds a
-// brief_change event for the Lead.
-func (e *Engine) changeBrief(ctx context.Context, repository github.Repository, number int64, actor, brief string) error {
-	id, err := e.setBrief(ctx, repository, number, brief)
-	if err != nil || id == 0 {
-		return err
-	}
-	row, err := e.queries.GetWorkstream(ctx, store.GetWorkstreamParams{Repository: repository.FullName, Number: number})
-	if err != nil {
-		return err
-	}
-	text := eventText(time.Now(), "change of the Brief of Workstream", fmt.Sprintf("#%d", number), &gh.Issue{Title: &row.Title}, actor, row.Body)
-	_, link := eventName(repository.FullName, repository.FullName, number, row.Title, workstreamLink)
-	return e.addLeadEvent(ctx, repository.FullName, number, "", sql.NullInt64{}, "brief_change", text, link)
-}
-
-// setTitle writes title into the Workstream row and adds an outgoing title change in the same transaction, then sends it.
-func (e *Engine) setTitle(ctx context.Context, repository github.Repository, number int64, title string) error {
-	var id int64
-	err := e.inTx(ctx, func(q *store.Queries) error {
-		updated, err := q.SetWorkstreamTitle(ctx, store.SetWorkstreamTitleParams{Title: title, Repository: repository.FullName, Number: number})
-		if err != nil || updated == 0 {
-			return err
-		}
-		id, err = addFieldChange(ctx, q, repository.FullName, number, titleField)
-		return err
-	})
-	if err != nil || id == 0 {
-		return err
-	}
-	e.publish(Change{Workstreams: true})
-	return e.sendNow(ctx, repository, id)
-}
-
 // handleWorkstreamClose closes the Workstream number of repository in workstreams, removes its tasks and copied tree,
 // writes its state to GitHub, stops its work, and starts a Curator. The creator Lead gets a close event with reason.
 // When the row is already closed and no earlier closeWorkstream failed, it stops.
@@ -741,7 +681,7 @@ func (e *Engine) closeWorkstream(ctx context.Context, repository github.Reposito
 		return err
 	}
 	// The row of workstreams stays after the close, so a reopened Workstream starts with the level Off.
-	if _, err := e.setLevel(ctx, repository, workstream, levelOff); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err := e.setLevel(ctx, repository.FullName, workstream, levelOff); err != nil {
 		return err
 	}
 	if err := e.dismissIssueItems(ctx, repository.FullName, workstream, inboxKinds...); err != nil {
@@ -933,67 +873,13 @@ func (e *Engine) SetAutopilot(ctx context.Context, repositoryName string, number
 	}
 	e.levelMu.Lock()
 	defer e.levelMu.Unlock()
-	if err := e.changeLevel(ctx, repository, number, copied.Title, level, "the Owner"); err != nil {
+	if err := e.changeLevel(ctx, repository.FullName, number, copied.Title, level, "the Owner"); err != nil {
 		return Record{}, err
 	}
 	if err := e.applyLevel(ctx, repository.FullName, number, level); err != nil {
 		return Record{}, err
 	}
 	return recordIn(fmt.Sprintf("You set the Autopilot level to %s.", levelNames[level]), leadChat(repository.FullName, number)), nil
-}
-
-// changeLevel is the handler of a change of the Autopilot level of the Workstream number of repository to level. It
-// sets the level and publishes the change. A level that differs from the old level also adds an event for the Lead.
-// title is the title of the Workstream. actor names who changed the level. The caller acts on the live tasks
-// (applyLevel).
-func (e *Engine) changeLevel(ctx context.Context, repository github.Repository, number int64, title, level, actor string) error {
-	changed, err := e.setLevel(ctx, repository, number, level)
-	if err != nil {
-		return err
-	}
-	e.publish(Change{Workstreams: true})
-	if !changed {
-		return nil
-	}
-	name, link := eventName(repository.FullName, repository.FullName, number, title, workstreamLink)
-	text := fmt.Sprintf("%s Autopilot of Workstream %s is \"%s\", by %s.", time.Now().UTC().Format(timeFormat), name, levelNames[level], actor)
-	return e.addLeadEvent(ctx, repository.FullName, number, "", sql.NullInt64{}, "autopilot", text, link)
-}
-
-// setLevel sets the Autopilot level of the Workstream number of repository in workstreams, adds the outgoing changes
-// that write mobius:autopilot and mobius:auto-merge in the same transaction, and sends them. It tells if the level
-// differs from the old level. A Workstream with no row gives sql.ErrNoRows.
-func (e *Engine) setLevel(ctx context.Context, repository github.Repository, number int64, level string) (bool, error) {
-	var ids []int64
-	changed := false
-	err := e.inTx(ctx, func(q *store.Queries) error {
-		before, err := q.GetWorkstreamSettings(ctx, store.GetWorkstreamSettingsParams{Repository: repository.FullName, Number: number})
-		if err != nil {
-			return err
-		}
-		changed = AutopilotLevel(before.Autopilot, before.AutoMerge) != level
-		err = q.SetCopiedAutopilot(ctx, store.SetCopiedAutopilotParams{Autopilot: startsTasks(level), AutoMerge: mergesPullRequests(level), Repository: repository.FullName, Number: number})
-		if err != nil {
-			return err
-		}
-		for _, field := range []string{autopilotField, autoMergeField} {
-			id, err := addSettingChange(ctx, q, repository.FullName, number, field)
-			if err != nil {
-				return err
-			}
-			ids = append(ids, id)
-		}
-		return nil
-	})
-	if err != nil {
-		return false, err
-	}
-	for _, id := range ids {
-		if err := e.sendNow(ctx, repository, id); err != nil {
-			return false, err
-		}
-	}
-	return changed, nil
 }
 
 // SetEvergreen makes the open Workstream number of repository evergreen or not evergreen. It refuses the Maintenance
@@ -1016,88 +902,14 @@ func (e *Engine) SetEvergreen(ctx context.Context, repositoryName string, number
 	if copied.Skills {
 		return Record{}, refuse("#%d is the Skills Workstream. Mobius manages it, so its evergreen value cannot change.", number)
 	}
-	if err := e.setEvergreen(ctx, repository, number, on); err != nil {
+	if err := e.setEvergreen(ctx, repository.FullName, number, on); err != nil {
 		return Record{}, err
 	}
-	e.publish(Change{Workstreams: true})
 	state := "off"
 	if on {
 		state = "on"
 	}
 	return recordIn(fmt.Sprintf("You turned Evergreen %s.", state), leadChat(repository.FullName, number)), nil
-}
-
-// setEvergreen is the handler of a change of the evergreen setting of the Workstream number of repository. It sets the
-// value in workstreams, adds the outgoing change that writes mobius:evergreen in the same transaction, and sends it.
-func (e *Engine) setEvergreen(ctx context.Context, repository github.Repository, number int64, on bool) error {
-	var id int64
-	err := e.inTx(ctx, func(q *store.Queries) error {
-		if err := q.SetCopiedEvergreen(ctx, store.SetCopiedEvergreenParams{Evergreen: on, Repository: repository.FullName, Number: number}); err != nil {
-			return err
-		}
-		var err error
-		id, err = addSettingChange(ctx, q, repository.FullName, number, evergreenField)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	return e.sendNow(ctx, repository, id)
-}
-
-// setMaintenance is the handler of a change of the maintenance setting of the Workstream number of repository. It sets
-// the value in workstreams, adds the outgoing change that writes mobius:maintenance in the same transaction, and sends
-// it. A Maintenance Workstream is evergreen, so a value on with evergreen off also sets evergreen on and adds its
-// outgoing change.
-func (e *Engine) setMaintenance(ctx context.Context, repository github.Repository, number int64, on bool) error {
-	var ids []int64
-	err := e.inTx(ctx, func(q *store.Queries) error {
-		if err := q.SetCopiedMaintenance(ctx, store.SetCopiedMaintenanceParams{Maintenance: on, Repository: repository.FullName, Number: number}); err != nil {
-			return err
-		}
-		id, err := addSettingChange(ctx, q, repository.FullName, number, maintenanceField)
-		if err != nil {
-			return err
-		}
-		ids = append(ids, id)
-		settings, err := q.GetWorkstreamSettings(ctx, store.GetWorkstreamSettingsParams{Repository: repository.FullName, Number: number})
-		if err != nil || !on || settings.Evergreen {
-			return err
-		}
-		if err := q.SetCopiedEvergreen(ctx, store.SetCopiedEvergreenParams{Evergreen: true, Repository: repository.FullName, Number: number}); err != nil {
-			return err
-		}
-		id, err = addSettingChange(ctx, q, repository.FullName, number, evergreenField)
-		ids = append(ids, id)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if err := e.sendNow(ctx, repository, id); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// setSkills is the handler of a change of the skills setting of the Workstream number of repository. It sets the value
-// in workstreams, adds the outgoing change that writes mobius:skills in the same transaction, and sends it.
-func (e *Engine) setSkills(ctx context.Context, repository github.Repository, number int64, on bool) error {
-	var id int64
-	err := e.inTx(ctx, func(q *store.Queries) error {
-		if err := q.SetCopiedSkills(ctx, store.SetCopiedSkillsParams{Skills: on, Repository: repository.FullName, Number: number}); err != nil {
-			return err
-		}
-		var err error
-		id, err = addSettingChange(ctx, q, repository.FullName, number, skillsField)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	return e.sendNow(ctx, repository, id)
 }
 
 // The Autopilot levels. mobius:autopilot is the start part of a level, and mobius:auto-merge is the merge part.

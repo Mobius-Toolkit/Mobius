@@ -87,25 +87,11 @@ const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 // The request of a Go Workstream function. op names the function, and each other field is the input that it reads.
 export const WorkstreamOp = Schema.Struct({
   repository: Schema.String,
-  op: Schema.Literals([
-    "add",
-    "reopen",
-    "close",
-    "remove",
-    "title",
-    "brief",
-    "level",
-    "evergreen",
-    "maintenance",
-    "skills",
-  ]),
+  op: Schema.Literals(["add", "reopen", "close", "remove", "apply-level"]),
   number: Schema.Int,
   actor: Schema.String,
-  title: Schema.String,
-  body: Schema.String,
   level: Schema.String,
   reason: Schema.String,
-  on: Schema.Boolean,
 });
 
 // The incoming change that a Go handler applies.

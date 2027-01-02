@@ -17,6 +17,7 @@ import { Inbox } from "./Inbox.ts";
 import { InboxItems } from "./InboxItems.ts";
 import { IssueCreate } from "./IssueCreate.ts";
 import { WorkstreamCreate } from "./WorkstreamCreate.ts";
+import { Workstreams } from "./Workstreams.ts";
 import { IssueStarts } from "./IssueStarts.ts";
 import { CopyState } from "./CopyState.ts";
 import { IncomingEvents } from "./IncomingEvents.ts";
@@ -172,6 +173,8 @@ const IssueCreateLive = IssueCreate.layer.pipe(
   Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer, Slots.layer]),
 );
 
+const WorkstreamsLive = Workstreams.layer.pipe(Layer.provide([GoSocket.layer, GoSession.layer]));
+
 const RecordIssuesLive = RecordIssues.layer.pipe(
   Layer.provide([GitHub.layer, GoSocket.layer, IssueCreateLive]),
 );
@@ -293,6 +296,7 @@ const Application = Layer.mergeAll(
           GitHub.layer,
           GoSocket.layer,
           Trust.layer,
+          WorkstreamsLive,
           IssueStarts.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
           IssueTriage.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, TriagersLive])),
           IncomingTreeChanges.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
@@ -328,6 +332,7 @@ const Application = Layer.mergeAll(
       Trust.layer,
       IssueCreateLive,
       WorkstreamCreate.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer])),
+      WorkstreamsLive,
       Withdraw.layer.pipe(Layer.provide([GoNotices.layer, InboxLive])),
       CoordinatorAsk.layer.pipe(Layer.provide(InboxLive)),
       Changelog.layer.pipe(Layer.provide([GitHub.layer, GoSkills.layer, MemoryLive])),
