@@ -5,6 +5,8 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Ref } from "effect";
 import { SqlClient } from "effect/sql";
 import { GitHub, type Repository } from "../src/GitHub.ts";
+import { CopyState } from "../src/CopyState.ts";
+import { IncomingEvents } from "../src/IncomingEvents.ts";
 import { GoNotices } from "../src/GoNotices.ts";
 import { GoSocket } from "../src/GoSocket.ts";
 import { OutgoingChanges } from "../src/OutgoingChanges.ts";
@@ -42,6 +44,9 @@ const github = {
   resolve: "ok" as "ok" | "forbidden" | "limited",
   // pageSize is the number of threads of a page, or 0 for one page of all threads.
   pageSize: 0,
+  // labels holds the labels of each issue that exists on the fake GitHub.
+  labels: new Map<number, Array<string>>(),
+  failLabel: 0,
 };
 
 const reset = () => {
@@ -56,6 +61,8 @@ const reset = () => {
   github.refuseList = 0;
   github.resolve = "ok";
   github.pageSize = 0;
+  github.labels.clear();
+  github.failLabel = 0;
 };
 
 const json = (body: object, status = 200) =>
@@ -94,6 +101,36 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   const body: { body?: string; query?: string; variables?: { id?: string } } =
     typeof init?.body === "string" ? JSON.parse(init.body) : {};
   github.requests.push(`${method} ${address.pathname}`);
+  const issueLabels = /^\/repos\/owner\/shop\/issues\/(\d+)\/labels(?:\/(.+))?$/.exec(
+    address.pathname,
+  );
+  if (issueLabels !== null) {
+    const labels = github.labels.get(Number(issueLabels[1]));
+    if (labels === undefined) {
+      return json({ message: "Not Found" }, 404);
+    }
+    if (github.failLabel > 0) {
+      github.failLabel--;
+      return json({ message: "Not Found" }, 404);
+    }
+    if (method === "POST") {
+      labels.push(...(JSON.parse(String(init?.body)) as { labels: Array<string> }).labels);
+    } else {
+      labels.splice(
+        0,
+        labels.length,
+        ...labels.filter((name) => name !== decodeURIComponent(issueLabels[2] ?? "")),
+      );
+    }
+    return json(labels.map((name) => ({ name })));
+  }
+  const issueRead = /^\/repos\/owner\/shop\/issues\/(\d+)$/.exec(address.pathname);
+  if (issueRead !== null && method === "GET") {
+    const labels = github.labels.get(Number(issueRead[1]));
+    return labels === undefined
+      ? json({ message: "Not Found" }, 404)
+      : json({ id: 1, number: Number(issueRead[1]), title: "t", state: "open", labels });
+  }
   const issueComments = /^\/repos\/owner\/shop\/issues\/(\d+)\/comments$/.exec(address.pathname);
   if (issueComments !== null) {
     const number = Number(issueComments[1]);
@@ -204,6 +241,8 @@ const services = OutgoingChanges.layer.pipe(
     Layer.mock(GoNotices)({
       publishInbox: (id) => Ref.update(published, (all) => [...all, id]),
     }),
+    CopyState.layer.pipe(Layer.provide(Layer.mock(GoSocket)({ publishWorkstreams: Effect.void }))),
+    IncomingEvents.layer,
   ]),
   Layer.provideMerge(
     Layer.unwrap(
@@ -222,6 +261,9 @@ const prepare = Effect.gen(function* () {
   yield* sql`DELETE FROM tasks`;
   yield* sql`DELETE FROM inbox_items`;
   yield* sql`DELETE FROM issues`;
+  yield* sql`DELETE FROM workstreams`;
+  yield* sql`DELETE FROM own_writes`;
+  yield* sql`DELETE FROM label_changes`;
   yield* Ref.set(sentByGo, []);
   yield* Ref.set(remaining, []);
   yield* Ref.set(published, []);
@@ -653,6 +695,139 @@ describe("OutgoingChanges", () => {
 
       assert.deepStrictEqual(yield* statuses, ["sent", "sent", "pending"]);
       assert.strictEqual(github.comments[0]?.body, `One.${marker(first)}`);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect(
+    "adds the label of a setting that the issue lacks as an own write and marks the change sent",
+    () =>
+      Effect.gen(function* () {
+        yield* prepare;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO workstreams (id, repository, number, state, title, autopilot)
+        VALUES (1, ${shop}, 7, 'open', 'Plans', 1)`;
+        github.labels.set(7, []);
+        const id = yield* addChange("autopilot", 7, "");
+
+        yield* (yield* OutgoingChanges).sendNow(shop, id);
+
+        assert.deepStrictEqual(github.labels.get(7), ["mobius:autopilot"]);
+        assert.deepStrictEqual(yield* statuses, ["sent"]);
+        const writes = yield* sql<{ field: string; label: string; change: string }>`
+        SELECT field, json_extract(metadata, '$.label') AS label, json_extract(metadata, '$.change') AS change
+        FROM own_writes`;
+        assert.deepStrictEqual(writes, [
+          { field: "autopilot", label: "mobius:autopilot", change: "labeled" },
+        ]);
+      }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("writes nothing for a setting label that the issue already has", () =>
+    Effect.gen(function* () {
+      yield* prepare;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO workstreams (id, repository, number, state, title, skills)
+        VALUES (1, ${shop}, 7, 'open', 'Plans', 1)`;
+      github.labels.set(7, ["mobius:skills"]);
+      const id = yield* addChange("skills", 7, "");
+
+      yield* (yield* OutgoingChanges).sendNow(shop, id);
+
+      assert.deepStrictEqual(yield* statuses, ["sent"]);
+      assert.strictEqual((yield* sql`SELECT id FROM own_writes`).length, 0);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect(
+    "refuses a setting change of a Workstream with no row and a change of a missing issue",
+    () =>
+      Effect.gen(function* () {
+        yield* prepare;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO workstreams (id, repository, number, state, title)
+        VALUES (1, ${shop}, 8, 'open', 'Plans')`;
+        const none = yield* addChange("autopilot", 7, "");
+        const gone = yield* addChange("autopilot", 8, "");
+        const outgoing = yield* OutgoingChanges;
+
+        yield* outgoing.sendNow(shop, none);
+        yield* outgoing.sendNow(shop, gone);
+
+        assert.deepStrictEqual(yield* statuses, ["refused", "refused"]);
+      }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("keeps a change pending and deletes its own write when the label write fails", () =>
+    Effect.gen(function* () {
+      yield* prepare;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO workstreams (id, repository, number, state, title, evergreen)
+        VALUES (1, ${shop}, 7, 'open', 'Plans', 1)`;
+      github.labels.set(7, []);
+      github.failLabel = 1;
+      const id = yield* addChange("evergreen", 7, "");
+
+      yield* (yield* OutgoingChanges).sendNow(shop, id);
+
+      assert.deepStrictEqual(yield* statuses, ["refused"]);
+      assert.strictEqual((yield* sql`SELECT id FROM own_writes`).length, 0);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("removes mobius:ready as an own write and drops it from the labels of the row", () =>
+    Effect.gen(function* () {
+      yield* prepare;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO issues (id, repository, number, title, body, state, author, metadata)
+        VALUES (1, ${shop}, 5, 'Task', '', 'open', 'owner', '{"github":{"labels":["mobius:ready","bug"]}}')`;
+      github.labels.set(5, ["mobius:ready", "bug"]);
+      const id = yield* addChange("start", 5, "");
+
+      yield* (yield* OutgoingChanges).sendNow(shop, id);
+
+      assert.deepStrictEqual(github.labels.get(5), ["bug"]);
+      assert.deepStrictEqual(yield* statuses, ["sent"]);
+      const [row] = yield* sql<{ labels: string }>`
+        SELECT json_extract(metadata, '$.github.labels') AS labels FROM issues WHERE id = 1`;
+      assert.strictEqual(row?.labels, '["bug"]');
+      const [write] = yield* sql<{ change: string }>`
+        SELECT json_extract(metadata, '$.change') AS change FROM own_writes`;
+      assert.strictEqual(write?.change, "unlabeled");
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("writes mobius:triage from issues.triage and copies the label to the row", () =>
+    Effect.gen(function* () {
+      yield* prepare;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO issues (id, repository, number, title, body, state, author, triage, metadata)
+        VALUES (1, ${shop}, 5, 'Task', '', 'open', 'owner', 1, '{"github":{"labels":["bug"]}}')`;
+      github.labels.set(5, ["bug"]);
+      const id = yield* addChange("triage", 5, "");
+
+      yield* (yield* OutgoingChanges).sendNow(shop, id);
+
+      assert.deepStrictEqual(github.labels.get(5), ["bug", "mobius:triage"]);
+      assert.deepStrictEqual(yield* statuses, ["sent"]);
+      const [row] = yield* sql<{ labels: string }>`
+        SELECT json_extract(metadata, '$.github.labels') AS labels FROM issues WHERE id = 1`;
+      assert.strictEqual(row?.labels, '["bug","mobius:triage"]');
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("leaves the labels of the row when the triage send changes nothing", () =>
+    Effect.gen(function* () {
+      yield* prepare;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO issues (id, repository, number, title, body, state, author, triage, metadata)
+        VALUES (1, ${shop}, 5, 'Task', '', 'open', 'owner', 0, '{"github":{"labels":["bug"]}}')`;
+      github.labels.set(5, ["bug"]);
+      const id = yield* addChange("triage", 5, "");
+
+      yield* (yield* OutgoingChanges).sendNow(shop, id);
+
+      assert.deepStrictEqual(yield* statuses, ["sent"]);
+      assert.strictEqual((yield* sql`SELECT count FROM label_changes`).length, 0);
     }).pipe(Effect.provide(services)),
   );
 });

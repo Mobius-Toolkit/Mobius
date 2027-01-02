@@ -2,12 +2,9 @@ package engine
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"net/http"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
-	"github.com/Mobius-Toolkit/Mobius/internal/store"
 	gh "github.com/google/go-github/v93/github"
 )
 
@@ -34,36 +31,4 @@ func (e *Engine) hasTriageState(ctx context.Context, repository string, issue *g
 	}
 	err := e.bunCall(ctx, http.MethodPost, "/internal/issues/has-triage-state", map[string]any{"repository": repository, "number": issue.GetNumber(), "labeled": hasLabel(issue, triageLabel)}, &answer)
 	return answer.Triage, err
-}
-
-// sendTriage writes the label mobius:triage to the issue when GitHub differs from issues.triage, and then copies the
-// label to the labels of the row. A send that changes nothing leaves the labels of the row. An issue with no row has no
-// triage.
-func (e *Engine) sendTriage(ctx context.Context, repository github.Repository, change store.OutgoingChange) (bool, error) {
-	number := change.Number.Int64
-	triage, err := e.queries.GetIssueTriage(ctx, store.GetIssueTriageParams{Repository: change.Repository, Number: number})
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return false, err
-	}
-	issue, err := repository.Issue(ctx, number)
-	if err != nil {
-		return e.failed(ctx, repository, change, err)
-	}
-	if issue == nil {
-		return false, e.refuse(ctx, change)
-	}
-	if pending, err := e.sendLabel(ctx, repository, change, issue, triageLabel, triage); pending || err != nil {
-		return pending, err
-	}
-	if hasLabel(issue, triageLabel) == triage {
-		return false, nil
-	}
-	sent, err := e.queries.GetOutgoingChange(ctx, change.ID)
-	if err != nil || sent.Status != "sent" {
-		return false, err
-	}
-	if triage {
-		return false, e.changeCopiedLabels(ctx, change.Repository, number, []string{triageLabel}, nil)
-	}
-	return false, e.changeCopiedLabels(ctx, change.Repository, number, nil, []string{triageLabel})
 }

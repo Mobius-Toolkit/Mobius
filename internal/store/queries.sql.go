@@ -3461,38 +3461,6 @@ func (q *Queries) GetWorkstreamID(ctx context.Context, arg GetWorkstreamIDParams
 	return id, err
 }
 
-const getWorkstreamSettings = `-- name: GetWorkstreamSettings :one
-SELECT CAST(autopilot AS BOOLEAN) AS autopilot, CAST(auto_merge AS BOOLEAN) AS auto_merge, CAST(evergreen AS BOOLEAN) AS evergreen,
-       CAST(maintenance AS BOOLEAN) AS maintenance, CAST(skills AS BOOLEAN) AS skills
-FROM workstreams WHERE repository = ? AND number = CAST(?2 AS INTEGER)
-`
-
-type GetWorkstreamSettingsParams struct {
-	Repository string
-	Number     int64
-}
-
-type GetWorkstreamSettingsRow struct {
-	Autopilot   bool
-	AutoMerge   bool
-	Evergreen   bool
-	Maintenance bool
-	Skills      bool
-}
-
-func (q *Queries) GetWorkstreamSettings(ctx context.Context, arg GetWorkstreamSettingsParams) (GetWorkstreamSettingsRow, error) {
-	row := q.db.QueryRowContext(ctx, getWorkstreamSettings, arg.Repository, arg.Number)
-	var i GetWorkstreamSettingsRow
-	err := row.Scan(
-		&i.Autopilot,
-		&i.AutoMerge,
-		&i.Evergreen,
-		&i.Maintenance,
-		&i.Skills,
-	)
-	return i, err
-}
-
 const getWorkstreamToCreate = `-- name: GetWorkstreamToCreate :one
 SELECT number, title, body, CAST(evergreen AS BOOLEAN) AS evergreen, CAST(maintenance AS BOOLEAN) AS maintenance, CAST(skills AS BOOLEAN) AS skills
 FROM workstreams WHERE id = ?

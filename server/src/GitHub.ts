@@ -1309,6 +1309,42 @@ export const rerunFailedJobs = Effect.fn("GitHub.rerunFailedJobs")(function* (
   );
 });
 
+// addLabel adds the label to the issue number.
+export const addLabel = Effect.fn("GitHub.addLabel")(function* (
+  repository: Repository,
+  number: number,
+  label: string,
+) {
+  yield* attempt(() =>
+    repository.octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/labels", {
+      owner: repository.owner,
+      repo: repository.name,
+      issue_number: number,
+      labels: [label],
+    }),
+  );
+});
+
+// removeLabel removes the label from the issue number. An issue with no such label is no error.
+export const removeLabel = Effect.fn("GitHub.removeLabel")(function* (
+  repository: Repository,
+  number: number,
+  label: string,
+) {
+  yield* attempt(() =>
+    repository.octokit.request("DELETE /repos/{owner}/{repo}/issues/{issue_number}/labels/{name}", {
+      owner: repository.owner,
+      repo: repository.name,
+      issue_number: number,
+      name: label,
+    }),
+  ).pipe(
+    Effect.catchTag("GitHubError", (error) =>
+      isGone(error.cause) ? Effect.void : Effect.fail(error),
+    ),
+  );
+});
+
 // closeIssue closes the issue number with the reason.
 export const closeIssue = Effect.fn("GitHub.closeIssue")(function* (
   repository: Repository,

@@ -3,10 +3,13 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
 import {
   addComment,
+  addLabel,
   GitHub,
   type GitHubError,
+  issue as githubIssue,
   issueComments,
   refusedByGitHub,
+  removeLabel,
   replyToReviewComment,
   type Repository,
   resolveReviewThread,
@@ -14,6 +17,8 @@ import {
   reviewThreads,
   updateComment,
 } from "./GitHub.ts";
+import { CopyState } from "./CopyState.ts";
+import { IncomingEvents } from "./IncomingEvents.ts";
 import { GoNotices } from "./GoNotices.ts";
 import { GoSocket, type GoSocketError } from "./GoSocket.ts";
 
@@ -26,19 +31,22 @@ const reviewCommentEditField = "review_comment_edit";
 const approvalCommentField = "approval_comment";
 const createField = "create";
 const readyForReviewKind = "ready for review";
+const readyLabel = "mobius:ready";
+const triageLabel = "mobius:triage";
+
+const settingLabels: Record<string, string> = {
+  autopilot: "mobius:autopilot",
+  auto_merge: "mobius:auto-merge",
+  evergreen: "mobius:evergreen",
+  maintenance: "mobius:maintenance",
+  skills: "mobius:skills",
+};
 
 // fieldsOfGo are the fields that the send of a change with no issue leaves to Go.
 const fieldsOfGo = new Set([
   "parent",
   createField,
-  "triage",
-  "start",
   "state_labels",
-  "autopilot",
-  "auto_merge",
-  "evergreen",
-  "maintenance",
-  "skills",
   "workstream",
   "state",
   "title",
@@ -82,6 +90,11 @@ const permanentRefusal = (error: GitHubError) =>
     onNone: () => refusedByGitHub(error),
     onSome: ({ errors }) => errors[0].type === "FORBIDDEN" || errors[0].type === "NOT_FOUND",
   });
+
+const hasLabel = (
+  issue: { readonly labels: ReadonlyArray<string | { readonly name?: string }> },
+  label: string,
+) => issue.labels.some((found) => (typeof found === "string" ? found : found.name) === label);
 
 const Change = Schema.Struct({
   id: Schema.Int,
@@ -168,6 +181,8 @@ export class OutgoingChanges extends Context.Service<
       const github = yield* GitHub;
       const goSocket = yield* GoSocket;
       const notices = yield* GoNotices;
+      const events = yield* IncomingEvents;
+      const copy = yield* CopyState;
       const locks = new Map<string, Semaphore.Semaphore>();
 
       const lockOf = (repository: string, item: string) => {
@@ -334,6 +349,41 @@ export class OutgoingChanges extends Context.Service<
         execute: ({ id }) => sql`UPDATE issues
           SET metadata = json_set(metadata, '$.mobius.awaits_number', json('true'))
           WHERE id = ${id} AND number IS NULL`,
+      });
+
+      const deleteOwnWrite = SqlSchema.void({
+        Request: Id,
+        execute: ({ id }) => sql`DELETE FROM own_writes WHERE id = ${id}`,
+      });
+
+      const Settings = Schema.Struct({
+        autopilot: Schema.BooleanFromBit,
+        auto_merge: Schema.BooleanFromBit,
+        evergreen: Schema.BooleanFromBit,
+        maintenance: Schema.BooleanFromBit,
+        skills: Schema.BooleanFromBit,
+      });
+
+      const workstreamSettings = SqlSchema.findAll({
+        Request: Schema.Struct({ repository: Schema.String, number: Schema.Int }),
+        Result: Settings,
+        execute: (row) => sql`SELECT autopilot, auto_merge, evergreen, maintenance, skills
+          FROM workstreams WHERE repository = ${row.repository} AND number = ${row.number}`,
+      });
+
+      const Triage = Schema.Struct({ triage: Schema.BooleanFromBit });
+
+      const issueTriage = SqlSchema.findAll({
+        Request: Schema.Struct({ repository: Schema.String, number: Schema.Int }),
+        Result: Triage,
+        execute: (row) => sql`SELECT triage FROM issues
+          WHERE repository = ${row.repository} AND number = ${row.number}`,
+      });
+
+      const sentStatus = SqlSchema.findAll({
+        Request: Id,
+        Result: Schema.Struct({ status: Schema.String }),
+        execute: ({ id }) => sql`SELECT status FROM outgoing_changes WHERE id = ${id}`,
       });
 
       const pendingOfItem = Effect.fn("OutgoingChanges.pendingOfItem")(function* (change: Change) {
@@ -587,6 +637,165 @@ export class OutgoingChanges extends Context.Service<
         return false;
       });
 
+      const markSent = (change: Change) => database(setStatus({ status: "sent", id: change.id }));
+
+      // sendWrite adds the own write of the change for the event of kind that the write makes, runs write, and marks the
+      // change sent. A failed write deletes the own write, because GitHub made no event.
+      const sendWrite = Effect.fn("OutgoingChanges.sendWrite")(function* <E extends GitHubError>(
+        repository: Repository,
+        change: Change,
+        label: string,
+        kind: string,
+        write: Effect.Effect<void, E>,
+      ) {
+        const ownWrite = yield* events.addOwnWrite(
+          change.repository,
+          change.number ?? 0,
+          change.field,
+          label,
+          kind,
+        );
+        const written = yield* write.pipe(Effect.result);
+        if (written._tag === "Failure") {
+          yield* database(deleteOwnWrite({ id: ownWrite }));
+          return yield* failed(repository, change, written.failure);
+        }
+        yield* markSent(change);
+        return false;
+      });
+
+      // sendLabel adds the label to the issue when on is true and the issue lacks it, and removes the label when on is
+      // false and the issue has it.
+      const sendLabel = Effect.fn("OutgoingChanges.sendLabel")(function* (
+        repository: Repository,
+        change: Change,
+        issue: { readonly labels: ReadonlyArray<string | { readonly name?: string }> },
+        label: string,
+        on: boolean,
+      ) {
+        if (hasLabel(issue, label) === on) {
+          yield* markSent(change);
+          return false;
+        }
+        const number = change.number ?? 0;
+        return yield* sendWrite(
+          repository,
+          change,
+          label,
+          on ? "labeled" : "unlabeled",
+          on ? addLabel(repository, number, label) : removeLabel(repository, number, label),
+        );
+      });
+
+      // readIssue reads the issue of the change. It tells if the change stays pending, or gives the issue. A missing
+      // issue refuses the change.
+      const readIssue = Effect.fn("OutgoingChanges.readIssue")(function* (
+        repository: Repository,
+        change: Change,
+      ) {
+        const read = yield* githubIssue(repository, change.number ?? 0).pipe(Effect.result);
+        if (read._tag === "Failure") {
+          return { pending: yield* failed(repository, change, read.failure) } as const;
+        }
+        if (Option.isNone(read.success)) {
+          yield* refuse(change);
+          return { pending: false } as const;
+        }
+        return { issue: read.success.value } as const;
+      });
+
+      // sendSetting writes the label of the setting field to the Workstream issue when the issue differs from the row
+      // of workstreams. GitHub records no event for a label that the issue already has, so the send reads the issue
+      // first. A Workstream with no row or no issue has no setting to write, so the change is refused.
+      const sendSetting = Effect.fn("OutgoingChanges.sendSetting")(function* (
+        repository: Repository,
+        change: Change,
+      ) {
+        const [settings] = yield* database(
+          workstreamSettings({ repository: change.repository, number: change.number ?? 0 }),
+        );
+        if (settings === undefined) {
+          yield* Effect.logWarning("write the setting: the Workstream has no settings").pipe(
+            Effect.annotateLogs({
+              field: change.field,
+              repository: change.repository,
+              number: change.number ?? 0,
+            }),
+          );
+          yield* refuse(change);
+          return false;
+        }
+        const read = yield* readIssue(repository, change);
+        if (read.issue === undefined) {
+          return read.pending;
+        }
+        const on = {
+          autopilot: settings.autopilot,
+          auto_merge: settings.auto_merge,
+          evergreen: settings.evergreen,
+          maintenance: settings.maintenance,
+          skills: settings.skills,
+        }[change.field];
+        return yield* sendLabel(
+          repository,
+          change,
+          read.issue,
+          settingLabels[change.field] ?? "",
+          on ?? false,
+        );
+      });
+
+      const isSent = Effect.fn("OutgoingChanges.isSent")(function* (change: Change) {
+        const [row] = yield* database(sentStatus({ id: change.id }));
+        return row?.status === "sent";
+      });
+
+      // sendStart removes the label mobius:ready from the issue as an own write, and drops it from the copied labels of
+      // the row.
+      const sendStart = Effect.fn("OutgoingChanges.sendStart")(function* (
+        repository: Repository,
+        change: Change,
+      ) {
+        const read = yield* readIssue(repository, change);
+        if (read.issue === undefined) {
+          return read.pending;
+        }
+        const pending = yield* sendLabel(repository, change, read.issue, readyLabel, false);
+        if (pending || !hasLabel(read.issue, readyLabel) || !(yield* isSent(change))) {
+          return pending;
+        }
+        yield* copy.changeCopiedLabels(change.repository, change.number ?? 0, [], [readyLabel]);
+        return false;
+      });
+
+      // sendTriage writes the label mobius:triage to the issue when GitHub differs from issues.triage, and then copies
+      // the label to the labels of the row. A send that changes nothing leaves the labels of the row. An issue with no
+      // row has no triage.
+      const sendTriage = Effect.fn("OutgoingChanges.sendTriage")(function* (
+        repository: Repository,
+        change: Change,
+      ) {
+        const [row] = yield* database(
+          issueTriage({ repository: change.repository, number: change.number ?? 0 }),
+        );
+        const triage = row?.triage ?? false;
+        const read = yield* readIssue(repository, change);
+        if (read.issue === undefined) {
+          return read.pending;
+        }
+        const pending = yield* sendLabel(repository, change, read.issue, triageLabel, triage);
+        if (pending || hasLabel(read.issue, triageLabel) === triage || !(yield* isSent(change))) {
+          return pending;
+        }
+        yield* copy.changeCopiedLabels(
+          change.repository,
+          change.number ?? 0,
+          triage ? [triageLabel] : [],
+          triage ? [] : [triageLabel],
+        );
+        return false;
+      });
+
       // send sends the pending outgoing change, and marks it sent or refused. It tells if the change stays pending.
       // Only a failed read or write of the database is an error. The caller holds the lock of the item.
       const send: (
@@ -602,6 +811,15 @@ export class OutgoingChanges extends Context.Service<
             return sent.stays;
           }
           return yield* sendRemaining(repository, change.issue);
+        }
+        if (change.field === "start") {
+          return yield* sendStart(repository, change);
+        }
+        if (change.field === "triage") {
+          return yield* sendTriage(repository, change);
+        }
+        if (change.field in settingLabels) {
+          return yield* sendSetting(repository, change);
         }
         if (change.field === reviewCommentEditField) {
           return yield* sendEdit(repository, change);

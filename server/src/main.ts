@@ -185,11 +185,17 @@ const IssueCreateLive = IssueCreate.layer.pipe(
   Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer, Slots.layer]),
 );
 
-const OutgoingChangesLive = OutgoingChanges.layer.pipe(
-  Layer.provide([GitHub.layer, GoSocket.layer, GoNotices.layer]),
-);
-
 const CopyStateLive = CopyState.layer.pipe(Layer.provide(GoSocket.layer));
+
+const OutgoingChangesLive = OutgoingChanges.layer.pipe(
+  Layer.provide([
+    GitHub.layer,
+    GoSocket.layer,
+    GoNotices.layer,
+    CopyStateLive,
+    IncomingEvents.layer,
+  ]),
+);
 
 const CopyTreeLive = CopyTree.layer.pipe(
   Layer.provide([
