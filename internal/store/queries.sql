@@ -1302,23 +1302,6 @@ ORDER BY b.repository, b.issue, b.role;
 INSERT INTO issue_bindings (repository, issue, role, harness, model, effort, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (repository, issue, role) DO UPDATE SET harness = excluded.harness, model = excluded.model, effort = excluded.effort, updated_at = excluded.updated_at;
 
--- name: ListBlockerEdges :many
-SELECT w.repository, CAST(w.number AS INTEGER) AS workstream, i.repository AS issue_repository, CAST(i.number AS INTEGER) AS number,
-       bi.repository AS blocker_repository, CAST(bi.number AS INTEGER) AS blocker_number
-FROM blockers b
-JOIN issues i ON i.id = b.issue
-JOIN workstreams w ON w.id = i.workstream
-JOIN issues bi ON bi.id = b.blocker AND bi.state = 'open';
-
--- name: ListBlockerCycles :many
-SELECT cycle, repository, workstream FROM blocker_cycles;
-
--- name: AddBlockerCycle :exec
-INSERT INTO blocker_cycles (cycle, repository, workstream) VALUES (?, ?, ?);
-
--- name: DeleteBlockerCycle :exec
-DELETE FROM blocker_cycles WHERE cycle = ?;
-
 -- name: ListToolAutoUpgrades :many
 SELECT * FROM tool_auto_upgrades ORDER BY package;
 
