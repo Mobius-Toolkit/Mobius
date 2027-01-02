@@ -240,11 +240,6 @@ func CuratorDir(dataDir, repository string, id int64) string {
 	return filepath.Join(dataDir, "worktrees", repository, "curator-"+strconv.FormatInt(id, 10))
 }
 
-// ReviewDir gives the worktree of the Reviewer session id of repository below dataDir.
-func ReviewDir(dataDir, repository string, id int64) string {
-	return filepath.Join(dataDir, "worktrees", repository, "review-"+strconv.FormatInt(id, 10))
-}
-
 // succeeds tells if cmd exits with status 0. Another exit status is no error.
 func succeeds(cmd *exec.Cmd) (bool, error) {
 	err := cmd.Run()
@@ -393,11 +388,6 @@ func Push(ctx context.Context, dataDir, worktree, token, branch string) (string,
 		return "", err
 	}
 	return RevParse(ctx, dataDir, worktree, "HEAD")
-}
-
-// MergeBase gives the best common ancestor of the commits one and other in the bare clone of repository.
-func MergeBase(ctx context.Context, dataDir, repository, one, other string) (string, error) {
-	return run(git(ctx, dataDir, BareDir(dataDir, repository), "", "merge-base", one, other))
 }
 
 // MergeTree gives the tree of the automatic merge of the commits first and second in the bare clone of repository. A
