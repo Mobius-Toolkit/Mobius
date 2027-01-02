@@ -25,7 +25,6 @@ const issuesEndpoint = "issues";
 const copyRepairEndpoint = "copy_repair";
 const blockersField = "blockers";
 const addedCopyLifetimeMinutes = 10;
-const creatorMessageAuthor = "Event";
 
 export const WorkstreamIssue = Schema.Struct({
   number: Schema.Int,
@@ -200,21 +199,19 @@ export class CopyTree extends Context.Service<
       root: number,
     ) => Effect.Effect<void, DatabaseError | GitHubError | UnknownRepository>;
     // closeRow sets the row of the Workstream to closed, deletes its recurring tasks and MCP servers, and adds the
-    // outgoing state change when stateChange is true. When the creator Workstream is open, it also stores a close event
-    // for its Lead, with its chat message, in the same transaction.
+    // outgoing state change when stateChange is true. It gives the open creator Workstream and the title of the closed
+    // Workstream, so Go stores the close event of the creator Lead.
     readonly closeRow: (
       repository: string,
       number: number,
-      reason: string,
       stateChange: boolean,
-      at: string,
     ) => Effect.Effect<
       {
         readonly closed: boolean;
         readonly recurring: ReadonlyArray<number>;
         readonly changeId: number;
         readonly creator: number;
-        readonly message: number;
+        readonly title: string;
       },
       DatabaseError
     >;
@@ -1339,87 +1336,29 @@ export class CopyTree extends Context.Service<
           JOIN workstreams creator ON creator.repository = child.repository AND creator.number = child.creator_workstream
           WHERE child.repository = ${row.repository} AND child.number = ${row.number} AND creator.state = 'open'`,
       });
-      const addChatMessage = SqlSchema.findOne({
-        Request: Schema.Struct({
-          organization: Schema.String,
-          repository: Schema.String,
-          workstream: Schema.Int,
-          time: Schema.String,
-          text: Schema.String,
-          links: Schema.String,
-        }),
-        Result: Id,
-        execute: (
-          row,
-        ) => sql`INSERT INTO chat_messages (organization, repository, workstream, author, time, text, browser_id,
-                                     inbox_items, voice, voice_seconds, selections, display_only, links)
-          VALUES (${row.organization}, ${row.repository}, ${row.workstream}, ${creatorMessageAuthor}, ${row.time}, ${row.text},
-                  NULL, '[]', 0, 0, '[]', 0, ${row.links})
-          RETURNING id`,
-      });
-      const addLeadEvent = SqlSchema.void({
-        Request: Schema.Struct({
-          repository: Schema.String,
-          workstream: Schema.Int,
-          kind: Schema.String,
-          payload: Schema.String,
-          time: Schema.String,
-          message: Schema.Int,
-        }),
-        execute: (
-          row,
-        ) => sql`INSERT INTO lead_events (repository, workstream, issue_repository, issue, kind, payload, time, chat_message, comment, review)
-          VALUES (${row.repository}, ${row.workstream}, '', NULL, ${row.kind}, ${row.payload}, ${row.time}, ${row.message}, NULL, NULL)`,
-      });
 
       const closeRow = Effect.fn("CopyTree.closeRow")(function* (
         repository: string,
         number: number,
-        reason: string,
         stateChange: boolean,
-        at: string,
       ) {
         return yield* database(
           sql.withTransaction(
             Effect.gen(function* () {
               const updated = yield* closeWorkstreamRows({ repository, number });
               if (updated.length === 0) {
-                return { closed: false, recurring: [], changeId: 0, creator: 0, message: 0 };
+                return { closed: false, recurring: [], changeId: 0, creator: 0, title: "" };
               }
               const recurring = yield* deleteRecurringTasks(repository, number);
               yield* deleteMcpServers(repository, number);
               const changeId = stateChange ? yield* addFieldChange(repository, number, "state") : 0;
               const creator = yield* findOpenCreator({ repository, number });
-              if (Option.isNone(creator)) {
-                return { closed: true, recurring, changeId, creator: 0, message: 0 };
-              }
-              const name = `#${number} "${creator.value.title}"`;
-              const text = `${at} close of Workstream ${name} that you created: ${reason}.`;
-              const links = JSON.stringify([
-                { text: name, kind: "workstream", repository, number, name: "" },
-              ]);
-              const message = yield* addChatMessage({
-                organization: repository.split("/")[0] ?? "",
-                repository,
-                workstream: creator.value.number,
-                time: yield* nowText,
-                text,
-                links,
-              });
-              yield* addLeadEvent({
-                repository,
-                workstream: creator.value.number,
-                kind: "workstream_closed",
-                payload: text,
-                time: yield* nowText,
-                message: message.id,
-              });
               return {
                 closed: true,
                 recurring,
                 changeId,
-                creator: creator.value.number,
-                message: message.id,
+                creator: Option.isSome(creator) ? creator.value.number : 0,
+                title: Option.isSome(creator) ? creator.value.title : "",
               };
             }),
           ),

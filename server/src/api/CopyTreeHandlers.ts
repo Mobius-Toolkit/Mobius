@@ -26,13 +26,7 @@ export const CopyTreeHandlers = HttpApiBuilder.group(
           .pipe(Effect.map(() => ({}))),
       )
       .handle("closeRow", ({ payload }) =>
-        copyTree.closeRow(
-          payload.repository,
-          payload.number,
-          payload.reason,
-          payload.stateChange,
-          payload.at,
-        ),
+        copyTree.closeRow(payload.repository, payload.number, payload.stateChange),
       )
       .handle("removeClosedTree", ({ payload }) =>
         copyTree.removeClosedTree(payload.repository, payload.number).pipe(Effect.map(() => ({}))),

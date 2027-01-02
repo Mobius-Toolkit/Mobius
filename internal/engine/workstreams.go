@@ -214,16 +214,16 @@ func (e *Engine) closeWorkstreamRow(ctx context.Context, repository string, numb
 	request := map[string]any{
 		"repository":  repository,
 		"number":      number,
-		"reason":      reason,
 		"stateChange": stateChange,
-		"at":          time.Now().UTC().Format(timeFormat),
 	}
 	var closed closedWorkstreamRow
 	if err := e.bunCall(ctx, http.MethodPost, "/internal/copy-tree/close-row", request, &closed); err != nil || !closed.Closed {
 		return closedWorkstreamRow{}, err
 	}
 	if closed.Creator != 0 {
-		message, err := e.queries.GetChatMessage(ctx, closed.Message)
+		name, link := eventName(repository, repository, number, closed.Title, workstreamLink)
+		text := fmt.Sprintf("%s close of Workstream %s that you created: %s.", time.Now().UTC().Format(timeFormat), name, reason)
+		message, _, err := e.storeLeadEvent(ctx, e.queries, repository, closed.Creator, "", sql.NullInt64{}, "workstream_closed", text, now(), commentRef{}, []ChatLink{link})
 		if err != nil {
 			return closed, err
 		}
@@ -238,14 +238,14 @@ func (e *Engine) closeWorkstreamRow(ctx context.Context, repository string, numb
 }
 
 // closedWorkstreamRow is the answer of the Bun server program to the close of a Workstream row. ChangeID is the
-// outgoing state change, Recurring are the ids of the deleted recurring tasks, and Creator and Message are the creator
-// Workstream and the chat message of its close event.
+// outgoing state change, Recurring are the ids of the deleted recurring tasks, Creator is the open creator Workstream,
+// and Title is the title of the closed Workstream.
 type closedWorkstreamRow struct {
 	Closed    bool    `json:"closed"`
 	Recurring []int64 `json:"recurring"`
 	ChangeID  int64   `json:"changeId"`
 	Creator   int64   `json:"creator"`
-	Message   int64   `json:"message"`
+	Title     string  `json:"title"`
 }
 
 // closeCopiedWorkstream closes the row of the Workstream number of repository, deletes its recurring tasks and MCP

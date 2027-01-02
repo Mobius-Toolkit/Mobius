@@ -36,16 +36,14 @@ export class CopyTreeApiGroup extends HttpApiGroup.make("copyTree").add(
     payload: Schema.Struct({
       repository: Schema.String,
       number: Schema.Int,
-      reason: Schema.String,
       stateChange: Schema.Boolean,
-      at: Schema.String,
     }),
     success: Schema.Struct({
       closed: Schema.Boolean,
       recurring: Schema.Array(Schema.Int),
       changeId: Schema.Int,
       creator: Schema.Int,
-      message: Schema.Int,
+      title: Schema.String,
     }),
     error: [DatabaseError],
   }),

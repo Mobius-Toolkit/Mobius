@@ -184,36 +184,14 @@ describe("CopyTree workstream rows", () => {
       yield* sql`INSERT INTO workstreams (id, repository, number, state, title, creator_workstream)
         VALUES (2, 'owner/shop', 2, 'open', 'Child', 1)`;
 
-      const first = yield* tree.closeRow(
-        "owner/shop",
-        2,
-        "completed",
-        true,
-        "2027-01-01 10:00 UTC",
-      );
-      const again = yield* tree.closeRow(
-        "owner/shop",
-        2,
-        "completed",
-        true,
-        "2027-01-01 10:00 UTC",
-      );
+      const first = yield* tree.closeRow("owner/shop", 2, true);
+      const again = yield* tree.closeRow("owner/shop", 2, true);
 
       assert.strictEqual(first.closed, true);
       assert.strictEqual(first.creator, 1);
+      assert.strictEqual(first.title, "Child");
       assert.isAbove(first.changeId, 0);
       assert.strictEqual(again.closed, false);
-      const events = yield* sql<{
-        kind: string;
-        payload: string;
-      }>`SELECT kind, payload FROM lead_events`;
-      assert.deepStrictEqual(events, [
-        {
-          kind: "workstream_closed",
-          payload:
-            '2027-01-01 10:00 UTC close of Workstream #2 "Child" that you created: completed.',
-        },
-      ]);
     }).pipe(Effect.provide(services)),
   );
 
