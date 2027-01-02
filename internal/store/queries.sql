@@ -1147,28 +1147,6 @@ ORDER BY id;
 -- name: SetCIBreakIssue :exec
 UPDATE ci_breaks SET issue = ? WHERE id = ?;
 
--- name: AddCheckTimeout :exec
-INSERT INTO check_timeouts (repository, task_issue, session, timeout, output, created_at)
-SELECT ?1, ?2, ?3, ?4, ?5, ?6
-WHERE NOT EXISTS (SELECT 1 FROM check_timeouts WHERE repository = ?1 AND ended_at = '');
-
--- name: GetOpenCheckTimeout :one
-SELECT * FROM check_timeouts WHERE repository = ? AND ended_at = '';
-
--- name: EndCheckTimeout :exec
-UPDATE check_timeouts SET ended_at = ? WHERE id = ?;
-
--- name: AddInitFailure :exec
-INSERT INTO init_failures (repository, task_issue, session, commit_sha, result, output, created_at)
-SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
-WHERE NOT EXISTS (SELECT 1 FROM init_failures WHERE repository = ?1 AND ended_at = '');
-
--- name: GetOpenInitFailure :one
-SELECT * FROM init_failures WHERE repository = ? AND ended_at = '';
-
--- name: EndInitFailure :exec
-UPDATE init_failures SET ended_at = ? WHERE id = ?;
-
 -- name: SetAnswerComment :exec
 UPDATE inbox_items SET metadata = json_insert(metadata, '$.github.answers[#]', CAST(sqlc.arg(comment) AS INTEGER)) WHERE id = sqlc.arg(id);
 
@@ -1282,43 +1260,11 @@ ON CONFLICT (repository, pull_request, ci_break, head) DO NOTHING;
 -- name: NextCIDiagnosis :one
 SELECT * FROM ci_diagnoses WHERE repository = ? AND ended_at = '' ORDER BY id LIMIT 1;
 
--- name: ListCIFailuresWithoutIssue :many
-SELECT ci_failures.* FROM ci_failures
-WHERE ci_failures.repository = ? AND issue = 0 AND issue_row IS NULL AND ended_at = ''
-  AND (SELECT COUNT(*) FROM ci_failure_places WHERE failure = ci_failures.id) >= 2
-  AND NOT EXISTS (
-    SELECT 1 FROM ci_failure_places JOIN ci_breaks ON ci_breaks.id = ci_failure_places.ci_break
-    WHERE ci_failure_places.failure = ci_failures.id AND ci_breaks.issue = 0
-      AND (ci_breaks.result = 'flaky' OR ci_breaks.result = 'hard' AND ci_breaks.ended_at = '')
-  )
-ORDER BY id;
-
 -- name: SetCIFailureIssue :exec
 UPDATE ci_failures SET issue = ? WHERE id = ?;
 
--- name: ListCIFailuresWithIssue :many
-SELECT * FROM ci_failures WHERE repository = ? AND issue <> 0 AND ended_at = '' ORDER BY id;
-
--- name: EndCIFailure :exec
-UPDATE ci_failures SET ended_at = ? WHERE id = ?;
-
--- name: SetCIFailurePlacesUpdated :exec
-UPDATE ci_failure_places SET branch_updated_at = ? WHERE failure = ? AND branch_updated_at = '';
-
--- name: SetCIFailurePlaceUpdated :exec
-UPDATE ci_failure_places SET branch_updated_at = ? WHERE id = ?;
-
--- name: ListEndedCIFailurePullRequestPlaces :many
-SELECT ci_failure_places.* FROM ci_failure_places JOIN ci_failures ON ci_failures.id = ci_failure_places.failure
-WHERE ci_failures.repository = sqlc.arg(repository) AND ci_failures.ended_at <> '' AND ci_failure_places.pull_request <> 0
-  AND (ci_failure_places.branch_updated_at = '' OR ci_failure_places.branch_updated_at > sqlc.arg(updated_after))
-ORDER BY ci_failure_places.id;
-
 -- name: GetNewestTask :one
 SELECT * FROM tasks WHERE repository = ? AND issue = ? ORDER BY id DESC LIMIT 1;
-
--- name: GetNewestTaskPullRequest :one
-SELECT pull_request FROM tasks WHERE repository = ? AND issue = ? ORDER BY id DESC LIMIT 1;
 
 -- name: GetCIBreakFailureIssue :one
 SELECT ci_failures.issue FROM ci_failures JOIN ci_failure_places ON ci_failure_places.failure = ci_failures.id
@@ -1330,12 +1276,6 @@ SELECT EXISTS (
   SELECT 1 FROM ci_failures JOIN ci_failure_places ON ci_failure_places.failure = ci_failures.id
   WHERE ci_failures.repository = ? AND ci_failures.ended_at = '' AND ci_failures.issue = ? AND ci_failure_places.pull_request != 0
 );
-
--- name: ListCIFailurePlaces :many
-SELECT ci_failure_places.*, COALESCE(ci_breaks.run_url, '') AS run_url
-FROM ci_failure_places LEFT JOIN ci_breaks ON ci_breaks.id = ci_failure_places.ci_break
-WHERE ci_failure_places.failure = ?
-ORDER BY ci_failure_places.id;
 
 -- name: DeleteDeploymentNeeds :exec
 DELETE FROM deployment_needs WHERE task = ?;

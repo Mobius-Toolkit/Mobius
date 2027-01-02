@@ -79,6 +79,9 @@ const decodeToken = HttpClientResponse.schemaBodyJson(TokenBody);
 const decodeSkillRepository = HttpClientResponse.schemaBodyJson(SkillRepository);
 const decodeChanged = HttpClientResponse.schemaBodyJson(Schema.Struct({ changed: Schema.Int }));
 const decodeSkillNames = HttpClientResponse.schemaBodyJson(SkillNamesBody);
+const decodeRecordIssue = HttpClientResponse.schemaBodyJson(
+  Schema.Struct({ status: Schema.Literals(["created", "no-workstream", "refused"]) }),
+);
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 
 // The request of a Go Workstream function. op names the function, and each other field is the input that it reads.
@@ -198,6 +201,17 @@ export class GoSocket extends Context.Service<
       repository: string,
       change: typeof GoIncomingChange.Type,
     ) => Effect.Effect<void, GoSocketError>;
+    // createRecordIssue creates the issue of a record below the maintenance Workstream of the organization of the
+    // repository, and sends it. It gives no-workstream when the organization has no open maintenance Workstream, and
+    // refused when Mobius finds no issue repository for the organization.
+    readonly createRecordIssue: (request: {
+      readonly repository: string;
+      readonly title: string;
+      readonly body: string;
+      readonly start: boolean;
+      readonly kind: string;
+      readonly id: number;
+    }) => Effect.Effect<"created" | "no-workstream" | "refused", GoSocketError>;
     // setCopiedIssueState sets the state of the copied row of the issue, and gives the number of changed rows. Go adds
     // the Lead event project_done when the change closes the last open sub-issue of a Project.
     readonly setCopiedIssueState: (
@@ -376,6 +390,21 @@ export class GoSocket extends Context.Service<
       return body.changed;
     });
 
+    const createRecordIssue = Effect.fn("GoSocket.createRecordIssue")(function* (request: {
+      readonly repository: string;
+      readonly title: string;
+      readonly body: string;
+      readonly start: boolean;
+      readonly kind: string;
+      readonly id: number;
+    }) {
+      const response = yield* postRaw("/internal/records/create-issue", request);
+      const body = yield* decodeRecordIssue(response).pipe(
+        Effect.mapError((cause) => new GoSocketError({ message: String(cause) })),
+      );
+      return body.status;
+    });
+
     const workstreamChange = Effect.fn("GoSocket.workstreamChange")(function* (
       request: typeof WorkstreamOp.Type,
     ) {
@@ -437,6 +466,7 @@ export class GoSocket extends Context.Service<
       applyStateLabels,
       addStartedRecord,
       setCopiedIssueState,
+      createRecordIssue,
       workstreamChange,
     });
   });

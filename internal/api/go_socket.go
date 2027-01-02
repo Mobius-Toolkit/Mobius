@@ -270,6 +270,15 @@ type goCuratorIssueSend struct {
 	Change     int64  `json:"change"`
 }
 
+type goRecordIssue struct {
+	Repository string `json:"repository"`
+	Title      string `json:"title"`
+	Body       string `json:"body"`
+	Start      bool   `json:"start"`
+	Kind       string `json:"kind"`
+	ID         int64  `json:"id"`
+}
+
 type goCuratorDeliver struct {
 	Organization string `json:"organization"`
 	Text         string `json:"text"`
@@ -1080,6 +1089,18 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/records/create-issue", func(w http.ResponseWriter, r *http.Request) {
+		var body goRecordIssue
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		status, err := e.CreateRecordIssue(r.Context(), body.Repository, body.Title, body.Body, body.Start, body.Kind, body.ID)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]string{"status": status})
 	})
 	mux.HandleFunc("POST /internal/curators/deliver", func(w http.ResponseWriter, r *http.Request) {
 		var body goCuratorDeliver

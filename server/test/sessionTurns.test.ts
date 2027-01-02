@@ -20,6 +20,7 @@ const go = Layer.succeed(
   GoSocket.of({
     skillRepository: () => Effect.die("unused"),
     skillNamesEver: () => Effect.die("unused"),
+    createRecordIssue: () => Effect.die("unused"),
     sendOutgoing: () => Effect.die("unused"),
     setCopiedIssueState: () => Effect.die("unused"),
     applyStateLabels: () => Effect.die("unused"),

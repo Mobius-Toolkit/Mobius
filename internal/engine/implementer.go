@@ -34,8 +34,6 @@ const (
 	conflictRoundWorker = "conflict_round"
 	// checkRoundWorker is the Worker of a task in a fix round for a failed check run, in the tasks table.
 	checkRoundWorker = "check_round"
-	// logTail is the number of characters of the end of the output of a check or init script in a maintenance issue.
-	logTail = 60_000
 	// checkOutputLines is the number of lines of the end of the output of a failed check or init script in a prompt, a
 	// stop notice, a Lead event and a check run summary.
 	checkOutputLines = 30
