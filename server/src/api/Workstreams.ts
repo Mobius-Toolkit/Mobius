@@ -8,8 +8,6 @@ export const SetWorkstreamBrief = Schema.Struct({ ...Workstream, brief: Schema.S
 
 export const SetWorkstreamTitle = Schema.Struct({ ...Workstream, title: Schema.String });
 
-export const SetWorkstreamLevel = Schema.Struct({ ...Workstream, level: Schema.String });
-
 export const ChangeWorkstreamLevel = Schema.Struct({
   ...Workstream,
   title: Schema.String,
@@ -27,11 +25,6 @@ export class WorkstreamsApiGroup extends HttpApiGroup.make("workstreams").add(
   }),
   HttpApiEndpoint.post("setWorkstreamTitle", "/internal/workstreams/set-title", {
     payload: SetWorkstreamTitle,
-    success: Schema.Struct({}),
-    error: DatabaseError,
-  }),
-  HttpApiEndpoint.post("setWorkstreamLevel", "/internal/workstreams/set-level", {
-    payload: SetWorkstreamLevel,
     success: Schema.Struct({}),
     error: DatabaseError,
   }),

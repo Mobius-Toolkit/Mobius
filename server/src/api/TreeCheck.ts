@@ -1,7 +1,5 @@
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
-import { DatabaseError } from "./DatabaseError.ts";
-import { GitHubError, UnknownRepository } from "./GitHubErrors.ts";
 
 const RepositoryNumber = Schema.Struct({ repository: Schema.String, number: Schema.Int });
 
@@ -29,15 +27,5 @@ export class TreeCheckApiGroup extends HttpApiGroup.make("treeCheck").add(
       forceWalk: Schema.Array(RepositoryNumber),
     }),
     success: Schema.Struct({ touched: Schema.Array(Schema.String) }),
-  }),
-  HttpApiEndpoint.post("addedSubIssues", "/internal/tree-check/added-sub-issues", {
-    payload: Schema.Struct({
-      repository: Schema.String,
-      workstream: Schema.Int,
-      from: Schema.String,
-      parent: Schema.Int,
-    }),
-    success: Schema.Struct({ subIssues: Schema.Array(AddedSubIssue) }),
-    error: [DatabaseError, GitHubError, UnknownRepository],
   }),
 ) {}

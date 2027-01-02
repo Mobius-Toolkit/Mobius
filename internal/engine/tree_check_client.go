@@ -4,7 +4,6 @@ import (
 	"context"
 	"log"
 	"net/http"
-	"time"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 )
@@ -25,24 +24,4 @@ func (e *Engine) checkCopiedTrees(ctx context.Context, repository github.Reposit
 		return nil
 	}
 	return answer.Touched
-}
-
-// addedSubIssue is an open sub-issue in no tree, with the actor and the time of its newest add as a sub-issue.
-type addedSubIssue struct {
-	Repository string    `json:"repository"`
-	Number     int64     `json:"number"`
-	Actor      string    `json:"actor"`
-	CreatedAt  time.Time `json:"createdAt"`
-	ByApp      bool      `json:"byApp"`
-}
-
-// addedSubIssues gives the open sub-issues of the issue parent of from, and of each bucket in it, that are in no tree
-// and that have an add event. byApp tells if a Mobius App added the sub-issue.
-func (e *Engine) addedSubIssues(ctx context.Context, repository github.Repository, workstream int64, from github.Repository, parent int64) ([]addedSubIssue, error) {
-	request := map[string]any{"repository": repository.FullName, "workstream": workstream, "from": from.FullName, "parent": parent}
-	var answer struct {
-		SubIssues []addedSubIssue `json:"subIssues"`
-	}
-	err := e.bunCall(ctx, http.MethodPost, "/internal/tree-check/added-sub-issues", request, &answer)
-	return answer.SubIssues, err
 }

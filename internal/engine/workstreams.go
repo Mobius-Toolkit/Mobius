@@ -17,9 +17,6 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
-// closedText is the comment on each issue and pull request that the close of a Workstream closes.
-const closedText = "Workstream closed"
-
 // CompleteWorkstream closes the open Workstream number of repository as completed, when the Workstream issue has
 // closed sub-issues or no sub-issue after a report of its Lead.
 func (e *Engine) CompleteWorkstream(ctx context.Context, repositoryName string, number int64) (Record, error) {
@@ -103,10 +100,10 @@ func (e *Engine) handleWorkstreamClose(ctx context.Context, repository github.Re
 			return err
 		}
 	}
-	if err := e.closeUncopiedSubIssues(ctx, repository, number); err != nil {
+	if err := e.closeUncopiedSubIssues(ctx, repository.FullName, number); err != nil {
 		return err
 	}
-	if err := e.closeWorkstream(ctx, repository, number); err != nil {
+	if err := e.closeWorkstream(ctx, repository.FullName, number); err != nil {
 		return err
 	}
 	if err := e.removeClosedWorkstreamTree(ctx, repository.FullName, number); err != nil {
@@ -474,7 +471,7 @@ func (e *Engine) CloseWorkstreamWontDo(ctx context.Context, repositoryName strin
 			}
 			_, err = source.CloseIssue(ctx, item.Number, "not_planned")
 		default:
-			err = e.closeTreeIssue(ctx, source, item.Number, "not_planned")
+			err = e.closeTreeIssue(ctx, source.FullName, item.Number, "not_planned")
 		}
 		if err != nil {
 			return Record{}, err
@@ -483,7 +480,7 @@ func (e *Engine) CloseWorkstreamWontDo(ctx context.Context, repositoryName strin
 	if err := e.closeCopiedWorkstream(ctx, repository, number, closedNotPlanned); err != nil {
 		return Record{}, err
 	}
-	if err := e.closeWorkstream(ctx, repository, number); err != nil {
+	if err := e.closeWorkstream(ctx, repository.FullName, number); err != nil {
 		return Record{}, err
 	}
 	if err := e.removeClosedWorkstreamTree(ctx, repository.FullName, number); err != nil {
@@ -583,156 +580,6 @@ func (e *Engine) closureItems(ctx context.Context, repository github.Repository,
 
 func closureItem(repository string, issue *gh.Issue, pullRequest bool) ClosureItem {
 	return ClosureItem{PullRequest: pullRequest, Repository: repository, Number: int64(issue.GetNumber()), Title: issue.GetTitle(), URL: issue.GetHTMLURL()}
-}
-
-// closeWorkstream ends the work of the Workstream, sets its Autopilot level to Off,
-// dismisses the Inbox items of its issues, writes its state labels from the database, closes the open pull requests
-// of its tasks, and closes the issues below it as not planned. A nested Workstream and the issues below it stay open.
-func (e *Engine) closeWorkstream(ctx context.Context, repository github.Repository, workstream int64) error {
-	if err := e.deleteRecurringTasks(ctx, repository.FullName, workstream); err != nil {
-		return err
-	}
-	if err := e.stopWorkstream(ctx, repository, workstream); err != nil {
-		return err
-	}
-	// The row of workstreams stays after the close, so a reopened Workstream starts with the level Off.
-	if err := e.setLevel(ctx, repository.FullName, workstream, levelOff); err != nil {
-		return err
-	}
-	if err := e.dismissIssueItems(ctx, repository.FullName, workstream, inboxKinds...); err != nil {
-		return err
-	}
-	change, err := addStateLabelsChange(ctx, e.queries, repository.FullName, workstream)
-	if err != nil {
-		return err
-	}
-	if err := e.sendNow(ctx, repository, change); err != nil {
-		return err
-	}
-	pullRequests, err := e.queries.ListTaskPullRequests(ctx, store.ListTaskPullRequestsParams{WorkstreamRepository: repository.FullName, Workstream: workstream})
-	if err != nil {
-		return err
-	}
-	for _, row := range pullRequests {
-		source, err := e.repository(row.Repository)
-		if err != nil {
-			return err
-		}
-		pullRequest, err := source.Issue(ctx, row.PullRequest)
-		if err != nil {
-			return err
-		}
-		if pullRequest.GetState() != "open" {
-			continue
-		}
-		if err := e.postCommentOnce(ctx, source, row.PullRequest, closedText); err != nil {
-			return err
-		}
-		if err := source.ClosePullRequest(ctx, row.PullRequest); err != nil {
-			return err
-		}
-	}
-	_, err = e.walkTasks(ctx, repository, workstream, func(source github.Repository, issue treeIssue) (bool, error) {
-		return false, e.closeBelowWorkstream(ctx, source, issue.number, issue.state == "open")
-	})
-	return err
-}
-
-// closeBelowWorkstream dismisses the Inbox items of the issue number below a closing Workstream, writes its state labels
-// from the database, and, when open is true and the issue is still open, closes it as not planned.
-func (e *Engine) closeBelowWorkstream(ctx context.Context, source github.Repository, number int64, open bool) error {
-	if err := e.dismissIssueItems(ctx, source.FullName, number, inboxKinds...); err != nil {
-		return err
-	}
-	if err := e.clearStart(ctx, source.FullName, number); err != nil {
-		return err
-	}
-	change, err := addStateLabelsChange(ctx, e.queries, source.FullName, number)
-	if err != nil {
-		return err
-	}
-	if err := e.sendNow(ctx, source, change); err != nil {
-		return err
-	}
-	if !open {
-		return nil
-	}
-	current, err := source.Issue(ctx, number)
-	if err != nil || current == nil || current.GetState() != "open" {
-		return err
-	}
-	if err := e.postCommentOnce(ctx, source, number, closedText); err != nil {
-		return err
-	}
-	return e.closeTreeIssue(ctx, source, number, "not_planned")
-}
-
-// closeUncopiedSubIssues closes each open sub-issue on GitHub that has no row in issues, at each depth below the
-// Workstream and below each open issue of its copied tree, as closeBelowWorkstream does. A poll that sees a new
-// sub-issue and the close of its Workstream together does not copy the sub-issue, because the tree check skips a
-// closed Workstream, and the tree check does not read below a closed issue. As in the tree check, an issue stays open
-// when the actor of its newest add as a sub-issue is not trusted, and the sub-issues of that issue stay open. An issue
-// that was added as a sub-issue at the close of the Workstream or later stays open. It runs before closeWorkstream,
-// which sets the rows of the tree to closed, so a retry after a failed step reads the same open rows.
-func (e *Engine) closeUncopiedSubIssues(ctx context.Context, repository github.Repository, workstream int64) error {
-	issue, err := repository.Issue(ctx, workstream)
-	if err != nil {
-		return err
-	}
-	closedAt := issue.GetClosedAt().Time
-	if closedAt.IsZero() {
-		closedAt = time.Now()
-	}
-	if err := e.closeSubIssuesOf(ctx, repository, workstream, closedAt, repository, workstream); err != nil {
-		return err
-	}
-	_, err = e.walkTasks(ctx, repository, workstream, func(source github.Repository, issue treeIssue) (bool, error) {
-		if issue.state != "open" {
-			return false, nil
-		}
-		return false, e.closeSubIssuesOf(ctx, repository, workstream, closedAt, source, issue.number)
-	})
-	return err
-}
-
-// closeSubIssuesOf closes the sub-issues of the issue parent of from that closeUncopiedSubIssues closes. It closes the
-// sub-issues of a sub-issue first, so a retry after a failed close reaches them.
-func (e *Engine) closeSubIssuesOf(ctx context.Context, repository github.Repository, workstream int64, closedAt time.Time, from github.Repository, parent int64) error {
-	subIssues, err := e.addedSubIssues(ctx, repository, workstream, from, parent)
-	if err != nil {
-		return err
-	}
-	for _, sub := range subIssues {
-		if !sub.CreatedAt.Before(closedAt) || !sub.ByApp && !e.trustedUser(sub.Actor) {
-			continue
-		}
-		source, readable := e.namedRepository(sub.Repository, from)
-		if !readable {
-			continue
-		}
-		if err := e.closeSubIssuesOf(ctx, repository, workstream, closedAt, source, sub.Number); err != nil {
-			return err
-		}
-		if err := e.closeBelowWorkstream(ctx, source, sub.Number, true); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (e *Engine) closeTreeIssue(ctx context.Context, repository github.Repository, number int64, reason string) error {
-	ownWrite, err := e.addOwnWrite(ctx, repository.FullName, number, stateField, "", closedChange)
-	if err != nil {
-		return err
-	}
-	if _, err := repository.CloseIssue(ctx, number, reason); err != nil {
-		if delErr := e.queries.DeleteOwnWrite(ctx, ownWrite); delErr != nil {
-			return errors.Join(err, delErr)
-		}
-		return err
-	}
-	_, err = e.setCopiedIssueState(ctx, repository.FullName, number, "closed")
-	return err
 }
 
 // stopWorkstream stops the Lead and ends the live tasks of the Workstream. The queued events of the Lead go to no

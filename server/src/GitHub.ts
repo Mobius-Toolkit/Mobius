@@ -1054,6 +1054,21 @@ export const closeIssue = Effect.fn("GitHub.closeIssue")(function* (
   );
 });
 
+// closePullRequest closes the pull request number with no merge.
+export const closePullRequest = Effect.fn("GitHub.closePullRequest")(function* (
+  repository: Repository,
+  number: number,
+) {
+  yield* attempt(() =>
+    repository.octokit.request("PATCH /repos/{owner}/{repo}/pulls/{pull_number}", {
+      owner: repository.owner,
+      repo: repository.name,
+      pull_number: number,
+      state: "closed",
+    }),
+  );
+});
+
 // runAttemptJobs gives the first page of the jobs of the attempt of the workflow run.
 export const runAttemptJobs = Effect.fn("GitHub.runAttemptJobs")(function* (
   repository: Repository,

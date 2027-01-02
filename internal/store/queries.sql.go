@@ -1509,35 +1509,6 @@ func (q *Queries) DeleteUncountedDrainSession(ctx context.Context) error {
 	return err
 }
 
-const deleteWorkstreamRecurringTaskRuns = `-- name: DeleteWorkstreamRecurringTaskRuns :exec
-DELETE FROM recurring_task_runs
-WHERE recurring_task IN (SELECT id FROM recurring_tasks WHERE repository = ? AND workstream = ?)
-`
-
-type DeleteWorkstreamRecurringTaskRunsParams struct {
-	Repository string
-	Workstream int64
-}
-
-func (q *Queries) DeleteWorkstreamRecurringTaskRuns(ctx context.Context, arg DeleteWorkstreamRecurringTaskRunsParams) error {
-	_, err := q.db.ExecContext(ctx, deleteWorkstreamRecurringTaskRuns, arg.Repository, arg.Workstream)
-	return err
-}
-
-const deleteWorkstreamRecurringTasks = `-- name: DeleteWorkstreamRecurringTasks :exec
-DELETE FROM recurring_tasks WHERE repository = ? AND workstream = ?
-`
-
-type DeleteWorkstreamRecurringTasksParams struct {
-	Repository string
-	Workstream int64
-}
-
-func (q *Queries) DeleteWorkstreamRecurringTasks(ctx context.Context, arg DeleteWorkstreamRecurringTasksParams) error {
-	_, err := q.db.ExecContext(ctx, deleteWorkstreamRecurringTasks, arg.Repository, arg.Workstream)
-	return err
-}
-
 const deliverChatMessage = `-- name: DeliverChatMessage :one
 UPDATE chat_messages SET delivered_at = ?, failed_at = NULL WHERE id = ? AND delivered_at IS NULL
 RETURNING id, repository, workstream, author, time, text, organization, browser_id, delivered_at, stopped_at, inbox_items, failed_at, cancelled_at, voice, selections, display_only, voice_seconds, links

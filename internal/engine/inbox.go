@@ -26,8 +26,6 @@ const (
 	toolUpgradeKind    = "tool upgrade"
 )
 
-var inboxKinds = []string{questionKind, stoppedKind, lostKind, readyForReviewKind, leadFailedKind}
-
 // Queries gives the queries of the store to the go.sock routes that format an Inbox item for the Bun server program.
 func (e *Engine) Queries() *store.Queries {
 	return e.queries
