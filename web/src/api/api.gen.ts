@@ -1093,14 +1093,6 @@ export interface EnvelopeArrayBoardTask {
 /**
  * Envelope is the body of each success response.
  */
-export interface EnvelopeArrayCIStop {
-  /** Data is the payload of the response */
-  data: CIStop[];
-}
-
-/**
- * Envelope is the body of each success response.
- */
 export interface EnvelopeArrayClosureItem {
   /** Data is the payload of the response */
   data: ClosureItem[];
@@ -3048,64 +3040,6 @@ export const upgradeCheckupTool = async (upgradeCheckupToolBody: UpgradeCheckupT
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(upgradeCheckupToolBody)
-  }
-);}
-
-
-
-export type listCIStopsResponse200 = {
-  data: EnvelopeArrayCIStop
-  status: 200
-}
-
-export type listCIStopsResponse400 = {
-  data: BadRequestResponse
-  status: 400
-}
-
-export type listCIStopsResponse401 = {
-  data: ErrorResponse
-  status: 401
-}
-
-export type listCIStopsResponse422 = {
-  data: UnprocessableEntityResponse
-  status: 422
-}
-
-export type listCIStopsResponse500 = {
-  data: InternalServerErrorResponse
-  status: 500
-}
-
-export type listCIStopsResponseSuccess = (listCIStopsResponse200) & {
-  headers: Headers;
-};
-export type listCIStopsResponseError = (listCIStopsResponse400 | listCIStopsResponse401 | listCIStopsResponse422 | listCIStopsResponse500) & {
-  headers: Headers;
-};
-
-export type listCIStopsResponse = (listCIStopsResponseSuccess | listCIStopsResponseError)
-
-export const getListCIStopsUrl = () => {
-
-
-
-
-  return `/api/ci-stops`
-}
-
-/**
- * ListCIStops returns one item for each open hard CI break that has a task issue, in the order of the repositories and then of the break ids.
- */
-export const listCIStops = async ( ): Promise<listCIStopsResponse> => {
-
-  return customFetch<listCIStopsResponse>(getListCIStopsUrl(),
-  {
-
-    method: 'GET'
-
-
   }
 );}
 

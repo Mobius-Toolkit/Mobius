@@ -1,12 +1,12 @@
 import { Option, Schema } from "effect";
 import { InboxEntry } from "server/api/inbox";
+import { CiStop as CiStopSchema } from "server/api/ci-breaks";
 import { Pause as PauseSchema } from "server/api/pauses";
 import { Switches as SwitchesSchema } from "server/api/switches";
 import {
   GetDrainResponse,
   GetUpgradeResponse,
   GetNetworkResponse,
-  ListCIStopsResponse,
   ListGitHubAppsResponse,
   ListNeedsHumanResponse,
   ListUnreadResponse,
@@ -32,7 +32,7 @@ import { Model as GitHubModel } from "@/settings/github/model";
 export const GitHubApp = ListGitHubAppsResponse.fields.data.value;
 export type GitHubApp = typeof GitHubApp.Type;
 
-export const CIStop = ListCIStopsResponse.fields.data.value;
+export const CIStop = CiStopSchema;
 export type CIStop = typeof CIStop.Type;
 
 export const Pause = PauseSchema;

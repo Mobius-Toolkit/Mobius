@@ -2,7 +2,7 @@ import { Clock, Context, DateTime, Duration, Effect, Layer, Option, Schema } fro
 import { HttpClient } from "effect/http";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
-import type { ReadCiBreaksResult } from "./api/CiBreaks.ts";
+import type { CiStop, ReadCiBreaksResult } from "./api/CiBreaks.ts";
 import {
   branchWorkflowRuns,
   checkRunAnnotations,
@@ -191,6 +191,20 @@ export class CiBreaks extends Context.Service<
     readonly startTasks: (
       repository: string,
     ) => Effect.Effect<void, DatabaseError | GitHubError | UnknownRepository | GoSocketError>;
+    // stop gives the task issue numbers of the open hard breaks of the repository that have an issue, also an issue
+    // that is not below the Workstream yet. While it has some, Mobius starts no task in the repository except these
+    // issues. An open hard break with no issue and an open diagnosis also starts the stop: the list then holds the
+    // number 0, which is no issue.
+    readonly stop: (repository: string) => Effect.Effect<ReadonlyArray<number>, DatabaseError>;
+    // stops gives the open hard breaks that have a task issue, in the order of the repositories and then of the break
+    // ids. Each one stops the dispatch of its repository.
+    readonly stops: Effect.Effect<ReadonlyArray<typeof CiStop.Type>, DatabaseError>;
+    // stopRefusal gives the refusal for a start of a task of the issue while the stop of the repository is on, or an
+    // empty text.
+    readonly stopRefusal: (
+      repository: string,
+      issue: number,
+    ) => Effect.Effect<string, DatabaseError | UnknownRepository>;
   }
 >()("mobius/server/CiBreaks") {
   static readonly layer = Layer.effect(
@@ -327,6 +341,29 @@ export class CiBreaks extends Context.Service<
           SELECT id, workflow_id AS workflowId, workflow_name AS workflowName, run_id AS runId, run_url AS runUrl,
                  run_attempt AS runAttempt, run_event AS runEvent, rerun_at AS rerunAt, result, issue
           FROM ci_breaks WHERE repository = ${row.repository} AND ended_at = '' AND result = 'hard' ORDER BY id`,
+      });
+
+      const openStopBreaks = SqlSchema.findAll({
+        Request: Schema.Void,
+        Result: Schema.Struct({
+          repository: Schema.String,
+          workflowName: Schema.String,
+          runUrl: Schema.String,
+          issue: Schema.Int,
+        }),
+        execute: () => sql`
+          SELECT repository, workflow_name AS workflowName, run_url AS runUrl, issue FROM ci_breaks
+          WHERE ended_at = '' AND result = 'hard' AND issue != 0 ORDER BY repository, id`,
+      });
+
+      const hasDiagnosingBreak = SqlSchema.findAll({
+        Request: Schema.Struct({ repository: Schema.String }),
+        Result: Schema.Struct({ found: Schema.Int }),
+        execute: (row) => sql`
+          SELECT 1 AS found FROM ci_breaks JOIN ci_diagnoses ON ci_diagnoses.ci_break = ci_breaks.id
+          WHERE ci_breaks.repository = ${row.repository} AND ci_breaks.issue = 0 AND ci_breaks.result = 'hard'
+            AND ci_breaks.ended_at = '' AND ci_diagnoses.ended_at = ''
+          LIMIT 1`,
       });
 
       const failureIssue = SqlSchema.findAll({
@@ -977,7 +1014,56 @@ export class CiBreaks extends Context.Service<
         return { skipped: false };
       });
 
-      return CiBreaks.of({ read, createIssues, startTasks });
+      const stop = Effect.fn("CiBreaks.stop")(function* (name: string) {
+        const breaks = yield* database(openHardBreaks({ repository: name }));
+        const issues = new Set(
+          breaks.flatMap((ciBreak) => (ciBreak.issue === 0 ? [] : [ciBreak.issue])),
+        );
+        const diagnosing = yield* database(hasDiagnosingBreak({ repository: name }));
+        if (diagnosing.length > 0) {
+          issues.add(0);
+        }
+        return [...issues].toSorted((a, b) => a - b);
+      });
+
+      const stops = database(openStopBreaks()).pipe(
+        Effect.flatMap((breaks) =>
+          github.repositories().pipe(
+            Effect.map((repositories) =>
+              breaks.map((ciBreak) => ({
+                repository: ciBreak.repository,
+                branch:
+                  repositories.find((candidate) => candidate.fullName === ciBreak.repository)
+                    ?.defaultBranch ?? "",
+                workflow: ciBreak.workflowName,
+                runUrl: ciBreak.runUrl,
+                issue: ciBreak.issue,
+                issueUrl: `https://github.com/${ciBreak.repository}/issues/${ciBreak.issue}`,
+              })),
+            ),
+          ),
+        ),
+      );
+
+      const stopRefusal = Effect.fn("CiBreaks.stopRefusal")(function* (
+        name: string,
+        issue: number,
+      ) {
+        const issues = yield* stop(name);
+        if (issues.length === 0 || issues.includes(issue)) {
+          return "";
+        }
+        const repository = yield* github.repository(name);
+        const links = issues
+          .filter((stopped) => stopped !== 0)
+          .map((stopped) => `https://github.com/${name}/issues/${stopped}`);
+        if (links.length === 0) {
+          return `Mobius started no task: the CI of ${repository.defaultBranch} has a hard break. Mobius makes its task issue.`;
+        }
+        return `Mobius started no task: the CI of ${repository.defaultBranch} has a hard break. Fix it first in ${links.join(", ")}.`;
+      });
+
+      return CiBreaks.of({ read, createIssues, startTasks, stop, stops, stopRefusal });
     }),
   );
 }

@@ -3871,21 +3871,6 @@ func (q *Queries) HasCopiedWorkstreamAnyCase(ctx context.Context, arg HasCopiedW
 	return exists, err
 }
 
-const hasDiagnosingHardCIBreak = `-- name: HasDiagnosingHardCIBreak :one
-SELECT EXISTS (
-  SELECT 1 FROM ci_breaks JOIN ci_diagnoses ON ci_diagnoses.ci_break = ci_breaks.id
-  WHERE ci_breaks.repository = ? AND ci_breaks.issue = 0 AND ci_breaks.result = 'hard' AND ci_breaks.ended_at = ''
-    AND ci_diagnoses.ended_at = ''
-)
-`
-
-func (q *Queries) HasDiagnosingHardCIBreak(ctx context.Context, repository string) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasDiagnosingHardCIBreak, repository)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const hasFieldOwnWrite = `-- name: HasFieldOwnWrite :one
 SELECT EXISTS (SELECT 1 FROM own_writes WHERE repository = ? AND number = ? AND field = ?)
 `
@@ -4407,49 +4392,6 @@ func (q *Queries) ListAllMergeQueueTasks(ctx context.Context) ([]ListAllMergeQue
 	for rows.Next() {
 		var i ListAllMergeQueueTasksRow
 		if err := rows.Scan(&i.ID, &i.Repository); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listAllOpenHardCIBreaks = `-- name: ListAllOpenHardCIBreaks :many
-SELECT id, repository, workflow_id, workflow_name, run_id, run_url, run_attempt, rerun_at, result, ended_run_id, ended_at, issue, started_at, run_event, issue_row FROM ci_breaks WHERE ended_at = '' AND result = 'hard' AND issue != 0 ORDER BY repository, id
-`
-
-func (q *Queries) ListAllOpenHardCIBreaks(ctx context.Context) ([]CiBreak, error) {
-	rows, err := q.db.QueryContext(ctx, listAllOpenHardCIBreaks)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []CiBreak
-	for rows.Next() {
-		var i CiBreak
-		if err := rows.Scan(
-			&i.ID,
-			&i.Repository,
-			&i.WorkflowID,
-			&i.WorkflowName,
-			&i.RunID,
-			&i.RunUrl,
-			&i.RunAttempt,
-			&i.RerunAt,
-			&i.Result,
-			&i.EndedRunID,
-			&i.EndedAt,
-			&i.Issue,
-			&i.StartedAt,
-			&i.RunEvent,
-			&i.IssueRow,
-		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
