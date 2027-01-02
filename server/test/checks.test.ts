@@ -158,6 +158,8 @@ const fakes = Layer.mergeAll(
         skillRepository: () => unused,
         skillNamesEver: () => unused,
         issueRepository: () => unused,
+        dispatchCiTask: () => unused,
+        startCiImplementer: () => unused,
         publishCIStops: Effect.void,
         sendOutgoing: () => unused,
         setCopiedIssueState: () => unused,

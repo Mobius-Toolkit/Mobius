@@ -3,12 +3,16 @@ import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { assert, describe, it } from "@effect/vitest";
 import { Octokit } from "@octokit/core";
 import { ConfigProvider, Effect, Layer, Ref } from "effect";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
+import type { CreateRecordIssue } from "../src/api/RecordIssues.ts";
 import { CiBreaks } from "../src/CiBreaks.ts";
 import { GitHub, type Repository } from "../src/GitHub.ts";
 import { GoNotices } from "../src/GoNotices.ts";
-import { GoSocket } from "../src/GoSocket.ts";
+import { GoSocket, GoSocketError, type CiTaskRequest } from "../src/GoSocket.ts";
 import { IncomingEvents } from "../src/IncomingEvents.ts";
+import { RecordIssues } from "../src/RecordIssues.ts";
+import { Switches } from "../src/Switches.ts";
 import { testDatabase } from "./testDatabase.ts";
 
 interface FakeRun {
@@ -42,19 +46,39 @@ const run = (changes: Partial<FakeRun> = {}): FakeRun => ({
   ...changes,
 });
 
+interface FakeJob {
+  readonly id: number;
+  readonly name?: string;
+  readonly conclusion: string;
+  readonly steps?: ReadonlyArray<{ readonly name: string; readonly conclusion: string }>;
+}
+
 const github = {
   runs: [] as Array<FakeRun>,
   listStatus: 200,
   workflows: new Map<number, string>(),
   issues: new Map<number, string>(),
-  jobs: new Map<string, ReadonlyArray<{ readonly id: number; readonly conclusion: string }>>(),
+  jobs: new Map<string, ReadonlyArray<FakeJob>>(),
+  jobLogs: new Map<number, string>(),
+  jobLogStatus: 200,
+  jobsStatus: 200,
   annotations: new Map<number, ReadonlyArray<string>>(),
   reruns: [] as Array<number>,
   rerunStatus: 201,
   closed: [] as Array<number>,
+  forbidden: new Set<number>(),
 };
 
 const comments: Array<string> = [];
+const created: Array<typeof CreateRecordIssue.Type> = [];
+const dispatched: Array<typeof CiTaskRequest.Type> = [];
+const started: Array<typeof CiTaskRequest.Type> = [];
+const held: Array<string> = [];
+const fake = {
+  maintenance: { repository: "owner/shop", number: 20, refusal: "" },
+  off: { start: false, merge: false, repairs: false },
+  implementerFails: false,
+};
 const stops = Ref.makeUnsafe(0);
 const copiedStates: Array<string> = [];
 
@@ -87,7 +111,16 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   }
   const attemptJobs = /^\/actions\/runs\/(\d+)\/attempts\/(\d+)\/jobs$/.exec(path);
   if (attemptJobs !== null) {
-    return jsonResponse({ jobs: github.jobs.get(`${attemptJobs[1]}/${attemptJobs[2]}`) ?? [] });
+    return github.jobsStatus === 200
+      ? jsonResponse({ jobs: github.jobs.get(`${attemptJobs[1]}/${attemptJobs[2]}`) ?? [] })
+      : jsonResponse({ message: "Forbidden" }, github.jobsStatus);
+  }
+  const log = /^\/actions\/jobs\/(\d+)\/logs$/.exec(path);
+  if (log !== null) {
+    return new Response(null, {
+      status: 302,
+      headers: { location: `https://logs.test/${log[1]}` },
+    });
   }
   const one = /^\/actions\/runs\/(\d+)$/.exec(path);
   if (one !== null) {
@@ -102,6 +135,9 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   const issue = /^\/issues\/(\d+)$/.exec(path);
   if (issue !== null) {
     const number = Number(issue[1]);
+    if (github.forbidden.has(number)) {
+      return jsonResponse({ message: "Forbidden" }, 403);
+    }
     const state = github.issues.get(number);
     if (state === undefined) {
       return jsonResponse({ message: "Not Found" }, 404);
@@ -132,12 +168,37 @@ const database = Layer.unwrap(
   testDatabase.pipe(Effect.map(({ file }) => SqliteClient.layer({ filename: file }))),
 ).pipe(Layer.provideMerge(BunServices.layer));
 
+const logHost = HttpClient.make((request) => {
+  const id = Number(request.url.split("/").pop());
+  return Effect.succeed(
+    HttpClientResponse.fromWeb(
+      request,
+      new Response(github.jobLogs.get(id) ?? "", { status: github.jobLogStatus }),
+    ),
+  );
+});
+
 const services = CiBreaks.layer.pipe(
   Layer.provide([
+    Layer.succeed(HttpClient.HttpClient, logHost),
+    Layer.mock(RecordIssues)({
+      maintenance: () => Effect.succeed(fake.maintenance),
+      create: (request) =>
+        Effect.sync(() => created.push(request)).pipe(Effect.as("created" as const)),
+    }),
+    Layer.mock(Switches)({
+      off: Effect.sync(() => fake.off),
+      hold: (kind, _repository, issue) => Effect.sync(() => held.push(`${kind} ${issue}`)),
+    }),
     Layer.mock(GitHub)({ repository: () => Effect.succeed(repository) }),
     Layer.mock(GoSocket)({
       publishCIStops: Ref.update(stops, (count) => count + 1),
       publishWorkstreams: Effect.void,
+      dispatchCiTask: (request) => Effect.sync(() => dispatched.push(request)),
+      startCiImplementer: (request) =>
+        fake.implementerFails
+          ? Effect.fail(new GoSocketError({ message: "no start" }))
+          : Effect.sync(() => started.push(request)),
       setCopiedIssueState: (_repository, _number, state) =>
         Effect.sync(() => copiedStates.push(state)).pipe(Effect.as(1)),
     }),
@@ -153,16 +214,30 @@ const services = CiBreaks.layer.pipe(
 const reset = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`DELETE FROM ci_diagnoses`;
+  yield* sql`DELETE FROM ci_failure_places`;
+  yield* sql`DELETE FROM ci_failures`;
+  yield* sql`DELETE FROM tasks`;
   yield* sql`DELETE FROM ci_breaks`;
   github.runs = [];
   github.listStatus = 200;
   github.workflows = new Map([[1, "active"]]);
   github.issues.clear();
   github.jobs.clear();
+  github.jobLogs.clear();
+  github.jobLogStatus = 200;
+  github.jobsStatus = 200;
+  created.length = 0;
+  dispatched.length = 0;
+  started.length = 0;
+  held.length = 0;
+  fake.maintenance = { repository: "owner/shop", number: 20, refusal: "" };
+  fake.off = { start: false, merge: false, repairs: false };
+  fake.implementerFails = false;
   github.annotations.clear();
   github.reruns = [];
   github.rerunStatus = 201;
   github.closed = [];
+  github.forbidden.clear();
   comments.length = 0;
   copiedStates.length = 0;
   yield* Ref.set(stops, 0);
@@ -456,6 +531,412 @@ describe("CiBreaks", () => {
 
       assert.strictEqual((yield* rows)[0]?.ended, 1);
       assert.strictEqual(yield* Ref.get(stops), 1);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+const insertBreak = (result: string, issue = 0, id = 1) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO ci_breaks (id, repository, workflow_id, workflow_name, run_id, run_url, run_attempt, run_event, rerun_at, result, issue, started_at)
+      VALUES (${id}, 'owner/shop', ${id}, 'CI', 10, 'https://github.com/owner/shop/actions/runs/10', 1, 'push', '2027-01-02T10:00:00Z', ${result}, ${issue}, '2027-01-02T10:00:00Z')`;
+  });
+
+const failedJobs = (...jobs: ReadonlyArray<FakeJob>) => github.jobs.set("10/1", jobs);
+
+const failedTestJob: FakeJob = {
+  id: 901,
+  name: "test",
+  conclusion: "failure",
+  steps: [
+    { name: "Set up", conclusion: "success" },
+    { name: "Run go test", conclusion: "failure" },
+  ],
+};
+
+const createIssues = Effect.gen(function* () {
+  const breaks = yield* CiBreaks;
+  yield* breaks.createIssues("owner/shop");
+});
+
+const startTasks = Effect.gen(function* () {
+  const breaks = yield* CiBreaks;
+  yield* breaks.startTasks("owner/shop");
+});
+
+const insertFailure = (issue: number, issueRow: number | null) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO ci_failures (id, repository, reason, created_at, issue, issue_row) VALUES (1, 'owner/shop', 'Fails.', '2027-01-02T10:00:00Z', ${issue}, ${issueRow})`;
+    yield* sql`INSERT INTO ci_failure_places (failure, ci_break, head, job_urls, lines, created_at) VALUES (1, 1, 'abc', '', '', '2027-01-02T10:00:00Z')`;
+  });
+
+describe("CiBreaks issues", () => {
+  it.effect(
+    "creates the issue of a hard break with the failed job, step and log and no start",
+    () =>
+      Effect.gen(function* () {
+        yield* reset;
+        yield* insertBreak("hard");
+        failedJobs({ id: 900, name: "lint", conclusion: "success", steps: [] }, failedTestJob);
+        github.jobLogs.set(901, "ok  internal/store\n--- FAIL: TestPlan\nFAIL\n");
+
+        yield* createIssues;
+
+        assert.strictEqual(created.length, 1);
+        const [request] = created;
+        assert.strictEqual(request?.title, 'Fix the failed workflow "CI" on main');
+        assert.strictEqual(request?.start, false);
+        assert.strictEqual(request?.kind, "ci_break");
+        assert.strictEqual(request?.id, 1);
+        for (const want of [
+          'The workflow "CI" failed on main.',
+          "Run: https://github.com/owner/shop/actions/runs/10",
+          "Attempt: 1",
+          "Result of the re-run: hard.",
+          "Failed job: test",
+          "Failed step: Run go test",
+          "--- FAIL: TestPlan",
+        ]) {
+          assert.include(request?.body, want);
+        }
+        assert.notInclude(request?.body, "lint");
+      }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("starts the issue of a flaky break", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      yield* insertBreak("flaky");
+      failedJobs(failedTestJob);
+
+      yield* createIssues;
+
+      assert.strictEqual(created[0]?.start, true);
+      assert.include(created[0]?.body, "Result of the re-run: flaky.");
+      assert.notInclude(created[0]?.body, "End of the job log");
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("keeps two long logs below the limit of GitHub and the end of each log", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      yield* insertBreak("hard");
+      failedJobs(
+        {
+          id: 910,
+          name: "check",
+          conclusion: "failure",
+          steps: [{ name: "Run check", conclusion: "failure" }],
+        },
+        {
+          id: 911,
+          name: "e2e",
+          conclusion: "failure",
+          steps: [{ name: "Run e2e", conclusion: "failure" }],
+        },
+      );
+      for (const [id, name] of [
+        [910, "check"],
+        [911, "e2e"],
+      ] as const) {
+        github.jobLogs.set(
+          id,
+          Array.from(
+            { length: 200 },
+            (_, index) => `${name} line ${String(index + 1).padStart(3, "0")} ${"x".repeat(480)}`,
+          ).join("\n") + "\n",
+        );
+      }
+
+      yield* createIssues;
+
+      const body = created[0]?.body ?? "";
+      assert.isBelow(new TextEncoder().encode(body).length, 65536);
+      for (const want of [
+        "Failed job: check",
+        "check line 200 ",
+        "Failed job: e2e",
+        "e2e line 200 ",
+      ]) {
+        assert.include(body, want);
+      }
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("names the job, the cancelled step and the time limit of a timed out job", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      yield* insertBreak("hard");
+      failedJobs({
+        id: 920,
+        name: "check / e2e",
+        conclusion: "cancelled",
+        steps: [
+          { name: "Set up job", conclusion: "success" },
+          { name: "Install browsers", conclusion: "cancelled" },
+        ],
+      });
+      github.annotations.set(920, ["The job has exceeded the maximum execution time of 15m0s"]);
+      github.jobLogs.set(920, "Installing browsers\n");
+
+      yield* createIssues;
+
+      const body = created[0]?.body ?? "";
+      for (const want of [
+        "Failed job: check / e2e",
+        "Failed step: Install browsers",
+        "Time limit: The job has exceeded the maximum execution time of 15m0s",
+        "Installing browsers",
+      ]) {
+        assert.include(body, want);
+      }
+      assert.notInclude(body, "Set up job");
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("creates no issue without an open maintenance Workstream or an issue repository", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      yield* insertBreak("hard");
+      failedJobs(failedTestJob);
+      fake.maintenance = { repository: "owner/shop", number: 0, refusal: "" };
+
+      yield* createIssues;
+      fake.maintenance = { repository: "", number: 0, refusal: "No repository." };
+      yield* createIssues;
+      assert.strictEqual(created.length, 0);
+
+      fake.maintenance = { repository: "owner/shop", number: 20, refusal: "" };
+      yield* createIssues;
+      assert.strictEqual(created.length, 1);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("creates no issue while GitHub refuses the list of jobs or the log", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      yield* insertBreak("hard");
+      failedJobs(failedTestJob);
+      github.jobLogs.set(901, "--- FAIL: TestPlan\n");
+      github.jobsStatus = 403;
+
+      yield* createIssues;
+      github.jobsStatus = 200;
+      github.jobLogStatus = 500;
+      yield* createIssues;
+      assert.strictEqual(created.length, 0);
+
+      github.jobLogStatus = 200;
+      yield* createIssues;
+      assert.strictEqual(created.length, 1);
+      assert.include(created[0]?.body, "--- FAIL: TestPlan");
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("gives a job with no log when the log host refuses with a 4xx status", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      yield* insertBreak("hard");
+      failedJobs(failedTestJob);
+      github.jobLogStatus = 404;
+
+      yield* createIssues;
+
+      assert.include(created[0]?.body, "Failed step: Run go test");
+      assert.notInclude(created[0]?.body, "End of the job log");
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("creates the issue of the other breaks when one break fails", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      yield* insertBreak("hard", 0, 1);
+      yield* insertBreak("hard", 0, 2);
+      failedJobs(failedTestJob);
+      github.jobLogStatus = 500;
+      yield* createIssues;
+      assert.strictEqual(created.length, 0);
+
+      github.jobLogStatus = 200;
+      yield* createIssues;
+      assert.deepStrictEqual(
+        created.map((request) => request.id),
+        [1, 2],
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("waits while a failure with a place of the break has a pending create", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* insertBreak("hard");
+      yield* insertFailure(0, 9);
+      failedJobs(failedTestJob);
+
+      yield* createIssues;
+      assert.strictEqual(created.length, 0);
+
+      yield* sql`UPDATE ci_failures SET issue_row = NULL`;
+      yield* createIssues;
+      assert.strictEqual(created.length, 1);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("takes the open issue of a failure record and publishes the stop of a hard break", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* insertBreak("hard");
+      yield* insertFailure(30, null);
+      github.issues.set(30, "open");
+
+      yield* createIssues;
+
+      assert.strictEqual(created.length, 0);
+      assert.deepStrictEqual(yield* sql`SELECT issue FROM ci_breaks`, [{ issue: 30 }]);
+      assert.strictEqual(yield* Ref.get(stops), 1);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("creates its own issue when the issue of the failure record is closed", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      yield* insertBreak("hard");
+      yield* insertFailure(30, null);
+      github.issues.set(30, "closed");
+      failedJobs(failedTestJob);
+
+      yield* createIssues;
+
+      assert.strictEqual(created.length, 1);
+      assert.strictEqual(yield* Ref.get(stops), 0);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("creates no issue for a break that has an issue", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      yield* insertBreak("hard", 30);
+
+      yield* createIssues;
+
+      assert.strictEqual(created.length, 0);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("CiBreaks tasks", () => {
+  it.effect("dispatches the issue of a hard break and starts its Implementer", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      yield* insertBreak("hard", 30);
+      github.issues.set(30, "open");
+
+      yield* startTasks;
+
+      const request = {
+        repository: "owner/shop",
+        issue: 30,
+        workstreamRepository: "owner/shop",
+        workstream: 20,
+      };
+      assert.deepStrictEqual(dispatched, [request]);
+      assert.deepStrictEqual(started, [request]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("starts no task for an issue that had a task", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* insertBreak("hard", 30);
+      github.issues.set(30, "open");
+      yield* sql`INSERT INTO tasks (repository, workstream_repository, issue, workstream, state, dispatched_at, state_at)
+        VALUES ('owner/shop', 'owner/shop', 30, 20, 'ended', '2027-01-02T10:00:00Z', '2027-01-02T10:00:00Z')`;
+
+      yield* startTasks;
+
+      assert.strictEqual(dispatched.length, 0);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("starts no task for a flaky break, a break with no issue or a closed issue", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      yield* insertBreak("flaky", 30, 1);
+      yield* insertBreak("hard", 0, 2);
+      yield* insertBreak("hard", 31, 3);
+      github.issues.set(30, "open");
+      github.issues.set(31, "closed");
+
+      yield* startTasks;
+
+      assert.strictEqual(dispatched.length, 0);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("starts no task until the maintenance Workstream is open", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      yield* insertBreak("hard", 30);
+      github.issues.set(30, "open");
+      fake.maintenance = { repository: "owner/shop", number: 0, refusal: "" };
+      yield* startTasks;
+      fake.maintenance = { repository: "", number: 0, refusal: "No repository." };
+      yield* startTasks;
+      assert.strictEqual(dispatched.length, 0);
+
+      fake.maintenance = { repository: "owner/shop", number: 20, refusal: "" };
+      yield* startTasks;
+      assert.strictEqual(dispatched.length, 1);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("holds the start while the switch Start or the switch Repairs is off", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      yield* insertBreak("hard", 30);
+      github.issues.set(30, "open");
+      fake.off = { start: true, merge: false, repairs: true };
+      yield* startTasks;
+      fake.off = { start: false, merge: false, repairs: true };
+      yield* startTasks;
+
+      assert.deepStrictEqual(held, ["start 30", "repairs 30"]);
+      assert.strictEqual(dispatched.length, 0);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("keeps the dispatched task when the Implementer fails to start", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      yield* insertBreak("hard", 30);
+      github.issues.set(30, "open");
+      fake.implementerFails = true;
+
+      yield* startTasks;
+
+      assert.strictEqual(dispatched.length, 1);
+      assert.strictEqual(started.length, 0);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("goes on with the next break when GitHub refuses the read of an issue", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      yield* insertBreak("hard", 30, 1);
+      yield* insertBreak("hard", 31, 2);
+      github.issues.set(31, "open");
+      github.forbidden.add(30);
+
+      yield* startTasks;
+
+      assert.deepStrictEqual(
+        dispatched.map((request) => request.issue),
+        [31],
+      );
     }).pipe(Effect.provide(services)),
   );
 });

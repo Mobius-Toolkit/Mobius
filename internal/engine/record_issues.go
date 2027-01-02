@@ -33,15 +33,3 @@ func (e *Engine) IssueRepositoryOf(ctx context.Context, organization string) (re
 	}
 	return found.FullName, "", err
 }
-
-// createRecordIssue asks the Bun server program to create the issue of a record of Mobius (a CI break, a CI failure, a
-// check timeout or an init failure) below the maintenance Workstream of the organization of the repository. It gives
-// the status created, no-workstream or refused.
-func (e *Engine) createRecordIssue(ctx context.Context, repository, title, body string, start bool, record recordRef) (string, error) {
-	var answer struct {
-		Status string `json:"status"`
-	}
-	request := map[string]any{"repository": repository, "title": title, "body": body, "start": start, "kind": record.Kind, "id": record.ID}
-	err := e.bunCall(ctx, http.MethodPost, "/internal/record-issues/create", request, &answer)
-	return answer.Status, err
-}

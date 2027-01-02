@@ -1417,36 +1417,6 @@ func TestTheIssueTextChangesMigrationKeepsTheRowsAndAcceptsBodyAndKind(t *testin
 	}
 }
 
-func TestABreakWaitsWhileAFailureWithAPlaceOfItHasAPendingCreate(t *testing.T) {
-	db, err := Open(t.Context(), filepath.Join(t.TempDir(), "mobius.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	for _, statement := range []string{
-		`INSERT INTO ci_breaks (id, repository, workflow_id, workflow_name, run_id, run_url, run_attempt, result, started_at)
-			VALUES (1, 'o/a', 7, 'ci', 1, '', 1, 'hard', '2027-03-01T10:00:00Z')`,
-		`INSERT INTO ci_failures (id, repository, reason, created_at, issue_row) VALUES (1, 'o/a', 'Fails.', '2027-03-01T10:00:00Z', 9)`,
-		`INSERT INTO ci_failure_places (failure, ci_break, head, job_urls, lines, created_at) VALUES (1, 1, 'abc', '', '', '2027-03-01T10:00:00Z')`,
-	} {
-		if _, err := db.Exec(statement); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	waiting, err := New(db).ListCIBreaksWithoutIssue(t.Context(), "o/a")
-	if err != nil || len(waiting) != 0 {
-		t.Errorf("breaks = %v, %v", waiting, err)
-	}
-	if _, err := db.Exec(`UPDATE ci_failures SET issue_row = NULL`); err != nil {
-		t.Fatal(err)
-	}
-	cleared, err := New(db).ListCIBreaksWithoutIssue(t.Context(), "o/a")
-	if err != nil || len(cleared) != 1 {
-		t.Errorf("breaks = %v, %v", cleared, err)
-	}
-}
-
 func TestTheRecordIssuesMigrationMakesANegativeIssueARowWithAPendingParentChange(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mobius.db")
 	db := openBefore(t, path, 20270415000000)

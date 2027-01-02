@@ -42,6 +42,8 @@ const fakeGoSocket = (found: boolean) =>
       sendOutgoing: () => Effect.die("unused"),
       setCopiedIssueState: () => Effect.die("unused"),
       issueRepository: () => Effect.die("unused"),
+      dispatchCiTask: () => Effect.die("unused"),
+      startCiImplementer: () => Effect.die("unused"),
       publishCIStops: Effect.void,
       applyStateLabels: () => Effect.die("unused"),
       addStartedRecord: () => Effect.die("unused"),

@@ -121,6 +121,13 @@ type goOrganizationRequest struct {
 	Organization string `json:"organization"`
 }
 
+type goCIBreakTask struct {
+	Repository           string `json:"repository"`
+	Issue                int64  `json:"issue"`
+	WorkstreamRepository string `json:"workstreamRepository"`
+	Workstream           int64  `json:"workstream"`
+}
+
 type goIssueSettingRequest struct {
 	engine.IssueSettingSpec
 	Current struct {
@@ -1178,6 +1185,28 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		writeGoSocketJSON(w, map[string]string{"repository": repository, "refusal": refusal})
+	})
+	mux.HandleFunc("POST /internal/ci-breaks/dispatch", func(w http.ResponseWriter, r *http.Request) {
+		var body goCIBreakTask
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.DispatchCIBreakTask(r.Context(), body.Repository, body.Issue, body.WorkstreamRepository, body.Workstream); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/ci-breaks/start-implementer", func(w http.ResponseWriter, r *http.Request) {
+		var body goCIBreakTask
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.StartCIBreakImplementer(r.Context(), body.Repository, body.Issue, body.WorkstreamRepository, body.Workstream); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /internal/curators/deliver", func(w http.ResponseWriter, r *http.Request) {
 		var body goCuratorDeliver

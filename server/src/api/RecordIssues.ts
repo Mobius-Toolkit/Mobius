@@ -1,7 +1,6 @@
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { DatabaseError } from "./DatabaseError.ts";
-import { GitHubError, UnknownRepository } from "./GitHubErrors.ts";
 import { RecordKind } from "./IssueCreate.ts";
 
 export const MaintenanceRequest = Schema.Struct({ organization: Schema.String });
@@ -30,10 +29,5 @@ export class RecordIssuesApiGroup extends HttpApiGroup.make("recordIssues").add(
     payload: MaintenanceRequest,
     success: Maintenance,
     error: DatabaseError,
-  }),
-  HttpApiEndpoint.post("createRecordIssue", "/internal/record-issues/create", {
-    payload: CreateRecordIssue,
-    success: Schema.Struct({ status: RecordIssueStatus }),
-    error: [GitHubError, UnknownRepository, DatabaseError],
   }),
 ) {}

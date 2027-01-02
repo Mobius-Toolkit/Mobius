@@ -182,6 +182,8 @@ const RecordIssuesLive = RecordIssues.layer.pipe(
   Layer.provide([GitHub.layer, GoSocket.layer, IssueCreateLive]),
 );
 
+const SwitchesLive = Switches.layer.pipe(Layer.provide([GoSocket.layer, Slots.layer]));
+
 const CuratorsLive = Curators.layer.pipe(
   Layer.provide([
     HarnessRoleLive,
@@ -272,7 +274,7 @@ const Application = Layer.mergeAll(
       PausesLive,
       KeptLive,
       SkillCopyLive,
-      Switches.layer.pipe(Layer.provide([GoSocket.layer, Slots.layer])),
+      SwitchesLive,
       StopNotices.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer, InboxLive])),
       MissingWorkstreamsLive,
       OpenRequests.layer,
@@ -316,7 +318,14 @@ const Application = Layer.mergeAll(
       FailureRecords.layer.pipe(Layer.provide([GitHub.layer, RecordIssuesLive])),
       RecordIssuesLive,
       CiBreaks.layer.pipe(
-        Layer.provide([GitHub.layer, GoSocket.layer, GoNotices.layer, IncomingEvents.layer]),
+        Layer.provide([
+          GitHub.layer,
+          GoSocket.layer,
+          GoNotices.layer,
+          IncomingEvents.layer,
+          RecordIssuesLive,
+          SwitchesLive,
+        ]),
       ),
       CopyTree.layer.pipe(
         Layer.provide([
