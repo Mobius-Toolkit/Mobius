@@ -132,10 +132,8 @@ type roleState struct {
 	skillProposals []proposeSkillInput
 	// questions are the questions of the Researchers that the Triager started.
 	questions []string
-	// items are the items of the batch of the Judge.
-	items []judgeItem
-	// verdicts are the verdicts of the last valid submit_verdicts call of the Judge, or nil.
-	verdicts []itemVerdicts
+	// judge is the run of the Judge session, or nil.
+	judge *judgeRun
 }
 
 // Node is a session in the agent tree of a Workstream.
@@ -962,9 +960,8 @@ func (a *Agent) addNote(ctx context.Context, text string) error {
 }
 
 // hungText tells the Owner that Mobius stopped the session after its hangs.
-func (a *Agent) hungText() string {
-	spec := a.spec
-	text := fmt.Sprintf("Mobius stopped the %s session %d. It had no activity after %d retries.", spec.Role, a.id, maxRetries)
+func hungText(spec OpenRequest, session int64) string {
+	text := fmt.Sprintf("Mobius stopped the %s session %d. It had no activity after %d retries.", spec.Role, session, maxRetries)
 	if spec.Issue.Valid {
 		text += fmt.Sprintf(" The session worked on #%d.", spec.Issue.Int64)
 	}
@@ -979,11 +976,15 @@ func (a *Agent) endHung(ctx context.Context) error {
 // endHungTask ends the session of the task after the hang that follows the last retry. It hands the task to a human
 // with a stop event for the Lead, a comment and an Inbox item.
 func (e *Engine) endHungTask(ctx context.Context, a *Agent, task store.Task, title string) error {
-	spec := a.spec
-	reason := fmt.Sprintf("the %s session %d had no activity after %d retries. Mobius stopped the session and added mobius:needs-human.", spec.Role, a.id, maxRetries)
-	return errors.Join(a.End(ctx, "hung"), e.handOverFailed(ctx, task, title, reason, "Session hung", "The agent session had no activity after the last retry. Mobius stopped the session.", stopNotice{
+	return errors.Join(a.End(ctx, "hung"), e.handOverHung(ctx, a.spec, a.id, task, title))
+}
+
+// handOverHung hands the task to a human after the session of spec ended with the reason "hung".
+func (e *Engine) handOverHung(ctx context.Context, spec OpenRequest, session int64, task store.Task, title string) error {
+	reason := fmt.Sprintf("the %s session %d had no activity after %d retries. Mobius stopped the session and added mobius:needs-human.", spec.Role, session, maxRetries)
+	return e.handOverFailed(ctx, task, title, reason, "Session hung", "The agent session had no activity after the last retry. Mobius stopped the session.", stopNotice{
 		reason: fmt.Sprintf("The %s session hung", spec.Role),
-		text:   a.hungText(),
+		text:   hungText(spec, session),
 		next:   "Resume to start a new session.",
-	}))
+	})
 }

@@ -19,11 +19,6 @@ export const TreeCheckHandlers = HttpApiBuilder.group(
         treeCheck
           .addedSubIssues(payload.repository, payload.workstream, payload.from, payload.parent)
           .pipe(Effect.map((subIssues) => ({ subIssues }))),
-      )
-      .handle("appAddedIssues", ({ payload }) =>
-        treeCheck
-          .appAddedIssues(payload.repository, payload.workstream, payload.issues)
-          .pipe(Effect.map((added) => ({ added }))),
       );
   }),
 );

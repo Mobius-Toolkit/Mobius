@@ -24,6 +24,7 @@ import { IncomingEventsHandlers } from "./api/IncomingEventsHandlers.ts";
 import { IncomingChangesHandlers } from "./api/IncomingChangesHandlers.ts";
 import { IncomingTreeChangesHandlers } from "./api/IncomingTreeChangesHandlers.ts";
 import { TreeCheckHandlers } from "./api/TreeCheckHandlers.ts";
+import { CopyTreeHandlers } from "./api/CopyTreeHandlers.ts";
 import { FailureRecordsHandlers } from "./api/FailureRecordsHandlers.ts";
 import { CiBreaksHandlers } from "./api/CiBreaksHandlers.ts";
 import { RecordIssuesHandlers } from "./api/RecordIssuesHandlers.ts";
@@ -51,6 +52,7 @@ import { TurnUsageHandlers } from "./api/TurnUsageHandlers.ts";
 import { DiagnosersHandlers } from "./api/DiagnosersHandlers.ts";
 import { OperatorsHandlers } from "./api/OperatorsHandlers.ts";
 import { ResearchersHandlers } from "./api/ResearchersHandlers.ts";
+import { JudgesHandlers } from "./api/JudgesHandlers.ts";
 import { TriagersHandlers } from "./api/TriagersHandlers.ts";
 import { CuratorsHandlers } from "./api/CuratorsHandlers.ts";
 import { QueryErrorsLayer, UsageHandlers } from "./api/UsageHandlers.ts";
@@ -91,6 +93,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     ResearchersHandlers,
     DiagnosersHandlers,
     TriagersHandlers,
+    JudgesHandlers,
     CuratorsHandlers,
     OperatorsHandlers,
     SessionLimitsHandlers,
@@ -128,6 +131,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     IncomingChangesHandlers,
     IncomingTreeChangesHandlers,
     TreeCheckHandlers,
+    CopyTreeHandlers,
     FailureRecordsHandlers,
     CiBreaksHandlers,
     RecordIssuesHandlers,

@@ -16,6 +16,7 @@ import { PauseControlApiGroup, PausesApiGroup } from "./Pauses.ts";
 import { DiagnosersApiGroup } from "./Diagnosers.ts";
 import { OperatorsApiGroup } from "./Operators.ts";
 import { ResearchersApiGroup } from "./Researchers.ts";
+import { JudgesApiGroup } from "./Judges.ts";
 import { TriagersApiGroup } from "./Triagers.ts";
 import { CuratorsApiGroup } from "./Curators.ts";
 import { RepositoryFilesApiGroup } from "./RepositoryFiles.ts";
@@ -40,6 +41,7 @@ import { IncomingEventsApiGroup } from "./IncomingEvents.ts";
 import { IncomingChangesApiGroup } from "./IncomingChanges.ts";
 import { IncomingTreeChangesApiGroup } from "./IncomingTreeChanges.ts";
 import { TreeCheckApiGroup } from "./TreeCheck.ts";
+import { CopyTreeApiGroup } from "./CopyTree.ts";
 import { FailureRecordsApiGroup } from "./FailureRecords.ts";
 import { CiBreaksApiGroup } from "./CiBreaks.ts";
 import { RecordIssuesApiGroup } from "./RecordIssues.ts";
@@ -78,6 +80,7 @@ export class Api extends HttpApi.make("mobius")
   .add(ResearchersApiGroup)
   .add(DiagnosersApiGroup)
   .add(TriagersApiGroup)
+  .add(JudgesApiGroup)
   .add(CuratorsApiGroup)
   .add(OperatorsApiGroup)
   .add(SessionLimitsApiGroup)
@@ -115,6 +118,7 @@ export class Api extends HttpApi.make("mobius")
   .add(IncomingChangesApiGroup)
   .add(IncomingTreeChangesApiGroup)
   .add(TreeCheckApiGroup)
+  .add(CopyTreeApiGroup)
   .add(FailureRecordsApiGroup)
   .add(CiBreaksApiGroup)
   .add(RecordIssuesApiGroup)

@@ -46,34 +46,3 @@ func (e *Engine) addedSubIssues(ctx context.Context, repository github.Repositor
 	err := e.bunCall(ctx, http.MethodPost, "/internal/tree-check/added-sub-issues", request, &answer)
 	return answer.SubIssues, err
 }
-
-// appAddedIssues gives the issues of tree that a Mobius App added to the Workstream. An issue with a Workstream row is
-// not in the answer.
-func (e *Engine) appAddedIssues(ctx context.Context, repository github.Repository, workstream int64, tree copiedTree) (map[issueRef]bool, error) {
-	issues := []map[string]any{}
-	for _, copied := range tree.issues {
-		issues = append(issues, map[string]any{
-			"repository":       copied.repository,
-			"number":           copied.issue.GetNumber(),
-			"author":           copied.issue.GetUser().GetLogin(),
-			"parentRepository": copied.parent.repository,
-			"parentNumber":     copied.parent.number,
-			"bucket":           copied.bucket,
-		})
-	}
-	request := map[string]any{"repository": repository.FullName, "workstream": workstream, "issues": issues}
-	var answer struct {
-		Added []struct {
-			Repository string `json:"repository"`
-			Number     int64  `json:"number"`
-		} `json:"added"`
-	}
-	if err := e.bunCall(ctx, http.MethodPost, "/internal/tree-check/app-added", request, &answer); err != nil {
-		return nil, err
-	}
-	appAdded := map[issueRef]bool{}
-	for _, added := range answer.Added {
-		appAdded[lowerRef(added.Repository, added.Number)] = true
-	}
-	return appAdded, nil
-}
