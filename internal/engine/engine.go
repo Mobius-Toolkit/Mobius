@@ -222,6 +222,11 @@ func (e *Engine) PublishWorkstreams() {
 	e.publish(Change{Workstreams: true})
 }
 
+// PublishCIStops tells the clients that the stop of a hard break of the CI changed.
+func (e *Engine) PublishCIStops() {
+	e.publish(Change{CIStops: true})
+}
+
 // PublishPauses tells the clients that the pauses changed.
 func (e *Engine) PublishPauses() {
 	e.publish(Change{Pauses: true})
