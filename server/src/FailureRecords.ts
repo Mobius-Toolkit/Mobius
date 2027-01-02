@@ -12,6 +12,7 @@ import {
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
 import type { EndCiFailuresResult } from "./api/FailureRecords.ts";
+import type { RecordKind } from "./api/IssueCreate.ts";
 import {
   GitHub,
   type GitHubError,
@@ -22,7 +23,8 @@ import {
   type UnknownRepository,
   updatePullRequestBranch,
 } from "./GitHub.ts";
-import { GoSocket, type GoSocketError } from "./GoSocket.ts";
+import type { GoSocketError } from "./GoSocket.ts";
+import { RecordIssues } from "./RecordIssues.ts";
 
 // issueBodyBytes is below the limit of GitHub for the body of an issue: 65,536 characters.
 const issueBodyBytes = 60000;
@@ -255,7 +257,7 @@ export class FailureRecords extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const github = yield* GitHub;
-      const goSocket = yield* GoSocket;
+      const recordIssues = yield* RecordIssues;
       const path = yield* Path.Path;
       const dataDirectory = path.dirname(yield* Config.String("MOBIUS_DB"));
       const home = yield* Config.String("HOME").pipe(Config.withDefault(""));
@@ -507,7 +509,11 @@ export class FailureRecords extends Context.Service<
         repository: Repository,
         record: { readonly id: number; readonly issue: number; readonly issueRow: number | null },
         end: (endedAt: string) => Effect.Effect<void, DatabaseError>,
-        create: { readonly kind: string; readonly title: string; readonly body: string },
+        create: {
+          readonly kind: typeof RecordKind.Type;
+          readonly title: string;
+          readonly body: string;
+        },
       ) {
         if (record.issue > 0) {
           if (yield* issueClosed(repository, record.issue)) {
@@ -518,7 +524,7 @@ export class FailureRecords extends Context.Service<
         if (record.issueRow !== null) {
           return;
         }
-        const status = yield* goSocket.createRecordIssue({
+        const status = yield* recordIssues.create({
           repository: repository.fullName,
           title: create.title,
           body: create.body,
@@ -582,7 +588,7 @@ export class FailureRecords extends Context.Service<
         const repository = yield* github.repository(repositoryName);
         for (const failure of failures) {
           const places = yield* database(failurePlaces({ id: failure.id }));
-          const status = yield* goSocket.createRecordIssue({
+          const status = yield* recordIssues.create({
             repository: repositoryName,
             title: `Fix the CI failure of ${cutChars(ciFailureName(failure), failureNameChars)}`,
             body: ciFailureBody(repository, failure, places),

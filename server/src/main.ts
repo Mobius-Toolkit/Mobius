@@ -24,6 +24,8 @@ import { IncomingChanges } from "./IncomingChanges.ts";
 import { IncomingTreeChanges } from "./IncomingTreeChanges.ts";
 import { TreeCheck } from "./TreeCheck.ts";
 import { FailureRecords } from "./FailureRecords.ts";
+import { CiBreaks } from "./CiBreaks.ts";
+import { RecordIssues } from "./RecordIssues.ts";
 import { IssueTriage } from "./IssueTriage.ts";
 import { Labels } from "./Labels.ts";
 import { Comments } from "./Comments.ts";
@@ -163,6 +165,10 @@ const IssueCreateLive = IssueCreate.layer.pipe(
   Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer, Slots.layer]),
 );
 
+const RecordIssuesLive = RecordIssues.layer.pipe(
+  Layer.provide([GitHub.layer, GoSocket.layer, IssueCreateLive]),
+);
+
 const CuratorsLive = Curators.layer.pipe(
   Layer.provide([
     HarnessRoleLive,
@@ -292,7 +298,11 @@ const Application = Layer.mergeAll(
           CopyState.layer.pipe(Layer.provide(GoSocket.layer)),
         ]),
       ),
-      FailureRecords.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
+      FailureRecords.layer.pipe(Layer.provide([GitHub.layer, RecordIssuesLive])),
+      RecordIssuesLive,
+      CiBreaks.layer.pipe(
+        Layer.provide([GitHub.layer, GoSocket.layer, GoNotices.layer, IncomingEvents.layer]),
+      ),
       Labels.layer.pipe(Layer.provide(GitHub.layer)),
       Comments.layer.pipe(Layer.provide(GitHub.layer)),
       Trust.layer,

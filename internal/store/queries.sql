@@ -1250,13 +1250,6 @@ UPDATE tasks SET long_wait_at = ? WHERE id = ?;
 -- name: SetTaskCheckErrors :exec
 UPDATE tasks SET check_errors = ? WHERE id = ?;
 
--- name: AddCIBreak :exec
-INSERT INTO ci_breaks (repository, workflow_id, workflow_name, run_id, run_url, run_attempt, run_event, rerun_at, result, started_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-
--- name: SetCIBreakRunEvent :exec
-UPDATE ci_breaks SET run_event = ? WHERE id = ?;
-
 -- name: ListOpenCIBreaks :many
 SELECT * FROM ci_breaks WHERE repository = ? AND ended_at = '' ORDER BY id;
 
@@ -1273,18 +1266,6 @@ SELECT EXISTS (
 -- name: ListAllOpenHardCIBreaks :many
 SELECT * FROM ci_breaks WHERE ended_at = '' AND result = 'hard' AND issue != 0 ORDER BY repository, id;
 
--- name: SetCIBreakRerun :exec
-UPDATE ci_breaks SET rerun_at = ? WHERE id = ?;
-
--- name: SetCIBreakResult :exec
-UPDATE ci_breaks SET result = ? WHERE id = ?;
-
--- name: EndCIBreak :exec
-UPDATE ci_breaks SET result = ?, ended_run_id = ?, ended_at = ? WHERE id = ?;
-
--- name: NewestCIBreakRun :one
-SELECT CAST(COALESCE(MAX(run_id), 0) AS INTEGER) FROM ci_breaks WHERE repository = ? AND workflow_id = ?;
-
 -- A break waits while a failure with a place of it has a pending create, so the break can take the issue of the failure.
 -- name: ListCIBreaksWithoutIssue :many
 SELECT * FROM ci_breaks
@@ -1294,12 +1275,6 @@ WHERE ci_breaks.repository = ? AND issue = 0 AND issue_row IS NULL AND (result =
     SELECT 1 FROM ci_failures JOIN ci_failure_places ON ci_failure_places.failure = ci_failures.id
     WHERE ci_failure_places.ci_break = ci_breaks.id AND ci_failures.issue = 0 AND ci_failures.issue_row IS NOT NULL AND ci_failures.ended_at = ''
   )
-ORDER BY id;
-
--- name: ListCIBreaksToDiagnose :many
-SELECT * FROM ci_breaks
-WHERE ci_breaks.repository = ? AND issue = 0 AND issue_row IS NULL AND (result = 'flaky' OR result = 'hard' AND ended_at = '')
-  AND NOT EXISTS (SELECT 1 FROM ci_diagnoses WHERE ci_diagnoses.ci_break = ci_breaks.id)
 ORDER BY id;
 
 -- name: SetCIBreakIssue :exec
@@ -1410,11 +1385,6 @@ UPDATE pending_actions SET old_recurring_text = ?, old_recurring_cron = ? WHERE 
 -- name: FailRunningPendingActions :exec
 UPDATE pending_actions SET running = 0, error = ? WHERE running = 1;
 
--- name: AddCIDiagnosis :execrows
-INSERT INTO ci_diagnoses (repository, pull_request, ci_break, head, created_at)
-VALUES (?, ?, ?, ?, ?)
-ON CONFLICT (repository, pull_request, ci_break, head) DO NOTHING;
-
 -- name: NextCIDiagnosis :one
 SELECT * FROM ci_diagnoses WHERE repository = ? AND ended_at = '' ORDER BY id LIMIT 1;
 
@@ -1428,12 +1398,6 @@ SELECT * FROM tasks WHERE repository = ? AND issue = ? ORDER BY id DESC LIMIT 1;
 SELECT ci_failures.issue FROM ci_failures JOIN ci_failure_places ON ci_failure_places.failure = ci_failures.id
 WHERE ci_failure_places.ci_break = ? AND ci_failures.issue != 0 AND ci_failures.ended_at = ''
 ORDER BY ci_failures.id LIMIT 1;
-
--- name: HasOpenPullRequestFailureWithIssue :one
-SELECT EXISTS (
-  SELECT 1 FROM ci_failures JOIN ci_failure_places ON ci_failure_places.failure = ci_failures.id
-  WHERE ci_failures.repository = ? AND ci_failures.ended_at = '' AND ci_failures.issue = ? AND ci_failure_places.pull_request != 0
-);
 
 -- name: DeleteDeploymentNeeds :exec
 DELETE FROM deployment_needs WHERE task = ?;

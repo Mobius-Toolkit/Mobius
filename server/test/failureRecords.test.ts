@@ -6,7 +6,7 @@ import { ConfigProvider, Effect, Layer, Ref, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { FailureRecords, jobLogTail } from "../src/FailureRecords.ts";
 import { GitHub, type Repository } from "../src/GitHub.ts";
-import { GoSocket } from "../src/GoSocket.ts";
+import { RecordIssues } from "../src/RecordIssues.ts";
 import { testDatabase } from "./testDatabase.ts";
 
 interface Created {
@@ -82,8 +82,8 @@ const database = Layer.unwrap(
 const services = FailureRecords.layer.pipe(
   Layer.provide([
     Layer.mock(GitHub)({ repository: () => Effect.succeed(repository) }),
-    Layer.mock(GoSocket)({
-      createRecordIssue: (request) =>
+    Layer.mock(RecordIssues)({
+      create: (request) =>
         Ref.update(created, (all) => [...all, request]).pipe(Effect.andThen(Ref.get(status))),
     }),
     ConfigProvider.layer(

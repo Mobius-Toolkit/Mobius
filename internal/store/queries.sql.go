@@ -25,68 +25,6 @@ func (q *Queries) AddBlockerCycle(ctx context.Context, arg AddBlockerCycleParams
 	return err
 }
 
-const addCIBreak = `-- name: AddCIBreak :exec
-INSERT INTO ci_breaks (repository, workflow_id, workflow_name, run_id, run_url, run_attempt, run_event, rerun_at, result, started_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-`
-
-type AddCIBreakParams struct {
-	Repository   string
-	WorkflowID   int64
-	WorkflowName string
-	RunID        int64
-	RunUrl       string
-	RunAttempt   int64
-	RunEvent     string
-	RerunAt      string
-	Result       string
-	StartedAt    string
-}
-
-func (q *Queries) AddCIBreak(ctx context.Context, arg AddCIBreakParams) error {
-	_, err := q.db.ExecContext(ctx, addCIBreak,
-		arg.Repository,
-		arg.WorkflowID,
-		arg.WorkflowName,
-		arg.RunID,
-		arg.RunUrl,
-		arg.RunAttempt,
-		arg.RunEvent,
-		arg.RerunAt,
-		arg.Result,
-		arg.StartedAt,
-	)
-	return err
-}
-
-const addCIDiagnosis = `-- name: AddCIDiagnosis :execrows
-INSERT INTO ci_diagnoses (repository, pull_request, ci_break, head, created_at)
-VALUES (?, ?, ?, ?, ?)
-ON CONFLICT (repository, pull_request, ci_break, head) DO NOTHING
-`
-
-type AddCIDiagnosisParams struct {
-	Repository  string
-	PullRequest int64
-	CiBreak     int64
-	Head        string
-	CreatedAt   string
-}
-
-func (q *Queries) AddCIDiagnosis(ctx context.Context, arg AddCIDiagnosisParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, addCIDiagnosis,
-		arg.Repository,
-		arg.PullRequest,
-		arg.CiBreak,
-		arg.Head,
-		arg.CreatedAt,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const addChatMessage = `-- name: AddChatMessage :one
 INSERT INTO chat_messages (organization, repository, workstream, author, time, text, browser_id, inbox_items, voice, voice_seconds, selections, display_only, links)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -1937,27 +1875,6 @@ type DropLeadFindingsParams struct {
 
 func (q *Queries) DropLeadFindings(ctx context.Context, arg DropLeadFindingsParams) error {
 	_, err := q.db.ExecContext(ctx, dropLeadFindings, arg.Taken, arg.ID)
-	return err
-}
-
-const endCIBreak = `-- name: EndCIBreak :exec
-UPDATE ci_breaks SET result = ?, ended_run_id = ?, ended_at = ? WHERE id = ?
-`
-
-type EndCIBreakParams struct {
-	Result     string
-	EndedRunID int64
-	EndedAt    string
-	ID         int64
-}
-
-func (q *Queries) EndCIBreak(ctx context.Context, arg EndCIBreakParams) error {
-	_, err := q.db.ExecContext(ctx, endCIBreak,
-		arg.Result,
-		arg.EndedRunID,
-		arg.EndedAt,
-		arg.ID,
-	)
 	return err
 }
 
@@ -4516,25 +4433,6 @@ func (q *Queries) HasLeadEventKind(ctx context.Context, arg HasLeadEventKindPara
 	return exists, err
 }
 
-const hasOpenPullRequestFailureWithIssue = `-- name: HasOpenPullRequestFailureWithIssue :one
-SELECT EXISTS (
-  SELECT 1 FROM ci_failures JOIN ci_failure_places ON ci_failure_places.failure = ci_failures.id
-  WHERE ci_failures.repository = ? AND ci_failures.ended_at = '' AND ci_failures.issue = ? AND ci_failure_places.pull_request != 0
-)
-`
-
-type HasOpenPullRequestFailureWithIssueParams struct {
-	Repository string
-	Issue      int64
-}
-
-func (q *Queries) HasOpenPullRequestFailureWithIssue(ctx context.Context, arg HasOpenPullRequestFailureWithIssueParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasOpenPullRequestFailureWithIssue, arg.Repository, arg.Issue)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const hasOwnWrite = `-- name: HasOwnWrite :one
 SELECT EXISTS (SELECT 1 FROM own_writes WHERE repository = ? AND number = ?)
 `
@@ -5370,52 +5268,6 @@ func (q *Queries) ListBoardTasks(ctx context.Context, endedSince interface{}) ([
 			&i.WorkstreamTitle,
 			&i.Merging,
 			&i.MergeRefusal,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listCIBreaksToDiagnose = `-- name: ListCIBreaksToDiagnose :many
-SELECT id, repository, workflow_id, workflow_name, run_id, run_url, run_attempt, rerun_at, result, ended_run_id, ended_at, issue, started_at, run_event, issue_row FROM ci_breaks
-WHERE ci_breaks.repository = ? AND issue = 0 AND issue_row IS NULL AND (result = 'flaky' OR result = 'hard' AND ended_at = '')
-  AND NOT EXISTS (SELECT 1 FROM ci_diagnoses WHERE ci_diagnoses.ci_break = ci_breaks.id)
-ORDER BY id
-`
-
-func (q *Queries) ListCIBreaksToDiagnose(ctx context.Context, repository string) ([]CiBreak, error) {
-	rows, err := q.db.QueryContext(ctx, listCIBreaksToDiagnose, repository)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []CiBreak
-	for rows.Next() {
-		var i CiBreak
-		if err := rows.Scan(
-			&i.ID,
-			&i.Repository,
-			&i.WorkflowID,
-			&i.WorkflowName,
-			&i.RunID,
-			&i.RunUrl,
-			&i.RunAttempt,
-			&i.RerunAt,
-			&i.Result,
-			&i.EndedRunID,
-			&i.EndedAt,
-			&i.Issue,
-			&i.StartedAt,
-			&i.RunEvent,
-			&i.IssueRow,
 		); err != nil {
 			return nil, err
 		}
@@ -8377,22 +8229,6 @@ func (q *Queries) MaxChatMessageID(ctx context.Context) (int64, error) {
 	return column_1, err
 }
 
-const newestCIBreakRun = `-- name: NewestCIBreakRun :one
-SELECT CAST(COALESCE(MAX(run_id), 0) AS INTEGER) FROM ci_breaks WHERE repository = ? AND workflow_id = ?
-`
-
-type NewestCIBreakRunParams struct {
-	Repository string
-	WorkflowID int64
-}
-
-func (q *Queries) NewestCIBreakRun(ctx context.Context, arg NewestCIBreakRunParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, newestCIBreakRun, arg.Repository, arg.WorkflowID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const nextCIDiagnosis = `-- name: NextCIDiagnosis :one
 SELECT id, repository, pull_request, ci_break, head, reasons, session, created_at, ended_at FROM ci_diagnoses WHERE repository = ? AND ended_at = '' ORDER BY id LIMIT 1
 `
@@ -8721,48 +8557,6 @@ type SetCIBreakIssueParams struct {
 
 func (q *Queries) SetCIBreakIssue(ctx context.Context, arg SetCIBreakIssueParams) error {
 	_, err := q.db.ExecContext(ctx, setCIBreakIssue, arg.Issue, arg.ID)
-	return err
-}
-
-const setCIBreakRerun = `-- name: SetCIBreakRerun :exec
-UPDATE ci_breaks SET rerun_at = ? WHERE id = ?
-`
-
-type SetCIBreakRerunParams struct {
-	RerunAt string
-	ID      int64
-}
-
-func (q *Queries) SetCIBreakRerun(ctx context.Context, arg SetCIBreakRerunParams) error {
-	_, err := q.db.ExecContext(ctx, setCIBreakRerun, arg.RerunAt, arg.ID)
-	return err
-}
-
-const setCIBreakResult = `-- name: SetCIBreakResult :exec
-UPDATE ci_breaks SET result = ? WHERE id = ?
-`
-
-type SetCIBreakResultParams struct {
-	Result string
-	ID     int64
-}
-
-func (q *Queries) SetCIBreakResult(ctx context.Context, arg SetCIBreakResultParams) error {
-	_, err := q.db.ExecContext(ctx, setCIBreakResult, arg.Result, arg.ID)
-	return err
-}
-
-const setCIBreakRunEvent = `-- name: SetCIBreakRunEvent :exec
-UPDATE ci_breaks SET run_event = ? WHERE id = ?
-`
-
-type SetCIBreakRunEventParams struct {
-	RunEvent string
-	ID       int64
-}
-
-func (q *Queries) SetCIBreakRunEvent(ctx context.Context, arg SetCIBreakRunEventParams) error {
-	_, err := q.db.ExecContext(ctx, setCIBreakRunEvent, arg.RunEvent, arg.ID)
 	return err
 }
 

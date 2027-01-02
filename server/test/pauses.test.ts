@@ -35,7 +35,8 @@ const recordingGoSocket = Layer.effect(
     return GoSocket.of({
       skillRepository: () => Effect.die("unused"),
       skillNamesEver: () => Effect.die("unused"),
-      createRecordIssue: () => Effect.die("unused"),
+      issueRepository: () => Effect.die("unused"),
+      publishCIStops: Effect.void,
       sendOutgoing: () => Effect.die("unused"),
       setCopiedIssueState: () => Effect.die("unused"),
       applyStateLabels: () => Effect.die("unused"),

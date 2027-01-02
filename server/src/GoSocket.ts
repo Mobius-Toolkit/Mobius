@@ -79,8 +79,8 @@ const decodeToken = HttpClientResponse.schemaBodyJson(TokenBody);
 const decodeSkillRepository = HttpClientResponse.schemaBodyJson(SkillRepository);
 const decodeChanged = HttpClientResponse.schemaBodyJson(Schema.Struct({ changed: Schema.Int }));
 const decodeSkillNames = HttpClientResponse.schemaBodyJson(SkillNamesBody);
-const decodeRecordIssue = HttpClientResponse.schemaBodyJson(
-  Schema.Struct({ status: Schema.Literals(["created", "no-workstream", "refused"]) }),
+const decodeIssueRepository = HttpClientResponse.schemaBodyJson(
+  Schema.Struct({ repository: Schema.String, refusal: Schema.String }),
 );
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 
@@ -131,6 +131,8 @@ export class GoSocket extends Context.Service<
   GoSocket,
   {
     readonly publishWorkstreams: Effect.Effect<void>;
+    // publishCIStops tells the clients that the stop of a hard break of the CI changed.
+    readonly publishCIStops: Effect.Effect<void>;
     readonly publishPauses: Effect.Effect<void>;
     readonly publishSwitches: Effect.Effect<void>;
     // wakePoll makes the poll of Go start before the end of its interval.
@@ -201,17 +203,11 @@ export class GoSocket extends Context.Service<
       repository: string,
       change: typeof GoIncomingChange.Type,
     ) => Effect.Effect<void, GoSocketError>;
-    // createRecordIssue creates the issue of a record below the maintenance Workstream of the organization of the
-    // repository, and sends it. It gives no-workstream when the organization has no open maintenance Workstream, and
-    // refused when Mobius finds no issue repository for the organization.
-    readonly createRecordIssue: (request: {
-      readonly repository: string;
-      readonly title: string;
-      readonly body: string;
-      readonly start: boolean;
-      readonly kind: string;
-      readonly id: number;
-    }) => Effect.Effect<"created" | "no-workstream" | "refused", GoSocketError>;
+    // issueRepository gives the repository of the Workstream issues of the organization. The refusal text is not empty
+    // when Mobius finds no issue repository for the organization.
+    readonly issueRepository: (
+      organization: string,
+    ) => Effect.Effect<{ readonly repository: string; readonly refusal: string }, GoSocketError>;
     // setCopiedIssueState sets the state of the copied row of the issue, and gives the number of changed rows. Go adds
     // the Lead event project_done when the change closes the last open sub-issue of a Project.
     readonly setCopiedIssueState: (
@@ -390,19 +386,11 @@ export class GoSocket extends Context.Service<
       return body.changed;
     });
 
-    const createRecordIssue = Effect.fn("GoSocket.createRecordIssue")(function* (request: {
-      readonly repository: string;
-      readonly title: string;
-      readonly body: string;
-      readonly start: boolean;
-      readonly kind: string;
-      readonly id: number;
-    }) {
-      const response = yield* postRaw("/internal/records/create-issue", request);
-      const body = yield* decodeRecordIssue(response).pipe(
+    const issueRepository = Effect.fn("GoSocket.issueRepository")(function* (organization: string) {
+      const response = yield* postRaw("/internal/organizations/issue-repository", { organization });
+      return yield* decodeIssueRepository(response).pipe(
         Effect.mapError((cause) => new GoSocketError({ message: String(cause) })),
       );
-      return body.status;
     });
 
     const workstreamChange = Effect.fn("GoSocket.workstreamChange")(function* (
@@ -416,6 +404,12 @@ export class GoSocket extends Context.Service<
         "/internal/publish",
         HttpClientRequest.post("/internal/publish").pipe(
           HttpClientRequest.bodyJsonUnsafe({ workstreams: true }),
+        ),
+      ),
+      publishCIStops: send(
+        "/internal/publish",
+        HttpClientRequest.post("/internal/publish").pipe(
+          HttpClientRequest.bodyJsonUnsafe({ workstreams: false, ciStops: true }),
         ),
       ),
       publishPauses: send(
@@ -466,7 +460,7 @@ export class GoSocket extends Context.Service<
       applyStateLabels,
       addStartedRecord,
       setCopiedIssueState,
-      createRecordIssue,
+      issueRepository,
       workstreamChange,
     });
   });

@@ -42,18 +42,6 @@ func (e *Engine) maintenanceWorkstream(ctx context.Context, repository github.Re
 	return number, err
 }
 
-// organizationMaintenance gives the maintenance Workstream of the organization: the issue repository, and the number of
-// its maintenance Workstream, or 0 when it has none. It gives a refusal when Mobius has no issue repository for the
-// organization.
-func (e *Engine) organizationMaintenance(ctx context.Context, organization string) (issueAt, error) {
-	repository, err := e.workstreamRepository(ctx, organization)
-	if err != nil {
-		return issueAt{}, err
-	}
-	number, err := e.maintenanceWorkstream(ctx, repository)
-	return issueAt{repository, number}, err
-}
-
 func (e *Engine) checkTellCurator(c caller, input tellCuratorInput) error {
 	if empty(input.Text) {
 		return refuse("text must not be empty.")
