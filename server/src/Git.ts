@@ -43,6 +43,12 @@ const filesystem = <A, R>(effect: Effect.Effect<A, PlatformError.PlatformError, 
 const read = (stream: Stream.Stream<Uint8Array, unknown>) =>
   stream.pipe(Stream.decodeText(), Stream.mkString);
 
+// ChangedLine is a line that a diff adds or removes. The text keeps the first character, + or -.
+export interface ChangedLine {
+  readonly file: string;
+  readonly text: string;
+}
+
 export class Git extends Context.Service<
   Git,
   {
@@ -121,6 +127,27 @@ export class Git extends Context.Service<
       one: string,
       other: string,
     ) => Effect.Effect<string, GitError>;
+    // mergeTree gives the tree of the automatic merge of the commits first and second in the bare clone of the
+    // repository. A merge with a conflict exits with status 1 and still writes the tree, so it gives that tree.
+    readonly mergeTree: (
+      repository: string,
+      first: string,
+      second: string,
+    ) => Effect.Effect<string, GitError>;
+    // diffFiles gives the names of the files that differ between the trees or commits from and to in the bare clone of
+    // the repository.
+    readonly diffFiles: (
+      repository: string,
+      from: string,
+      to: string,
+    ) => Effect.Effect<ReadonlyArray<string>, GitError>;
+    // changedLines gives the lines of git diff base...head in the bare clone of the repository that start with + or -,
+    // with the file of each line, in the order of the diff. A rename counts as a removed and an added file.
+    readonly changedLines: (
+      repository: string,
+      base: string,
+      head: string,
+    ) => Effect.Effect<ReadonlyArray<ChangedLine>, GitError>;
   }
 >()("mobius/server/Git") {
   static readonly layer = Layer.effect(
@@ -148,6 +175,7 @@ export class Git extends Context.Service<
         token: string,
         args: ReadonlyArray<string>,
         env: Record<string, string> = {},
+        okCodes: ReadonlyArray<number> = [0],
       ) {
         const entries = configEntries(token, lowSpeedLimit, lowSpeedTime);
         const settings: Record<string, string> = {
@@ -176,7 +204,7 @@ export class Git extends Context.Service<
             });
           }),
         ).pipe(Effect.mapError((cause) => new GitError({ message: String(cause) })));
-        if (code !== 0) {
+        if (!okCodes.includes(code)) {
           return yield* new GitError({
             message: `${program} ${args.join(" ")}: exit status ${code}: ${err.trim()}`,
           });
@@ -189,7 +217,8 @@ export class Git extends Context.Service<
         token: string,
         args: ReadonlyArray<string>,
         env: Record<string, string> = {},
-      ) => runProgram("git", cwd, token, ["-c", "core.hooksPath=/dev/null", ...args], env);
+        okCodes: ReadonlyArray<number> = [0],
+      ) => runProgram("git", cwd, token, ["-c", "core.hooksPath=/dev/null", ...args], env, okCodes);
 
       // core.bare moves from the shared config of the bare clone to the config of the clone itself. With
       // extensions.worktreeConfig, a worktree of the clone then does not read core.bare.
@@ -347,6 +376,66 @@ export class Git extends Context.Service<
         other: string,
       ) {
         return yield* run(bareDirectory(repository), "", ["merge-base", one, other]);
+      });
+
+      const mergeTree = Effect.fn("Git.mergeTree")(function* (
+        repository: string,
+        first: string,
+        second: string,
+      ) {
+        const out = yield* run(
+          bareDirectory(repository),
+          "",
+          ["merge-tree", "--write-tree", first, second],
+          {},
+          [0, 1],
+        );
+        return out.split("\n")[0] ?? "";
+      });
+
+      const diffFiles = Effect.fn("Git.diffFiles")(function* (
+        repository: string,
+        from: string,
+        to: string,
+      ) {
+        const out = yield* run(bareDirectory(repository), "", ["diff", "--name-only", from, to]);
+        return out.split(/\s+/).filter((name) => name !== "");
+      });
+
+      const changedLines = Effect.fn("Git.changedLines")(function* (
+        repository: string,
+        base: string,
+        head: string,
+      ) {
+        const out = yield* run(bareDirectory(repository), "", [
+          "diff",
+          "--no-color",
+          "--no-ext-diff",
+          "--no-renames",
+          "--no-prefix",
+          "-U0",
+          `${base}...${head}`,
+        ]);
+        const lines: Array<ChangedLine> = [];
+        let file = "";
+        let inHeader = false;
+        for (const line of out.split("\n")) {
+          if (line.startsWith("diff --git ")) {
+            inHeader = true;
+          } else if (line.startsWith("@@")) {
+            inHeader = false;
+          } else if (inHeader && line.startsWith("--- ")) {
+            file = line.slice(4);
+          } else if (inHeader && line.startsWith("+++ ")) {
+            const name = line.slice(4);
+            if (name !== "/dev/null") {
+              file = name;
+            }
+          } else if (!inHeader && (line.startsWith("+") || line.startsWith("-"))) {
+            lines.push({ file, text: line });
+          }
+        }
+        return lines;
       });
 
       const removeWorktree = Effect.fn("Git.removeWorktree")(function* (
@@ -508,6 +597,9 @@ export class Git extends Context.Service<
         addDetachedWorktree,
         removeWorktree,
         mergeBase,
+        mergeTree,
+        diffFiles,
+        changedLines,
       });
     }),
   );

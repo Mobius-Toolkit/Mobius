@@ -35,6 +35,7 @@ import { Labels } from "./Labels.ts";
 import { Comments } from "./Comments.ts";
 import { BlockerCycles } from "./BlockerCycles.ts";
 import { Buckets } from "./Buckets.ts";
+import { ApprovalCommits } from "./ApprovalCommits.ts";
 import { Trust } from "./Trust.ts";
 import { GoSocket } from "./GoSocket.ts";
 import { GoIssueBindings } from "./GoIssueBindings.ts";
@@ -383,6 +384,7 @@ const Application = Layer.mergeAll(
       Buckets.layer.pipe(
         Layer.provide([GitHub.layer, GoSocket.layer, CopyStateLive, IncomingEvents.layer]),
       ),
+      ApprovalCommits.layer.pipe(Layer.provide([GitHub.layer, Git.layer, FilesLive])),
       IssueCreateLive,
       WorkstreamCreate.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer])),
       WorkstreamsLive,

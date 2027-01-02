@@ -905,6 +905,69 @@ export const commitMessages = Effect.fn("GitHub.commitMessages")(function* (
   return commits.map((commit) => commit.commit.message);
 });
 
+// compare gives the status and the commits of base...head, and the files of the first page. GitHub gives up to 300
+// files on that page.
+export const compare = Effect.fn("GitHub.compare")(function* (
+  repository: Repository,
+  base: string,
+  head: string,
+) {
+  const read = (page: number) =>
+    attempt(() =>
+      repository.octokit.request("GET /repos/{owner}/{repo}/compare/{basehead}", {
+        owner: repository.owner,
+        repo: repository.name,
+        basehead: `${base}...${head}`,
+        per_page: pageSize,
+        page,
+      }),
+    );
+  const first = yield* read(1);
+  const commits = [...first.data.commits];
+  let last = first.data.commits.length;
+  for (let page = 2; last === pageSize; page++) {
+    const next = yield* read(page);
+    commits.push(...next.data.commits);
+    last = next.data.commits.length;
+  }
+  return { status: first.data.status, commits, files: first.data.files ?? [] };
+});
+
+// commitFiles gives the names of the files that the commit sha changes. It reads one page.
+export const commitFiles = Effect.fn("GitHub.commitFiles")(function* (
+  repository: Repository,
+  sha: string,
+) {
+  const response = yield* attempt(() =>
+    repository.octokit.request("GET /repos/{owner}/{repo}/commits/{ref}", {
+      owner: repository.owner,
+      repo: repository.name,
+      ref: sha,
+      per_page: 300,
+    }),
+  );
+  return (response.data.files ?? []).map((file) => file.filename);
+});
+
+// pullRequestFiles gives the names of the files that the pull request number changes.
+export const pullRequestFiles = Effect.fn("GitHub.pullRequestFiles")(function* (
+  repository: Repository,
+  number: number,
+) {
+  const files = yield* listPages((page) =>
+    attempt(() =>
+      repository.octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}/files", {
+        owner: repository.owner,
+        repo: repository.name,
+        pull_number: number,
+        per_page: pageSize,
+        page,
+      }),
+    ).pipe(Effect.map((response) => response.data)),
+  );
+  return files.map((file) => file.filename);
+});
+
 // closingIssues gives the numbers of the issues that each pull request of Mobius in numbers closes, with one GraphQL
 // call. A number that is not a pull request has no closed issue. The repository only gives the access.
 export const closingIssues = Effect.fn("GitHub.closingIssues")(function* (

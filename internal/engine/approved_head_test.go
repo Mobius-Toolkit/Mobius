@@ -16,6 +16,17 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit/testserver"
 )
 
+const (
+	planLines = "%s\n1\n2\n3\n4\n5\nbottom\n"
+	// appendCents changes plan.txt below the first line, so a change of the first line on main merges cleanly.
+	appendCents = "shell = '''echo cents >> plan.txt && git add plan.txt && git commit -q -m \"Add plan model $(basename $PWD)\"'''\n"
+	// changeTwoLines changes the lines "1" and "5" of plan.txt, so the same change of the line "1" on main merges
+	// cleanly and takes that line out of the change of the pull request.
+	changeTwoLines = "shell = '''printf 'top\\none\\n2\\n3\\n4\\nfive\\nbottom\\n' > plan.txt && git add plan.txt && git commit -q -m \"Add plan model $(basename $PWD)\"'''\n"
+)
+
+var seededAt = time.Date(2026, 10, 20, 10, 0, 0, 0, time.UTC)
+
 // approvablePlan is approvable with the level "merge" and plan.txt on main, which the Implementer changes.
 func approvablePlan(t *testing.T, fake *testkit.FakeGitHub) *testserver.Server {
 	t.Helper()
