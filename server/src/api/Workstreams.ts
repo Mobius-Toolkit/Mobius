@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { DatabaseError } from "./DatabaseError.ts";
+import { GitHubError, UnknownRepository } from "./GitHubErrors.ts";
 
 const Workstream = { repository: Schema.String, number: Schema.Int };
 
@@ -37,5 +38,10 @@ export class WorkstreamsApiGroup extends HttpApiGroup.make("workstreams").add(
     payload: SetWorkstreamEvergreen,
     success: Schema.Struct({}),
     error: DatabaseError,
+  }),
+  HttpApiEndpoint.post("recopyAfterRemoval", "/internal/workstreams/recopy-after-removal", {
+    payload: Schema.Struct(Workstream),
+    success: Schema.Struct({}),
+    error: [DatabaseError, GitHubError, UnknownRepository],
   }),
 ) {}

@@ -3,7 +3,14 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
 import { CopyState } from "./CopyState.ts";
 import { CopyTree, type WorkstreamIssue } from "./CopyTree.ts";
-import { GitHub, issue, type GitHubError, type UnknownRepository } from "./GitHub.ts";
+import {
+  GitHub,
+  issue,
+  parentIssue,
+  type GitHubError,
+  type Repository,
+  type UnknownRepository,
+} from "./GitHub.ts";
 import { GoSession } from "./GoSession.ts";
 import { GoSocket, type GoSocketError } from "./GoSocket.ts";
 
@@ -147,6 +154,12 @@ export class Workstreams extends Context.Service<
       repository: string,
       number: number,
     ) => Effect.Effect<void, DatabaseError | GoSocketError>;
+    // recopyAfterRemoval copies the subtree rooted at the issue into the Workstream above it, because the issue is no
+    // Workstream, so it is a task of that Workstream. Existing rows of other issues stay unchanged.
+    readonly recopyAfterRemoval: (
+      repository: string,
+      number: number,
+    ) => Effect.Effect<void, AddError>;
   }
 >()("mobius/server/Workstreams") {
   static readonly layer = Layer.effect(
@@ -235,6 +248,14 @@ export class Workstreams extends Context.Service<
       ) {
         yield* sql`UPDATE workstreams SET ${sql(column)} = ${on ? 1 : 0}
           WHERE repository = ${repository} AND number = ${number}`;
+      });
+
+      const findOpenWorkstream = SqlSchema.findAll({
+        Request: WorkstreamKey,
+        Result: Id,
+        execute: (row) => sql`
+          SELECT id FROM workstreams
+          WHERE repository = ${row.repository} AND number = ${row.number} AND state = 'open'`,
       });
 
       const hasEvent = SqlSchema.findAll({
@@ -535,6 +556,63 @@ export class Workstreams extends Context.Service<
         );
       });
 
+      // workstreamOf gives the nearest Workstream above the issue number, or none.
+      const workstreamOf = Effect.fn("Workstreams.workstreamOf")(function* (
+        repository: string,
+        number: number,
+      ) {
+        let current: Repository = yield* github.repository(repository);
+        let child = number;
+        for (;;) {
+          const found = yield* parentIssue(current, child);
+          if (Option.isNone(found)) {
+            return Option.none<{ readonly repository: string; readonly number: number }>();
+          }
+          const parent = found.value;
+          const url = parent.repository_url ?? "";
+          if (!url.toLowerCase().endsWith(`/repos/${current.fullName.toLowerCase()}`)) {
+            const name = url.slice(url.indexOf("/repos/") + "/repos/".length);
+            const other = yield* github.repository(name).pipe(
+              Effect.map(Option.some),
+              Effect.catchTag("UnknownRepository", () => Effect.succeed(Option.none())),
+            );
+            if (Option.isNone(other)) {
+              return Option.none<{ readonly repository: string; readonly number: number }>();
+            }
+            current = other.value;
+          }
+          const labels = parent.labels.map((label) =>
+            Predicate.isString(label) ? label : (label.name ?? ""),
+          );
+          if (labels.includes(workstreamLabel)) {
+            return Option.some({ repository: current.fullName, number: parent.number });
+          }
+          child = parent.number;
+        }
+      });
+
+      const recopyAfterRemoval = Effect.fn("Workstreams.recopyAfterRemoval")(function* (
+        repository: string,
+        number: number,
+      ) {
+        const above = yield* workstreamOf(repository, number);
+        if (Option.isNone(above)) {
+          return;
+        }
+        const stored = yield* database(
+          findOpenWorkstream({ repository: above.value.repository, number: above.value.number }),
+        );
+        if (stored.length > 0) {
+          yield* copyTree.copySubtree(
+            above.value.repository,
+            above.value.number,
+            repository,
+            number,
+          );
+        }
+        yield* goSocket.publishWorkstreams;
+      });
+
       const add = Effect.fn("Workstreams.add")(function* (
         repository: string,
         number: number,
@@ -542,7 +620,7 @@ export class Workstreams extends Context.Service<
       ) {
         const found = yield* readIssue(repository, number);
         if (Option.isNone(found)) {
-          return yield* goSocket.recopyAfterRemoval(repository, number);
+          return yield* recopyAfterRemoval(repository, number);
         }
         if (!found.value.open) {
           return;
@@ -605,13 +683,11 @@ export class Workstreams extends Context.Service<
         if (answer.deleted) {
           yield* goSocket.removeRecurringDirs(answer.recurring);
           yield* goSocket.publishWorkstreams;
-          yield* goSocket
-            .recopyAfterRemoval(repository, number)
-            .pipe(
-              Effect.catchTag("GoSocketError", (error) =>
-                Effect.logWarning("copy the trees after the removal of the Workstream", error),
-              ),
-            );
+          yield* recopyAfterRemoval(repository, number).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("copy the trees after the removal of the Workstream", error),
+            ),
+          );
         }
         yield* goSocket.stopWorkstream(repository, number);
       });
@@ -620,6 +696,7 @@ export class Workstreams extends Context.Service<
         add,
         reopen,
         remove,
+        recopyAfterRemoval,
         setBrief,
         changeBrief,
         setTitle,

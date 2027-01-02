@@ -2,8 +2,10 @@ import { BunServices } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { assert, describe, it } from "@effect/vitest";
 import { Octokit } from "@octokit/core";
-import { Effect, Layer } from "effect";
+import { Deferred, Effect, Fiber, Layer } from "effect";
 import { SqlClient } from "effect/sql";
+import { CopyTree } from "../src/CopyTree.ts";
+import { Curators } from "../src/Curators.ts";
 import { GitHub, type Repository, UnknownRepository } from "../src/GitHub.ts";
 import { GoSocket } from "../src/GoSocket.ts";
 import { IncomingEvents } from "../src/IncomingEvents.ts";
@@ -22,6 +24,9 @@ const calls: Array<string> = [];
 const states = new Map<number, string>();
 let closedAt: string | null = null;
 let failPatch = false;
+let rowClosed = true;
+let gate: Deferred.Deferred<void> | undefined;
+let subIssueStates: ReadonlyArray<string> = [];
 let added: ReadonlyArray<{
   repository: string;
   number: number;
@@ -35,13 +40,26 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   const method = init?.method ?? "GET";
   requests.push(`${method} ${address.pathname} ${String(init?.body ?? "")}`);
   const number = Number(address.pathname.split("/").at(-1));
+  if (method === "GET" && address.pathname.endsWith("/sub_issues")) {
+    return new Response(
+      JSON.stringify(subIssueStates.map((state, index) => ({ number: 100 + index, state }))),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  }
   if (method !== "GET" && failPatch) {
     return new Response("{}", { status: 500, headers: { "content-type": "application/json" } });
   }
   return new Response(
     JSON.stringify(
       method === "GET"
-        ? { number, state: states.get(number) ?? "open", closed_at: closedAt, labels: [] }
+        ? {
+            number,
+            title: `Issue ${number}`,
+            html_url: `https://github.com/acme/shop/pull/${number}`,
+            state: states.get(number) ?? "open",
+            closed_at: closedAt,
+            labels: number === 12 ? [{ name: "mobius:workstream" }] : [],
+          }
         : {},
     ),
     { status: 200, headers: { "content-type": "application/json" } },
@@ -74,7 +92,38 @@ const services = WorkstreamClose.layer.pipe(
           ? Effect.succeed(repository(fullName))
           : Effect.fail(new UnknownRepository({ fullName })),
     }),
+    Layer.mock(CopyTree)({
+      closeRow: (_name, _number, stateChange) =>
+        Effect.sync(() => {
+          calls.push(`row ${stateChange}`);
+          return {
+            closed: rowClosed,
+            recurring: [3],
+            changeId: 9,
+            creator: 13,
+            title: "Loyalty",
+          };
+        }),
+      removeClosedTree: () =>
+        Effect.sync(() => {
+          calls.push("tree removed");
+        }),
+    }),
+    Layer.mock(Curators)({
+      start: (name) =>
+        Effect.sync(() => {
+          calls.push(`curator ${name}`);
+          return { refused: false };
+        }),
+    }),
     Layer.mock(GoSocket)({
+      publishWorkstreams: Effect.sync(() => {
+        calls.push("publish");
+      }),
+      creatorClosed: (_name, number, creator, title, reason) =>
+        Effect.sync(() => {
+          calls.push(`creator ${number} ${creator} ${title} ${reason}`);
+        }),
       sendOutgoing: (_name, id) =>
         Effect.sync(() => {
           calls.push(`send ${id}`);
@@ -86,7 +135,7 @@ const services = WorkstreamClose.layer.pipe(
       stopWorkstream: (_name, number) =>
         Effect.sync(() => {
           calls.push(`stop ${number}`);
-        }),
+        }).pipe(Effect.andThen(gate === undefined ? Effect.void : Deferred.await(gate))),
       setCopiedIssueState: (_name, number, state) =>
         Effect.sync(() => {
           calls.push(`state ${number} ${state}`);
@@ -163,6 +212,9 @@ const reset = Effect.gen(function* () {
   closedAt = null;
   failPatch = false;
   added = [];
+  rowClosed = true;
+  gate = undefined;
+  subIssueStates = [];
 });
 
 const comments = Effect.gen(function* () {
@@ -358,5 +410,299 @@ describe("WorkstreamClose.closeUncopiedSubIssues", () => {
         assert.isTrue(patched[0]?.includes("/issues/60 "));
         assert.isTrue(patched[1]?.includes("/issues/63 "));
       }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("WorkstreamClose.close", () => {
+  it.effect("closes the row, ends the work, removes the tree and starts a Curator", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE workstreams SET close_pending = 1`;
+      const close = yield* WorkstreamClose;
+
+      yield* close.close(shop, 12, "completed");
+
+      const wanted = [
+        "row true",
+        "dirs 3",
+        "creator 12 13 Loyalty completed",
+        "publish",
+        "send 9",
+        "stop 12",
+        "tree removed",
+        `curator ${shop}`,
+      ];
+      assert.deepStrictEqual(
+        calls.filter((call) => wanted.includes(call)),
+        [
+          "row true",
+          "dirs 3",
+          "creator 12 13 Loyalty completed",
+          "publish",
+          "send 9",
+          "dirs 3",
+          "stop 12",
+          "tree removed",
+          "publish",
+          `curator ${shop}`,
+        ],
+      );
+      const [row] = yield* sql<{
+        pending: number;
+      }>`SELECT close_pending AS pending FROM workstreams`;
+      assert.strictEqual(row?.pending, 0);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("stops when the row is already closed and no close failed", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      rowClosed = false;
+      const close = yield* WorkstreamClose;
+
+      yield* close.close(shop, 12, "completed");
+
+      assert.deepStrictEqual(calls, ["row true"]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("finishes the close of a row that is closed and pending", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      rowClosed = false;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE workstreams SET close_pending = 1`;
+      const close = yield* WorkstreamClose;
+
+      yield* close.retryCloses(shop);
+
+      assert.isTrue(calls.includes("tree removed"));
+      assert.isTrue(calls.includes(`curator ${shop}`));
+      assert.isFalse(calls.includes("send 9"));
+      const [row] = yield* sql<{
+        pending: number;
+      }>`SELECT close_pending AS pending FROM workstreams`;
+      assert.strictEqual(row?.pending, 0);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("WorkstreamClose.complete", () => {
+  it.effect("refuses a Workstream with an open sub-issue", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      subIssueStates = ["closed", "open"];
+      const close = yield* WorkstreamClose;
+
+      const error = yield* close.complete(shop, 12).pipe(Effect.flip);
+
+      assert.strictEqual(error._tag, "WorkstreamRefused");
+      assert.deepStrictEqual(calls, []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses a Workstream with no sub-issue that its Lead did not report", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const close = yield* WorkstreamClose;
+
+      const error = yield* close.complete(shop, 12).pipe(Effect.flip);
+
+      assert.strictEqual(
+        error._tag === "WorkstreamRefused" ? error.message : "",
+        "The Workstream has no task, and its Lead did not report it as finished.",
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses a Workstream with open todos", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      subIssueStates = ["closed"];
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO inbox_items (kind, organization, repository, workstream_repository, workstream, issue, title, text, link, time, metadata)
+        VALUES ('todo', 'acme', ${shop}, ${shop}, 12, 0, 't', 'b', '', '2026-10-04T10:00:00Z', '{}'),
+               ('todo', 'acme', ${shop}, ${shop}, 12, 0, 'u', 'b', '', '2026-10-04T10:00:00Z', '{}')`;
+      const close = yield* WorkstreamClose;
+
+      const error = yield* close.complete(shop, 12).pipe(Effect.flip);
+
+      assert.strictEqual(
+        error._tag === "WorkstreamRefused" ? error.message : "",
+        "The Workstream has 2 open todos.",
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("closes the Workstream as completed and shows it again after the close", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      subIssueStates = ["closed"];
+      const close = yield* WorkstreamClose;
+
+      const title = yield* close.complete(shop, 12);
+
+      assert.strictEqual(title, "Issue 12");
+      assert.isTrue(calls.includes("row true"));
+      assert.deepStrictEqual(yield* close.closing, []);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("WorkstreamClose.closure", () => {
+  it.effect("gives the open pull requests, the open tasks and the Workstream last", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const close = yield* WorkstreamClose;
+
+      const items = yield* close.closure(shop, 12);
+
+      assert.deepStrictEqual(
+        items.map((item) => [item.pullRequest, item.repository, item.number, item.title]),
+        [
+          [true, shop, 50, "Issue 50"],
+          [false, shop, 41, "A"],
+          [false, "acme/lib", 46, "E"],
+          [false, shop, 44, "D"],
+          [false, shop, 12, "Loyalty"],
+        ],
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses a Workstream that is not open", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE workstreams SET state = 'closed'`;
+      const close = yield* WorkstreamClose;
+
+      const error = yield* close.closure(shop, 12).pipe(Effect.flip);
+
+      assert.strictEqual(error._tag, "WorkstreamRefused");
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("WorkstreamClose.closeWontDo", () => {
+  it.effect("comments on and closes each open item, and the Workstream issue last", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const close = yield* WorkstreamClose;
+
+      const title = yield* close.closeWontDo(shop, 12);
+
+      assert.strictEqual(title, "Issue 12");
+      assert.deepStrictEqual(
+        requests.filter((request) => request.startsWith("PATCH")).slice(0, 5),
+        [
+          'PATCH /repos/acme/shop/pulls/50 {"state":"closed"}',
+          'PATCH /repos/acme/shop/issues/41 {"state":"closed","state_reason":"not_planned"}',
+          'PATCH /repos/acme/lib/issues/46 {"state":"closed","state_reason":"not_planned"}',
+          'PATCH /repos/acme/shop/issues/44 {"state":"closed","state_reason":"not_planned"}',
+          'PATCH /repos/acme/shop/issues/12 {"state":"closed","state_reason":"not_planned"}',
+        ],
+      );
+      assert.strictEqual((yield* comments)[0]?.text, 'The Workstream #12 closed as "won\'t do".');
+      assert.isTrue(calls.includes("row false"));
+      assert.deepStrictEqual(yield* close.closing, []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("shows the Workstream again after a failed close", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      failPatch = true;
+      const close = yield* WorkstreamClose;
+
+      const error = yield* close.closeWontDo(shop, 12).pipe(Effect.flip);
+
+      assert.strictEqual(error._tag, "GitHubError");
+      assert.deepStrictEqual(yield* close.closing, []);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("WorkstreamClose retry and running close", () => {
+  it.effect("stops the work and finishes on a retry after a failed GitHub close", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE workstreams SET close_pending = 1`;
+      failPatch = true;
+      const close = yield* WorkstreamClose;
+
+      const error = yield* close.close(shop, 12, "completed").pipe(Effect.flip);
+
+      assert.strictEqual(error._tag, "GitHubError");
+      assert.isTrue(calls.includes("stop 12"));
+      assert.isFalse(calls.includes("tree removed"));
+      const [pending] = yield* sql<{
+        pending: number;
+      }>`SELECT close_pending AS pending FROM workstreams`;
+      assert.strictEqual(pending?.pending, 1);
+
+      failPatch = false;
+      rowClosed = false;
+      yield* close.retryCloses(shop);
+
+      assert.isTrue(calls.includes("tree removed"));
+      const [after] = yield* sql<{
+        pending: number;
+      }>`SELECT close_pending AS pending FROM workstreams`;
+      assert.strictEqual(after?.pending, 0);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("leaves an own write for the Workstream issue and stops the Lead", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      const close = yield* WorkstreamClose;
+
+      yield* close.closeWontDo(shop, 12);
+
+      assert.isTrue(calls.includes("stop 12"));
+      const writes = yield* sql<{ number: number }>`
+        SELECT number FROM own_writes WHERE repository = ${shop} AND number = 12`;
+      assert.strictEqual(writes.length, 1);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("hides the Workstream while the close runs and ends when the request is canceled", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      gate = yield* Deferred.make<void>();
+      const close = yield* WorkstreamClose;
+
+      const fiber = yield* Effect.forkChild(close.closeWontDo(shop, 12));
+      while ((yield* close.closing).length === 0) {
+        yield* Effect.yieldNow;
+      }
+      assert.deepStrictEqual(yield* close.closing, [{ repository: shop, number: 12 }]);
+
+      const interrupting = yield* Effect.forkChild(Fiber.interrupt(fiber));
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(interrupting);
+
+      assert.isTrue(calls.includes("row false"));
+      assert.isTrue(calls.includes("tree removed"));
+      assert.deepStrictEqual(yield* close.closing, []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("lists an open Project in the closure", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO issues (id, repository, number, title, body, state, author, workstream, parent, kind)
+        VALUES (47, ${shop}, 47, 'Plan', '', 'open', 'alice', 1, NULL, 'project')`;
+      const close = yield* WorkstreamClose;
+
+      const items = yield* close.closure(shop, 12);
+
+      assert.isTrue(items.some((item) => item.number === 47));
+    }).pipe(Effect.provide(services)),
   );
 });

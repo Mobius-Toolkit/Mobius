@@ -446,6 +446,25 @@ export const issue = Effect.fn("GitHub.issue")(function* (repository: Repository
   );
 });
 
+// parentIssue gives the parent issue of the issue number, or none when it has no parent.
+export const parentIssue = Effect.fn("GitHub.parentIssue")(function* (
+  repository: Repository,
+  number: number,
+) {
+  return yield* attempt(() =>
+    repository.octokit.request("GET /repos/{owner}/{repo}/issues/{issue_number}/parent", {
+      owner: repository.owner,
+      repo: repository.name,
+      issue_number: number,
+    }),
+  ).pipe(
+    Effect.map((response) => Option.some(response.data)),
+    Effect.catchTag("GitHubError", (error) =>
+      isGone(error.cause) ? Effect.succeed(Option.none()) : Effect.fail(error),
+    ),
+  );
+});
+
 // issueBlockedBy gives the issues that block the issue number. It gives none when the repository has no such issue.
 export const issueBlockedBy = Effect.fn("GitHub.issueBlockedBy")(function* (
   repository: Repository,

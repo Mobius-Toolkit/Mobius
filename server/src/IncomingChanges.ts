@@ -5,13 +5,13 @@ import type { FieldChange, StartChange, TriageChange } from "./api/IncomingChang
 import { GitHub, isGone, issue, issueEvents } from "./GitHub.ts";
 import type { GitHubError, Repository, UnknownRepository } from "./GitHub.ts";
 import { GoSocket } from "./GoSocket.ts";
-import type { WorkstreamOp } from "./GoSocket.ts";
 import type { GoSocketError } from "./GoSocket.ts";
 import { fieldOf } from "./IncomingEvents.ts";
 import { IncomingTreeChanges } from "./IncomingTreeChanges.ts";
 import { IssueStarts } from "./IssueStarts.ts";
 import { IssueTriage } from "./IssueTriage.ts";
 import { Trust } from "./Trust.ts";
+import { WorkstreamClose } from "./WorkstreamClose.ts";
 import { Workstreams } from "./Workstreams.ts";
 
 const labeledChange = "labeled";
@@ -155,6 +155,7 @@ export class IncomingChanges extends Context.Service<
       const triage = yield* IssueTriage;
       const trees = yield* IncomingTreeChanges;
       const workstreams = yield* Workstreams;
+      const workstreamClose = yield* WorkstreamClose;
 
       const addFieldChange = SqlSchema.findOne({
         Request: Schema.Struct({
@@ -352,21 +353,6 @@ export class IncomingChanges extends Context.Service<
         yield* triage.setTriage(target.fullName, change.number, labeled, at);
       });
 
-      const operation = (
-        repository: string,
-        change: typeof FieldChange.Type,
-        op: typeof WorkstreamOp.Type.op,
-        input: Partial<typeof WorkstreamOp.Type> = {},
-      ) =>
-        goSocket.workstreamChange({
-          repository,
-          op,
-          number: change.number,
-          level: "",
-          reason: "",
-          ...input,
-        });
-
       const reopen = Effect.fn("IncomingChanges.reopen")(function* (
         repository: string,
         change: typeof FieldChange.Type,
@@ -409,7 +395,7 @@ export class IncomingChanges extends Context.Service<
           )
             ? closedNotPlanned
             : closedCompleted;
-          return yield* operation(repository, change, "close", { reason });
+          return yield* workstreamClose.close(repository, change.number, reason);
         }
         if (!stored) {
           return;
@@ -486,7 +472,7 @@ export class IncomingChanges extends Context.Service<
             level,
             `@${change.actor}`,
           );
-          return yield* operation(repository, change, "apply-level", { level });
+          return yield* goSocket.applyLevel(repository, change.number, level);
         }
         if (
           change.field === evergreenField &&

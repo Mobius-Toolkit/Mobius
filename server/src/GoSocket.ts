@@ -91,15 +91,6 @@ export const CiTaskRequest = Schema.Struct({
   workstream: Schema.Int,
 });
 
-// The request of a Go Workstream function. op names the function, and each other field is the input that it reads.
-export const WorkstreamOp = Schema.Struct({
-  repository: Schema.String,
-  op: Schema.Literals(["close", "apply-level"]),
-  number: Schema.Int,
-  level: Schema.String,
-  reason: Schema.String,
-});
-
 // The incoming change that a Go handler applies.
 export const GoIncomingChange = Schema.Struct({
   repository: Schema.String,
@@ -181,18 +172,24 @@ export class GoSocket extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<string>, GoSocketError>;
     // sendOutgoing sends the outgoing change id and each older pending change of its item.
     readonly sendOutgoing: (repository: string, id: number) => Effect.Effect<void, GoSocketError>;
-    // workstreamChange runs the Go Workstream function that the op names.
-    readonly workstreamChange: (
-      request: typeof WorkstreamOp.Type,
+    // applyLevel acts on the live tasks of the Workstream for the level, until P16.
+    readonly applyLevel: (
+      repository: string,
+      number: number,
+      level: string,
+    ) => Effect.Effect<void, GoSocketError>;
+    // creatorClosed stores the close event of the Workstream number for its creator Lead, in the order of the chat, and
+    // gives it to the Lead, until P20.
+    readonly creatorClosed: (
+      repository: string,
+      number: number,
+      creator: number,
+      title: string,
+      reason: string,
     ) => Effect.Effect<void, GoSocketError>;
     // removeRecurringDirs removes the directories of the recurring tasks with the ids, until P15.
     readonly removeRecurringDirs: (
       ids: ReadonlyArray<number>,
-    ) => Effect.Effect<void, GoSocketError>;
-    // recopyAfterRemoval copies the subtree rooted at the issue into the Workstream above it, until #2788.
-    readonly recopyAfterRemoval: (
-      repository: string,
-      number: number,
     ) => Effect.Effect<void, GoSocketError>;
     // stopWorkstream stops the Lead and ends the live tasks of the Workstream, until P16.
     readonly stopWorkstream: (
@@ -419,23 +416,34 @@ export class GoSocket extends Context.Service<
       yield* postRaw("/internal/ci-breaks/start-implementer", request);
     });
 
-    const workstreamChange = Effect.fn("GoSocket.workstreamChange")(function* (
-      request: typeof WorkstreamOp.Type,
+    const applyLevel = Effect.fn("GoSocket.applyLevel")(function* (
+      repository: string,
+      number: number,
+      level: string,
     ) {
-      yield* postRaw("/internal/workstreams/change", request);
+      yield* postRaw("/internal/workstreams/apply-level", { repository, number, level });
+    });
+
+    const creatorClosed = Effect.fn("GoSocket.creatorClosed")(function* (
+      repository: string,
+      number: number,
+      creator: number,
+      title: string,
+      reason: string,
+    ) {
+      yield* postRaw("/internal/workstreams/creator-closed", {
+        repository,
+        number,
+        creator,
+        title,
+        reason,
+      });
     });
 
     const removeRecurringDirs = Effect.fn("GoSocket.removeRecurringDirs")(function* (
       ids: ReadonlyArray<number>,
     ) {
       yield* postRaw("/internal/workstreams/remove-recurring-dirs", { ids });
-    });
-
-    const recopyAfterRemoval = Effect.fn("GoSocket.recopyAfterRemoval")(function* (
-      repository: string,
-      number: number,
-    ) {
-      yield* postRaw("/internal/workstreams/recopy", { repository, number });
     });
 
     const stopWorkstream = Effect.fn("GoSocket.stopWorkstream")(function* (
@@ -509,9 +517,9 @@ export class GoSocket extends Context.Service<
       issueRepository,
       dispatchCiTask,
       startCiImplementer,
-      workstreamChange,
+      applyLevel,
+      creatorClosed,
       removeRecurringDirs,
-      recopyAfterRemoval,
       stopWorkstream,
     });
   });

@@ -1,11 +1,15 @@
-import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
+import { Context, DateTime, Effect, Layer, Option, Predicate, Ref, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
+import { WorkstreamRefused, type ClosureItem } from "./api/WorkstreamClose.ts";
+import { CopyTree } from "./CopyTree.ts";
+import { Curators } from "./Curators.ts";
 import {
   closeIssue,
   closePullRequest,
   GitHub,
   issue,
+  subIssues as readSubIssues,
   type GitHubError,
   type Repository,
   type UnknownRepository,
@@ -19,6 +23,9 @@ import { TreeCheck } from "./TreeCheck.ts";
 import { Workstreams } from "./Workstreams.ts";
 
 const closedText = "Workstream closed";
+const closedCompleted = "completed";
+const closedNotPlanned = "not planned";
+const workstreamLabel = "mobius:workstream";
 const commentField = "comment";
 const stateLabelsField = "state_labels";
 const inboxKinds = ["question", "stopped", "lost", "ready for review", "Lead failed"];
@@ -35,7 +42,21 @@ const TreeRow = Schema.Struct({
   number: Schema.Int,
   repository: Schema.String,
   state: Schema.String,
+  title: Schema.String,
 });
+
+const Buckets = Schema.fromJsonString(
+  Schema.Array(
+    Schema.Struct({
+      number: Schema.optional(Schema.Int),
+      state: Schema.String,
+      title: Schema.String,
+    }),
+  ),
+);
+
+const issueLink = (repository: string, number: number) =>
+  number === 0 ? "" : `https://github.com/${repository}/issues/${number}`;
 
 const database = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.mapError((cause) => new DatabaseError({ cause })));
@@ -59,6 +80,8 @@ const orderedTree = (rows: ReadonlyArray<typeof TreeRow.Type>) => {
 };
 
 export type WorkstreamCloseError = DatabaseError | GoSocketError | GitHubError | UnknownRepository;
+
+export type WorkstreamRefusedError = WorkstreamCloseError | WorkstreamRefused;
 
 export class WorkstreamClose extends Context.Service<
   WorkstreamClose,
@@ -84,6 +107,39 @@ export class WorkstreamClose extends Context.Service<
       number: number,
       reason: "completed" | "not_planned",
     ) => Effect.Effect<void, WorkstreamCloseError>;
+    // close closes the Workstream row with its recurring tasks, its MCP servers and its outgoing state change, removes
+    // its tasks and copied tree, writes its state to GitHub, stops its work, and starts a Curator. The creator Lead gets
+    // a close event with the reason. When the row is already closed and no earlier close failed, it stops.
+    readonly close: (
+      repository: string,
+      number: number,
+      reason: string,
+    ) => Effect.Effect<void, WorkstreamCloseError>;
+    // retryCloses runs again the close of each Workstream of the repository whose earlier close failed and that no close
+    // runs now.
+    readonly retryCloses: (repository: string) => Effect.Effect<void, WorkstreamCloseError>;
+    // complete closes the open Workstream as completed, when it has closed sub-issues or no sub-issue after a report of
+    // its Lead. It gives the title of the Workstream.
+    readonly complete: (
+      repository: string,
+      number: number,
+    ) => Effect.Effect<string, WorkstreamRefusedError>;
+    // closure gives the items that closeWontDo closes, in the order of the close: the open pull requests of the tasks,
+    // the open task issues, and the Workstream issue last.
+    readonly closure: (
+      repository: string,
+      number: number,
+    ) => Effect.Effect<ReadonlyArray<typeof ClosureItem.Type>, WorkstreamRefusedError>;
+    // closeWontDo closes the open Workstream and the items of closure as "won't do", also when the Workstream has open
+    // issues. It gives the title of the Workstream.
+    readonly closeWontDo: (
+      repository: string,
+      number: number,
+    ) => Effect.Effect<string, WorkstreamRefusedError>;
+    // closing gives the Workstreams whose close runs, which the Workstream list hides.
+    readonly closing: Effect.Effect<
+      ReadonlyArray<{ readonly repository: string; readonly number: number }>
+    >;
   }
 >()("mobius/server/WorkstreamClose") {
   static readonly layer = Layer.effect(
@@ -98,12 +154,17 @@ export class WorkstreamClose extends Context.Service<
       const treeCheck = yield* TreeCheck;
       const trust = yield* Trust;
       const workstreams = yield* Workstreams;
+      const copyTree = yield* CopyTree;
+      const curators = yield* Curators;
+      const running = yield* Ref.make<
+        ReadonlyArray<{ readonly repository: string; readonly number: number }>
+      >([]);
 
       const listTree = SqlSchema.findAll({
         Request: WorkstreamKey,
         Result: TreeRow,
         execute: (row) => sql`
-          SELECT i.id, i.parent, coalesce(i.number, 0) AS number, i.repository, i.state
+          SELECT i.id, i.parent, coalesce(i.number, 0) AS number, i.repository, i.state, i.title
           FROM issues i
           JOIN workstreams w ON w.id = i.workstream
           WHERE w.repository = ${row.repository} AND w.number = ${row.number}
@@ -128,6 +189,55 @@ export class WorkstreamClose extends Context.Service<
           WHERE repository = ${row.repository} AND number = ${row.number}
             AND field IN ('comment', 'question')
           ORDER BY id DESC LIMIT 1`,
+      });
+
+      const getOpenWorkstream = SqlSchema.findAll({
+        Request: WorkstreamKey,
+        Result: Schema.Struct({ title: Schema.String, finished: Schema.BooleanFromBit }),
+        execute: (row) => sql`
+          SELECT title, finished_at IS NOT NULL AS finished FROM workstreams
+          WHERE repository = ${row.repository} AND number = ${row.number} AND state = 'open'`,
+      });
+
+      const getBuckets = SqlSchema.findAll({
+        Request: WorkstreamKey,
+        Result: Schema.Struct({ buckets: Schema.String }),
+        execute: (row) => sql`
+          SELECT CAST(coalesce(json_extract(metadata, '$.github.buckets'), '[]') AS TEXT) AS buckets
+          FROM workstreams WHERE repository = ${row.repository} AND number = ${row.number}`,
+      });
+
+      const countOpenTodos = SqlSchema.findAll({
+        Request: WorkstreamKey,
+        Result: Schema.Struct({ count: Schema.Int }),
+        execute: (row) => sql`
+          SELECT COUNT(*) AS count FROM inbox_items
+          WHERE kind = 'todo' AND workstream_repository = ${row.repository}
+            AND workstream = ${row.number} AND dismissed_at IS NULL`,
+      });
+
+      const isClosePending = SqlSchema.findAll({
+        Request: WorkstreamKey,
+        Result: Id,
+        execute: (row) => sql`
+          SELECT id FROM workstreams
+          WHERE repository = ${row.repository} AND number = ${row.number} AND close_pending != 0`,
+      });
+
+      const listClosePending = SqlSchema.findAll({
+        Request: Schema.Struct({ repository: Schema.String }),
+        Result: Schema.Struct({ number: Schema.Int }),
+        execute: (row) => sql`
+          SELECT CAST(number AS INTEGER) AS number FROM workstreams
+          WHERE repository = ${row.repository} AND close_pending != 0 AND number IS NOT NULL
+          ORDER BY number`,
+      });
+
+      const clearClosePending = SqlSchema.void({
+        Request: WorkstreamKey,
+        execute: (row) => sql`
+          UPDATE workstreams SET close_pending = 0
+          WHERE repository = ${row.repository} AND number = ${row.number}`,
       });
 
       const addChange = SqlSchema.findOne({
@@ -378,7 +488,307 @@ export class WorkstreamClose extends Context.Service<
         );
       });
 
+      const setClosing = Effect.fn("WorkstreamClose.setClosing")(function* (
+        repository: string,
+        number: number,
+        on: boolean,
+      ) {
+        yield* Ref.update(running, (list) =>
+          on
+            ? [...list, { repository, number }]
+            : list.filter((found) => found.repository !== repository || found.number !== number),
+        );
+        yield* goSocket.publishWorkstreams.pipe(Effect.ignore);
+      });
+
+      const whileClosing = <A, E, R>(
+        repository: string,
+        number: number,
+        effect: Effect.Effect<A, E, R>,
+      ) =>
+        Effect.acquireUseRelease(
+          setClosing(repository, number, true),
+          () => effect,
+          () => setClosing(repository, number, false),
+        );
+
+      const closeRow = Effect.fn("WorkstreamClose.closeRow")(function* (
+        repository: string,
+        number: number,
+        reason: string,
+        stateChange: boolean,
+      ) {
+        const row = yield* copyTree.closeRow(repository, number, stateChange);
+        if (!row.closed) {
+          return row;
+        }
+        yield* goSocket.removeRecurringDirs(row.recurring);
+        if (row.creator !== 0) {
+          yield* goSocket.creatorClosed(repository, number, row.creator, row.title, reason);
+        }
+        return row;
+      });
+
+      const startCurator = Effect.fn("WorkstreamClose.startCurator")(function* (
+        repository: string,
+      ) {
+        yield* curators
+          .start(repository)
+          .pipe(
+            Effect.catch((error) => Effect.logWarning(`start a Curator of ${repository}`, error)),
+          );
+      });
+
+      const finishClose = Effect.fn("WorkstreamClose.finishClose")(function* (
+        repository: string,
+        number: number,
+      ) {
+        yield* closeWorkstream(repository, number);
+        yield* copyTree.removeClosedTree(repository, number);
+        yield* goSocket.publishWorkstreams;
+        yield* database(clearClosePending({ repository, number }));
+        yield* startCurator(repository);
+      });
+
+      const close = Effect.fn("WorkstreamClose.close")(function* (
+        repository: string,
+        number: number,
+        reason: string,
+      ) {
+        const row = yield* closeRow(repository, number, reason, true);
+        if (!row.closed) {
+          const pending = yield* database(isClosePending({ repository, number }));
+          if (pending.length === 0) {
+            return;
+          }
+        } else {
+          yield* goSocket.publishWorkstreams;
+          yield* goSocket.sendOutgoing(repository, row.changeId);
+        }
+        yield* closeUncopiedSubIssues(repository, number);
+        yield* finishClose(repository, number);
+      });
+
+      const retryCloses = Effect.fn("WorkstreamClose.retryCloses")(function* (repository: string) {
+        const pending = yield* database(listClosePending({ repository }));
+        for (const { number } of pending) {
+          const now = yield* Ref.get(running);
+          if (now.some((found) => found.repository === repository && found.number === number)) {
+            continue;
+          }
+          yield* close(repository, number, "");
+        }
+      });
+
+      const openWorkstream = Effect.fn("WorkstreamClose.openWorkstream")(function* (
+        repository: Repository,
+        number: number,
+      ) {
+        const found = yield* issue(repository, number);
+        const open = Option.filter(
+          found,
+          (data) =>
+            data.state === "open" &&
+            data.labels.some(
+              (label) => (Predicate.isString(label) ? label : label.name) === workstreamLabel,
+            ),
+        );
+        if (Option.isNone(open)) {
+          return yield* new WorkstreamRefused({ message: "The issue is not an open Workstream." });
+        }
+        return open.value;
+      });
+
+      const complete = Effect.fn("WorkstreamClose.complete")(function* (
+        repositoryName: string,
+        number: number,
+      ) {
+        const repository = yield* github.repository(repositoryName);
+        const key = { repository: repository.fullName, number };
+        const [stored] = yield* database(getOpenWorkstream(key));
+        if (stored === undefined) {
+          return yield* new WorkstreamRefused({ message: "The issue is not an open Workstream." });
+        }
+        const found = yield* openWorkstream(repository, number);
+        const tasks = yield* readSubIssues(repository, number);
+        if (tasks.length === 0) {
+          if (!stored.finished) {
+            return yield* new WorkstreamRefused({
+              message: "The Workstream has no task, and its Lead did not report it as finished.",
+            });
+          }
+        } else if (tasks.some((task) => task.state !== "closed")) {
+          return yield* new WorkstreamRefused({ message: "A task of the Workstream is open." });
+        }
+        const [todos] = yield* database(countOpenTodos(key));
+        const count = todos?.count ?? 0;
+        if (count > 0) {
+          return yield* new WorkstreamRefused({
+            message:
+              count === 1
+                ? "The Workstream has 1 open todo."
+                : `The Workstream has ${count} open todos.`,
+          });
+        }
+        yield* Effect.uninterruptible(
+          whileClosing(
+            repository.fullName,
+            number,
+            close(repository.fullName, number, closedCompleted),
+          ),
+        );
+        return found.title;
+      });
+
+      const copiedTasks = Effect.fn("WorkstreamClose.copiedTasks")(function* (
+        repository: Repository,
+        number: number,
+      ) {
+        const tree = orderedTree(
+          yield* database(listTree({ repository: repository.fullName, number })),
+        );
+        const [stored] = yield* database(getBuckets({ repository: repository.fullName, number }));
+        const buckets = yield* database(Schema.decodeEffect(Buckets)(stored?.buckets ?? "[]"));
+        const tasks: Array<typeof ClosureItem.Type & { readonly open: boolean }> = buckets.map(
+          (bucket) => ({
+            pullRequest: false,
+            repository: repository.fullName,
+            number: bucket.number ?? 0,
+            title: bucket.title,
+            url: issueLink(repository.fullName, bucket.number ?? 0),
+            open: bucket.state === "open",
+          }),
+        );
+        for (const row of tree) {
+          if (row.number === 0) {
+            continue;
+          }
+          const source = yield* named(row.repository, repository);
+          if (Option.isNone(source)) {
+            continue;
+          }
+          tasks.push({
+            pullRequest: false,
+            repository: source.value.fullName,
+            number: row.number,
+            title: row.title,
+            url: issueLink(source.value.fullName, row.number),
+            open: row.state === "open",
+          });
+        }
+        return tasks;
+      });
+
+      const closure = Effect.fn("WorkstreamClose.closure")(function* (
+        repositoryName: string,
+        number: number,
+      ) {
+        const repository = yield* github.repository(repositoryName);
+        const key = { repository: repository.fullName, number };
+        const [copied] = yield* database(getOpenWorkstream(key));
+        if (copied === undefined) {
+          return yield* new WorkstreamRefused({ message: "The issue is not an open Workstream." });
+        }
+        const tasks = yield* copiedTasks(repository, number);
+        const pullRequests = yield* database(listTaskPullRequests(key));
+        const items: Array<typeof ClosureItem.Type> = [];
+        const seen = new Set<string>();
+        for (const row of pullRequests) {
+          const name = `${row.repository}#${row.pullRequest}`;
+          if (seen.has(name)) {
+            continue;
+          }
+          seen.add(name);
+          const source = yield* github.repository(row.repository);
+          const found = yield* issue(source, row.pullRequest);
+          if (Option.isSome(found) && found.value.state === "open") {
+            items.push({
+              pullRequest: true,
+              repository: row.repository,
+              number: row.pullRequest,
+              title: found.value.title,
+              url: found.value.html_url,
+            });
+          }
+        }
+        for (const task of tasks) {
+          if (task.open) {
+            items.push({
+              pullRequest: false,
+              repository: task.repository,
+              number: task.number,
+              title: task.title,
+              url: task.url,
+            });
+          }
+        }
+        items.push({
+          pullRequest: false,
+          repository: repository.fullName,
+          number,
+          title: copied.title,
+          url: issueLink(repository.fullName, number),
+        });
+        return items;
+      });
+
+      const closeWontDo = Effect.fn("WorkstreamClose.closeWontDo")(function* (
+        repositoryName: string,
+        number: number,
+      ) {
+        const repository = yield* github.repository(repositoryName);
+        const found = yield* openWorkstream(repository, number);
+        yield* Effect.uninterruptible(
+          whileClosing(
+            repository.fullName,
+            number,
+            Effect.gen(function* () {
+              yield* goSocket.stopWorkstream(repository.fullName, number);
+              const items = yield* closure(repository.fullName, number);
+              for (const item of items) {
+                const source = yield* github.repository(item.repository);
+                const workstream =
+                  item.repository === repository.fullName
+                    ? `#${number}`
+                    : `${repository.fullName}#${number}`;
+                yield* postCommentOnce(
+                  source.fullName,
+                  item.number,
+                  `The Workstream ${workstream} closed as "won't do".`,
+                );
+                if (item.pullRequest) {
+                  yield* closePullRequest(source, item.number);
+                } else if (item.repository === repository.fullName && item.number === number) {
+                  yield* incomingEvents.addOwnWrite(
+                    repository.fullName,
+                    number,
+                    "state",
+                    "",
+                    "closed",
+                  );
+                  yield* closeIssue(source, item.number, "not_planned");
+                } else {
+                  yield* closeTreeIssue(source, item.number, "not_planned");
+                }
+              }
+              const row = yield* closeRow(repository.fullName, number, closedNotPlanned, false);
+              if (row.closed) {
+                yield* goSocket.publishWorkstreams;
+              }
+              yield* finishClose(repository.fullName, number);
+            }),
+          ),
+        );
+        return found.title;
+      });
+
       return WorkstreamClose.of({
+        close,
+        retryCloses,
+        complete,
+        closure,
+        closeWontDo,
+        closing: Ref.get(running),
         closeUncopiedSubIssues,
         closeWorkstream,
         closeTreeIssue: Effect.fn("WorkstreamClose.closeTreeIssueOf")(function* (

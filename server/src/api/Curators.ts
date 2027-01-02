@@ -53,13 +53,6 @@ export const CuratorToolResult = Schema.Struct({ text: Schema.String, refused: S
 // gets the result.
 export class CuratorsApiGroup extends HttpApiGroup.make("curators")
   .add(
-    HttpApiEndpoint.post("startCurator", "/internal/curators/start", {
-      payload: CuratorRepository,
-      success: StartedCurator,
-      error: [SessionFailed, DatabaseError],
-    }),
-  )
-  .add(
     HttpApiEndpoint.post("startCuratorForRequests", "/internal/curators/start-waiting", {
       payload: CuratorRepository,
       success: Schema.Struct({}),
