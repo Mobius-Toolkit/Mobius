@@ -99,13 +99,6 @@ func (e *Engine) itemObject(ctx context.Context, item store.InboxItem) (string, 
 	return name, []ChatLink{taskLink(name, item.Repository, item.Issue)}
 }
 
-// workstreamRecord gives the Record for the Lead chat of the Workstream number of repository. format has one %s for the
-// name of the Workstream, "#N title", and the link of the name.
-func workstreamRecord(format, repository string, number int64, title string) Record {
-	name := taskName(repository, repository, number, title)
-	return recordIn(fmt.Sprintf(format, name), leadChat(repository, number)).withLinks(workstreamLink(name, repository, number))
-}
-
 func taskLink(name, repository string, number int64) ChatLink {
 	return ChatLink{Text: name, Kind: linkTask, Repository: repository, Number: number}
 }

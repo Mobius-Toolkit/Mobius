@@ -1,13 +1,16 @@
 import { Option, Schema } from "effect";
 import { McpServer } from "server/api/mcp-servers";
-import { GetWorkstreamDetailsResponse, WorkstreamClosureResponse } from "@/api/schemas.gen";
+import {
+  ClosureItem as ClosureItemSchema,
+  WorkstreamDetails as DetailsSchema,
+} from "server/api/workstream-routes";
 import * as Setting from "@/setting/model";
 import { Role } from "@/setting/schemas";
 
 export { McpServer };
 
-export const WorkstreamDetails = GetWorkstreamDetailsResponse.fields.data;
-export const ClosureItem = WorkstreamClosureResponse.fields.data.value;
+export const WorkstreamDetails = DetailsSchema;
+export const ClosureItem = ClosureItemSchema;
 
 export type WorkstreamDetails = typeof WorkstreamDetails.Type;
 export type McpServer = typeof McpServer.Type;

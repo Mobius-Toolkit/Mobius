@@ -1037,9 +1037,7 @@ func TestTheCloseOfAWorkstreamStopsTheQueuedOwnerMessages(t *testing.T) {
 	})
 	sendChat(t, server, leadChat, "Also add a price")
 
-	if _, err := server.Engine.CloseWorkstreamWontDo(t.Context(), shop, 12); err != nil {
-		t.Fatal(err)
-	}
+	closeWorkstreamAs(t, server, "close", 12)
 
 	var owner []store.ChatMessage
 	for _, message := range chatView(t, server, leadChat).Messages {

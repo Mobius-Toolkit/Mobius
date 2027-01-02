@@ -7088,47 +7088,6 @@ func (q *Queries) ListWaitingSessions(ctx context.Context, queueWait sql.NullStr
 	return items, nil
 }
 
-const listWaitingWorkstreams = `-- name: ListWaitingWorkstreams :many
-SELECT id, repository, title, CAST(evergreen AS BOOLEAN) AS evergreen
-FROM workstreams WHERE state = 'open' AND number IS NULL
-ORDER BY id DESC
-`
-
-type ListWaitingWorkstreamsRow struct {
-	ID         int64
-	Repository string
-	Title      string
-	Evergreen  bool
-}
-
-func (q *Queries) ListWaitingWorkstreams(ctx context.Context) ([]ListWaitingWorkstreamsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listWaitingWorkstreams)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListWaitingWorkstreamsRow
-	for rows.Next() {
-		var i ListWaitingWorkstreamsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Repository,
-			&i.Title,
-			&i.Evergreen,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listWorkstreamLiveTasks = `-- name: ListWorkstreamLiveTasks :many
 SELECT id, repository, issue, workstream, state, dispatched_at, branch, queued_at, fix_rounds, pull_request, judged_at, worker_restarts, worker, worker_input, review_rounds, review_comment, check_head, approved_review, refused_review, needs_human_at, conflict_head, ci_failed_head, state_at, long_wait_at, check_errors, lead_findings, recoveries, break_wait_head, rerun_head, rerun_runs, workstream_repository, branch_checked, auto_merge, approved_head, report, approved_report, approved_again_head, approved_again_comment, approved_report_head, merge_queued_at, reviewed_head, approved_again_change, merge_head_at, total_fix_rounds, total_review_rounds, review_head, review_body, review_report FROM tasks WHERE workstream_repository = ? AND workstream = ? AND state <> 'ended' ORDER BY id
 `
@@ -7196,52 +7155,6 @@ func (q *Queries) ListWorkstreamLiveTasks(ctx context.Context, arg ListWorkstrea
 			&i.ReviewHead,
 			&i.ReviewBody,
 			&i.ReviewReport,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listWorkstreamMcpServers = `-- name: ListWorkstreamMcpServers :many
-SELECT s.id, s.organization, s.name, s.kind, s.url, s.headers, s.command, s.args, s.env, s.updated_at FROM mcp_servers s
-JOIN workstream_mcp_servers w ON w.server = s.id
-WHERE w.repository = ? AND w.workstream = ?
-ORDER BY s.name
-`
-
-type ListWorkstreamMcpServersParams struct {
-	Repository string
-	Workstream int64
-}
-
-func (q *Queries) ListWorkstreamMcpServers(ctx context.Context, arg ListWorkstreamMcpServersParams) ([]McpServer, error) {
-	rows, err := q.db.QueryContext(ctx, listWorkstreamMcpServers, arg.Repository, arg.Workstream)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []McpServer
-	for rows.Next() {
-		var i McpServer
-		if err := rows.Scan(
-			&i.ID,
-			&i.Organization,
-			&i.Name,
-			&i.Kind,
-			&i.Url,
-			&i.HeaderList,
-			&i.Command,
-			&i.Args,
-			&i.Env,
-			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}

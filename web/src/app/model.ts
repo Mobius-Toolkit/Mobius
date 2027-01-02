@@ -10,8 +10,8 @@ import {
   ListGitHubAppsResponse,
   ListNeedsHumanResponse,
   ListUnreadResponse,
-  ListWorkstreamsResponse,
 } from "@/api/schemas.gen";
+import { AutopilotLevel, Workstream as WorkstreamSchema } from "server/api/workstream-routes";
 import { AppRoute } from "./route";
 import { Model as ChatModel } from "@/chat/model";
 import { Model as PanelModel } from "@/panel/model";
@@ -54,10 +54,10 @@ export type Upgrade = typeof Upgrade.Type;
 export const Unread = ListUnreadResponse.fields.data.value;
 export type Unread = typeof Unread.Type;
 
-export const WorkstreamAutopilot = Schema.Literals(["off", "start", "merge", "start_and_merge"]);
+export const WorkstreamAutopilot = AutopilotLevel;
 export type WorkstreamAutopilot = typeof WorkstreamAutopilot.Type;
 
-export const Workstream = ListWorkstreamsResponse.fields.data.value;
+export const Workstream = WorkstreamSchema;
 export type Workstream = typeof Workstream.Type;
 
 export const InboxItem = InboxEntry;

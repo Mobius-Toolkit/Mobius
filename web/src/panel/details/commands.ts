@@ -3,16 +3,10 @@ import { Command } from "foldkit";
 import { FetchHttpClient } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { Api } from "server/api";
-import {
-  closeWorkstream,
-  getWorkstreamDetails,
-  setEvergreen,
-  workstreamClosure,
-} from "@/api/api.gen";
 import { failureOf, unavailable, unreadable } from "@/lib/apiFailure";
-import { answer, request } from "@/lib/effects";
 import { mcpFailures } from "@/lib/mcpFailure";
 import { showRecord } from "@/lib/notice";
+import { workstreamFailures } from "@/lib/workstreamFailure";
 import { Message } from "./message";
 
 const Workstream = { owner: Schema.String, name: Schema.String, number: Schema.Number };
@@ -21,19 +15,21 @@ export const FetchDetails = Command.define("FetchDetails", {
   args: Workstream,
   messages: [Message.DetailsLoaded, Message.LoginRequired, Message.LoadFailed],
   execute: ({ owner, name, number }) =>
-    request(() => getWorkstreamDetails(owner, name, number)).pipe(
-      Effect.map((res) => {
-        if (res.status === 401) {
-          return Message.LoginRequired();
-        }
-        if (res.status !== 200) {
-          return Message.LoadFailed({ error: res.data.error });
-        }
-        return Message.DetailsLoaded({ details: res.data.data });
-      }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(Message.LoadFailed({ error: error.message })),
+    HttpApiClient.make(Api).pipe(
+      Effect.flatMap((api) =>
+        api.workstreamRoutes.getWorkstreamDetails({
+          params: { owner, name, number },
+        }),
       ),
+      Effect.map((res) => Message.DetailsLoaded({ details: res.data })),
+      Effect.catchTags(
+        workstreamFailures(
+          () => Message.LoginRequired(),
+          (error) => Message.LoadFailed({ error }),
+          "The server cannot read the Workstream.",
+        ),
+      ),
+      Effect.provide(FetchHttpClient.layer),
     ),
 });
 
@@ -106,30 +102,42 @@ export const SetEvergreen = Command.define("SetEvergreen", {
   args: { ...Workstream, on: Schema.Boolean },
   messages: [Message.EvergreenChanged, Message.LoginRequired, Message.EvergreenFailed],
   execute: ({ owner, name, number, on }) =>
-    answer(() => setEvergreen(owner, name, number, { on }), {
-      done: () => Message.EvergreenChanged({ on }),
-      login: Message.LoginRequired,
-      failed: (error) => Message.EvergreenFailed({ error }),
-    }),
+    HttpApiClient.make(Api).pipe(
+      Effect.flatMap((api) =>
+        api.workstreamRoutes.setEvergreen({ params: { owner, name, number }, payload: { on } }),
+      ),
+      Effect.map((res) => {
+        showRecord(res.record);
+        return Message.EvergreenChanged({ on });
+      }),
+      Effect.catchTags(
+        workstreamFailures(
+          () => Message.LoginRequired(),
+          (error) => Message.EvergreenFailed({ error }),
+          "The server cannot set Evergreen.",
+        ),
+      ),
+      Effect.provide(FetchHttpClient.layer),
+    ),
 });
 
 export const FetchClosure = Command.define("FetchClosure", {
   args: Workstream,
   messages: [Message.ClosureLoaded, Message.LoginRequired, Message.ClosureFailed],
   execute: ({ owner, name, number }) =>
-    request(() => workstreamClosure(owner, name, number)).pipe(
-      Effect.map((res) => {
-        if (res.status === 401) {
-          return Message.LoginRequired();
-        }
-        if (res.status !== 200) {
-          return Message.ClosureFailed({ error: res.data.error });
-        }
-        return Message.ClosureLoaded({ items: res.data.data });
-      }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(Message.ClosureFailed({ error: error.message })),
+    HttpApiClient.make(Api).pipe(
+      Effect.flatMap((api) =>
+        api.workstreamRoutes.workstreamClosure({ params: { owner, name, number } }),
       ),
+      Effect.map((res) => Message.ClosureLoaded({ items: res.data })),
+      Effect.catchTags(
+        workstreamFailures(
+          () => Message.LoginRequired(),
+          (error) => Message.ClosureFailed({ error }),
+          "The server cannot read the items of the close.",
+        ),
+      ),
+      Effect.provide(FetchHttpClient.layer),
     ),
 });
 
@@ -137,8 +145,21 @@ export const CloseWorkstream = Command.define("CloseWorkstream", {
   args: Workstream,
   messages: [Message.WorkstreamClosed, Message.CloseFailed],
   execute: ({ owner, name, number }) =>
-    answer(() => closeWorkstream(owner, name, number), {
-      done: () => Message.WorkstreamClosed(),
-      failed: (error) => Message.CloseFailed({ error }),
-    }),
+    HttpApiClient.make(Api).pipe(
+      Effect.flatMap((api) =>
+        api.workstreamRoutes.closeWorkstream({ params: { owner, name, number } }),
+      ),
+      Effect.map((res) => {
+        showRecord(res.record);
+        return Message.WorkstreamClosed();
+      }),
+      Effect.catchTags(
+        workstreamFailures(
+          undefined,
+          (error) => Message.CloseFailed({ error }),
+          "The server cannot close the Workstream.",
+        ),
+      ),
+      Effect.provide(FetchHttpClient.layer),
+    ),
 });

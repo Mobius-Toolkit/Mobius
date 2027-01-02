@@ -17,7 +17,8 @@
     "./api/switches": "./src/api/Switches.ts",
     "./api/ci-breaks": "./src/api/CiBreaks.ts",
     "./api/inbox": "./src/api/Inbox.ts",
-    "./api/memory": "./src/api/Memory.ts"
+    "./api/memory": "./src/api/Memory.ts",
+    "./api/workstream-routes": "./src/api/WorkstreamRoutes.ts"
   },
   "scripts": {
     "dev": "bun --watch src/main.ts",

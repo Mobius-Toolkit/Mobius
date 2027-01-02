@@ -1,5 +1,5 @@
 import type { Html, HtmlBuilder } from "foldkit/html";
-import type { WorkstreamAutopilot } from "@/api/api.gen";
+import type { WorkstreamAutopilot } from "@/lib/autopilot";
 
 type Shape = readonly [
   "path" | "circle" | "line" | "rect" | "polyline" | "polygon" | "ellipse",

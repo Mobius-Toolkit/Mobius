@@ -174,19 +174,6 @@ type LeadEvent struct {
 	IssueRepository string
 }
 
-type McpServer struct {
-	ID           int64
-	Organization string
-	Name         string
-	Kind         string
-	Url          string
-	HeaderList   string
-	Command      string
-	Args         string
-	Env          string
-	UpdatedAt    string
-}
-
 type OutgoingChange struct {
 	ID          int64
 	Integration string

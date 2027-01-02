@@ -166,6 +166,7 @@ const fakes = Layer.mergeAll(
         applyStateLabels: () => unused,
         addStartedRecord: () => unused,
         applyLevel: () => unused,
+        setLevel: () => unused,
         creatorClosed: () => unused,
         removeRecurringDirs: () => unused,
         stopWorkstream: () => unused,

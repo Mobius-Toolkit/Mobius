@@ -19,6 +19,7 @@ import { IssueCreate } from "./IssueCreate.ts";
 import { WorkstreamCreate } from "./WorkstreamCreate.ts";
 import { Workstreams } from "./Workstreams.ts";
 import { WorkstreamClose } from "./WorkstreamClose.ts";
+import { WorkstreamRoutes } from "./WorkstreamRoutes.ts";
 import { IssueStarts } from "./IssueStarts.ts";
 import { CopyState } from "./CopyState.ts";
 import { IncomingEvents } from "./IncomingEvents.ts";
@@ -234,6 +235,26 @@ const WorkstreamCloseLive = WorkstreamClose.layer.pipe(
   ]),
 );
 
+const IssueBindingsLive = IssueBindings.layer.pipe(
+  Layer.provide([
+    GoIssueBindings.layer,
+    GoSocket.layer,
+    Slots.layer,
+    RolesLive,
+    SessionBindingLive,
+  ]),
+);
+
+const WorkstreamRoutesLive = WorkstreamRoutes.layer.pipe(
+  Layer.provide([
+    GitHub.layer,
+    GoSocket.layer,
+    IssueBindingsLive,
+    WorkstreamsLive,
+    WorkstreamCloseLive,
+  ]),
+);
+
 const Application = Layer.mergeAll(
   HttpServerLayer.pipe(
     Layer.provide([
@@ -261,15 +282,8 @@ const Application = Layer.mergeAll(
       ),
       HarnessLive,
       SkillUsageLive,
-      IssueBindings.layer.pipe(
-        Layer.provide([
-          GoIssueBindings.layer,
-          GoSocket.layer,
-          Slots.layer,
-          RolesLive,
-          SessionBindingLive,
-        ]),
-      ),
+      IssueBindingsLive,
+      WorkstreamRoutesLive,
       SessionBindingLive,
       Researchers.layer.pipe(Layer.provide([HarnessRoleLive, GoResearchers.layer])),
       Operators.layer.pipe(

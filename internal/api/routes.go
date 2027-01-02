@@ -19,7 +19,7 @@ const maxMessageBody = 4*5*1024*1024 + 1024*1024
 
 // Routes registers the API routes below /api/ on mux.
 // Each route but POST /api/login needs the cookie of a device login.
-// The routes below /api/usage, /api/devices, /api/voice, /api/pauses and /api/switches, GET /api/agents, POST /api/agents/{id}/start-check, GET /api/agents/{id}/transcript, GET /api/harnesses, GET /api/inbox, POST /api/inbox/{id}/dismiss, POST /api/inbox/{id}/send, POST /api/inbox/{id}/merge, POST /api/inbox/{id}/done, POST /api/inbox/{id}/answer, the routes of the memory files, the routes of the issue settings, the routes of the Roles, the routes of the MCP
+// The routes below /api/usage, /api/devices, /api/voice, /api/pauses and /api/switches, GET /api/agents, POST /api/agents/{id}/start-check, GET /api/agents/{id}/transcript, GET /api/harnesses, the routes of the Workstream list, details and close, GET /api/inbox, POST /api/inbox/{id}/dismiss, POST /api/inbox/{id}/send, POST /api/inbox/{id}/merge, POST /api/inbox/{id}/done, POST /api/inbox/{id}/answer, the routes of the memory files, the routes of the issue settings, the routes of the Roles, the routes of the MCP
 // servers and GET /api/mcp-oauth/callback and /api/mcp-oauth/client are routes of the Bun server program on the Unix
 // socket bunSocket. GET /api/mcp-oauth/client needs no device login, because an authorization server reads it.
 func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github.GitHub, e *engine.Engine, bunSocket string) *stdlib.Router {
@@ -28,14 +28,6 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	r := stdlib.NewRouter(routes)
 	r.Post("/api/login", h.Login, api.WithTags("devices"), api.WithErrorResponses(http.StatusUnauthorized))
 	r.Get("/api/health", GetHealth, loggedIn("health")...)
-	r.Get("/api/workstreams", h.ListWorkstreams, loggedIn("workstreams")...)
-	r.Get("/api/workstreams/waiting", h.ListWaitingWorkstreams, loggedIn("workstreams")...)
-	ownerActionNoBody(e, r.Put, "/api/workstreams/{owner}/{name}/{number}/autopilot", h.SetAutopilot, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusConflict))...)
-	ownerActionNoBody(e, r.Put, "/api/workstreams/{owner}/{name}/{number}/evergreen", h.SetEvergreen, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusConflict))...)
-	ownerActionNoBody(e, r.Post, "/api/workstreams/{owner}/{name}/{number}/complete", h.CompleteWorkstream, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusConflict))...)
-	r.Get("/api/workstreams/{owner}/{name}/{number}/details", h.GetWorkstreamDetails, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusConflict))...)
-	r.Get("/api/workstreams/{owner}/{name}/{number}/closure", h.WorkstreamClosure, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusConflict))...)
-	ownerActionNoBody(e, r.Post, "/api/workstreams/{owner}/{name}/{number}/close", h.CloseWorkstream, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusConflict))...)
 	r.Get("/api/workstreams/{owner}/{name}/{number}/recurring-tasks", h.ListRecurringTasks, loggedIn("workstreams")...)
 	ownerAction(e, r.Put, "/api/workstreams/{owner}/{name}/{number}/recurring-tasks/{id}/paused", h.SetRecurringTaskPaused, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusNotFound))...)
 	ownerAction(e, r.Post, "/api/workstreams/{owner}/{name}/{number}/recurring-tasks/{id}/runs", h.RunRecurringTask, append(loggedIn("workstreams"), api.WithErrorResponses(http.StatusNotFound, http.StatusConflict))...)
@@ -93,6 +85,18 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	mux.Handle("GET /api/agents", bun)
 	mux.Handle("POST /api/agents/{id}/start-check", bun)
 	mux.Handle("GET /api/harnesses", bun)
+	for _, pattern := range []string{
+		"GET /api/workstreams",
+		"GET /api/workstreams/waiting",
+		"PUT /api/workstreams/{owner}/{name}/{number}/autopilot",
+		"PUT /api/workstreams/{owner}/{name}/{number}/evergreen",
+		"POST /api/workstreams/{owner}/{name}/{number}/complete",
+		"GET /api/workstreams/{owner}/{name}/{number}/details",
+		"GET /api/workstreams/{owner}/{name}/{number}/closure",
+		"POST /api/workstreams/{owner}/{name}/{number}/close",
+	} {
+		mux.Handle(pattern, bun)
+	}
 	mux.Handle("GET /api/inbox", bun)
 	mux.Handle("POST /api/inbox/{id}/dismiss", bun)
 	mux.Handle("POST /api/inbox/{id}/send", bun)

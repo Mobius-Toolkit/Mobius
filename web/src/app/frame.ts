@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import { Option } from "effect";
 import type { Html, HtmlBuilder } from "foldkit/html";
-import type { Workstream } from "@/api/api.gen";
+import type { Workstream } from "./model";
 import { filterNeedsHuman } from "@/lib/inbox";
 import { inboxRows } from "@/lib/inboxRows";
 import { settingsPages } from "@/lib/settings";

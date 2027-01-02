@@ -1,5 +1,6 @@
 import type { Html, HtmlBuilder } from "foldkit/html";
-import type { Unread, Workstream } from "@/api/api.gen";
+import type { Unread } from "@/api/api.gen";
+import type { Workstream } from "./model";
 import { levelName } from "@/lib/autopilot";
 import { unreadCount } from "@/lib/unread";
 import { workstreamKey, type WorkstreamState as WorkstreamLists } from "@/lib/workstreams";

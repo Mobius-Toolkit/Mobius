@@ -1264,6 +1264,22 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		e.ApplyLevel(r.Context(), body.Repository, body.Number, body.Level)
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("POST /internal/workstreams/set-level", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Repository string `json:"repository"`
+			Number     int64  `json:"number"`
+			Title      string `json:"title"`
+			Level      string `json:"level"`
+		}
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.SetLevel(r.Context(), body.Repository, body.Number, body.Title, body.Level); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("POST /internal/workstreams/creator-closed", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Repository string `json:"repository"`

@@ -672,11 +672,6 @@ SELECT * FROM tasks WHERE workstream_repository = ? AND workstream = ? AND state
 -- name: ListRepositoriesWithOpenWorkstreams :many
 SELECT DISTINCT repository FROM workstreams WHERE state = 'open';
 
--- name: ListWaitingWorkstreams :many
-SELECT id, repository, title, CAST(evergreen AS BOOLEAN) AS evergreen
-FROM workstreams WHERE state = 'open' AND number IS NULL
-ORDER BY id DESC;
-
 -- name: GetWorkstreamToCreate :one
 SELECT number, title, body, CAST(evergreen AS BOOLEAN) AS evergreen, CAST(maintenance AS BOOLEAN) AS maintenance, CAST(skills AS BOOLEAN) AS skills
 FROM workstreams WHERE id = ?;
@@ -1430,12 +1425,6 @@ UPDATE owner_actions SET done_at = ? WHERE id = ?;
 
 -- name: ListOpenOwnerActionsOfTask :many
 SELECT * FROM owner_actions WHERE task = ? AND done_at IS NULL ORDER BY id;
-
--- name: ListWorkstreamMcpServers :many
-SELECT s.* FROM mcp_servers s
-JOIN workstream_mcp_servers w ON w.server = s.id
-WHERE w.repository = ? AND w.workstream = ?
-ORDER BY s.name;
 
 -- name: GetIssueRepositoryChoice :one
 SELECT repository FROM issue_repositories WHERE organization = ?;

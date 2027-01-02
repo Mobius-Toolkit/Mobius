@@ -55,44 +55,6 @@ func TestAutopilotDispatchesTheIssueBelowAnOpenBucketAndListTasksLeavesTheBucket
 	}
 }
 
-// Serial: the test sets the hook afterCopiedTasksTree.
-func TestTheDetailsOfAWorkstreamCountTheIssuesBelowABucketAndNotTheBucketAndTheClosureKeepsTheBucket(t *testing.T) {
-	fake := testkit.NewFakeGitHub(t)
-	fake.AddIssue(shop, 12, "Integrate loyalty plans")
-	fake.AddLabel(shop, 12, "mobius:workstream", "owner")
-	fake.AddIssue(shop, 41, "Bucket 1 of #12")
-	fake.AddLabel(shop, 41, "mobius:bucket", "owner")
-	fake.AddSubIssue(shop, 12, 41)
-	fake.AddIssue(shop, 50, "Closed task")
-	fake.AddSubIssue(shop, 41, 50)
-	fake.CloseIssue(shop, 50)
-	fake.AddIssue(shop, 51, "Open task")
-	fake.AddSubIssue(shop, 41, 51)
-	fake.AddIssue(shop, 52, "Other open task")
-	fake.AddSubIssue(shop, 12, 52)
-
-	t.Cleanup(func() { *engine.AfterCopiedTasksTree = nil })
-
-	server := startCopied(t, fake)
-
-	*engine.AfterCopiedTasksTree = func() {
-		*engine.AfterCopiedTasksTree = nil
-		testkit.WaitFor(t, func() bool {
-			var count int
-			_ = server.DB.QueryRow("SELECT json_array_length(metadata, '$.github.buckets') FROM workstreams WHERE repository = ? AND number = 12", shop).Scan(&count)
-			return count == 2
-		})
-	}
-
-	if status, got := details(t, server, 12); status != 200 || got.OpenTasks != 2 || got.CompletedTasks != 1 {
-		t.Errorf("details = %d, %+v", status, got)
-	}
-	items := closure(t, server)
-	if len(items) != 4 || items[0].Number != 41 || items[1].Number != 51 || items[2].Number != 52 || items[3].Number != 12 {
-		t.Errorf("closure = %+v", items)
-	}
-}
-
 func TestAnOpenBucketThatTheLeadCreatedWithNoWorkstreamStartsNoTriager(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)

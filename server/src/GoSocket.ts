@@ -178,6 +178,14 @@ export class GoSocket extends Context.Service<
       number: number,
       level: string,
     ) => Effect.Effect<void, GoSocketError>;
+    // setLevel sets the Autopilot level of the Workstream for the Owner and acts on the live tasks, in one step that takes
+    // turns with the approval of a paused merge, until P16.
+    readonly setLevel: (
+      repository: string,
+      number: number,
+      title: string,
+      level: string,
+    ) => Effect.Effect<void, GoSocketError>;
     // creatorClosed stores the close event of the Workstream number for its creator Lead, in the order of the chat, and
     // gives it to the Lead, until P20.
     readonly creatorClosed: (
@@ -424,6 +432,15 @@ export class GoSocket extends Context.Service<
       yield* postRaw("/internal/workstreams/apply-level", { repository, number, level });
     });
 
+    const setLevel = Effect.fn("GoSocket.setLevel")(function* (
+      repository: string,
+      number: number,
+      title: string,
+      level: string,
+    ) {
+      yield* postRaw("/internal/workstreams/set-level", { repository, number, title, level });
+    });
+
     const creatorClosed = Effect.fn("GoSocket.creatorClosed")(function* (
       repository: string,
       number: number,
@@ -518,6 +535,7 @@ export class GoSocket extends Context.Service<
       dispatchCiTask,
       startCiImplementer,
       applyLevel,
+      setLevel,
       creatorClosed,
       removeRecurringDirs,
       stopWorkstream,

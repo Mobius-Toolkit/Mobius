@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -14,24 +13,6 @@ import (
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
-
-// WorkstreamDetails is what the local copy knows about an open Workstream.
-type WorkstreamDetails struct {
-	CreatedAt      time.Time
-	CompletedTasks int64
-	OpenTasks      int64
-	Evergreen      bool
-	Maintenance    bool
-	Skills         bool
-	// Lead is the binding of the next Lead session of the Workstream.
-	Lead NextSetting
-	// Operator is the binding of the next Operator session of the Workstream.
-	Operator NextSetting
-	// Implementer is the binding of the next Implementer session of a task with no setting of its own.
-	Implementer NextSetting
-	// McpServers are the ids of the MCP servers that the Owner selected for the Workstream, in name order of the servers.
-	McpServers []int64
-}
 
 // treeIssue is an issue of the tree of a Workstream, with the values of its row in issues.
 type treeIssue struct {
@@ -96,115 +77,6 @@ func (e *Engine) walkTasks(ctx context.Context, repository github.Repository, nu
 	return false, nil
 }
 
-// copiedTask is an issue or a bucket in the copied tree of a Workstream.
-type copiedTask struct {
-	repository string
-	number     int64
-	title      string
-	state      string
-	url        string
-	bucket     bool
-	kind       string
-}
-
-// afterCopiedTasksTree is a hook of the tests. copiedTasks calls it after ListCopiedTree.
-var afterCopiedTasksTree func()
-
-// copiedTasks gives the buckets of the Workstream number of repository, and then the issues of its copied tree in the
-// order of the tree. It leaves out an issue in a repository that the App cannot read. It keeps a bucket, because
-// closeWorkstream closes it.
-func (e *Engine) copiedTasks(ctx context.Context, repository github.Repository, number int64) ([]copiedTask, error) {
-	var rows []store.ListCopiedTreeRow
-	var storedBuckets string
-	err := e.readTx(ctx, func(q *store.Queries) error {
-		var err error
-		rows, err = q.ListCopiedTree(ctx, store.ListCopiedTreeParams{Repository: repository.FullName, Number: number})
-		if err != nil {
-			return err
-		}
-		if afterCopiedTasksTree != nil {
-			afterCopiedTasksTree()
-		}
-		storedBuckets, err = q.GetCopiedBuckets(ctx, store.GetCopiedBucketsParams{Repository: repository.FullName, Number: number})
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	tree, err := orderTree(rows)
-	if err != nil {
-		return nil, err
-	}
-	var buckets []copiedBucket
-	if err := json.Unmarshal([]byte(storedBuckets), &buckets); err != nil {
-		return nil, err
-	}
-	var tasks []copiedTask
-	for _, bucket := range buckets {
-		tasks = append(tasks, copiedTask{repository: repository.FullName, number: bucket.Number, title: bucket.Title, state: bucket.State, url: issueLink(repository.FullName, bucket.Number), bucket: true})
-	}
-	for _, row := range tree {
-		if row.Number == 0 {
-			continue
-		}
-		source, ok := e.namedRepository(row.IssueRepository, repository)
-		if !ok {
-			continue
-		}
-		tasks = append(tasks, copiedTask{repository: source.FullName, number: row.Number, title: row.Title, state: row.State, url: issueLink(source.FullName, row.Number), kind: row.Kind})
-	}
-	return tasks, nil
-}
-
-// WorkstreamDetails reads the open Workstream number of repository from the local copy. A task is an issue in the
-// sub-issue tree of the Workstream, also an issue of another repository. A Project, a nested Workstream and the issues
-// below a nested Workstream are no tasks.
-func (e *Engine) WorkstreamDetails(ctx context.Context, repositoryName string, number int64) (WorkstreamDetails, error) {
-	repository, err := e.repository(repositoryName)
-	if err != nil {
-		return WorkstreamDetails{}, err
-	}
-	copied, err := e.queries.GetCopiedWorkstream(ctx, store.GetCopiedWorkstreamParams{Repository: repository.FullName, Number: number})
-	if errors.Is(err, sql.ErrNoRows) {
-		return WorkstreamDetails{}, refuse("The issue is not an open Workstream.")
-	}
-	if err != nil {
-		return WorkstreamDetails{}, err
-	}
-	createdAt, err := time.Parse(time.RFC3339Nano, copied.CreatedAt)
-	if err != nil {
-		return WorkstreamDetails{}, err
-	}
-	tasks, err := e.copiedTasks(ctx, repository, number)
-	if err != nil {
-		return WorkstreamDetails{}, err
-	}
-	details := WorkstreamDetails{CreatedAt: createdAt, Evergreen: copied.Evergreen, Maintenance: copied.Maintenance, Skills: copied.Skills}
-	if details.Lead, err = e.nextSetting(ctx, "lead", repository.FullName, number); err != nil {
-		return WorkstreamDetails{}, err
-	}
-	if details.Operator, err = e.nextSetting(ctx, "operator", repository.FullName, number); err != nil {
-		return WorkstreamDetails{}, err
-	}
-	if details.Implementer, err = e.nextSetting(ctx, "implementer", repository.FullName, number); err != nil {
-		return WorkstreamDetails{}, err
-	}
-	if details.McpServers, err = e.workstreamMcpServerIDs(ctx, repository.FullName, number); err != nil {
-		return WorkstreamDetails{}, err
-	}
-	for _, task := range tasks {
-		if task.bucket || task.kind == projectKind {
-			continue
-		}
-		if task.state == "open" {
-			details.OpenTasks++
-		} else {
-			details.CompletedTasks++
-		}
-	}
-	return details, nil
-}
-
 // stopWorkstream stops the Lead and ends the live tasks of the Workstream. The queued events of the Lead go to no
 // later Lead.
 func (e *Engine) stopWorkstream(ctx context.Context, repository github.Repository, workstream int64) error {
@@ -242,59 +114,15 @@ func (e *Engine) hasWork(ctx context.Context, repository string, workstream int6
 	return len(tasks) > 0, err
 }
 
-// SetAutopilot sets the Autopilot level of the open Workstream number of repository. It changes workstreams and acts
-// at once. The send of the outgoing changes writes the labels.
-func (e *Engine) SetAutopilot(ctx context.Context, repositoryName string, number int64, level string) (Record, error) {
-	repository, err := e.repository(repositoryName)
-	if err != nil {
-		return Record{}, err
-	}
-	copied, err := e.queries.GetCopiedWorkstream(ctx, store.GetCopiedWorkstreamParams{Repository: repository.FullName, Number: number})
-	if errors.Is(err, sql.ErrNoRows) {
-		return Record{}, refuse("The issue is not an open Workstream.")
-	}
-	if err != nil {
-		return Record{}, err
-	}
+// SetLevel sets the Autopilot level of the Workstream number of repository with title, and acts at once. The send of
+// the outgoing changes writes the labels.
+func (e *Engine) SetLevel(ctx context.Context, repository string, number int64, title, level string) error {
 	e.levelMu.Lock()
 	defer e.levelMu.Unlock()
-	if err := e.changeLevel(ctx, repository.FullName, number, copied.Title, level, "the Owner"); err != nil {
-		return Record{}, err
+	if err := e.changeLevel(ctx, repository, number, title, level, "the Owner"); err != nil {
+		return err
 	}
-	if err := e.applyLevel(ctx, repository.FullName, number, level); err != nil {
-		return Record{}, err
-	}
-	return recordIn(fmt.Sprintf("You set the Autopilot level to %s.", levelNames[level]), leadChat(repository.FullName, number)), nil
-}
-
-// SetEvergreen makes the open Workstream number of repository evergreen or not evergreen. It refuses the Maintenance
-// Workstream and the Skills Workstream, because Mobius manages them.
-func (e *Engine) SetEvergreen(ctx context.Context, repositoryName string, number int64, on bool) (Record, error) {
-	repository, err := e.repository(repositoryName)
-	if err != nil {
-		return Record{}, err
-	}
-	copied, err := e.queries.GetCopiedWorkstream(ctx, store.GetCopiedWorkstreamParams{Repository: repository.FullName, Number: number})
-	if errors.Is(err, sql.ErrNoRows) {
-		return Record{}, refuse("The issue is not an open Workstream.")
-	}
-	if err != nil {
-		return Record{}, err
-	}
-	if copied.Maintenance {
-		return Record{}, refuse("#%d is the Maintenance Workstream. Mobius manages it, so its evergreen value cannot change.", number)
-	}
-	if copied.Skills {
-		return Record{}, refuse("#%d is the Skills Workstream. Mobius manages it, so its evergreen value cannot change.", number)
-	}
-	if err := e.setEvergreen(ctx, repository.FullName, number, on); err != nil {
-		return Record{}, err
-	}
-	state := "off"
-	if on {
-		state = "on"
-	}
-	return recordIn(fmt.Sprintf("You turned Evergreen %s.", state), leadChat(repository.FullName, number)), nil
+	return e.applyLevel(ctx, repository, number, level)
 }
 
 // The Autopilot levels. mobius:autopilot is the start part of a level, and mobius:auto-merge is the merge part.
@@ -304,13 +132,6 @@ const (
 	levelMerge         = "merge"
 	levelStartAndMerge = "start_and_merge"
 )
-
-var levelNames = map[string]string{
-	levelOff:           "Off",
-	levelStart:         "Start tasks",
-	levelMerge:         "Merge only",
-	levelStartAndMerge: "Start and merge",
-}
 
 // AutopilotLevel gives the level of mobius:autopilot and mobius:auto-merge.
 func AutopilotLevel(autopilot, autoMerge bool) string {
@@ -360,18 +181,4 @@ func eventRef(workstreamRepository, repository string, number int64) string {
 // taskEventRef gives the reference of an issue or a pull request of the task, as eventRef does.
 func taskEventRef(task store.Task, number int64) string {
 	return eventRef(task.WorkstreamRepository, task.Repository, number)
-}
-
-// workstreamMcpServerIDs gives the ids of the servers that the Owner selected for the Workstream, in name order of the
-// servers.
-func (e *Engine) workstreamMcpServerIDs(ctx context.Context, repository string, workstream int64) ([]int64, error) {
-	rows, err := e.queries.ListWorkstreamMcpServers(ctx, store.ListWorkstreamMcpServersParams{Repository: repository, Workstream: workstream})
-	if err != nil {
-		return nil, err
-	}
-	ids := make([]int64, 0, len(rows))
-	for _, row := range rows {
-		ids = append(ids, row.ID)
-	}
-	return ids, nil
 }

@@ -97,9 +97,7 @@ func TestAWontDoCloseOfACreatedWorkstreamGivesTheCreatorLeadOneEventWithTheReaso
 	fake := testkit.NewFakeGitHub(t)
 	server := startCreated(t, fake, leadSpec(t))
 
-	if _, err := server.Engine.CloseWorkstreamWontDo(t.Context(), shop, 13); err != nil {
-		t.Fatal(err)
-	}
+	closeWorkstreamAs(t, server, "close", 13)
 
 	events := closedEvents(t, server, 12)
 	if len(events) != 1 {
