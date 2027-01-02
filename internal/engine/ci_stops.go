@@ -41,13 +41,6 @@ func (e *Engine) CIStops(ctx context.Context) ([]store.CiBreak, error) {
 	return e.queries.ListAllOpenHardCIBreaks(ctx)
 }
 
-// publishCIStops tells the listeners that the stop changed, when result is the result of a hard break.
-func (e *Engine) publishCIStops(result string) {
-	if result == "hard" {
-		e.publish(Change{CIStops: true})
-	}
-}
-
 // ciStopRefusal gives the refusal for a start of a task of issue number while the stop of repository is on, or nil.
 func (e *Engine) ciStopRefusal(ctx context.Context, repository github.Repository, number int64) error {
 	stop, err := e.ciStop(ctx, repository.FullName)
