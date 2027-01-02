@@ -55,7 +55,7 @@ func (e *Engine) runJudgeSession(ctx context.Context, j judgeJob) error {
 	ended := context.WithoutCancel(ctx)
 	done := make(chan struct{})
 	defer close(done)
-	go e.stopJudgeOnCancel(ctx, j.task.ID, done)
+	go e.stopOnCancel(ctx, "/internal/judges/stop", j.task.ID, done)
 	var answer judgeAnswer
 	err := e.bunCall(ended, http.MethodPost, "/internal/judges/run", map[string]any{
 		"task": j.task.ID, "repository": j.task.Repository, "workstreamRepository": j.task.WorkstreamRepository,
@@ -102,9 +102,9 @@ func (e *Engine) endLostJudge(ctx context.Context, held *judgeRun, j judgeJob) e
 	return a.Fail(ctx, fmt.Errorf("the Judge of %s#%d lost its session", j.task.Repository, j.task.Issue))
 }
 
-// stopJudgeOnCancel stops the Judge session of the task when ctx ends, until the run ends. The stop can reach the Bun
-// server program before the run starts, so it repeats.
-func (e *Engine) stopJudgeOnCancel(ctx context.Context, task int64, done <-chan struct{}) {
+// stopOnCancel stops the session of the task with the Bun route path when ctx ends, until the run ends. The stop can reach
+// the Bun server program before the run starts, so it repeats.
+func (e *Engine) stopOnCancel(ctx context.Context, path string, task int64, done <-chan struct{}) {
 	select {
 	case <-done:
 		return
@@ -115,7 +115,7 @@ func (e *Engine) stopJudgeOnCancel(ctx context.Context, task int64, done <-chan 
 		var answer struct {
 			Stopped bool `json:"stopped"`
 		}
-		if err := e.bunCall(ended, http.MethodPost, "/internal/judges/stop", map[string]any{"task": task}, &answer); err == nil && answer.Stopped {
+		if err := e.bunCall(ended, http.MethodPost, path, map[string]any{"task": task}, &answer); err == nil && answer.Stopped {
 			return
 		}
 		select {
