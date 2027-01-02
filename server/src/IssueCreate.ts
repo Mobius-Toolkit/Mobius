@@ -85,9 +85,9 @@ const OwnWrite = Schema.Struct({
   at: Schema.String,
 });
 
-const bucketCapacity = 100;
-const bucketField = "bucket";
-const addedChange = "added";
+export const bucketCapacity = 100;
+export const bucketField = "bucket";
+export const addedChange = "added";
 
 const ErrorMessage = Schema.Struct({ message: Schema.String });
 
@@ -150,7 +150,7 @@ export const findOrCreateIssue = Effect.fn("IssueCreate.findOrCreateIssue")(func
       (issue.body ?? "").includes(marker),
   );
   if (found !== undefined) {
-    return { id: Number(found.id), number: found.number };
+    return { id: Number(found.id), number: found.number, state: found.state };
   }
   const created = yield* attempt(() =>
     repository.octokit.request("POST /repos/{owner}/{repo}/issues", {
@@ -161,7 +161,7 @@ export const findOrCreateIssue = Effect.fn("IssueCreate.findOrCreateIssue")(func
       labels: [...labels],
     }),
   );
-  return { id: Number(created.data.id), number: created.data.number };
+  return { id: Number(created.data.id), number: created.data.number, state: created.data.state };
 });
 
 export class IssueCreate extends Context.Service<

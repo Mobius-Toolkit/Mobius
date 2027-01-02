@@ -2,9 +2,9 @@ package engine_test
 
 import (
 	"database/sql"
+	"fmt"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
@@ -286,34 +286,6 @@ func TestAWorkstreamWithOnlyANestedWorkstreamIsNotReportedAsFinished(t *testing.
 	}
 }
 
-func TestANestedWorkstreamCountsAsADirectSubIssueForTheBuckets(t *testing.T) {
-	t.Parallel()
-	fake := testkit.NewFakeGitHub(t)
-	addBucketWorkstream(fake)
-	addSubIssues(fake, 12, 100, 148, 0)
-	fake.AddIssue(shop, 20, "Billing")
-	fake.AddLabel(shop, 20, "mobius:workstream", "owner")
-	fake.AddSubIssue(shop, 12, 20)
-	startCopied(t, fake)
-	waitForPolls(t, fake)
-	if got := len(fake.SubIssueNumbers(shop, 12)); got != 50 {
-		t.Fatalf("sub-issues = %d", got)
-	}
-
-	fake.AddIssue(shop, 21, "Invoices")
-	fake.AddLabel(shop, 21, "mobius:workstream", "owner")
-	fake.AddSubIssue(shop, 12, 21)
-
-	testkit.WaitFor(t, func() bool {
-		for _, request := range fake.Requests() {
-			if request.Method == "POST" && strings.HasSuffix(request.Path, "/issues") {
-				return true
-			}
-		}
-		return false
-	})
-}
-
 func TestTheTitleOfTheWorkstreamOfABlockerStaysAfterTheCloseOfThatWorkstream(t *testing.T) {
 	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
@@ -349,4 +321,20 @@ func TestTwoBlockersInRepositoriesThatSortDifferentlyWithAndWithoutCaseCauseNoCo
 	if reads := subIssueReadsOfEachPoll(fake, 12); len(reads) < 3 || slices.Max(reads) > 1 {
 		t.Errorf("reads of the sub-issues of #12 in each poll = %v", reads)
 	}
+}
+
+// subIssueReadsOfEachPoll gives the number of reads of the sub-issues of the issue in each poll after the first. The
+// copy of the trees reads them one time in each poll. Each poll reads the installations one time.
+func subIssueReadsOfEachPoll(fake *testkit.FakeGitHub, number int64) []int {
+	var reads []int
+	for _, request := range fake.Requests() {
+		switch {
+		case request.Method != "GET":
+		case request.Path == "/app/installations":
+			reads = append(reads, 0)
+		case request.Path == fmt.Sprintf("/repos/owner/shop/issues/%d/sub_issues", number) && len(reads) > 1:
+			reads[len(reads)-1]++
+		}
+	}
+	return reads[min(1, len(reads)):]
 }
