@@ -150,25 +150,42 @@ export class WorkstreamClose extends Context.Service<
         execute: (row) => sql`DELETE FROM own_writes WHERE id = ${row.id}`,
       });
 
+      const listRecurringTasks = SqlSchema.findAll({
+        Request: WorkstreamKey,
+        Result: Id,
+        execute: (row) => sql`
+          SELECT id FROM recurring_tasks
+          WHERE repository = ${row.repository} AND workstream = ${row.number}
+          ORDER BY id`,
+      });
+
+      const deleteRecurringTaskRuns = SqlSchema.void({
+        Request: WorkstreamKey,
+        execute: (row) => sql`
+          DELETE FROM recurring_task_runs
+          WHERE recurring_task IN (
+            SELECT id FROM recurring_tasks
+            WHERE repository = ${row.repository} AND workstream = ${row.number})`,
+      });
+
+      const deleteWorkstreamRecurringTasks = SqlSchema.void({
+        Request: WorkstreamKey,
+        execute: (row) => sql`
+          DELETE FROM recurring_tasks
+          WHERE repository = ${row.repository} AND workstream = ${row.number}`,
+      });
+
       const deleteRecurringTasks = Effect.fn("WorkstreamClose.deleteRecurringTasks")(function* (
         repository: string,
         workstream: number,
       ) {
+        const key = { repository, number: workstream };
         const ids = yield* database(
           sql.withTransaction(
             Effect.gen(function* () {
-              const found = yield* sql<{ id: number }>`
-                SELECT id FROM recurring_tasks
-                WHERE repository = ${repository} AND workstream = ${workstream}
-                ORDER BY id`;
-              yield* sql`
-                DELETE FROM recurring_task_runs
-                WHERE recurring_task IN (
-                  SELECT id FROM recurring_tasks
-                  WHERE repository = ${repository} AND workstream = ${workstream})`;
-              yield* sql`
-                DELETE FROM recurring_tasks
-                WHERE repository = ${repository} AND workstream = ${workstream}`;
+              const found = yield* listRecurringTasks(key);
+              yield* deleteRecurringTaskRuns(key);
+              yield* deleteWorkstreamRecurringTasks(key);
               return found.map((row) => row.id);
             }),
           ),
