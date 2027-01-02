@@ -205,9 +205,10 @@ const (
 	closedNotPlanned = "not planned"
 )
 
-// closeWorkstreamRow sets the row of the Workstream number of repository to closed and runs write in the same
-// transaction. When the row was open and its creator Workstream is open, the transaction also adds a close event for
-// the creator Lead, and the Lead gets it after the commit. It tells if the row was open.
+// closeWorkstreamRow asks the Bun server program to set the row of the Workstream number of repository to closed, with
+// its recurring tasks and MCP servers, and with the outgoing state change when stateChange is true. When the row was
+// open and its creator Workstream is open, it then stores a close event for the creator Lead and gives it to the Lead.
+// It tells if the row was open.
 func (e *Engine) closeWorkstreamRow(ctx context.Context, repository string, number int64, reason string, stateChange bool) (closedWorkstreamRow, error) {
 	e.chatOrder.Lock()
 	defer e.chatOrder.Unlock()
