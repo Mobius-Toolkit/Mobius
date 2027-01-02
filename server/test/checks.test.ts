@@ -147,6 +147,7 @@ const fakes = Layer.mergeAll(
         publishNode: () => unused,
         openInputs: () => unused,
         leadEvent: (event) => push(recorder.events, `${event.kind} ${event.text}`),
+        leadEventId: () => unused,
       });
     }),
   ),
@@ -168,7 +169,7 @@ const fakes = Layer.mergeAll(
         applyLevel: () => unused,
         setLevel: () => unused,
         creatorClosed: () => unused,
-        removeRecurringDirs: () => unused,
+        publishRecurringTasks: () => unused,
         stopWorkstream: () => unused,
         publishWorkstreams: Effect.void,
         publishPauses: Effect.void,

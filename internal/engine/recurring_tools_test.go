@@ -308,7 +308,7 @@ func TestTheFirstPromptOfTheLeadListsTheRecurringTasks(t *testing.T) {
 	setNow(server, friday)
 	addRecurringTask(t, server, weekdays, "Check the plans.\nTell me what changed.")
 	paused := addRecurringTask(t, server, hourly, "Count the shops.")
-	if _, err := server.Engine.SetRecurringTaskPaused(t.Context(), shop, 12, paused.ID, true); err != nil {
+	if _, _, err := server.Engine.OwnerSetRecurringTaskPaused(t.Context(), shop, 12, paused.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	monday := time.Date(2026, 11, 16, 8, 0, 30, 0, time.Local)

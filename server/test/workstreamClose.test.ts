@@ -8,6 +8,7 @@ import { CopyTree } from "../src/CopyTree.ts";
 import { Curators } from "../src/Curators.ts";
 import { GitHub, type Repository, UnknownRepository } from "../src/GitHub.ts";
 import { GoSocket } from "../src/GoSocket.ts";
+import { RecurringDirectories } from "../src/RecurringDirectories.ts";
 import { IncomingEvents } from "../src/IncomingEvents.ts";
 import { Inbox } from "../src/Inbox.ts";
 import { IssueStarts } from "../src/IssueStarts.ts";
@@ -116,6 +117,12 @@ const services = WorkstreamClose.layer.pipe(
           return { refused: false };
         }),
     }),
+    Layer.mock(RecurringDirectories)({
+      remove: (ids) =>
+        Effect.sync(() => {
+          calls.push(`dirs ${ids.join()}`);
+        }),
+    }),
     Layer.mock(GoSocket)({
       publishWorkstreams: Effect.sync(() => {
         calls.push("publish");
@@ -127,10 +134,6 @@ const services = WorkstreamClose.layer.pipe(
       sendOutgoing: (_name, id) =>
         Effect.sync(() => {
           calls.push(`send ${id}`);
-        }),
-      removeRecurringDirs: (ids) =>
-        Effect.sync(() => {
-          calls.push(`dirs ${ids.join()}`);
         }),
       stopWorkstream: (_name, number) =>
         Effect.sync(() => {

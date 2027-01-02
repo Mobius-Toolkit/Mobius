@@ -72,13 +72,17 @@ type goPublishUnread struct {
 }
 
 type goPublish struct {
-	Workstreams   bool             `json:"workstreams"`
-	CIStops       bool             `json:"ciStops"`
-	Inbox         int64            `json:"inbox"`
-	Message       int64            `json:"message"`
-	Unread        *goPublishUnread `json:"unread"`
-	Pauses        bool             `json:"pauses"`
-	Switches      bool             `json:"switches"`
+	Workstreams    bool             `json:"workstreams"`
+	CIStops        bool             `json:"ciStops"`
+	Inbox          int64            `json:"inbox"`
+	Message        int64            `json:"message"`
+	Unread         *goPublishUnread `json:"unread"`
+	Pauses         bool             `json:"pauses"`
+	Switches       bool             `json:"switches"`
+	RecurringTasks *struct {
+		Repository string `json:"repository"`
+		Number     int64  `json:"number"`
+	} `json:"recurringTasks"`
 	TranscriptRow *goTranscriptRow `json:"transcriptRow"`
 	Folded        bool             `json:"folded"`
 }
@@ -447,6 +451,9 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		if body.Switches {
 			e.PublishSwitches()
 		}
+		if body.RecurringTasks != nil {
+			e.PublishRecurringTasks(body.RecurringTasks.Repository, body.RecurringTasks.Number)
+		}
 		if body.Inbox != 0 {
 			if err := e.PublishInboxItem(r.Context(), body.Inbox); err != nil {
 				writeGoSocketError(w, err)
@@ -746,6 +753,18 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/lead-events/id", func(w http.ResponseWriter, r *http.Request) {
+		var body goLeadEvent
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		id, err := e.AddLeadEventWithID(r.Context(), body.WorkstreamRepository, body.Workstream, body.Repository, body.Issue, body.Kind, body.Text, body.At, body.Links...)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]int64{"id": id})
 	})
 	registerSession := func(w http.ResponseWriter, r *http.Request) {
 		var body goResearcherRegister
@@ -1295,16 +1314,6 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			writeGoSocketError(w, err)
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("POST /internal/workstreams/remove-recurring-dirs", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			IDs []int64 `json:"ids"`
-		}
-		if !readGoSocketBody(w, r, &body) {
-			return
-		}
-		e.RemoveRecurringDirs(body.IDs)
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /internal/workstreams/stop", func(w http.ResponseWriter, r *http.Request) {

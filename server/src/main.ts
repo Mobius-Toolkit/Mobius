@@ -35,6 +35,8 @@ import { Labels } from "./Labels.ts";
 import { Comments } from "./Comments.ts";
 import { BlockerCycles } from "./BlockerCycles.ts";
 import { Buckets } from "./Buckets.ts";
+import { Recurring } from "./Recurring.ts";
+import { RecurringDirectories } from "./RecurringDirectories.ts";
 import { Trust } from "./Trust.ts";
 import { GoSocket } from "./GoSocket.ts";
 import { GoIssueBindings } from "./GoIssueBindings.ts";
@@ -193,7 +195,14 @@ const CopyTreeLive = CopyTree.layer.pipe(
 );
 
 const WorkstreamsLive = Workstreams.layer.pipe(
-  Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer, CopyTreeLive, CopyStateLive]),
+  Layer.provide([
+    GitHub.layer,
+    GoSocket.layer,
+    GoSession.layer,
+    CopyTreeLive,
+    CopyStateLive,
+    RecurringDirectories.layer,
+  ]),
 );
 
 const IssueStartsLive = IssueStarts.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer]));
@@ -234,6 +243,7 @@ const WorkstreamCloseLive = WorkstreamClose.layer.pipe(
     WorkstreamsLive,
     CopyTreeLive,
     CuratorsLive,
+    RecurringDirectories.layer,
   ]),
 );
 
@@ -380,6 +390,9 @@ const Application = Layer.mergeAll(
       Comments.layer.pipe(Layer.provide(GitHub.layer)),
       Trust.layer,
       BlockerCycles.layer.pipe(Layer.provide(GoSession.layer)),
+      Recurring.layer.pipe(
+        Layer.provide([GoRoles.layer, GoSession.layer, GoSocket.layer, RecurringDirectories.layer]),
+      ),
       Buckets.layer.pipe(
         Layer.provide([GitHub.layer, GoSocket.layer, CopyStateLive, IncomingEvents.layer]),
       ),

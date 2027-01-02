@@ -39,7 +39,7 @@ const fakeGoSocket = Layer.effect(
       applyLevel: () => Effect.die("unused"),
       setLevel: () => Effect.die("unused"),
       creatorClosed: () => Effect.die("unused"),
-      removeRecurringDirs: () => Effect.die("unused"),
+      publishRecurringTasks: () => Effect.die("unused"),
       stopWorkstream: () => Effect.die("unused"),
       publishWorkstreams: Ref.update(calls.publishes, (count) => count + 1),
       publishPauses: Effect.void,

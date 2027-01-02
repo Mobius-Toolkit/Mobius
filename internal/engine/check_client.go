@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"database/sql"
+	"log"
 	"net/http"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
@@ -45,6 +46,22 @@ func (e *Engine) AddLeadEvent(ctx context.Context, workstreamRepository string, 
 	}
 	_, err := e.addLeadEventAt(ctx, workstreamRepository, workstream, repository, sql.NullInt64{Int64: issue, Valid: issue != 0}, kind, text, at, commentRef{}, links...)
 	return err
+}
+
+// AddLeadEventWithID adds a Lead event like AddLeadEvent and gives its id. An event that exists gives its id, also when
+// the delivery to the chat failed: the failure goes to the log.
+func (e *Engine) AddLeadEventWithID(ctx context.Context, workstreamRepository string, workstream int64, repository string, issue int64, kind, text, at string, links ...ChatLink) (int64, error) {
+	if at == "" {
+		at = now()
+	}
+	id, err := e.addLeadEventAt(ctx, workstreamRepository, workstream, repository, sql.NullInt64{Int64: issue, Valid: issue != 0}, kind, text, at, commentRef{}, links...)
+	if id == 0 {
+		return 0, err
+	}
+	if err != nil {
+		log.Printf("give the event %d of %s#%d to the Lead: %v", id, workstreamRepository, workstream, err)
+	}
+	return id, nil
 }
 
 // runScript asks the Bun server program to run the script of kind ("check" or "init") of the worktree of a. For a check,

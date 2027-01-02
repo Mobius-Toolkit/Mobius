@@ -117,6 +117,8 @@ export class GoSocket extends Context.Service<
     // publishCIStops tells the clients that the stop of a hard break of the CI changed.
     readonly publishCIStops: Effect.Effect<void>;
     readonly publishPauses: Effect.Effect<void>;
+    // publishRecurringTasks tells the clients that the recurring tasks of the Workstream or their history changed.
+    readonly publishRecurringTasks: (repository: string, number: number) => Effect.Effect<void>;
     readonly publishSwitches: Effect.Effect<void>;
     // wakePoll makes the poll of Go start before the end of its interval.
     readonly wakePoll: Effect.Effect<void>;
@@ -194,10 +196,6 @@ export class GoSocket extends Context.Service<
       creator: number,
       title: string,
       reason: string,
-    ) => Effect.Effect<void, GoSocketError>;
-    // removeRecurringDirs removes the directories of the recurring tasks with the ids, until P15.
-    readonly removeRecurringDirs: (
-      ids: ReadonlyArray<number>,
     ) => Effect.Effect<void, GoSocketError>;
     // stopWorkstream stops the Lead and ends the live tasks of the Workstream, until P16.
     readonly stopWorkstream: (
@@ -457,12 +455,6 @@ export class GoSocket extends Context.Service<
       });
     });
 
-    const removeRecurringDirs = Effect.fn("GoSocket.removeRecurringDirs")(function* (
-      ids: ReadonlyArray<number>,
-    ) {
-      yield* postRaw("/internal/workstreams/remove-recurring-dirs", { ids });
-    });
-
     const stopWorkstream = Effect.fn("GoSocket.stopWorkstream")(function* (
       repository: string,
       number: number,
@@ -489,6 +481,16 @@ export class GoSocket extends Context.Service<
           HttpClientRequest.bodyJsonUnsafe({ workstreams: false, pauses: true }),
         ),
       ),
+      publishRecurringTasks: (repository, number) =>
+        send(
+          "/internal/publish",
+          HttpClientRequest.post("/internal/publish").pipe(
+            HttpClientRequest.bodyJsonUnsafe({
+              workstreams: false,
+              recurringTasks: { repository, number },
+            }),
+          ),
+        ),
       publishSwitches: send(
         "/internal/publish",
         HttpClientRequest.post("/internal/publish").pipe(
@@ -537,7 +539,6 @@ export class GoSocket extends Context.Service<
       applyLevel,
       setLevel,
       creatorClosed,
-      removeRecurringDirs,
       stopWorkstream,
     });
   });

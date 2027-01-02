@@ -49,7 +49,7 @@ func (e *Engine) startOperator(ctx context.Context, c caller, _ github.Repositor
 	}
 	directory := ""
 	if input.RecurringTask != 0 {
-		text, err := e.recurringDirText(input.RecurringTask)
+		text, err := e.recurringDirText(ctx, input.RecurringTask)
 		if err != nil {
 			return "", err
 		}

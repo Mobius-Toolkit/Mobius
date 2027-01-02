@@ -50,7 +50,7 @@ const fakeGoSocket = (found: boolean) =>
       applyLevel: () => Effect.die("unused"),
       setLevel: () => Effect.die("unused"),
       creatorClosed: () => Effect.die("unused"),
-      removeRecurringDirs: () => Effect.die("unused"),
+      publishRecurringTasks: () => Effect.die("unused"),
       stopWorkstream: () => Effect.die("unused"),
       publishWorkstreams: Effect.void,
       publishPauses: Effect.void,

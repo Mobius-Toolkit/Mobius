@@ -233,14 +233,6 @@ type RecurringTask struct {
 	Project    sql.NullInt64
 }
 
-type RecurringTaskRun struct {
-	ID            int64
-	RecurringTask int64
-	Time          string
-	Result        string
-	Reason        string
-}
-
 type Session struct {
 	ID                   int64
 	Role                 string

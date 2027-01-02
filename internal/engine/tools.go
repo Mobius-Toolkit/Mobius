@@ -2687,15 +2687,15 @@ func (e *Engine) recurringProject(ctx context.Context, c caller, project int64) 
 	return " in the " + projectName(project, tree[at].Title), nil
 }
 
-func checkCreateRecurring(_ caller, input createRecurringInput) error {
-	return checkRecurringTask(input.Cron, input.Text)
+func (e *Engine) checkCreateRecurring(_ caller, input createRecurringInput) error {
+	return e.checkRecurringTask(input.Cron, input.Text)
 }
 
-func checkUpdateRecurring(_ caller, input updateRecurringInput) error {
+func (e *Engine) checkUpdateRecurring(_ caller, input updateRecurringInput) error {
 	if input.ID < 1 {
 		return refuse("id must be 1 or more.")
 	}
-	return checkRecurringTask(input.Cron, input.Text)
+	return e.checkRecurringTask(input.Cron, input.Text)
 }
 
 func checkDeleteRecurring(_ caller, input deleteRecurringInput) error {

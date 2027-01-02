@@ -2,25 +2,28 @@ package engine
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
-const recurringNameLimit = 60
-
-// recurringName gives the name of a recurring task: the first line of its text, cut to recurringNameLimit characters
-// with "…" at the end when it is longer.
-func recurringName(text string) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-	line = strings.TrimSpace(line)
-	if utf8.RuneCountInString(line) <= recurringNameLimit {
-		return line
+// projectTitle gives the title of the issue n of repository in the local copy, or an empty title when the copy has no
+// such issue.
+func (e *Engine) projectTitle(ctx context.Context, repository string, n int64) (string, error) {
+	title, err := e.queries.GetCopiedIssueTitle(ctx, store.GetCopiedIssueTitleParams{Repository: repository, Number: n})
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
 	}
-	return string([]rune(line)[:recurringNameLimit]) + "…"
+	return title, err
+}
+
+// projectName gives "Project #n title" for a Project number.
+func projectName(n int64, title string) string {
+	return strings.TrimSpace(fmt.Sprintf("Project #%d %s", n, title))
 }
 
 // taskName gives "#N title" for a task issue, a Project or a Workstream in the Workstream repository workstreamRepository,
@@ -109,10 +112,6 @@ func pullLink(name, repository string, number int64) ChatLink {
 
 func workstreamLink(name, repository string, number int64) ChatLink {
 	return ChatLink{Text: name, Kind: linkWorkstream, Repository: repository, Number: number}
-}
-
-func recurringLink(name string, id int64) ChatLink {
-	return ChatLink{Text: name, Kind: linkRecurring, Number: id}
 }
 
 func checkupLink(text string) ChatLink {

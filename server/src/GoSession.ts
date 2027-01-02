@@ -77,6 +77,17 @@ export class GoSession extends Context.Service<
       readonly text: string;
       readonly links: ReadonlyArray<typeof ChatLink.Type>;
     }) => Effect.Effect<void, GoSocketError>;
+    // leadEventId adds a Lead event of the kind to the Workstream at the time, and gives its id.
+    readonly leadEventId: (event: {
+      readonly workstreamRepository: string;
+      readonly workstream: number;
+      readonly repository: string;
+      readonly issue: number;
+      readonly kind: string;
+      readonly text: string;
+      readonly at: string;
+      readonly links: ReadonlyArray<typeof ChatLink.Type>;
+    }) => Effect.Effect<number, GoSocketError>;
   }
 >()("mobius/server/GoSession") {
   static readonly make = Effect.gen(function* () {
@@ -117,6 +128,7 @@ export class GoSession extends Context.Service<
     const readInputs = read(SlotInputs);
     const readTaken = read(TakenAnswer);
     const readOpenInputs = read(OpenInputs);
+    const readLeadEvent = read(Schema.Struct({ id: Schema.Int }));
 
     return GoSession.of({
       pauseSession: (session) =>
@@ -142,6 +154,8 @@ export class GoSession extends Context.Service<
       publishNode: (session) => post(`/internal/sessions/${session}/node`, {}).pipe(Effect.asVoid),
       openInputs: (session) => readOpenInputs(`/internal/sessions/${session}/open-inputs`, {}),
       leadEvent: (event) => post("/internal/lead-events", event).pipe(Effect.asVoid),
+      leadEventId: (event) =>
+        readLeadEvent("/internal/lead-events/id", event).pipe(Effect.map((answer) => answer.id)),
     });
   });
 

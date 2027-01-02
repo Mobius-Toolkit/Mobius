@@ -30,11 +30,6 @@ func (e *Engine) ApplyLevel(ctx context.Context, repository string, number int64
 	}
 }
 
-// RemoveRecurringDirs removes the directories of the recurring tasks with ids.
-func (e *Engine) RemoveRecurringDirs(ids []int64) {
-	e.removeRecurringDirs(ids...)
-}
-
 // StopWorkstream stops the Lead and ends the live tasks of the Workstream number of the repository.
 func (e *Engine) StopWorkstream(ctx context.Context, repositoryName string, number int64) error {
 	repository, err := e.repository(repositoryName)

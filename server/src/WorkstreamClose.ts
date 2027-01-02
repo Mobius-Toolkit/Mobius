@@ -15,6 +15,7 @@ import {
   type UnknownRepository,
 } from "./GitHub.ts";
 import { GoSocket, type GoSocketError } from "./GoSocket.ts";
+import { RecurringDirectories } from "./RecurringDirectories.ts";
 import { IncomingEvents } from "./IncomingEvents.ts";
 import { Inbox } from "./Inbox.ts";
 import { IssueStarts } from "./IssueStarts.ts";
@@ -161,6 +162,7 @@ export class WorkstreamClose extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const github = yield* GitHub;
       const goSocket = yield* GoSocket;
+      const recurringDirectories = yield* RecurringDirectories;
       const inbox = yield* Inbox;
       const issueStarts = yield* IssueStarts;
       const incomingEvents = yield* IncomingEvents;
@@ -313,7 +315,7 @@ export class WorkstreamClose extends Context.Service<
             }),
           ),
         );
-        yield* goSocket.removeRecurringDirs(ids);
+        yield* recurringDirectories.remove(ids);
       });
 
       const named = Effect.fn("WorkstreamClose.named")(function* (name: string, from: Repository) {
@@ -535,7 +537,7 @@ export class WorkstreamClose extends Context.Service<
         if (!row.closed) {
           return row;
         }
-        yield* goSocket.removeRecurringDirs(row.recurring);
+        yield* recurringDirectories.remove(row.recurring);
         if (row.creator !== 0) {
           yield* goSocket.creatorClosed(repository, number, row.creator, row.title, reason);
         }

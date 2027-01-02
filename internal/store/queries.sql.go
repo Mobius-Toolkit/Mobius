@@ -606,66 +606,6 @@ func (q *Queries) AddPendingAction(ctx context.Context, arg AddPendingActionPara
 	return i, err
 }
 
-const addRecurringTask = `-- name: AddRecurringTask :one
-INSERT INTO recurring_tasks (repository, workstream, cron, text, project, checked_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-RETURNING id, repository, workstream, cron, text, paused, checked_at, event, project
-`
-
-type AddRecurringTaskParams struct {
-	Repository string
-	Workstream int64
-	Cron       string
-	Text       string
-	Project    sql.NullInt64
-	CheckedAt  string
-}
-
-func (q *Queries) AddRecurringTask(ctx context.Context, arg AddRecurringTaskParams) (RecurringTask, error) {
-	row := q.db.QueryRowContext(ctx, addRecurringTask,
-		arg.Repository,
-		arg.Workstream,
-		arg.Cron,
-		arg.Text,
-		arg.Project,
-		arg.CheckedAt,
-	)
-	var i RecurringTask
-	err := row.Scan(
-		&i.ID,
-		&i.Repository,
-		&i.Workstream,
-		&i.Cron,
-		&i.Text,
-		&i.Paused,
-		&i.CheckedAt,
-		&i.Event,
-		&i.Project,
-	)
-	return i, err
-}
-
-const addRecurringTaskRun = `-- name: AddRecurringTaskRun :exec
-INSERT INTO recurring_task_runs (recurring_task, time, result, reason) VALUES (?, ?, ?, ?)
-`
-
-type AddRecurringTaskRunParams struct {
-	RecurringTask int64
-	Time          string
-	Result        string
-	Reason        string
-}
-
-func (q *Queries) AddRecurringTaskRun(ctx context.Context, arg AddRecurringTaskRunParams) error {
-	_, err := q.db.ExecContext(ctx, addRecurringTaskRun,
-		arg.RecurringTask,
-		arg.Time,
-		arg.Result,
-		arg.Reason,
-	)
-	return err
-}
-
 const addReviewRound = `-- name: AddReviewRound :exec
 UPDATE tasks SET review_rounds = review_rounds + 1, total_review_rounds = total_review_rounds + 1 WHERE id = ?
 `
@@ -902,35 +842,6 @@ func (q *Queries) AddWorkerRestart(ctx context.Context, arg AddWorkerRestartPara
 	var worker_restarts int64
 	err := row.Scan(&worker_restarts)
 	return worker_restarts, err
-}
-
-const advanceRecurringTask = `-- name: AdvanceRecurringTask :execrows
-UPDATE recurring_tasks SET checked_at = ?1, event = coalesce(?2, event)
-WHERE id = ?3 AND cron = ?4 AND checked_at = ?5 AND paused = 0
-`
-
-type AdvanceRecurringTaskParams struct {
-	CheckedAt     string
-	Event         sql.NullInt64
-	ID            int64
-	Cron          string
-	ReadCheckedAt string
-}
-
-// The row changes only when the task still has the cron expression and the check time that the step read, and is not
-// paused. Else a person changed the task during the step.
-func (q *Queries) AdvanceRecurringTask(ctx context.Context, arg AdvanceRecurringTaskParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, advanceRecurringTask,
-		arg.CheckedAt,
-		arg.Event,
-		arg.ID,
-		arg.Cron,
-		arg.ReadCheckedAt,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const appendChatMessage = `-- name: AppendChatMessage :one
@@ -1338,33 +1249,6 @@ DELETE FROM own_writes WHERE id = ?
 
 func (q *Queries) DeleteOwnWrite(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, deleteOwnWrite, id)
-	return err
-}
-
-const deleteRecurringTask = `-- name: DeleteRecurringTask :execrows
-DELETE FROM recurring_tasks WHERE id = ? AND repository = ? AND workstream = ?
-`
-
-type DeleteRecurringTaskParams struct {
-	ID         int64
-	Repository string
-	Workstream int64
-}
-
-func (q *Queries) DeleteRecurringTask(ctx context.Context, arg DeleteRecurringTaskParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteRecurringTask, arg.ID, arg.Repository, arg.Workstream)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const deleteRecurringTaskRuns = `-- name: DeleteRecurringTaskRuns :exec
-DELETE FROM recurring_task_runs WHERE recurring_task = ?
-`
-
-func (q *Queries) DeleteRecurringTaskRuns(ctx context.Context, recurringTask int64) error {
-	_, err := q.db.ExecContext(ctx, deleteRecurringTaskRuns, recurringTask)
 	return err
 }
 
@@ -3918,37 +3802,6 @@ func (q *Queries) HasTask(ctx context.Context, arg HasTaskParams) (bool, error) 
 	return exists, err
 }
 
-const hasUnchangedRecurringTask = `-- name: HasUnchangedRecurringTask :one
-SELECT EXISTS (
-    SELECT 1 FROM recurring_tasks
-    WHERE id = ? AND cron = ? AND checked_at = ? AND paused = 0
-)
-`
-
-type HasUnchangedRecurringTaskParams struct {
-	ID        int64
-	Cron      string
-	CheckedAt string
-}
-
-func (q *Queries) HasUnchangedRecurringTask(ctx context.Context, arg HasUnchangedRecurringTaskParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasUnchangedRecurringTask, arg.ID, arg.Cron, arg.CheckedAt)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const hasUndeliveredLeadEvent = `-- name: HasUndeliveredLeadEvent :one
-SELECT EXISTS (SELECT 1 FROM lead_events WHERE id = ? AND delivered_at IS NULL)
-`
-
-func (q *Queries) HasUndeliveredLeadEvent(ctx context.Context, id int64) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasUndeliveredLeadEvent, id)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const hasUndeliveredLeadEventOfIssue = `-- name: HasUndeliveredLeadEventOfIssue :one
 SELECT EXISTS (
     SELECT 1 FROM lead_events
@@ -4192,46 +4045,6 @@ func (q *Queries) ListAllMergeQueueTasks(ctx context.Context) ([]ListAllMergeQue
 	for rows.Next() {
 		var i ListAllMergeQueueTasksRow
 		if err := rows.Scan(&i.ID, &i.Repository); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listAllRecurringTasks = `-- name: ListAllRecurringTasks :many
-SELECT t.id, t.repository, t.workstream, t.cron, t.text, t.paused, t.checked_at, t.event, t.project FROM recurring_tasks t
-JOIN workstreams w ON w.repository = t.repository AND w.number = t.workstream AND w.state = 'open'
-WHERE t.paused = 0
-ORDER BY t.id
-`
-
-func (q *Queries) ListAllRecurringTasks(ctx context.Context) ([]RecurringTask, error) {
-	rows, err := q.db.QueryContext(ctx, listAllRecurringTasks)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []RecurringTask
-	for rows.Next() {
-		var i RecurringTask
-		if err := rows.Scan(
-			&i.ID,
-			&i.Repository,
-			&i.Workstream,
-			&i.Cron,
-			&i.Text,
-			&i.Paused,
-			&i.CheckedAt,
-			&i.Event,
-			&i.Project,
-		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -6193,85 +6006,6 @@ func (q *Queries) ListReadyLeadEvents(ctx context.Context, arg ListReadyLeadEven
 	return items, nil
 }
 
-const listRecurringTaskRuns = `-- name: ListRecurringTaskRuns :many
-SELECT id, recurring_task, time, result, reason FROM recurring_task_runs
-WHERE recurring_task = ?
-ORDER BY id DESC
-`
-
-func (q *Queries) ListRecurringTaskRuns(ctx context.Context, recurringTask int64) ([]RecurringTaskRun, error) {
-	rows, err := q.db.QueryContext(ctx, listRecurringTaskRuns, recurringTask)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []RecurringTaskRun
-	for rows.Next() {
-		var i RecurringTaskRun
-		if err := rows.Scan(
-			&i.ID,
-			&i.RecurringTask,
-			&i.Time,
-			&i.Result,
-			&i.Reason,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listRecurringTasks = `-- name: ListRecurringTasks :many
-SELECT id, repository, workstream, cron, text, paused, checked_at, event, project FROM recurring_tasks
-WHERE repository = ? AND workstream = ?
-ORDER BY id
-`
-
-type ListRecurringTasksParams struct {
-	Repository string
-	Workstream int64
-}
-
-func (q *Queries) ListRecurringTasks(ctx context.Context, arg ListRecurringTasksParams) ([]RecurringTask, error) {
-	rows, err := q.db.QueryContext(ctx, listRecurringTasks, arg.Repository, arg.Workstream)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []RecurringTask
-	for rows.Next() {
-		var i RecurringTask
-		if err := rows.Scan(
-			&i.ID,
-			&i.Repository,
-			&i.Workstream,
-			&i.Cron,
-			&i.Text,
-			&i.Paused,
-			&i.CheckedAt,
-			&i.Event,
-			&i.Project,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listReplaceablePendingActions = `-- name: ListReplaceablePendingActions :many
 SELECT id, organization, repository, workstream, issue, role, tool, arguments, state, running, error, result, message, time, decided_at, chat_message, inbox_item, old_brief, created_workstream, awaits_number, old_recurring_text, old_recurring_cron, old_title FROM pending_actions
 WHERE organization = ? AND repository = ? AND workstream = ? AND issue = ? AND role = ? AND tool = ?
@@ -7787,69 +7521,6 @@ func (q *Queries) SetQueueReason(ctx context.Context, arg SetQueueReasonParams) 
 	return i, err
 }
 
-const setRecurringTaskEvent = `-- name: SetRecurringTaskEvent :execrows
-UPDATE recurring_tasks SET event = ? WHERE id = ? AND repository = ? AND workstream = ?
-`
-
-type SetRecurringTaskEventParams struct {
-	Event      sql.NullInt64
-	ID         int64
-	Repository string
-	Workstream int64
-}
-
-func (q *Queries) SetRecurringTaskEvent(ctx context.Context, arg SetRecurringTaskEventParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setRecurringTaskEvent,
-		arg.Event,
-		arg.ID,
-		arg.Repository,
-		arg.Workstream,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const setRecurringTaskPaused = `-- name: SetRecurringTaskPaused :one
-UPDATE recurring_tasks
-SET paused = CAST(?1 AS BOOLEAN), checked_at = ?2
-WHERE id = ?3 AND repository = ?4 AND workstream = ?5
-RETURNING id, repository, workstream, cron, text, paused, checked_at, event, project
-`
-
-type SetRecurringTaskPausedParams struct {
-	Paused     bool
-	CheckedAt  string
-	ID         int64
-	Repository string
-	Workstream int64
-}
-
-// A resume gives no event for the times of the pause.
-func (q *Queries) SetRecurringTaskPaused(ctx context.Context, arg SetRecurringTaskPausedParams) (RecurringTask, error) {
-	row := q.db.QueryRowContext(ctx, setRecurringTaskPaused,
-		arg.Paused,
-		arg.CheckedAt,
-		arg.ID,
-		arg.Repository,
-		arg.Workstream,
-	)
-	var i RecurringTask
-	err := row.Scan(
-		&i.ID,
-		&i.Repository,
-		&i.Workstream,
-		&i.Cron,
-		&i.Text,
-		&i.Paused,
-		&i.CheckedAt,
-		&i.Event,
-		&i.Project,
-	)
-	return i, err
-}
-
 const setRepositoryCopied = `-- name: SetRepositoryCopied :exec
 INSERT OR IGNORE INTO copied_repositories (repository) VALUES (?)
 `
@@ -8527,17 +8198,6 @@ func (q *Queries) StopTask(ctx context.Context, id int64) (int64, error) {
 	return result.RowsAffected()
 }
 
-const trimRecurringTaskRuns = `-- name: TrimRecurringTaskRuns :exec
-DELETE FROM recurring_task_runs
-WHERE recurring_task_runs.recurring_task = ?1
-  AND recurring_task_runs.id NOT IN (SELECT newest.id FROM recurring_task_runs AS newest WHERE newest.recurring_task = ?1 ORDER BY newest.id DESC LIMIT 20)
-`
-
-func (q *Queries) TrimRecurringTaskRuns(ctx context.Context, task int64) error {
-	_, err := q.db.ExecContext(ctx, trimRecurringTaskRuns, task)
-	return err
-}
-
 const undeliverChatMessage = `-- name: UndeliverChatMessage :one
 UPDATE chat_messages SET delivered_at = NULL WHERE id = ? AND delivered_at IS NOT NULL
 RETURNING id, repository, workstream, author, time, text, organization, browser_id, delivered_at, stopped_at, inbox_items, failed_at, cancelled_at, voice, selections, display_only, voice_seconds, links
@@ -8597,50 +8257,6 @@ func (q *Queries) UndoCancelChatMessage(ctx context.Context, id int64) (ChatMess
 		&i.DisplayOnly,
 		&i.VoiceSeconds,
 		&i.Links,
-	)
-	return i, err
-}
-
-const updateRecurringTask = `-- name: UpdateRecurringTask :one
-UPDATE recurring_tasks
-SET checked_at = CASE WHEN cron != ?1 THEN ?2 ELSE checked_at END,
-    cron = ?1, text = ?3, project = ?4
-WHERE id = ?5 AND repository = ?6 AND workstream = ?7
-RETURNING id, repository, workstream, cron, text, paused, checked_at, event, project
-`
-
-type UpdateRecurringTaskParams struct {
-	Cron       string
-	CheckedAt  string
-	Text       string
-	Project    sql.NullInt64
-	ID         int64
-	Repository string
-	Workstream int64
-}
-
-// A new cron expression gives no event for a time before the change.
-func (q *Queries) UpdateRecurringTask(ctx context.Context, arg UpdateRecurringTaskParams) (RecurringTask, error) {
-	row := q.db.QueryRowContext(ctx, updateRecurringTask,
-		arg.Cron,
-		arg.CheckedAt,
-		arg.Text,
-		arg.Project,
-		arg.ID,
-		arg.Repository,
-		arg.Workstream,
-	)
-	var i RecurringTask
-	err := row.Scan(
-		&i.ID,
-		&i.Repository,
-		&i.Workstream,
-		&i.Cron,
-		&i.Text,
-		&i.Paused,
-		&i.CheckedAt,
-		&i.Event,
-		&i.Project,
 	)
 	return i, err
 }

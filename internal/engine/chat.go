@@ -121,7 +121,6 @@ const (
 	linkTask        = "task"
 	linkPullRequest = "pull_request"
 	linkWorkstream  = "workstream"
-	linkRecurring   = "recurring"
 	linkRole        = "role"
 	linkCheckup     = "checkup"
 )

@@ -220,6 +220,11 @@ func (e *Engine) PublishWorkstreams() {
 	e.publish(Change{Workstreams: true})
 }
 
+// PublishRecurringTasks tells the clients that the recurring tasks of the Workstream or their history changed.
+func (e *Engine) PublishRecurringTasks(repository string, number int64) {
+	e.publish(Change{RecurringTasks: &RecurringChange{Repository: repository, Number: number}})
+}
+
 // PublishCIStops tells the clients that the stop of a hard break of the CI changed.
 func (e *Engine) PublishCIStops() {
 	e.publish(Change{CIStops: true})

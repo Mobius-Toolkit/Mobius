@@ -196,7 +196,7 @@ func TestTheListGivesTheTasksWithNextAndRuns(t *testing.T) {
 	second := addRecurringTask(t, server, weekdays, weekdaysText)
 	setNow(server, friday.Add(time.Hour))
 	waitForRuns(t, server, 1)
-	if _, err := server.Engine.SetRecurringTaskPaused(t.Context(), shop, 12, second.ID, true); err != nil {
+	if _, _, err := server.Engine.OwnerSetRecurringTaskPaused(t.Context(), shop, 12, second.ID, true); err != nil {
 		t.Fatal(err)
 	}
 

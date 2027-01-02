@@ -224,7 +224,7 @@ func (e *Engine) createRecurringTaskTool(c caller) toolDef {
 			in, err := e.recurringProject(ctx, c, input.Project)
 			return "Add a recurring task" + in + ": next " + times, err
 		},
-		checkCreateRecurring,
+		e.checkCreateRecurring,
 		e.createRecurringTask), "project")
 }
 
@@ -240,7 +240,7 @@ func (e *Engine) updateRecurringTaskTool(c caller) toolDef {
 			in, err := e.recurringProject(ctx, c, input.Project)
 			return fmt.Sprintf("Change the recurring task %d%s: next %s", input.ID, in, times), err
 		},
-		checkUpdateRecurring,
+		e.checkUpdateRecurring,
 		e.updateRecurringTask), "project")
 }
 

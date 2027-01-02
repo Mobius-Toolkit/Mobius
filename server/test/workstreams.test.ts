@@ -10,6 +10,7 @@ import { CopyTree } from "../src/CopyTree.ts";
 import { GitHub, type Repository } from "../src/GitHub.ts";
 import { GoSession } from "../src/GoSession.ts";
 import { GoSocket } from "../src/GoSocket.ts";
+import { RecurringDirectories } from "../src/RecurringDirectories.ts";
 import { Workstreams } from "../src/Workstreams.ts";
 import { testDatabase } from "./testDatabase.ts";
 
@@ -104,15 +105,17 @@ const services = Workstreams.layer.pipe(
           calls.push(`copy ${workstream} ${root}`);
         }),
     }),
+    Layer.mock(RecurringDirectories)({
+      remove: (ids) =>
+        Effect.sync(() => {
+          calls.push(`dirs ${ids.join()}`);
+        }),
+    }),
     Layer.mock(GoSocket)({
       publishWorkstreams: Effect.sync(() => {
         calls.push("publish");
       }).pipe(Effect.andThen(Ref.update(published, (count) => count + 1))),
       sendOutgoing: (_name, id) => Ref.update(sent, (all) => [...all, id]),
-      removeRecurringDirs: (ids) =>
-        Effect.sync(() => {
-          calls.push(`dirs ${ids.join()}`);
-        }),
       stopWorkstream: (_name, number) =>
         Effect.sync(() => {
           calls.push(`stop ${number}`);

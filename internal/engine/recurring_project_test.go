@@ -184,7 +184,7 @@ func TestCloseProjectRefusesAProjectWithARecurringTaskAlsoAPausedOne(t *testing.
 	addRecurringTaskIn(t, server, hourly, planCheck, 41)
 	paused := addRecurringTaskIn(t, server, hourly, "Count the shops.", 41)
 	addRecurringTask(t, server, hourly, "Other work.")
-	if _, err := server.Engine.SetRecurringTaskPaused(t.Context(), shop, 12, paused.ID, true); err != nil {
+	if _, _, err := server.Engine.OwnerSetRecurringTaskPaused(t.Context(), shop, 12, paused.ID, true); err != nil {
 		t.Fatal(err)
 	}
 

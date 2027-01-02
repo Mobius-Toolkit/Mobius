@@ -1242,7 +1242,7 @@ func addRecurringTasks(ctx context.Context, t *testing.T, server *testserver.Ser
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := server.Engine.SetRecurringTaskPaused(ctx, repository, 50, paused.ID, true); err != nil {
+	if _, err := server.DB.ExecContext(ctx, "UPDATE recurring_tasks SET paused = 1 WHERE id = ?", paused.ID); err != nil {
 		t.Fatal(err)
 	}
 	for _, run := range []struct{ time, result, reason string }{

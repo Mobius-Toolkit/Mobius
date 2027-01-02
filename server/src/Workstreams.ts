@@ -13,6 +13,7 @@ import {
 } from "./GitHub.ts";
 import { GoSession } from "./GoSession.ts";
 import { GoSocket, type GoSocketError } from "./GoSocket.ts";
+import { RecurringDirectories } from "./RecurringDirectories.ts";
 
 const titleField = "title";
 const bodyField = "body";
@@ -168,6 +169,7 @@ export class Workstreams extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const goSocket = yield* GoSocket;
       const goSession = yield* GoSession;
+      const recurringDirectories = yield* RecurringDirectories;
       const github = yield* GitHub;
       const copyTree = yield* CopyTree;
       const copyState = yield* CopyState;
@@ -681,7 +683,7 @@ export class Workstreams extends Context.Service<
       ) {
         const answer = yield* copyTree.remove(repository, number);
         if (answer.deleted) {
-          yield* goSocket.removeRecurringDirs(answer.recurring);
+          yield* recurringDirectories.remove(answer.recurring);
           yield* goSocket.publishWorkstreams;
           yield* recopyAfterRemoval(repository, number).pipe(
             Effect.catch((error) =>
