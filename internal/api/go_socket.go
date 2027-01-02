@@ -193,6 +193,11 @@ type goResearcherRegister struct {
 	Level string `json:"level"`
 }
 
+type goJudgeRegister struct {
+	goResearcherRegister
+	Task int64 `json:"task"`
+}
+
 func (r goResearcherRegister) engineValues() (engine.OpenRequest, config.RoleBinding) {
 	spec := engine.OpenRequest{
 		Role: r.Spec.Role, Organization: r.Spec.Organization, Repository: r.Spec.Repository,
@@ -413,7 +418,9 @@ type goApproveWaitingTaskRequest struct {
 // /internal/outgoing/send gives the triage state of the Bun server program the send of its change, and POST
 // /internal/triagers/register, /internal/triagers/prepare and /internal/triagers/finish give the Triagers of the Bun
 // server program the reads and the writes of the Go roles, and POST /internal/curators/register, /internal/curators/prepare
-// and /internal/curators/deliver give the same to the Curators of the Bun server program.
+// and /internal/curators/deliver give the same to the Curators of the Bun server program, and POST
+// /internal/judges/register and /internal/judges/prepare give the Judge sessions of the Bun server program the run of
+// the Go Judge and its prompt.
 func GoSocketHandler(e *engine.Engine) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /internal/publish", func(w http.ResponseWriter, r *http.Request) {
@@ -1041,6 +1048,32 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/judges/register", func(w http.ResponseWriter, r *http.Request) {
+		var body goJudgeRegister
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		spec, binding := body.engineValues()
+		if err := e.RegisterJudge(body.Task, body.Session, spec, binding, body.Level); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/judges/prepare", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Task int64 `json:"task"`
+		}
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		prompt, err := e.PrepareJudge(r.Context(), body.Task)
+		if err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		writeGoSocketJSON(w, map[string]string{"prompt": prompt})
 	})
 	mux.HandleFunc("POST /internal/curators/register", func(w http.ResponseWriter, r *http.Request) {
 		var body goResearcherRegister
