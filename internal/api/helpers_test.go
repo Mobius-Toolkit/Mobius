@@ -23,6 +23,9 @@ func fakeBun(t *testing.T) string {
 		case "/internal/labels":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"labels":[{"name":"mobius:maintenance","color":"BFDADC","description":""},{"name":"mobius:evergreen","color":"0052CC","description":""}]}`)
+		case "/internal/workstream-close/closing":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"workstreams":[]}`)
 		default:
 			http.NotFound(w, r)
 		}
