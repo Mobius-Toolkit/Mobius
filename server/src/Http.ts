@@ -26,7 +26,7 @@ import { IncomingTreeChangesHandlers } from "./api/IncomingTreeChangesHandlers.t
 import { TreeCheckHandlers } from "./api/TreeCheckHandlers.ts";
 import { CopyTreeHandlers } from "./api/CopyTreeHandlers.ts";
 import { FailureRecordsHandlers } from "./api/FailureRecordsHandlers.ts";
-import { CiBreaksHandlers } from "./api/CiBreaksHandlers.ts";
+import { CiBreaksHandlers, CiStopsHandlers } from "./api/CiBreaksHandlers.ts";
 import { RecordIssuesHandlers } from "./api/RecordIssuesHandlers.ts";
 import { IssueTriageHandlers } from "./api/IssueTriageHandlers.ts";
 import { LabelsHandlers } from "./api/LabelsHandlers.ts";
@@ -136,6 +136,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     CopyTreeHandlers,
     FailureRecordsHandlers,
     CiBreaksHandlers,
+    CiStopsHandlers,
     RecordIssuesHandlers,
     IssueCreateHandlers,
     WorkstreamCreateHandlers,

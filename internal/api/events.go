@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"net/http"
 	"time"
 
 	"github.com/gork-labs/gork/pkg/api"
@@ -55,6 +56,31 @@ type LiveEvents struct {
 	RecurringTasks *WorkstreamRef `gork:"recurring_tasks"`
 	// Ping has no data. The server sends it at a fixed interval, so the client can find a connection that is dead
 	Ping *struct{} `gork:"ping"`
+}
+
+// CIStop is the stop of the dispatch of a repository because of a hard CI break on its default branch.
+type CIStop struct {
+	// Repository is the full name of the repository, as "owner/name"
+	Repository string `gork:"repository"`
+	// Branch is the default branch of the repository
+	Branch string `gork:"branch"`
+	// Workflow is the name of the workflow that fails
+	Workflow string `gork:"workflow"`
+	// RunUrl is the GitHub URL of the failed run
+	RunURL string `gork:"runUrl"`
+	// Issue is the number of the task issue of the break
+	Issue int64 `gork:"issue"`
+	// IssueUrl is the GitHub URL of the task issue
+	IssueURL string `gork:"issueUrl"`
+}
+
+// ciStops reads the CI stops from the Bun server program.
+func (h *handlers) ciStops(ctx context.Context) ([]CIStop, error) {
+	var answer Envelope[[]CIStop]
+	if err := h.engine.CallBun(ctx, http.MethodGet, "/api/ci-stops", nil, &answer); err != nil {
+		return nil, err
+	}
+	return answer.Data, nil
 }
 
 // ChatState is the state of a chat.

@@ -13,7 +13,6 @@ import {
   getNetwork,
   getRelease,
   getUpgrade,
-  listCIStops,
   listGitHubApps,
   listOrganizations,
   listReleaseChanges,
@@ -150,14 +149,11 @@ export const FetchNetwork = Command.define("FetchNetwork", {
 
 export const FetchCIStops = Command.define("FetchCIStops", {
   messages: [Message.CIStopsChanged],
-  execute: request(() => listCIStops()).pipe(
-    Effect.map((res) => {
-      if (res.status === 200) {
-        return Message.CIStopsChanged({ stops: res.data.data });
-      }
-      return Message.CIStopsChanged({ stops: [] });
-    }),
-    Effect.catchTag("RequestFailed", () => Effect.succeed(Message.CIStopsChanged({ stops: [] }))),
+  execute: HttpApiClient.make(Api).pipe(
+    Effect.flatMap((client) => client.ciStops.listCiStops()),
+    Effect.map((res) => Message.CIStopsChanged({ stops: res.data })),
+    Effect.catch(() => Effect.succeed(Message.CIStopsChanged({ stops: [] }))),
+    Effect.provide(FetchHttpClient.layer),
   ),
 });
 

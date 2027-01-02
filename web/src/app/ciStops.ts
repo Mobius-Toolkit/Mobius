@@ -1,6 +1,6 @@
 import type { Html, HtmlBuilder } from "foldkit/html";
-import type { CIStop } from "@/api/api.gen";
 import type { Message } from "./message";
+import type { CIStop } from "./model";
 
 export function renderCIStops(h: HtmlBuilder<Message>, stops: readonly CIStop[]): Html[] {
   return stops.map((stop) =>

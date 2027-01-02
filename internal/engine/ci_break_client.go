@@ -35,6 +35,36 @@ func (e *Engine) startCIBreakTasks(ctx context.Context, repository github.Reposi
 	return e.bunCall(ctx, http.MethodPost, "/internal/ci-breaks/start-tasks", map[string]any{"repository": repository.FullName}, nil)
 }
 
+// ciStop gives the task issue numbers of the open hard breaks of repository that have an issue, also an issue that is
+// not below the Workstream yet. The number 0 is no issue: it stands for a break with no issue and an open diagnosis.
+func (e *Engine) ciStop(ctx context.Context, repository string) (map[int64]bool, error) {
+	var answer struct {
+		Issues []int64 `json:"issues"`
+	}
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/ci-breaks/stop", map[string]any{"repository": repository}, &answer); err != nil {
+		return nil, err
+	}
+	stop := map[int64]bool{}
+	for _, issue := range answer.Issues {
+		stop[issue] = true
+	}
+	return stop, nil
+}
+
+// ciStopRefusal gives the refusal for a start of a task of issue number while the stop of repository is on, or nil.
+func (e *Engine) ciStopRefusal(ctx context.Context, repository github.Repository, number int64) error {
+	var answer struct {
+		Refusal string `json:"refusal"`
+	}
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/ci-breaks/stop-refusal", map[string]any{"repository": repository.FullName, "issue": number}, &answer); err != nil {
+		return err
+	}
+	if answer.Refusal != "" {
+		return refuse("%s", answer.Refusal)
+	}
+	return nil
+}
+
 // DispatchCIBreakTask adds the task of the issue of a CI break in the Workstream, for the Bun server program.
 func (e *Engine) DispatchCIBreakTask(ctx context.Context, repositoryName string, number int64, workstreamRepository string, workstream int64) error {
 	repository, err := e.repository(repositoryName)

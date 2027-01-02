@@ -61,7 +61,6 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 	ownerAction(e, r.Post, "/api/actions/{id}/approve", h.ApproveAction, append(loggedIn("actions"), api.WithErrorResponses(http.StatusNotFound, http.StatusConflict))...)
 	ownerAction(e, r.Post, "/api/actions/{id}/reject", h.RejectAction, append(loggedIn("actions"), api.WithErrorResponses(http.StatusNotFound, http.StatusConflict))...)
 	r.Get("/api/network", h.GetNetwork, loggedIn("network")...)
-	r.Get("/api/ci-stops", h.ListCIStops, loggedIn("ci-stops")...)
 	r.Get("/api/drain", h.GetDrain, loggedIn("upgrade")...)
 	ownerAction(e, r.Post, "/api/drain", h.StartDrain, loggedIn("upgrade")...)
 	ownerActionNoBody(e, r.Delete, "/api/drain", h.CancelDrain, loggedIn("upgrade")...)
@@ -87,7 +86,7 @@ func Routes(mux *http.ServeMux, queries *store.Queries, a *auth.Auth, gh *github
 		bunRelease = e.BunRelease
 	}
 	bun := h.guard(BunProxy(bunSocket, bunRelease))
-	for _, path := range []string{"/api/usage", "/api/devices", "/api/voice", "/api/pauses", "/api/switches"} {
+	for _, path := range []string{"/api/usage", "/api/devices", "/api/voice", "/api/pauses", "/api/switches", "/api/ci-stops"} {
 		mux.Handle(path, bun)
 		mux.Handle(path+"/", bun)
 	}
