@@ -552,6 +552,28 @@ describe("fill", () => {
     }).pipe(Effect.provide(services)),
   );
 
+  it.live("visits an open bucket one time while a new closed bucket refuses its closed issue", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      addWorkstream();
+      addBucket(41, "Bucket 1 of #12", false);
+      addSubIssues(41, 50, 50, 51);
+      fake.refusedAdds.add(fake.key(shop, 51));
+
+      yield* poll;
+
+      assert.isTrue(fake.has(shop, 51));
+      const reads = fake.requests.filter(
+        (request) => request.method === "GET" && request.path.endsWith("/issues/41/sub_issues"),
+      );
+      assert.strictEqual(reads.length, 1);
+      const refused = fake.requests.filter(
+        (request) => request.method === "POST" && request.path.endsWith("/issues/51/sub_issues"),
+      );
+      assert.strictEqual(refused.length, 1);
+    }).pipe(Effect.provide(services)),
+  );
+
   it.live(
     "marks the issue of another repository and not the issue with the same number in the Workstream repository",
     () =>

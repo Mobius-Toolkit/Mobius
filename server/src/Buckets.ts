@@ -513,7 +513,7 @@ export class Buckets extends Context.Service<
       // that has no sub-issues. While the Workstream has too many direct sub-issues, an empty open bucket stays open:
       // GitHub refused the moves into it, and a closed bucket would make the next poll create a new open bucket.
       const emptyOpenBuckets = Effect.fn("Buckets.emptyOpenBuckets")(function* (f: Fill) {
-        for (const open of f.buckets) {
+        for (const open of f.buckets.slice()) {
           if (open.closed) {
             continue;
           }
