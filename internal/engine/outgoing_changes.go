@@ -23,11 +23,7 @@ const (
 	replyResolveField      = "reply_resolve"
 	reviewCommentField     = "review_comment"
 	reviewCommentEditField = "review_comment_edit"
-	autopilotField         = "autopilot"
-	autoMergeField         = "auto_merge"
 	evergreenField         = "evergreen"
-	maintenanceField       = "maintenance"
-	skillsField            = "skills"
 	bodyField              = "body"
 	stateField             = "state"
 	workstreamField        = "workstream"
@@ -37,19 +33,8 @@ const (
 	blockersField          = "blockers"
 	parentField            = "parent"
 	kindField              = "kind"
-	triageField            = "triage"
-	startField             = "start"
 	stateLabelsField       = "state_labels"
 )
-
-// settingLabels gives the label of each field of an outgoing change that writes a setting of a Workstream.
-var settingLabels = map[string]string{
-	autopilotField:   autopilotLabel,
-	autoMergeField:   autoMergeLabel,
-	evergreenField:   evergreenLabel,
-	maintenanceField: maintenanceLabel,
-	skillsField:      skillsLabel,
-}
 
 // writeMarkerPrefix starts the hidden marker that ends each comment of an outgoing change. The marker holds the id of
 // the row, so a send again finds a comment that GitHub already has.
@@ -170,17 +155,10 @@ func (e *Engine) sendField(ctx context.Context, repository github.Repository, ch
 		return e.sendParentRemoval(ctx, repository, change)
 	case createField:
 		return e.sendCreate(ctx, repository, change)
-	case triageField:
-		return e.sendTriage(ctx, repository, change)
-	case startField:
-		return e.sendStart(ctx, repository, change)
 	case stateLabelsField:
 		return e.sendStateLabels(ctx, repository, change)
 	case workstreamField, stateField, titleField, bodyField:
 		return e.sendWorkstream(ctx, repository, change)
-	}
-	if _, setting := settingLabels[change.Field]; setting {
-		return e.sendSetting(ctx, repository, change)
 	}
 	log.Printf("write the %s of %s: unknown field", change.Field, change.Repository)
 	return false, e.refuse(ctx, change)
@@ -198,35 +176,6 @@ func (e *Engine) failed(ctx context.Context, repository github.Repository, chang
 
 func (e *Engine) refuse(ctx context.Context, change store.OutgoingChange) error {
 	return e.queries.SetOutgoingChangeStatus(ctx, store.SetOutgoingChangeStatusParams{Status: "refused", ID: change.ID})
-}
-
-// sendSetting writes the label of the setting field to the Workstream issue when the issue differs from the row of
-// workstreams. GitHub records no event for a label that the issue already has, so the send reads the issue first. A
-// Workstream with no row or no issue has no setting to write, so the change is refused.
-func (e *Engine) sendSetting(ctx context.Context, repository github.Repository, change store.OutgoingChange) (bool, error) {
-	settings, err := e.queries.GetWorkstreamSettings(ctx, store.GetWorkstreamSettingsParams{Repository: change.Repository, Number: change.Number.Int64})
-	if errors.Is(err, sql.ErrNoRows) {
-		log.Printf("write the %s of %s#%d: the Workstream has no settings", change.Field, change.Repository, change.Number.Int64)
-		return false, e.refuse(ctx, change)
-	}
-	if err != nil {
-		return false, err
-	}
-	issue, err := repository.Issue(ctx, change.Number.Int64)
-	if err != nil {
-		return e.failed(ctx, repository, change, err)
-	}
-	if issue == nil {
-		return false, e.refuse(ctx, change)
-	}
-	on := map[string]bool{
-		autopilotField:   settings.Autopilot,
-		autoMergeField:   settings.AutoMerge,
-		evergreenField:   settings.Evergreen,
-		maintenanceField: settings.Maintenance,
-		skillsField:      settings.Skills,
-	}[change.Field]
-	return e.sendLabel(ctx, repository, change, issue, settingLabels[change.Field], on)
 }
 
 // sendLabel adds the label to the issue when on is true and the issue lacks it, and removes the label when on is false

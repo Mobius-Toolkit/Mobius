@@ -656,11 +656,6 @@ SELECT EXISTS (SELECT 1 FROM workstreams WHERE repository = ? AND number = CAST(
 -- name: SetWorkstreamFinishedAt :execrows
 UPDATE workstreams SET finished_at = ? WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND state = 'open';
 
--- name: GetWorkstreamSettings :one
-SELECT CAST(autopilot AS BOOLEAN) AS autopilot, CAST(auto_merge AS BOOLEAN) AS auto_merge, CAST(evergreen AS BOOLEAN) AS evergreen,
-       CAST(maintenance AS BOOLEAN) AS maintenance, CAST(skills AS BOOLEAN) AS skills
-FROM workstreams WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER);
-
 -- The GitHub data of a row is the JSON object $.github of its metadata.
 -- name: AddCopiedIssue :one
 INSERT INTO issues (repository, number, title, body, state, author, workstream, parent, kind, evergreen, triage, metadata)
