@@ -20,6 +20,8 @@ import (
 type judgeRun struct {
 	job judgeJob
 	mu  sync.Mutex
+	// session is the row that RegisterJudge got, or 0 when the Bun server program did not register a session.
+	session int64
 	// verdicts are the verdicts of the last valid submit_verdicts call, or nil.
 	verdicts []itemVerdicts
 }
@@ -61,7 +63,7 @@ func (e *Engine) runJudgeSession(ctx context.Context, j judgeJob) error {
 		"settings": e.bunSettings(JudgeRole, "task"),
 	}, &answer)
 	if err != nil {
-		return err
+		return errors.Join(err, e.endLostJudge(ended, held, j))
 	}
 	if answer.Session == 0 {
 		e.untrack()
@@ -80,6 +82,24 @@ func (e *Engine) runJudgeSession(ctx context.Context, j judgeJob) error {
 	verdicts := held.verdicts
 	held.mu.Unlock()
 	return e.route(ended, j, verdicts)
+}
+
+// endLostJudge ends the session of a run that gave no answer, for example after a restart of the Bun server program. It
+// fails the registered session, which removes the live agent and releases the count of the drain. With no registered
+// session, it releases the count of the caller.
+func (e *Engine) endLostJudge(ctx context.Context, held *judgeRun, j judgeJob) error {
+	held.mu.Lock()
+	session := held.session
+	held.mu.Unlock()
+	if session == 0 {
+		e.untrack()
+		return nil
+	}
+	a := e.liveAgent(session)
+	if a == nil {
+		return nil
+	}
+	return a.Fail(ctx, fmt.Errorf("the Judge of %s#%d lost its session", j.task.Repository, j.task.Issue))
 }
 
 // stopJudgeOnCancel stops the Judge session of the task when ctx ends, until the run ends. The stop can reach the Bun
@@ -117,7 +137,11 @@ func (e *Engine) RegisterJudge(task, session int64, spec OpenRequest, binding co
 	if !ok {
 		return refuse("The Judge of task %d does not run.", task)
 	}
-	e.addLiveAgent(&Agent{engine: e, id: session, spec: spec, dir: spec.Dir, binding: binding, level: level, bunRuns: true, roleState: roleState{judge: held.(*judgeRun)}})
+	run := held.(*judgeRun)
+	run.mu.Lock()
+	run.session = session
+	run.mu.Unlock()
+	e.addLiveAgent(&Agent{engine: e, id: session, spec: spec, dir: spec.Dir, binding: binding, level: level, bunRuns: true, roleState: roleState{judge: run}})
 	return nil
 }
 
