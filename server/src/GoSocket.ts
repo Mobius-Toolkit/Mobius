@@ -84,6 +84,13 @@ const decodeIssueRepository = HttpClientResponse.schemaBodyJson(
 );
 const decodeError = HttpClientResponse.schemaBodyJson(ErrorBody);
 
+export const CiTaskRequest = Schema.Struct({
+  repository: Schema.String,
+  issue: Schema.Int,
+  workstreamRepository: Schema.String,
+  workstream: Schema.Int,
+});
+
 // The request of a Go Workstream function. op names the function, and each other field is the input that it reads.
 export const WorkstreamOp = Schema.Struct({
   repository: Schema.String,
@@ -178,6 +185,14 @@ export class GoSocket extends Context.Service<
     // workstreamChange runs the Go Workstream function that the op names.
     readonly workstreamChange: (
       request: typeof WorkstreamOp.Type,
+    ) => Effect.Effect<void, GoSocketError>;
+    // dispatchCiTask adds the task of the issue of a CI break in the Workstream, with the Go dispatch, until P18.
+    readonly dispatchCiTask: (
+      request: typeof CiTaskRequest.Type,
+    ) => Effect.Effect<void, GoSocketError>;
+    // startCiImplementer starts the Implementer of the dispatched task of the issue of a CI break, until P19.
+    readonly startCiImplementer: (
+      request: typeof CiTaskRequest.Type,
     ) => Effect.Effect<void, GoSocketError>;
     // applyStateLabels runs the Go handler of the incoming state labels change. repository is the polled repository.
     readonly applyStateLabels: (
@@ -379,6 +394,18 @@ export class GoSocket extends Context.Service<
       );
     });
 
+    const dispatchCiTask = Effect.fn("GoSocket.dispatchCiTask")(function* (
+      request: typeof CiTaskRequest.Type,
+    ) {
+      yield* postRaw("/internal/ci-breaks/dispatch", request);
+    });
+
+    const startCiImplementer = Effect.fn("GoSocket.startCiImplementer")(function* (
+      request: typeof CiTaskRequest.Type,
+    ) {
+      yield* postRaw("/internal/ci-breaks/start-implementer", request);
+    });
+
     const workstreamChange = Effect.fn("GoSocket.workstreamChange")(function* (
       request: typeof WorkstreamOp.Type,
     ) {
@@ -447,6 +474,8 @@ export class GoSocket extends Context.Service<
       addStartedRecord,
       setCopiedIssueState,
       issueRepository,
+      dispatchCiTask,
+      startCiImplementer,
       workstreamChange,
     });
   });

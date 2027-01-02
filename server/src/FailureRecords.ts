@@ -27,7 +27,7 @@ import type { GoSocketError } from "./GoSocket.ts";
 import { RecordIssues } from "./RecordIssues.ts";
 
 // issueBodyBytes is below the limit of GitHub for the body of an issue: 65,536 characters.
-const issueBodyBytes = 60000;
+export const issueBodyBytes = 60000;
 const jobLogLines = 200;
 const logTail = 60000;
 const failureLinesFormat = (lines: string) => `\n\`\`\`\`\n${lines}\n\`\`\`\`\n`;
@@ -45,7 +45,7 @@ const noBranchUpdate = "0001-01-01T00:00:00Z";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const byteLength = (text: string) => encoder.encode(text).length;
+export const byteLength = (text: string) => encoder.encode(text).length;
 
 const cutChars = (text: string, limit: number) => Array.from(text).slice(0, limit).join("");
 

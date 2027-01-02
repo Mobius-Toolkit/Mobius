@@ -29,6 +29,8 @@ const fakeGoSocket = Layer.effect(
       skillRepository: () => Effect.die("unused"),
       skillNamesEver: () => Effect.die("unused"),
       issueRepository: () => Effect.die("unused"),
+      dispatchCiTask: () => Effect.die("unused"),
+      startCiImplementer: () => Effect.die("unused"),
       publishCIStops: Effect.void,
       sendOutgoing: () => Effect.die("unused"),
       setCopiedIssueState: () => Effect.die("unused"),

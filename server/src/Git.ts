@@ -115,6 +115,12 @@ export class Git extends Context.Service<
     // because the record is locked. Thus the fallback deletes the record that points to dir, so a new worktree can use dir
     // again. The caller holds the git lock.
     readonly removeWorktree: (repository: string, dir: string) => Effect.Effect<void, GitError>;
+    // mergeBase gives the best common ancestor of the commits one and other in the bare clone of the repository.
+    readonly mergeBase: (
+      repository: string,
+      one: string,
+      other: string,
+    ) => Effect.Effect<string, GitError>;
   }
 >()("mobius/server/Git") {
   static readonly layer = Layer.effect(
@@ -335,6 +341,14 @@ export class Git extends Context.Service<
         yield* run(bareDirectory(repository), "", ["worktree", "add", "--detach", dir, commit]);
       });
 
+      const mergeBase = Effect.fn("Git.mergeBase")(function* (
+        repository: string,
+        one: string,
+        other: string,
+      ) {
+        return yield* run(bareDirectory(repository), "", ["merge-base", one, other]);
+      });
+
       const removeWorktree = Effect.fn("Git.removeWorktree")(function* (
         repository: string,
         dir: string,
@@ -493,6 +507,7 @@ export class Git extends Context.Service<
         prune,
         addDetachedWorktree,
         removeWorktree,
+        mergeBase,
       });
     }),
   );

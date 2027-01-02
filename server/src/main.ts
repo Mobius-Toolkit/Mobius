@@ -58,6 +58,8 @@ import { GoTriagers } from "./GoTriagers.ts";
 import { GoCurators } from "./GoCurators.ts";
 import { Curators } from "./Curators.ts";
 import { Judges } from "./Judges.ts";
+import { GoReviewers } from "./GoReviewers.ts";
+import { Reviewers } from "./Reviewers.ts";
 import { Triagers } from "./Triagers.ts";
 import { Session } from "./Session.ts";
 import { SessionEnd } from "./SessionEnd.ts";
@@ -169,6 +171,10 @@ const JudgesLive = Judges.layer.pipe(
   Layer.provide([HarnessRoleLive, FilesLive, Git.layer, GitLock.layer, GoJudges.layer]),
 );
 
+const ReviewersLive = Reviewers.layer.pipe(
+  Layer.provide([HarnessRoleLive, FilesLive, Git.layer, GitLock.layer, GoReviewers.layer]),
+);
+
 const IssueCreateLive = IssueCreate.layer.pipe(
   Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer, Slots.layer]),
 );
@@ -178,6 +184,8 @@ const WorkstreamsLive = Workstreams.layer.pipe(Layer.provide([GoSocket.layer, Go
 const RecordIssuesLive = RecordIssues.layer.pipe(
   Layer.provide([GitHub.layer, GoSocket.layer, IssueCreateLive]),
 );
+
+const SwitchesLive = Switches.layer.pipe(Layer.provide([GoSocket.layer, Slots.layer]));
 
 const CuratorsLive = Curators.layer.pipe(
   Layer.provide([
@@ -269,7 +277,7 @@ const Application = Layer.mergeAll(
       PausesLive,
       KeptLive,
       SkillCopyLive,
-      Switches.layer.pipe(Layer.provide([GoSocket.layer, Slots.layer])),
+      SwitchesLive,
       StopNotices.layer.pipe(Layer.provide([GitHub.layer, GoNotices.layer, InboxLive])),
       MissingWorkstreamsLive,
       OpenRequests.layer,
@@ -287,6 +295,7 @@ const Application = Layer.mergeAll(
       IssueStarts.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
       TriagersLive,
       JudgesLive,
+      ReviewersLive,
       CuratorsLive,
       IssueTriage.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, TriagersLive])),
       CopyState.layer.pipe(Layer.provide(GoSocket.layer)),
@@ -313,7 +322,14 @@ const Application = Layer.mergeAll(
       FailureRecords.layer.pipe(Layer.provide([GitHub.layer, RecordIssuesLive])),
       RecordIssuesLive,
       CiBreaks.layer.pipe(
-        Layer.provide([GitHub.layer, GoSocket.layer, GoNotices.layer, IncomingEvents.layer]),
+        Layer.provide([
+          GitHub.layer,
+          GoSocket.layer,
+          GoNotices.layer,
+          IncomingEvents.layer,
+          RecordIssuesLive,
+          SwitchesLive,
+        ]),
       ),
       CopyTree.layer.pipe(
         Layer.provide([
