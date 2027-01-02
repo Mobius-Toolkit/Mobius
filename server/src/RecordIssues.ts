@@ -4,6 +4,7 @@ import { DatabaseError } from "./api/DatabaseError.ts";
 import type { CreateRecordIssue, Maintenance, RecordIssueStatus } from "./api/RecordIssues.ts";
 import { GitHub, type GitHubError, type UnknownRepository } from "./GitHub.ts";
 import type { GoSocketError } from "./GoSocket.ts";
+import { OutgoingChanges } from "./OutgoingChanges.ts";
 import { GoSocket } from "./GoSocket.ts";
 import { IssueCreate } from "./IssueCreate.ts";
 
@@ -37,6 +38,7 @@ export class RecordIssues extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const github = yield* GitHub;
       const goSocket = yield* GoSocket;
+      const outgoing = yield* OutgoingChanges;
       const issueCreate = yield* IssueCreate;
 
       const maintenanceNumber = SqlSchema.findAll({
@@ -85,7 +87,7 @@ export class RecordIssues extends Context.Service<
           start: request.start,
           record: { kind: request.kind, id: request.id },
         });
-        yield* goSocket.sendOutgoing(repository.fullName, added.createId);
+        yield* outgoing.sendNow(repository.fullName, added.createId);
         return "created" as const;
       });
 

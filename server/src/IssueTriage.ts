@@ -10,7 +10,8 @@ import {
   openIssuesWithLabel,
 } from "./GitHub.ts";
 import type { GitHubError, Repository, UnknownRepository } from "./GitHub.ts";
-import { GoSocket } from "./GoSocket.ts";
+
+import { OutgoingChanges } from "./OutgoingChanges.ts";
 import type { GoSocketError } from "./GoSocket.ts";
 import { Triagers } from "./Triagers.ts";
 
@@ -74,7 +75,7 @@ export class IssueTriage extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const github = yield* GitHub;
-      const goSocket = yield* GoSocket;
+      const outgoing = yield* OutgoingChanges;
       const triagers = yield* Triagers;
 
       const findTriage = SqlSchema.findAll({
@@ -203,7 +204,7 @@ export class IssueTriage extends Context.Service<
           }
         }
         if (id !== undefined) {
-          yield* goSocket.sendOutgoing(repository, id);
+          yield* outgoing.sendNow(repository, id);
         }
         return changed;
       });

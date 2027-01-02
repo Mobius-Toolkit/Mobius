@@ -6,6 +6,7 @@ import { ConfigProvider, DateTime, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { GitHub, type Repository } from "../src/GitHub.ts";
 import { GoSocket } from "../src/GoSocket.ts";
+import { OutgoingChanges } from "../src/OutgoingChanges.ts";
 import { IncomingChanges } from "../src/IncomingChanges.ts";
 import { IncomingTreeChanges } from "../src/IncomingTreeChanges.ts";
 import { IssueStarts } from "../src/IssueStarts.ts";
@@ -69,14 +70,16 @@ const services = IncomingChanges.layer.pipe(
           return { added: true };
         }),
     }),
+    Layer.mock(OutgoingChanges)({
+      sendNow: (name, id) =>
+        Effect.sync(() => {
+          calls.push(`send ${name} ${id}`);
+        }),
+    }),
     Layer.mock(GoSocket)({
       applyLevel: (_name, number, level) =>
         Effect.sync(() => {
           calls.push(`apply-level|${number}|${level}|`);
-        }),
-      sendOutgoing: (name, id) =>
-        Effect.sync(() => {
-          calls.push(`send ${name} ${id}`);
         }),
       applyStateLabels: (name, change) =>
         Effect.sync(() => {

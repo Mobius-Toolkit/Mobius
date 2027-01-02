@@ -1,11 +1,9 @@
 package engine_test
 
 import (
-	"net/http"
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -28,91 +26,6 @@ func appComments(fake *testkit.FakeGitHub, number int64) []string {
 // declineOne makes Mobius add a reply on the issue 60 to a comment of the owner.
 func declineOne(fake *testkit.FakeGitHub, text string) {
 	fake.AddComment(shop, 60, "owner", text)
-}
-
-func TestAnOutgoingChangeThatGitHubFailsAtOnceIsSentByALaterPollWithItsMarker(t *testing.T) {
-	t.Parallel()
-	fake := testkit.NewFakeGitHub(t)
-	server := connectSeen(t, fake)
-	fake.AddIssue(shop, 60, "Fix the footer")
-	waitForPolls(t, fake)
-	fake.FailAddComment(shop, 60, true)
-
-	declineOne(fake, "Use a smaller font.")
-	testkit.WaitFor(t, func() bool { return commentWrites(t, server) == 1 })
-	if got := appComments(fake, 60); len(got) != 0 {
-		t.Fatalf("comments = %q", got)
-	}
-	fake.FailAddComment(shop, 60, false)
-
-	testkit.WaitFor(t, func() bool { return outgoingChanges(t, server, "sent") == 1 })
-	waitForPolls(t, fake)
-	got := appComments(fake, 60)
-	if len(got) != 1 || !strings.HasSuffix(got[0], "\n\n<!-- mobius:write 1 -->") {
-		t.Errorf("comments = %q", got)
-	}
-}
-
-func TestAnOutgoingChangeWhoseAnswerGotLostIsFoundByItsMarkerAndPostedOnce(t *testing.T) {
-	t.Parallel()
-	fake := testkit.NewFakeGitHub(t)
-	server := connectSeen(t, fake)
-	fake.AddIssue(shop, 60, "Fix the footer")
-	waitForPolls(t, fake)
-	fake.LoseCommentAnswers(shop, 60, true)
-
-	declineOne(fake, "Use a smaller font.")
-
-	testkit.WaitFor(t, func() bool { return outgoingChanges(t, server, "sent") == 1 })
-	waitForPolls(t, fake)
-	if got := appComments(fake, 60); len(got) != 1 || !strings.HasSuffix(got[0], "\n\n<!-- mobius:write 1 -->") {
-		t.Errorf("comments = %q", got)
-	}
-}
-
-func TestARefusedOutgoingChangeGetsRefusedAndTheNextChangeOfTheItemGoesOut(t *testing.T) {
-	t.Parallel()
-	fake := testkit.NewFakeGitHub(t)
-	server := connectSeen(t, fake)
-	fake.AddIssue(shop, 60, "Fix the footer")
-	waitForPolls(t, fake)
-	fake.FailAddComment(shop, 60, true)
-	declineOne(fake, "Use a smaller font.")
-	testkit.WaitFor(t, func() bool { return commentWrites(t, server) == 1 })
-	declineOne(fake, "Use a bigger font.")
-	testkit.WaitFor(t, func() bool { return commentWrites(t, server) == 2 })
-
-	fake.RefuseNextComment(shop, 60, http.StatusNotFound)
-	fake.FailAddComment(shop, 60, false)
-
-	testkit.WaitFor(t, func() bool {
-		return outgoingChanges(t, server, "refused") == 1 && outgoingChanges(t, server, "sent") == 1
-	})
-	if got := appComments(fake, 60); len(got) != 1 || !strings.HasSuffix(got[0], "\n\n<!-- mobius:write 2 -->") {
-		t.Errorf("comments = %q", got)
-	}
-}
-
-func TestAnOutgoingChangeWhoseCommentsGitHubRefusesToReadGetsRefusedAndTheNextChangeOfTheItemGoesOut(t *testing.T) {
-	t.Parallel()
-	fake := testkit.NewFakeGitHub(t)
-	server := connectSeen(t, fake)
-	fake.AddIssue(shop, 60, "Fix the footer")
-	waitForPolls(t, fake)
-	fake.FailAddComment(shop, 60, true)
-	declineOne(fake, "Use a smaller font.")
-	testkit.WaitFor(t, func() bool { return commentWrites(t, server) == 1 })
-	declineOne(fake, "Use a bigger font.")
-	testkit.WaitFor(t, func() bool { return commentWrites(t, server) == 2 })
-
-	fake.RefuseNextCommentList(shop, 60, http.StatusNotFound)
-	testkit.WaitFor(t, func() bool { return outgoingChanges(t, server, "refused") == 1 })
-	fake.FailAddComment(shop, 60, false)
-
-	testkit.WaitFor(t, func() bool { return outgoingChanges(t, server, "sent") == 1 })
-	if got := appComments(fake, 60); len(got) != 1 || !strings.HasSuffix(got[0], "\n\n<!-- mobius:write 2 -->") {
-		t.Errorf("comments = %q", got)
-	}
 }
 
 func TestANewOutgoingChangeNeverGetsTheIdOfARowThatTheHousekeeperDeleted(t *testing.T) {
@@ -141,28 +54,6 @@ func TestANewOutgoingChangeNeverGetsTheIdOfARowThatTheHousekeeperDeleted(t *test
 	testkit.WaitFor(t, func() bool { return outgoingChanges(t, server, "sent") == 1 })
 	got := appComments(fake, 60)
 	if len(got) != 2 || !strings.HasSuffix(got[0], "\n\n<!-- mobius:write 1 -->") || !strings.HasSuffix(got[1], "\n\n<!-- mobius:write 2 -->") {
-		t.Errorf("comments = %q", got)
-	}
-}
-
-func TestAReviewCommentEditWaitsForThePendingPostAndThenChangesTheNewComment(t *testing.T) {
-	t.Parallel()
-	fake := testkit.NewFakeGitHub(t)
-	server, _ := connectTask(t, fake, noFinding+leadStarts, commits, noChange)
-	fake.FailAddComment(shop, 42, true)
-
-	fake.AddLabel(shop, 41, "mobius:ready", "owner")
-
-	testkit.WaitFor(t, func() bool { return commentWrites(t, server) == 2 })
-	waitForPolls(t, fake)
-	if got := roundComments(fake); len(got) != 0 {
-		t.Fatalf("comments = %q", got)
-	}
-	fake.FailAddComment(shop, 42, false)
-
-	testkit.WaitFor(t, func() bool { return commentWrites(t, server) == 0 })
-	got := roundComments(fake)
-	if len(got) != 1 || !strings.HasPrefix(got[0], "Review ended, round 1 of 10\n") {
 		t.Errorf("comments = %q", got)
 	}
 }
@@ -301,35 +192,6 @@ func TestAReplyThatGitHubCreatedBeforeAFiveHundredIsNotPostedAgainAndItsThreadGe
 	waitForPolls(t, fake)
 	thread := fake.ReviewThreadWithMarkers(shop, 45, root)
 	if len(thread.Comments) != 2 || !strings.HasSuffix(thread.Comments[1].Body, "\n\n<!-- mobius:write 1 -->") {
-		t.Errorf("thread = %+v", thread)
-	}
-}
-
-// Serial: it sets the hook beforeSendNowLock, a package variable.
-func TestASendAtOnceReadsTheCommentThatAPollSendMadeBeforeItLockedTheItem(t *testing.T) {
-	fake := testkit.NewFakeGitHub(t)
-	fake.AddPullRequest(shop, 45, "Add plan model")
-	root := fake.AddReviewComment(shop, 45, 0, "owner", "Use cents.")
-	fake.LoseReviewReplyAnswers(true)
-	var once sync.Once
-	previous := *engine.BeforeSendNowLock
-	t.Cleanup(func() { *engine.BeforeSendNowLock = previous })
-	*engine.BeforeSendNowLock = func(e *engine.Engine, _ int64) {
-		once.Do(func() {
-			if err := e.SendOutgoingChanges(t.Context(), shop); err != nil {
-				t.Error(err)
-			}
-			if thread := fake.ReviewThread(shop, 45, root); len(thread.Comments) != 2 {
-				t.Errorf("thread after the poll send = %+v", thread)
-			}
-		})
-	}
-	server, _ := connect(t, fake, call("reply_thread", "{ repository = \"owner/shop\", thread = "+itoa(root)+`, text = "Fixed in abc123." }`))
-	addTask(t, server, fake, 41, 12, 45)
-
-	run(t, server, leadSpec(t), "1. ")
-
-	if thread := fake.ReviewThread(shop, 45, root); len(thread.Comments) != 2 {
 		t.Errorf("thread = %+v", thread)
 	}
 }

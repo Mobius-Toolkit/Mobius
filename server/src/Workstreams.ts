@@ -13,6 +13,7 @@ import {
 } from "./GitHub.ts";
 import { GoSession } from "./GoSession.ts";
 import { GoSocket, type GoSocketError } from "./GoSocket.ts";
+import { OutgoingChanges } from "./OutgoingChanges.ts";
 
 const titleField = "title";
 const bodyField = "body";
@@ -167,6 +168,7 @@ export class Workstreams extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const goSocket = yield* GoSocket;
+      const outgoing = yield* OutgoingChanges;
       const goSession = yield* GoSession;
       const github = yield* GitHub;
       const copyTree = yield* CopyTree;
@@ -302,7 +304,7 @@ export class Workstreams extends Context.Service<
         ids: ReadonlyArray<number>,
       ) {
         for (const id of ids) {
-          yield* goSocket.sendOutgoing(repository, id);
+          yield* outgoing.sendNow(repository, id);
         }
       });
 
@@ -348,7 +350,7 @@ export class Workstreams extends Context.Service<
           return 0;
         }
         yield* goSocket.publishWorkstreams;
-        yield* goSocket.sendOutgoing(repository, id);
+        yield* outgoing.sendNow(repository, id);
         return id;
       });
 
@@ -394,7 +396,7 @@ export class Workstreams extends Context.Service<
           return;
         }
         yield* goSocket.publishWorkstreams;
-        yield* goSocket.sendOutgoing(repository, id);
+        yield* outgoing.sendNow(repository, id);
       });
 
       const setLevel = Effect.fn("Workstreams.setLevel")(function* (
@@ -665,7 +667,7 @@ export class Workstreams extends Context.Service<
           return;
         }
         yield* goSocket.publishWorkstreams;
-        yield* goSocket.sendOutgoing(repository, answer.changeId);
+        yield* outgoing.sendNow(repository, answer.changeId);
         yield* workstreamEvent(
           "reopen",
           "reopen of Workstream",

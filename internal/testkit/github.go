@@ -454,6 +454,7 @@ func (g *FakeGitHub) routes() *http.ServeMux {
 	mux.HandleFunc("GET /repos/{owner}/{repo}/pulls/{number}/comments", g.withToken(g.reviewComments))
 	mux.HandleFunc("GET /signed/{id}/{rest...}", g.signedAsset)
 	mux.HandleFunc("POST /repos/{owner}/{repo}/pulls/{number}/comments", g.withToken(g.replyToReviewComment))
+	mux.HandleFunc("POST /repos/{owner}/{repo}/pulls/{number}/comments/{id}/replies", g.withToken(g.replyToReviewComment))
 	mux.HandleFunc("POST /repos/{owner}/{repo}/pulls/comments/{id}/reactions", g.withToken(g.addReviewCommentReaction))
 	mux.HandleFunc("GET /repos/{owner}/{repo}/pulls/comments/{id}/reactions", g.withToken(g.listReviewCommentReactions))
 	mux.HandleFunc("DELETE /repos/{owner}/{repo}/pulls/comments/{id}/reactions/{reaction}", g.withToken(g.deleteReviewCommentReaction))

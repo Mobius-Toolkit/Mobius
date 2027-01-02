@@ -5,17 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
-	"github.com/Mobius-Toolkit/Mobius/internal/runner"
 	"github.com/Mobius-Toolkit/Mobius/internal/store"
 	gh "github.com/google/go-github/v93/github"
 )
@@ -64,10 +60,6 @@ const markerReserve = 64
 
 // finishedChangeLife is the time that a sent or refused outgoing change stays in the database.
 const finishedChangeLife = 24 * time.Hour
-
-func writeMarker(id int64) string {
-	return fmt.Sprintf("%s%d -->", writeMarkerPrefix, id)
-}
 
 // withoutWriteMarker gives the body of a comment with no hidden marker of an outgoing change.
 func withoutWriteMarker(body string) string {
@@ -118,64 +110,6 @@ func addIssueChange(ctx context.Context, q *store.Queries, repository string, nu
 	})
 }
 
-// postComment adds a comment on the issue or the pull request number as an outgoing change, and sends it at once.
-func (e *Engine) postComment(ctx context.Context, repository github.Repository, number int64, text string) error {
-	id, err := e.addOutgoingChange(ctx, e.queries, repository.FullName, number, 0, commentField, text)
-	if err != nil {
-		return err
-	}
-	return e.sendNow(ctx, repository, id)
-}
-
-// postCommentOnce is postComment, but it adds no row when the newest comment change of the item is pending or sent and
-// has the same text. A step that runs again after a failure thus makes no second comment.
-func (e *Engine) postCommentOnce(ctx context.Context, repository github.Repository, number int64, text string) error {
-	newest, err := e.queries.GetNewestCommentChange(ctx, store.GetNewestCommentChangeParams{Repository: repository.FullName, Number: number})
-	if err == nil && newest.Status != "refused" && runner.WithoutMark(newest.Text.String) == runner.WithoutMark(text) {
-		return nil
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	return e.postComment(ctx, repository, number, text)
-}
-
-// beforeSendNowLock is a hook of the tests. sendNow calls it with the change id before it locks the item.
-var beforeSendNowLock func(e *Engine, id int64)
-
-// sendNow sends the outgoing change id after its caller added it. It first sends each older pending change of the same
-// item in order, because a change that stays pending holds the later changes. A poll can send the row before sendNow
-// locks the item, so send reads the row again under the lock and reads the comments of a change that a send tried. The
-// row stays pending when an older change stays pending or when GitHub fails. The next poll sends it then. Only a failed
-// read or write of the database is an error.
-func (e *Engine) sendNow(ctx context.Context, repository github.Repository, id int64) error {
-	change, err := e.queries.GetOutgoingChange(ctx, id)
-	if err != nil || change.Status != "pending" {
-		return err
-	}
-	if beforeSendNowLock != nil {
-		beforeSendNowLock(e, id)
-	}
-	item := itemOf(change)
-	mu := e.outgoingItem(change.Repository, item)
-	mu.Lock()
-	defer mu.Unlock()
-	change, err = e.queries.GetOutgoingChange(ctx, id)
-	if err != nil || change.Status != "pending" {
-		return err
-	}
-	pending, err := e.pendingItemChanges(ctx, change.Repository, item)
-	if err != nil {
-		return err
-	}
-	for _, next := range pending {
-		if stays, err := e.send(ctx, repository, next); stays || next.ID == change.ID || err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // sentOrLater gives the text sent when the outgoing change id is sent, and the text later when it stays pending. A
 // refused change is a refusal of the tool.
 func (e *Engine) sentOrLater(ctx context.Context, id int64, sent, later string) (string, error) {
@@ -224,248 +158,32 @@ func (e *Engine) pendingItemChanges(ctx context.Context, repository string, item
 	return slices.DeleteFunc(changes, func(change store.OutgoingChange) bool { return itemOf(change) != item }), err
 }
 
-// outgoingItem gives the mutex of the item of the repository.
-func (e *Engine) outgoingItem(repository string, item changeItem) *sync.Mutex {
-	mu, _ := e.outgoingItems.LoadOrStore(fmt.Sprintf("%s:%s#%d", repository, item.kind, item.id), &sync.Mutex{})
-	return mu.(*sync.Mutex)
-}
-
-// sendOutgoingChanges sends each pending outgoing change of the repository in the order of the rows. Before a post, it
-// reads the comments of the item for a change that a send tried, because that send can have made the comment and failed
-// to tell. A change that stays pending holds the later changes of its item. A send that fails logs the error and leaves
-// the change pending, so the poll does not stop. An item that another send holds waits for the next poll. The changes
-// of other items continue. Only a failed read of the list is an error. After the send, it moves sub-issues of a
-// Workstream that has too many into buckets.
-func (e *Engine) sendOutgoingChanges(ctx context.Context, repository github.Repository) error {
-	changes, err := e.queries.ListPendingOutgoingChanges(ctx, repository.FullName)
-	if err != nil {
-		return err
-	}
-	waiting := map[changeItem]bool{}
-	for _, change := range changes {
-		item := itemOf(change)
-		if waiting[item] {
-			continue
-		}
-		if waiting[item], err = e.sendLocked(ctx, repository, change); err != nil {
-			log.Printf("send the change %d (%s) of %s failed: %v", change.ID, change.Field, repository.FullName, err)
-			waiting[item] = true
-		}
-	}
-	e.fillBuckets(ctx, repository)
-	return nil
-}
-
-// sendLocked is send for the poll. It tells that the change stays pending when another send holds the item.
-func (e *Engine) sendLocked(ctx context.Context, repository github.Repository, change store.OutgoingChange) (bool, error) {
-	mu := e.outgoingItem(repository.FullName, itemOf(change))
-	if !mu.TryLock() {
-		return true, nil
-	}
-	defer mu.Unlock()
-	current, err := e.queries.GetOutgoingChange(ctx, change.ID)
-	if err != nil || current.Status != "pending" {
-		return false, err
-	}
-	return e.send(ctx, repository, current)
-}
-
-// send sends the pending outgoing change, and marks it sent or refused. It tells if the change stays pending. Only a
-// failed read or write of the database is an error. The caller holds the mutex of the item. A comment change stores
-// that a send tried it before the post. The next send of that change reads the comments before it posts.
-func (e *Engine) send(ctx context.Context, repository github.Repository, change store.OutgoingChange) (bool, error) {
+// sendField sends the pending outgoing change with a field that Go writes. The Bun server program sends each other change,
+// and it calls this function under the lock of the item of the change. It tells if the change stays pending. Only a
+// failed read or write of the database is an error.
+func (e *Engine) sendField(ctx context.Context, repository github.Repository, change store.OutgoingChange) (bool, error) {
 	if change.Issue.Valid {
 		return e.sendIssue(ctx, repository, change)
 	}
-	if !change.Issue.Valid && change.Field == parentField {
+	switch change.Field {
+	case parentField:
 		return e.sendParentRemoval(ctx, repository, change)
-	}
-	if change.Field == createField {
+	case createField:
 		return e.sendCreate(ctx, repository, change)
-	}
-	if change.Field == reviewCommentEditField {
-		return e.sendEdit(ctx, repository, change)
-	}
-	if change.Field == triageField {
+	case triageField:
 		return e.sendTriage(ctx, repository, change)
-	}
-	if change.Field == startField {
+	case startField:
 		return e.sendStart(ctx, repository, change)
-	}
-	if change.Field == stateLabelsField {
+	case stateLabelsField:
 		return e.sendStateLabels(ctx, repository, change)
+	case workstreamField, stateField, titleField, bodyField:
+		return e.sendWorkstream(ctx, repository, change)
 	}
 	if _, setting := settingLabels[change.Field]; setting {
 		return e.sendSetting(ctx, repository, change)
 	}
-	if slices.Contains([]string{workstreamField, stateField, titleField, bodyField}, change.Field) {
-		return e.sendWorkstream(ctx, repository, change)
-	}
-	var comment int64
-	var url string
-	var err error
-	if change.Tried != 0 {
-		comment, url, err = findWrittenComment(ctx, repository, change)
-		if err != nil {
-			return e.failed(ctx, repository, change, err)
-		}
-		if comment != 0 {
-			return e.complete(ctx, repository, change, comment, url)
-		}
-	} else if err = e.queries.SetOutgoingChangeTried(ctx, change.ID); err != nil {
-		return false, err
-	}
-	text := change.Text.String
-	marker := "\n\n" + writeMarker(change.ID)
-	body := tail(text, commentLimit-utf8.RuneCountInString(marker)) + marker
-	if isReply(change) {
-		err = repository.ReplyToReviewComment(ctx, change.Number.Int64, change.ReplyTo.Int64, body)
-	} else {
-		var created *gh.IssueComment
-		created, err = repository.AddComment(ctx, change.Number.Int64, body)
-		comment, url = created.GetID(), created.GetHTMLURL()
-	}
-	if err != nil {
-		return e.failed(ctx, repository, change, err)
-	}
-	return e.complete(ctx, repository, change, comment, url)
-}
-
-func isReply(change store.OutgoingChange) bool {
-	return change.Field == replyField || change.Field == replyResolveField
-}
-
-// complete does the steps after the comment of the change is on GitHub, and marks the change sent. A reply_resolve
-// resolves its thread first. The reply is on GitHub, so a resolve that GitHub refuses for all time is only logged, and it
-// does not hold the later changes of the item. It tells if the change stays pending.
-func (e *Engine) complete(ctx context.Context, repository github.Repository, change store.OutgoingChange, comment int64, url string) (bool, error) {
-	if change.Field == replyResolveField {
-		if err := resolveThread(ctx, repository, change.Number.Int64, change.ReplyTo.Int64); err != nil {
-			if !permanentRefusal(err) {
-				return e.failed(ctx, repository, change, err)
-			}
-			log.Printf("the resolve of the thread of %s#%d failed: %v", repository.FullName, change.Number.Int64, err)
-		}
-	}
-	return false, e.finish(ctx, change, comment, url)
-}
-
-// resolveThread resolves the review thread of the pull request number that starts with the comment root. It reads the
-// node id of the thread from GitHub. A thread that is gone or resolved needs no resolve.
-func resolveThread(ctx context.Context, repository github.Repository, number, root int64) error {
-	threads, err := repository.ReviewThreads(ctx, number)
-	if err != nil {
-		return err
-	}
-	for _, thread := range threads {
-		if thread.Comment == root && !thread.Resolved {
-			return repository.ResolveReviewThread(ctx, thread.ID)
-		}
-	}
-	return nil
-}
-
-// findWrittenComment gives the id and the URL of the comment of the Mobius App that holds the marker of the change, or
-// the id 0.
-func findWrittenComment(ctx context.Context, repository github.Repository, change store.OutgoingChange) (int64, string, error) {
-	marker := writeMarker(change.ID)
-	app := appLogin(repository.AppSlug)
-	written := func(login, body string) bool {
-		return strings.EqualFold(login, app) && strings.Contains(body, marker)
-	}
-	if isReply(change) {
-		comments, err := repository.ReviewComments(ctx, change.Number.Int64)
-		for _, comment := range comments {
-			if written(comment.GetUser().GetLogin(), comment.GetBody()) {
-				return comment.GetID(), comment.GetHTMLURL(), nil
-			}
-		}
-		return 0, "", err
-	}
-	comments, err := repository.Comments(ctx, change.Number.Int64)
-	for _, comment := range comments {
-		if written(comment.GetUser().GetLogin(), comment.GetBody()) {
-			return comment.GetID(), comment.GetHTMLURL(), nil
-		}
-	}
-	return 0, "", err
-}
-
-// finish marks the change sent. In the same transaction, a review_comment stores the id of its comment, a question
-// stores the id of its comment in its Inbox item, and an approval_comment stores its URL (linkApproval).
-func (e *Engine) finish(ctx context.Context, change store.OutgoingChange, comment int64, url string) error {
-	var item *store.InboxItem
-	err := e.inTx(ctx, func(q *store.Queries) error {
-		switch change.Field {
-		case reviewCommentField:
-			err := q.SetReviewCommentOfPullRequest(ctx, store.SetReviewCommentOfPullRequestParams{
-				ReviewComment: sql.NullInt64{Int64: comment, Valid: true},
-				Repository:    change.Repository,
-				PullRequest:   change.Number,
-			})
-			if err != nil {
-				return err
-			}
-		case questionField:
-			err := q.SetQuestionComment(ctx, store.SetQuestionCommentParams{Comment: comment, Repository: change.Repository, Issue: change.Number.Int64, Since: change.CreatedAt})
-			if err != nil {
-				return err
-			}
-		case approvalCommentField:
-			var err error
-			if item, err = linkApproval(ctx, q, change, url); err != nil {
-				return err
-			}
-		}
-		return q.SetOutgoingChangeStatus(ctx, store.SetOutgoingChangeStatusParams{Status: "sent", ID: change.ID})
-	})
-	if err == nil && item != nil {
-		e.publish(Change{Inbox: item})
-	}
-	return err
-}
-
-// linkApproval stores the URL of the approval comment of the change on the task that waits for it, and as the report
-// link of the ready_for_review Inbox item that approve added after it added the change. It gives the changed item, or
-// nil when the change is not the newest approval comment of the task, or when the item is gone.
-func linkApproval(ctx context.Context, q *store.Queries, change store.OutgoingChange, url string) (*store.InboxItem, error) {
-	task, err := q.GetNewestTaskOfPullRequest(ctx, store.GetNewestTaskOfPullRequestParams{Repository: change.Repository, PullRequest: change.Number})
-	if errors.Is(err, sql.ErrNoRows) || err == nil && task.ApprovedAgainChange.Int64 != change.ID {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	err = q.SetTaskApprovedAgainComment(ctx, store.SetTaskApprovedAgainCommentParams{ApprovedAgainComment: sql.NullString{String: url, Valid: true}, ID: task.ID})
-	if err != nil {
-		return nil, err
-	}
-	created, err := time.Parse(time.RFC3339Nano, change.CreatedAt)
-	if err != nil {
-		return nil, err
-	}
-	return linkReport(ctx, q, task, url, created)
-}
-
-// linkReport stores url as the report link of the newest ready_for_review Inbox item of the task, when the item is not
-// older than notBefore. It gives the changed item, or nil when the task has no such item or the item has the link.
-func linkReport(ctx context.Context, q *store.Queries, task store.Task, url string, notBefore time.Time) (*store.InboxItem, error) {
-	item, err := q.GetNewestInboxItem(ctx, store.GetNewestInboxItemParams{Repository: task.Repository, Issue: task.Issue, Kind: readyForReviewKind})
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	added, err := time.Parse(time.RFC3339Nano, item.Time)
-	if err != nil {
-		return nil, err
-	}
-	if added.Before(notBefore) || item.ReportLink == url {
-		return nil, nil
-	}
-	item, err = q.SetInboxItemReportLink(ctx, store.SetInboxItemReportLinkParams{ReportLink: url, ID: item.ID})
-	return &item, err
+	log.Printf("write the %s of %s: unknown field", change.Field, change.Repository)
+	return false, e.refuse(ctx, change)
 }
 
 // failed handles the error err of the read or the send of the change. A permanent refusal marks the change refused.
@@ -480,38 +198,6 @@ func (e *Engine) failed(ctx context.Context, repository github.Repository, chang
 
 func (e *Engine) refuse(ctx context.Context, change store.OutgoingChange) error {
 	return e.queries.SetOutgoingChangeStatus(ctx, store.SetOutgoingChangeStatusParams{Status: "refused", ID: change.ID})
-}
-
-// sendEdit replaces the body of the comment of the newest task of the pull request. It waits while an older
-// review_comment change of the pull request is pending, because that change stores the comment. A task with no comment
-// has none to edit, so the change is refused. The edit ends the round, so it clears the comment of the task.
-func (e *Engine) sendEdit(ctx context.Context, repository github.Repository, change store.OutgoingChange) (bool, error) {
-	pending, err := e.pendingItemChanges(ctx, repository.FullName, itemOf(change))
-	if err != nil {
-		return false, err
-	}
-	if slices.ContainsFunc(pending, func(other store.OutgoingChange) bool {
-		return other.Field == reviewCommentField && other.ID < change.ID
-	}) {
-		return true, nil
-	}
-	task, err := e.queries.GetNewestTaskOfPullRequest(ctx, store.GetNewestTaskOfPullRequestParams{Repository: change.Repository, PullRequest: change.Number})
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return false, err
-	}
-	if !task.ReviewComment.Valid {
-		log.Printf("edit the review comment of %s#%d: the task has no review comment", repository.FullName, change.Number.Int64)
-		return false, e.refuse(ctx, change)
-	}
-	if err := repository.UpdateComment(ctx, task.ReviewComment.Int64, change.Text.String); err != nil {
-		return e.failed(ctx, repository, change, err)
-	}
-	return false, e.inTx(ctx, func(q *store.Queries) error {
-		if err := q.SetReviewComment(ctx, store.SetReviewCommentParams{ID: task.ID}); err != nil {
-			return err
-		}
-		return q.SetOutgoingChangeStatus(ctx, store.SetOutgoingChangeStatusParams{Status: "sent", ID: change.ID})
-	})
 }
 
 // sendSetting writes the label of the setting field to the Workstream issue when the issue differs from the row of

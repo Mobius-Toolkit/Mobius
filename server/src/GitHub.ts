@@ -864,6 +864,196 @@ export const reviewCommentsSince = Effect.fn("GitHub.reviewCommentsSince")(funct
   );
 });
 
+// addComment adds a conversation comment to the issue or the pull request number.
+export const addComment = Effect.fn("GitHub.addComment")(function* (
+  repository: Repository,
+  number: number,
+  body: string,
+) {
+  const response = yield* attempt(() =>
+    repository.octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+      owner: repository.owner,
+      repo: repository.name,
+      issue_number: number,
+      body,
+    }),
+  );
+  return { id: Number(response.data.id), url: response.data.html_url };
+});
+
+// replyToReviewComment adds a reply to the review thread of the pull request number that starts with the comment root.
+export const replyToReviewComment = Effect.fn("GitHub.replyToReviewComment")(function* (
+  repository: Repository,
+  number: number,
+  root: number,
+  body: string,
+) {
+  const response = yield* attempt(() =>
+    repository.octokit.request(
+      "POST /repos/{owner}/{repo}/pulls/{pull_number}/comments/{comment_id}/replies",
+      {
+        owner: repository.owner,
+        repo: repository.name,
+        pull_number: number,
+        comment_id: root,
+        body,
+      },
+    ),
+  );
+  return { id: Number(response.data.id), url: response.data.html_url };
+});
+
+// updateComment replaces the body of the conversation comment id of an issue or a pull request.
+export const updateComment = Effect.fn("GitHub.updateComment")(function* (
+  repository: Repository,
+  id: number,
+  body: string,
+) {
+  yield* attempt(() =>
+    repository.octokit.request("PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}", {
+      owner: repository.owner,
+      repo: repository.name,
+      comment_id: id,
+      body,
+    }),
+  );
+});
+
+// issueComments gives the conversation comments of the issue or the pull request number.
+export const issueComments = Effect.fn("GitHub.issueComments")(function* (
+  repository: Repository,
+  number: number,
+) {
+  return yield* listPages((page) =>
+    attempt(() =>
+      repository.octokit.request("GET /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+        owner: repository.owner,
+        repo: repository.name,
+        issue_number: number,
+        per_page: pageSize,
+        page,
+      }),
+    ).pipe(Effect.map((response) => response.data)),
+  );
+});
+
+// reviewComments gives the review comments of the pull request number.
+export const reviewComments = Effect.fn("GitHub.reviewComments")(function* (
+  repository: Repository,
+  number: number,
+) {
+  return yield* listPages((page) =>
+    attempt(() =>
+      repository.octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}/comments", {
+        owner: repository.owner,
+        repo: repository.name,
+        pull_number: number,
+        per_page: pageSize,
+        page,
+      }),
+    ).pipe(Effect.map((response) => response.data)),
+  );
+});
+
+const ThreadNodes = Schema.Struct({
+  nodes: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      isResolved: Schema.Boolean,
+      comments: Schema.Struct({
+        nodes: Schema.Array(Schema.Struct({ databaseId: Schema.NullOr(Schema.Int) })),
+      }),
+    }),
+  ),
+  pageInfo: Schema.Struct({
+    hasNextPage: Schema.Boolean,
+    endCursor: Schema.NullOr(Schema.String),
+  }),
+});
+
+const FirstThreads = (alias: string) =>
+  Schema.Struct({
+    repository: Schema.Struct({
+      [alias]: Schema.NullOr(Schema.Struct({ id: Schema.String, reviewThreads: ThreadNodes })),
+    }),
+  });
+
+const NextThreads = Schema.Struct({
+  node: Schema.Struct({ page: ThreadNodes }),
+});
+
+const threadFields = "id isResolved comments(first: 1) { nodes { databaseId } }";
+const pageFields = "pageInfo { hasNextPage endCursor }";
+
+// reviewThreads gives the review threads of the pull request number: the GraphQL node id, the id of the first comment
+// and whether the thread is resolved.
+export const reviewThreads = Effect.fn("GitHub.reviewThreads")(function* (
+  repository: Repository,
+  number: number,
+) {
+  const alias = `pr${number}`;
+  const first = yield* attempt(() =>
+    repository.octokit.graphql(
+      `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${alias}: pullRequest(number: ${number}) { id reviewThreads(first: 100) { nodes { ${threadFields} } ${pageFields} } } } }`,
+      { owner: repository.owner, name: repository.name },
+    ),
+  ).pipe(
+    Effect.flatMap((data) =>
+      Schema.decodeUnknownEffect(FirstThreads(alias))(data).pipe(
+        Effect.mapError((cause) => new GitHubError({ cause })),
+      ),
+    ),
+  );
+  const found = first.repository[alias];
+  if (found === null || found === undefined) {
+    return yield* new GitHubError({ cause: "GitHub gave no pull request" });
+  }
+  const threads: Array<{
+    readonly id: string;
+    readonly comment: number;
+    readonly resolved: boolean;
+  }> = [];
+  let page: typeof ThreadNodes.Type = found.reviewThreads;
+  while (true) {
+    for (const thread of page.nodes) {
+      const root = thread.comments.nodes[0]?.databaseId;
+      if (root !== null && root !== undefined) {
+        threads.push({ id: thread.id, comment: root, resolved: thread.isResolved });
+      }
+    }
+    if (!page.pageInfo.hasNextPage) {
+      return threads;
+    }
+    const cursor = page.pageInfo.endCursor;
+    page = yield* attempt(() =>
+      repository.octokit.graphql(
+        `query($id: ID!, $after: String) { node(id: $id) { ... on PullRequest { page: reviewThreads(first: 100, after: $after) { nodes { ${threadFields} } ${pageFields} } } } }`,
+        { id: found.id, after: cursor },
+      ),
+    ).pipe(
+      Effect.flatMap((data) =>
+        Schema.decodeUnknownEffect(NextThreads)(data).pipe(
+          Effect.mapError((cause) => new GitHubError({ cause })),
+        ),
+      ),
+      Effect.map((next) => next.node.page),
+    );
+  }
+});
+
+// resolveReviewThread resolves the review thread with the GraphQL node id.
+export const resolveReviewThread = Effect.fn("GitHub.resolveReviewThread")(function* (
+  repository: Repository,
+  id: string,
+) {
+  yield* attempt(() =>
+    repository.octokit.graphql(
+      "mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { clientMutationId } }",
+      { id },
+    ),
+  );
+});
+
 const ClosingIssues = Schema.Struct({
   repository: Schema.Record(
     Schema.String,

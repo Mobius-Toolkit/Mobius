@@ -5,6 +5,7 @@ import type { FieldChange, StartChange, TriageChange } from "./api/IncomingChang
 import { GitHub, isGone, issue, issueEvents } from "./GitHub.ts";
 import type { GitHubError, Repository, UnknownRepository } from "./GitHub.ts";
 import { GoSocket } from "./GoSocket.ts";
+import { OutgoingChanges } from "./OutgoingChanges.ts";
 import type { GoSocketError } from "./GoSocket.ts";
 import { fieldOf } from "./IncomingEvents.ts";
 import { IncomingTreeChanges } from "./IncomingTreeChanges.ts";
@@ -150,6 +151,7 @@ export class IncomingChanges extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const github = yield* GitHub;
       const goSocket = yield* GoSocket;
+      const outgoing = yield* OutgoingChanges;
       const trust = yield* Trust;
       const starts = yield* IssueStarts;
       const triage = yield* IssueTriage;
@@ -256,7 +258,7 @@ export class IncomingChanges extends Context.Service<
             at: DateTime.formatIso(yield* DateTime.now),
           }),
         );
-        yield* goSocket.sendOutgoing(target.fullName, created.id);
+        yield* outgoing.sendNow(target.fullName, created.id);
       });
 
       const applyStart = Effect.fn("IncomingChanges.applyStart")(function* (

@@ -223,10 +223,6 @@ SELECT * FROM inbox_items WHERE id = ?;
 -- name: GetChatMessage :one
 SELECT * FROM chat_messages WHERE id = ?;
 
--- name: SetInboxItemReportLink :one
-UPDATE inbox_items SET report_link = ? WHERE id = ?
-RETURNING *;
-
 -- name: SetInboxItemAnswer :exec
 UPDATE inbox_items SET answer = ? WHERE id = ?;
 
@@ -235,15 +231,6 @@ UPDATE inbox_items SET answer = ?, answered_in_chat = 1 WHERE id = ?;
 
 -- name: GetQuestionByChatMessage :one
 SELECT * FROM inbox_items WHERE chat_message = ? AND kind = 'question';
-
--- name: SetQuestionComment :exec
-UPDATE inbox_items SET metadata = json_set(metadata, '$.github.question', CAST(sqlc.arg(comment) AS INTEGER))
-WHERE id = (
-    SELECT oldest.id FROM inbox_items AS oldest
-    WHERE oldest.repository = sqlc.arg(repository) AND oldest.issue = CAST(sqlc.arg(issue) AS INTEGER) AND oldest.kind = 'question'
-        AND julianday(oldest.time) >= julianday(CAST(sqlc.arg(since) AS TEXT))
-    ORDER BY julianday(oldest.time), oldest.id LIMIT 1
-);
 
 -- name: GetNewestInboxItem :one
 SELECT * FROM inbox_items WHERE repository = ? AND issue = ? AND kind = ? ORDER BY id DESC LIMIT 1;
@@ -575,9 +562,6 @@ UPDATE tasks SET approved_again_change = ?, approved_again_comment = NULL WHERE 
 -- name: SetTaskApprovedAgainHead :exec
 UPDATE tasks SET approved_again_head = ? WHERE id = ?;
 
--- name: SetTaskApprovedAgainComment :exec
-UPDATE tasks SET approved_again_comment = ? WHERE id = ?;
-
 -- name: SetTaskConflictHead :exec
 UPDATE tasks SET conflict_head = ? WHERE id = ?;
 
@@ -609,14 +593,8 @@ SELECT * FROM outgoing_changes WHERE repository = ? AND status = 'pending' ORDER
 -- name: ListPendingParentIssues :many
 SELECT DISTINCT CAST(issue AS INTEGER) AS issue FROM outgoing_changes WHERE field = 'parent' AND status = 'pending' AND issue IS NOT NULL;
 
--- name: GetNewestCommentChange :one
-SELECT * FROM outgoing_changes WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND field IN ('comment', 'question') ORDER BY id DESC LIMIT 1;
-
 -- name: SetOutgoingChangeStatus :exec
 UPDATE outgoing_changes SET status = ? WHERE id = ?;
-
--- name: SetOutgoingChangeTried :exec
-UPDATE outgoing_changes SET tried = 1 WHERE id = ?;
 
 -- name: DeleteFinishedOutgoingChanges :exec
 DELETE FROM outgoing_changes WHERE status <> 'pending' AND julianday(created_at) < julianday(?);
@@ -646,13 +624,6 @@ DELETE FROM own_writes WHERE id = ?;
 
 -- name: DeleteOldOwnWrites :exec
 DELETE FROM own_writes WHERE julianday(created_at) < julianday(?);
-
--- name: GetNewestTaskOfPullRequest :one
-SELECT * FROM tasks WHERE repository = ? AND pull_request = ? ORDER BY id DESC LIMIT 1;
-
--- name: SetReviewCommentOfPullRequest :exec
-UPDATE tasks SET review_comment = ?
-WHERE id = (SELECT t.id FROM tasks t WHERE t.repository = ? AND t.pull_request = ? ORDER BY t.id DESC LIMIT 1);
 
 -- name: AddStopNotice :exec
 INSERT INTO stop_notices (task, title, reason, text, output, next, lead_kind, lead_text, check_title, check_summary, check_create, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);

@@ -20,6 +20,7 @@ import {
 } from "./GitHub.ts";
 import type { GitHubError, Repository, UnknownRepository } from "./GitHub.ts";
 import { GoSocket } from "./GoSocket.ts";
+import { OutgoingChanges } from "./OutgoingChanges.ts";
 import type { GoSocketError } from "./GoSocket.ts";
 
 const removedChange = "removed";
@@ -135,6 +136,7 @@ export class IncomingTreeChanges extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const github = yield* GitHub;
       const goSocket = yield* GoSocket;
+      const outgoing = yield* OutgoingChanges;
       const uiURL = yield* Config.String("MOBIUS_UI_URL").pipe(Config.withDefault(""));
 
       const findTreeIssue = SqlSchema.findOneOption({
@@ -785,7 +787,7 @@ export class IncomingTreeChanges extends Context.Service<
           }),
         );
         const target = yield* namedRepository(write.repository, from);
-        yield* goSocket.sendOutgoing(
+        yield* outgoing.sendNow(
           Option.match(target, { onNone: () => from.fullName, onSome: (value) => value.fullName }),
           id.id,
         );

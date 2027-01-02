@@ -7,7 +7,9 @@ import { SqlClient } from "effect/sql";
 import { CopyTree } from "../src/CopyTree.ts";
 import { Curators } from "../src/Curators.ts";
 import { GitHub, type Repository, UnknownRepository } from "../src/GitHub.ts";
+import { DatabaseError } from "../src/api/DatabaseError.ts";
 import { GoSocket } from "../src/GoSocket.ts";
+import { OutgoingChanges } from "../src/OutgoingChanges.ts";
 import { IncomingEvents } from "../src/IncomingEvents.ts";
 import { Inbox } from "../src/Inbox.ts";
 import { IssueStarts } from "../src/IssueStarts.ts";
@@ -116,6 +118,32 @@ const services = WorkstreamClose.layer.pipe(
           return { refused: false };
         }),
     }),
+    Layer.effect(
+      OutgoingChanges,
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        return OutgoingChanges.of({
+          sendNow: (_name, id) =>
+            Effect.sync(() => {
+              calls.push(`send ${id}`);
+            }),
+          postCommentOnce: (name, number, text) =>
+            sql`INSERT INTO outgoing_changes (integration, repository, number, field, text, status, created_at)
+              SELECT 'github', ${name}, ${number}, 'comment', ${text}, 'pending', '2026-10-04T10:00:00Z'
+              WHERE NOT EXISTS (
+                SELECT 1 FROM outgoing_changes
+                WHERE repository = ${name} AND number = ${number} AND field = 'comment' AND text = ${text})`.pipe(
+              Effect.mapError((cause) => new DatabaseError({ cause })),
+              Effect.asVoid,
+            ),
+          sendAll: () => Effect.die("unused"),
+          sendPending: () => Effect.die("unused"),
+          sendIssueCreateNow: () => Effect.die("unused"),
+          postComment: () => Effect.die("unused"),
+          linkSentApproval: () => Effect.die("unused"),
+        });
+      }),
+    ),
     Layer.mock(GoSocket)({
       publishWorkstreams: Effect.sync(() => {
         calls.push("publish");
@@ -123,10 +151,6 @@ const services = WorkstreamClose.layer.pipe(
       creatorClosed: (_name, number, creator, title, reason) =>
         Effect.sync(() => {
           calls.push(`creator ${number} ${creator} ${title} ${reason}`);
-        }),
-      sendOutgoing: (_name, id) =>
-        Effect.sync(() => {
-          calls.push(`send ${id}`);
         }),
       removeRecurringDirs: (ids) =>
         Effect.sync(() => {
