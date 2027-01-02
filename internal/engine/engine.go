@@ -76,9 +76,8 @@ type Engine struct {
 	// item take turns, so a send of the poll and an immediate send cannot both post the same comment. The poll skips an
 	// item that another send holds, so one slow send does not stop the poll of the other items.
 	outgoingItems sync.Map
-	// quiet holds the newest item of the Judge of each task in its quiet period, by the id of the task. Only the poll
-	// uses it.
-	quiet map[int64]quietItem
+	// judgeRuns holds the judgeRun of each Judge session that the Bun server program runs, by the id of the task.
+	judgeRuns sync.Map
 	// pulls holds what the poll read of each pull request, for the Judge. Only the poll uses it.
 	pulls map[pullKey]*pullState
 	// pushedMu guards pushed.
@@ -263,7 +262,6 @@ func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engi
 		recovered:       map[string]bool{},
 		handedChats:     map[ChatKey]bool{},
 		sealedApprovals: map[ChatKey][]item{},
-		quiet:           map[int64]quietItem{},
 		pulls:           map[pullKey]*pullState{},
 		pushed:          map[pullKey]bool{},
 		pollWake:        make(chan struct{}, 1),

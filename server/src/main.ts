@@ -50,9 +50,11 @@ import { Diagnosers } from "./Diagnosers.ts";
 import { GoResearchers } from "./GoResearchers.ts";
 import { Operators } from "./Operators.ts";
 import { Researchers } from "./Researchers.ts";
+import { GoJudges } from "./GoJudges.ts";
 import { GoTriagers } from "./GoTriagers.ts";
 import { GoCurators } from "./GoCurators.ts";
 import { Curators } from "./Curators.ts";
+import { Judges } from "./Judges.ts";
 import { Triagers } from "./Triagers.ts";
 import { Session } from "./Session.ts";
 import { SessionEnd } from "./SessionEnd.ts";
@@ -158,6 +160,10 @@ const HarnessRoleLive = Layer.mergeAll(
 
 const TriagersLive = Triagers.layer.pipe(
   Layer.provide([HarnessRoleLive, GitHub.layer, Drain.layer, GoTriagers.layer]),
+);
+
+const JudgesLive = Judges.layer.pipe(
+  Layer.provide([HarnessRoleLive, FilesLive, Git.layer, GitLock.layer, GoJudges.layer]),
 );
 
 const IssueCreateLive = IssueCreate.layer.pipe(
@@ -271,6 +277,7 @@ const Application = Layer.mergeAll(
       ),
       IssueStarts.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
       TriagersLive,
+      JudgesLive,
       CuratorsLive,
       IssueTriage.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, TriagersLive])),
       CopyState.layer.pipe(Layer.provide(GoSocket.layer)),

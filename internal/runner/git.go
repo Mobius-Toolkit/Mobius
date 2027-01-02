@@ -245,11 +245,6 @@ func ReviewDir(dataDir, repository string, id int64) string {
 	return filepath.Join(dataDir, "worktrees", repository, "review-"+strconv.FormatInt(id, 10))
 }
 
-// JudgeDir gives the worktree of the Judge session id of repository below dataDir.
-func JudgeDir(dataDir, repository string, id int64) string {
-	return filepath.Join(dataDir, "worktrees", repository, "judge-"+strconv.FormatInt(id, 10))
-}
-
 // succeeds tells if cmd exits with status 0. Another exit status is no error.
 func succeeds(cmd *exec.Cmd) (bool, error) {
 	err := cmd.Run()
