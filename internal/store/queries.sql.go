@@ -606,24 +606,6 @@ func (q *Queries) AddPendingAction(ctx context.Context, arg AddPendingActionPara
 	return i, err
 }
 
-const addPendingBucket = `-- name: AddPendingBucket :exec
-UPDATE workstreams
-SET metadata = json_set(metadata, '$.github', json(json_set(coalesce(json_extract(metadata, '$.github'), json_object()),
-    '$.buckets', json(json_insert(coalesce(json_extract(metadata, '$.github.buckets'), json('[]')), '$[#]', json(CAST(?1 AS TEXT)))))))
-WHERE repository = ?2 AND number = CAST(?3 AS INTEGER)
-`
-
-type AddPendingBucketParams struct {
-	Bucket     string
-	Repository string
-	Workstream int64
-}
-
-func (q *Queries) AddPendingBucket(ctx context.Context, arg AddPendingBucketParams) error {
-	_, err := q.db.ExecContext(ctx, addPendingBucket, arg.Bucket, arg.Repository, arg.Workstream)
-	return err
-}
-
 const addRecurringTask = `-- name: AddRecurringTask :one
 INSERT INTO recurring_tasks (repository, workstream, cron, text, project, checked_at)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -1151,35 +1133,6 @@ func (q *Queries) ClearTaskMergeQueuedAt(ctx context.Context, id int64) (int64, 
 	return result.RowsAffected()
 }
 
-const completeBucket = `-- name: CompleteBucket :exec
-UPDATE workstreams
-SET metadata = json_set(json_remove(metadata, '$.github.buckets[' || (
-    SELECT b.key FROM json_each(workstreams.metadata, '$.github.buckets') b
-    WHERE json_extract(b.value, '$.number') = CAST(?1 AS INTEGER)) || '].pending'),
-    '$.github.buckets[' || (
-    SELECT b.key FROM json_each(workstreams.metadata, '$.github.buckets') b
-    WHERE json_extract(b.value, '$.number') = CAST(?1 AS INTEGER)) || '].state', CAST(?2 AS TEXT))
-WHERE repository = ?3 AND number = CAST(?4 AS INTEGER)
-  AND EXISTS (SELECT 1 FROM json_each(workstreams.metadata, '$.github.buckets') b WHERE json_extract(b.value, '$.number') = CAST(?1 AS INTEGER))
-`
-
-type CompleteBucketParams struct {
-	Number     int64
-	State      string
-	Repository string
-	Workstream int64
-}
-
-func (q *Queries) CompleteBucket(ctx context.Context, arg CompleteBucketParams) error {
-	_, err := q.db.ExecContext(ctx, completeBucket,
-		arg.Number,
-		arg.State,
-		arg.Repository,
-		arg.Workstream,
-	)
-	return err
-}
-
 const continueEndedTask = `-- name: ContinueEndedTask :execrows
 UPDATE tasks SET state = 'stopped', state_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), recoveries = 0
 WHERE id = ? AND state = 'ended'
@@ -1253,26 +1206,6 @@ func (q *Queries) CountUnread(ctx context.Context, arg CountUnreadParams) (int64
 	var count int64
 	err := row.Scan(&count)
 	return count, err
-}
-
-const deleteBucket = `-- name: DeleteBucket :exec
-UPDATE workstreams
-SET metadata = json_remove(metadata, '$.github.buckets[' || (
-    SELECT b.key FROM json_each(workstreams.metadata, '$.github.buckets') b
-    WHERE json_extract(b.value, '$.number') = CAST(?1 AS INTEGER)) || ']')
-WHERE repository = ?2 AND number = CAST(?3 AS INTEGER)
-  AND EXISTS (SELECT 1 FROM json_each(workstreams.metadata, '$.github.buckets') b WHERE json_extract(b.value, '$.number') = CAST(?1 AS INTEGER))
-`
-
-type DeleteBucketParams struct {
-	Number     int64
-	Repository string
-	Workstream int64
-}
-
-func (q *Queries) DeleteBucket(ctx context.Context, arg DeleteBucketParams) error {
-	_, err := q.db.ExecContext(ctx, deleteBucket, arg.Number, arg.Repository, arg.Workstream)
-	return err
 }
 
 const deleteChatMessage = `-- name: DeleteChatMessage :exec
@@ -6062,54 +5995,6 @@ func (q *Queries) ListOpenSessionIDs(ctx context.Context) ([]int64, error) {
 	return items, nil
 }
 
-const listPendingBuckets = `-- name: ListPendingBuckets :many
-SELECT CAST(w.number AS INTEGER) AS workstream,
-       CAST(coalesce(json_extract(b.value, '$.number'), 0) AS INTEGER) AS number,
-       CAST(coalesce(json_extract(b.value, '$.marker'), '') AS TEXT) AS marker,
-       CAST(coalesce(json_extract(b.value, '$.title'), '') AS TEXT) AS title,
-       CAST(json_extract(b.value, '$.state') = 'closed' AS BOOLEAN) AS closed
-FROM workstreams w, json_each(w.metadata, '$.github.buckets') b
-WHERE w.repository = ? AND w.state = 'open' AND w.number IS NOT NULL AND json_extract(b.value, '$.pending') = 1
-ORDER BY w.number, b.key
-`
-
-type ListPendingBucketsRow struct {
-	Workstream int64
-	Number     int64
-	Marker     string
-	Title      string
-	Closed     bool
-}
-
-func (q *Queries) ListPendingBuckets(ctx context.Context, repository string) ([]ListPendingBucketsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPendingBuckets, repository)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListPendingBucketsRow
-	for rows.Next() {
-		var i ListPendingBucketsRow
-		if err := rows.Scan(
-			&i.Workstream,
-			&i.Number,
-			&i.Marker,
-			&i.Title,
-			&i.Closed,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPendingOutgoingChanges = `-- name: ListPendingOutgoingChanges :many
 SELECT id, integration, repository, number, workstream, issue, reply_to, field, text, status, created_at, tried FROM outgoing_changes WHERE repository = ? AND status = 'pending' ORDER BY id
 `
@@ -7114,54 +6999,6 @@ func (q *Queries) ListWorkstreamSettingUsers(ctx context.Context) ([]ListWorkstr
 	return items, nil
 }
 
-const listWorkstreamsNeedingBuckets = `-- name: ListWorkstreamsNeedingBuckets :many
-SELECT CAST(w.number AS INTEGER) AS number FROM workstreams w
-WHERE w.repository = ?1 AND w.state = 'open' AND w.number IS NOT NULL
-  AND ((SELECT COUNT(*) FROM issues c
-        WHERE c.workstream = w.id AND c.parent IS NULL AND json_extract(c.metadata, '$.github.bucket') IS NULL)
-       + (SELECT COUNT(*) FROM json_each(w.metadata, '$.github.buckets'))
-       + (SELECT COUNT(*) FROM json_each(w.metadata, '$.github.nested')) > CAST(?2 AS INTEGER)
-       OR EXISTS (
-           SELECT 1 FROM json_each(w.metadata, '$.github.buckets') b
-           WHERE json_extract(b.value, '$.state') = 'open'
-             AND (NOT EXISTS (SELECT 1 FROM issues c
-                              WHERE c.workstream = w.id AND json_extract(c.metadata, '$.github.bucket') = json_extract(b.value, '$.number'))
-                  OR EXISTS (SELECT 1 FROM issues c
-                             WHERE c.workstream = w.id AND json_extract(c.metadata, '$.github.bucket') = json_extract(b.value, '$.number')
-                               AND c.state = 'closed'))))
-ORDER BY w.number
-`
-
-type ListWorkstreamsNeedingBucketsParams struct {
-	Repository string
-	Maximum    int64
-}
-
-// A Workstream needs buckets when it has more than the maximum of direct sub-issues, or when an open bucket has no
-// sub-issues or holds a closed issue.
-func (q *Queries) ListWorkstreamsNeedingBuckets(ctx context.Context, arg ListWorkstreamsNeedingBucketsParams) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, listWorkstreamsNeedingBuckets, arg.Repository, arg.Maximum)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []int64
-	for rows.Next() {
-		var number int64
-		if err := rows.Scan(&number); err != nil {
-			return nil, err
-		}
-		items = append(items, number)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listWorkstreamsWithReadyLeadEvents = `-- name: ListWorkstreamsWithReadyLeadEvents :many
 SELECT DISTINCT event.workstream FROM lead_events AS event
 WHERE event.repository = ? AND event.delivered_at IS NULL AND event.held = 0
@@ -7429,58 +7266,6 @@ type SetAnswerCommentParams struct {
 
 func (q *Queries) SetAnswerComment(ctx context.Context, arg SetAnswerCommentParams) error {
 	_, err := q.db.ExecContext(ctx, setAnswerComment, arg.Comment, arg.ID)
-	return err
-}
-
-const setBucketNumber = `-- name: SetBucketNumber :exec
-UPDATE workstreams
-SET metadata = json_set(metadata, '$.github.buckets[' || (
-    SELECT b.key FROM json_each(workstreams.metadata, '$.github.buckets') b
-    WHERE json_extract(b.value, '$.marker') = CAST(?1 AS TEXT)) || '].number', CAST(?2 AS INTEGER))
-WHERE repository = ?3 AND number = CAST(?4 AS INTEGER)
-  AND EXISTS (SELECT 1 FROM json_each(workstreams.metadata, '$.github.buckets') b WHERE json_extract(b.value, '$.marker') = CAST(?1 AS TEXT))
-`
-
-type SetBucketNumberParams struct {
-	Marker     string
-	Number     int64
-	Repository string
-	Workstream int64
-}
-
-func (q *Queries) SetBucketNumber(ctx context.Context, arg SetBucketNumberParams) error {
-	_, err := q.db.ExecContext(ctx, setBucketNumber,
-		arg.Marker,
-		arg.Number,
-		arg.Repository,
-		arg.Workstream,
-	)
-	return err
-}
-
-const setBucketState = `-- name: SetBucketState :exec
-UPDATE workstreams
-SET metadata = json_set(metadata, '$.github.buckets[' || (
-    SELECT b.key FROM json_each(workstreams.metadata, '$.github.buckets') b
-    WHERE json_extract(b.value, '$.number') = CAST(?1 AS INTEGER)) || '].state', CAST(?2 AS TEXT))
-WHERE repository = ?3 AND number = CAST(?4 AS INTEGER)
-  AND EXISTS (SELECT 1 FROM json_each(workstreams.metadata, '$.github.buckets') b WHERE json_extract(b.value, '$.number') = CAST(?1 AS INTEGER))
-`
-
-type SetBucketStateParams struct {
-	Number     int64
-	State      string
-	Repository string
-	Workstream int64
-}
-
-func (q *Queries) SetBucketState(ctx context.Context, arg SetBucketStateParams) error {
-	_, err := q.db.ExecContext(ctx, setBucketState,
-		arg.Number,
-		arg.State,
-		arg.Repository,
-		arg.Workstream,
-	)
 	return err
 }
 

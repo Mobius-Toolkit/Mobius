@@ -44,8 +44,6 @@ const (
 	triageField            = "triage"
 	startField             = "start"
 	stateLabelsField       = "state_labels"
-	// bucketField is the field of the own writes of fillBuckets. No outgoing change has it.
-	bucketField = "bucket"
 )
 
 // settingLabels gives the label of each field of an outgoing change that writes a setting of a Workstream.
