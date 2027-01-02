@@ -62,9 +62,8 @@ type Engine struct {
 	// them to the agents, because no restart follows. The holder of chatOrder uses it.
 	sealedApprovals map[ChatKey][]item
 	// The tables label_changes and blocker_changes hold, for each changed issue, the count of its repository after
-	// its newest change. labelChangeMu makes a blocker change with its count, and the check of the counts with the
-	// write of a tree that GitHub reads gave, take turns. Else a tree or issue read that GitHub gave before the local
-	// change can replace the change.
+	// its newest change. labelChangeMu makes setIssueBlockers write a blocker change with its count in one turn.
+	// CopyTree in Bun orders its tree write against the counts with its own transaction.
 	labelChangeMu sync.Mutex
 	// ownerComments holds the comments that OwnerComment posted, by id, until AnswerCommentEvents takes them.
 	ownerComments   map[int64]*gh.IssueComment

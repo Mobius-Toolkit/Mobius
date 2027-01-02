@@ -1,8 +1,6 @@
 package engine
 
 import (
-	"encoding/json"
-
 	"context"
 	"database/sql"
 	"fmt"
@@ -64,7 +62,6 @@ var (
 	AfterActionRun           = &afterActionRun
 	AfterDownload            = &afterDownload
 	AfterCopiedTasksTree     = &afterCopiedTasksTree
-	BeforeRecopyTrees        = &beforeRecopyTrees
 	BeforeLeadIssueWait      = &beforeLeadIssueWait
 	BeforeRemoveResearchCopy = &beforeRemoveResearchCopy
 	ErrHung                  = errHung
@@ -405,15 +402,6 @@ func (e *Engine) RunStaleRecurringTasks(ctx context.Context, change func()) erro
 // RunRecurringTasks runs the step of the recurring tasks one time and waits for its end.
 func (e *Engine) RunRecurringTasks(ctx context.Context) { e.runRecurringTasks(ctx) }
 
-// RecopyTrees runs recopyTrees for the repository and Workstreams, for the tests.
-func (e *Engine) RecopyTrees(ctx context.Context, repositoryName string, workstreams ...int64) error {
-	repository, err := e.repository(repositoryName)
-	if err != nil {
-		return err
-	}
-	return e.recopyTrees(ctx, repository, workstreams...)
-}
-
 // TranscriptLines gives the lines of the Transcript of the session, the oldest first. Only the first prompt is folded.
 func (e *Engine) TranscriptLines(ctx context.Context, session int64) ([]Line, error) {
 	rows, err := e.db.QueryContext(ctx, "SELECT id, session, time, kind, json FROM transcript WHERE session = ? ORDER BY id", session)
@@ -530,21 +518,6 @@ func (e *Engine) RemoveImplementerBinding(ctx context.Context, id int64) error {
 	return e.roleCall(ctx, http.MethodDelete, fmt.Sprintf("/api/roles/implementer/bindings/%d", id), nil, nil)
 }
 
-// WriteTreeReadBefore writes a tree that holds the issue number of repositoryName with no labels, as a read of GitHub
-// that started before between ran gave it, and stores the labels of the written issue in the copied row.
-func (e *Engine) WriteTreeReadBefore(ctx context.Context, repositoryName string, number int64, between func()) error {
-	before, err := e.labelChangesNow(ctx)
-	if err != nil {
-		return err
-	}
-	between()
-	issue := &gh.Issue{Number: new(int(number)), State: new("open")}
-	tree := copiedTree{issues: []copiedIssue{{issue: issue, repository: repositoryName}}}
-	return e.writeRead(ctx, before, []copiedTree{tree}, func(q *store.Queries) error {
-		return q.SetCopiedIssueLabels(ctx, store.SetCopiedIssueLabelsParams{Labels: labelsJSON(issue), Repository: repositoryName, Number: number})
-	})
-}
-
 // UpdateCopiedIssueReadBefore updates the copied row of the issue number of repositoryName from an issue with no
 // labels, as a read of GitHub that started before between ran gave it.
 func (e *Engine) UpdateCopiedIssueReadBefore(ctx context.Context, repositoryName string, number int64, between func()) error {
@@ -555,15 +528,6 @@ func (e *Engine) UpdateCopiedIssueReadBefore(ctx context.Context, repositoryName
 	between()
 	_, err = e.updateCopiedIssue(ctx, &gh.Issue{Number: new(int(number))}, repositoryName, counts)
 	return err
-}
-
-func labelsJSON(issue *gh.Issue) string {
-	names := []string{}
-	for _, label := range issue.Labels {
-		names = append(names, label.GetName())
-	}
-	text, _ := json.Marshal(names)
-	return string(text)
 }
 
 // ChangeCopiedLabels calls changeCopiedLabels.

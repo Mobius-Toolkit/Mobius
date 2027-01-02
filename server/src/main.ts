@@ -23,6 +23,7 @@ import { IncomingEvents } from "./IncomingEvents.ts";
 import { IncomingChanges } from "./IncomingChanges.ts";
 import { IncomingTreeChanges } from "./IncomingTreeChanges.ts";
 import { TreeCheck } from "./TreeCheck.ts";
+import { CopyTree } from "./CopyTree.ts";
 import { FailureRecords } from "./FailureRecords.ts";
 import { IssueTriage } from "./IssueTriage.ts";
 import { Labels } from "./Labels.ts";
@@ -297,6 +298,18 @@ const Application = Layer.mergeAll(
           GitHub.layer,
           GoSocket.layer,
           CopyState.layer.pipe(Layer.provide(GoSocket.layer)),
+        ]),
+      ),
+      CopyTree.layer.pipe(
+        Layer.provide([
+          GitHub.layer,
+          TreeCheck.layer.pipe(
+            Layer.provide([
+              GitHub.layer,
+              GoSocket.layer,
+              CopyState.layer.pipe(Layer.provide(GoSocket.layer)),
+            ]),
+          ),
         ]),
       ),
       FailureRecords.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),

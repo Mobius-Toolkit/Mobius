@@ -55,9 +55,6 @@ SELECT since, etag FROM sync_cursors WHERE repository = ? AND endpoint = ?;
 INSERT INTO sync_cursors (repository, endpoint, since, etag) VALUES (?, ?, ?, ?)
 ON CONFLICT (repository, endpoint) DO UPDATE SET since = excluded.since, etag = excluded.etag;
 
--- name: DeleteSyncCursor :exec
-DELETE FROM sync_cursors WHERE repository = ? AND endpoint = ?;
-
 -- name: SetRepositoryCopied :exec
 INSERT OR IGNORE INTO copied_repositories (repository) VALUES (?);
 
@@ -613,9 +610,6 @@ SELECT * FROM outgoing_changes WHERE id = ?;
 -- name: ListPendingOutgoingChanges :many
 SELECT * FROM outgoing_changes WHERE repository = ? AND status = 'pending' ORDER BY id;
 
--- name: HasPendingIssueChange :one
-SELECT EXISTS (SELECT 1 FROM outgoing_changes WHERE issue = ? AND field = ? AND status = 'pending');
-
 -- name: ListPendingParentIssues :many
 SELECT DISTINCT CAST(issue AS INTEGER) AS issue FROM outgoing_changes WHERE field = 'parent' AND status = 'pending' AND issue IS NOT NULL;
 
@@ -686,12 +680,6 @@ SELECT * FROM tasks WHERE workstream_repository = ? AND workstream = ? AND state
 -- name: ListRepositoriesWithOpenWorkstreams :many
 SELECT DISTINCT repository FROM workstreams WHERE state = 'open';
 
--- name: ListOpenWorkstreamNumbers :many
-SELECT CAST(number AS INTEGER) AS number FROM workstreams WHERE repository = ? AND state = 'open' AND number IS NOT NULL ORDER BY number;
-
--- name: CloseWorkstream :execrows
-UPDATE workstreams SET state = 'closed', close_pending = 1, finished_at = NULL WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND state != 'closed';
-
 -- name: ClearWorkstreamClosePending :exec
 UPDATE workstreams SET close_pending = 0 WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER);
 
@@ -700,98 +688,6 @@ SELECT CAST(number AS INTEGER) AS number FROM workstreams WHERE repository = ? A
 
 -- name: IsWorkstreamClosePending :one
 SELECT EXISTS (SELECT 1 FROM workstreams WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND close_pending != 0);
-
--- The tree of a Workstream with a pending close stays, because the close reads it.
--- An issue with no number, a pending create or parent change, or a recent parent change stays.
--- name: DeleteCopiedBlockersOfSettledTrees :exec
-DELETE FROM blockers WHERE issue IN (
-    SELECT i.id FROM issues i JOIN workstreams w ON w.id = i.workstream
-    WHERE w.repository = sqlc.arg(repository) AND w.close_pending = 0
-      AND i.number IS NOT NULL
-      AND NOT EXISTS (
-          SELECT 1 FROM outgoing_changes c
-          WHERE c.issue = i.id
-            AND ((c.field IN ('create', 'parent') AND c.status = 'pending')
-                 OR (c.field = 'parent' AND c.status = 'sent' AND julianday(c.created_at) >= julianday(sqlc.arg(keep_since))))
-      )
-) AND NOT EXISTS (
-    SELECT 1 FROM outgoing_changes c WHERE c.issue = blockers.issue AND c.field = 'blockers' AND c.status = 'pending'
-);
-
--- name: DetachCopiedSettledTrees :exec
-UPDATE issues SET workstream = NULL, parent = NULL
-WHERE workstream IN (SELECT w.id FROM workstreams w WHERE w.repository = sqlc.arg(repository) AND w.close_pending = 0)
-  AND number IS NOT NULL
-  AND NOT EXISTS (
-      SELECT 1 FROM outgoing_changes c
-      WHERE c.issue = issues.id
-        AND ((c.field IN ('create', 'parent') AND c.status = 'pending')
-             OR (c.field = 'parent' AND c.status = 'sent' AND julianday(c.created_at) >= julianday(sqlc.arg(keep_since))))
-  );
-
--- name: DeleteCopiedWorkstream :execrows
-DELETE FROM workstreams WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER);
-
--- name: DeleteCopiedBlockersOfTree :exec
-DELETE FROM blockers WHERE issue IN (SELECT i.id FROM issues i WHERE i.workstream = ?)
-  AND NOT EXISTS (
-    SELECT 1 FROM outgoing_changes c WHERE c.issue = blockers.issue AND c.field = 'blockers' AND c.status = 'pending'
-);
-
--- name: DetachCopiedTree :exec
-UPDATE issues SET workstream = NULL, parent = NULL WHERE workstream = ?;
-
--- name: DeleteCopiedBlockersOfOpenTree :exec
-DELETE FROM blockers WHERE issue IN (
-    SELECT i.id FROM issues i
-    WHERE i.workstream = sqlc.arg(workstream)
-      AND i.number IS NOT NULL
-      AND NOT EXISTS (
-          SELECT 1 FROM outgoing_changes c
-          WHERE c.issue = i.id
-            AND ((c.field IN ('create', 'parent') AND c.status = 'pending')
-                 OR (c.field = 'parent' AND c.status = 'sent' AND julianday(c.created_at) >= julianday(sqlc.arg(keep_since))))
-      )
-) AND NOT EXISTS (
-    SELECT 1 FROM outgoing_changes c WHERE c.issue = blockers.issue AND c.field = 'blockers' AND c.status = 'pending'
-);
-
--- name: DetachCopiedOpenTree :exec
-UPDATE issues SET workstream = NULL, parent = NULL
-WHERE issues.workstream = sqlc.arg(workstream)
-  AND issues.number IS NOT NULL
-  AND NOT EXISTS (
-      SELECT 1 FROM outgoing_changes c
-      WHERE c.issue = issues.id
-        AND ((c.field IN ('create', 'parent') AND c.status = 'pending')
-             OR (c.field = 'parent' AND c.status = 'sent' AND julianday(c.created_at) >= julianday(sqlc.arg(keep_since))))
-  );
-
--- An issue that is in no tree keeps no pending outgoing change and no blockers row, so deleting an unused issue
--- row leaves no orphan blocker or pending change for a reused id.
--- name: RefuseDetachedIssueChanges :exec
-UPDATE outgoing_changes SET status = 'refused'
-WHERE status = 'pending' AND issue IN (SELECT id FROM issues WHERE workstream IS NULL);
-
--- name: DeleteBlockersOfDetachedIssues :exec
-DELETE FROM blockers WHERE issue IN (SELECT id FROM issues WHERE workstream IS NULL);
-
--- An issue that is in no tree, has no triage, has no Start and blocks no issue goes away.
--- name: DeleteUnusedIssues :exec
-DELETE FROM issues WHERE workstream IS NULL AND triage = 0 AND start_requested_at IS NULL AND NOT EXISTS (SELECT 1 FROM blockers WHERE blockers.blocker = issues.id);
-
--- The row stays after its Workstream closes. It gives 1 when it added the row.
--- name: AddWorkstream :execrows
-INSERT INTO workstreams (repository, number, title, body, state, created_at, autopilot, auto_merge, evergreen, maintenance, skills)
-VALUES (sqlc.arg(repository), CAST(sqlc.arg(number) AS INTEGER), sqlc.arg(title), sqlc.arg(body), sqlc.arg(state), sqlc.arg(created_at), 0, 0,
-        CAST(sqlc.arg(evergreen) AS BOOLEAN), CAST(sqlc.arg(maintenance) AS BOOLEAN), CAST(sqlc.arg(skills) AS BOOLEAN))
-ON CONFLICT (repository, number) DO NOTHING;
-
--- name: GetOpenCreatorOfWorkstream :one
-SELECT CAST(creator.number AS INTEGER) AS number, child.title AS title
-FROM workstreams child
-JOIN workstreams creator ON creator.repository = child.repository AND creator.number = child.creator_workstream
-WHERE child.repository = ? AND child.number = CAST(sqlc.arg(number) AS INTEGER) AND creator.state = 'open';
 
 -- name: ListWaitingWorkstreams :many
 SELECT id, repository, title, CAST(evergreen AS BOOLEAN) AS evergreen
@@ -819,13 +715,6 @@ UPDATE workstreams SET finished_at = ? WHERE repository = ? AND number = CAST(sq
 
 -- name: GetWorkstreamFinishedAt :one
 SELECT finished_at FROM workstreams WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND state = 'open';
-
--- name: ReopenWorkstream :execrows
-UPDATE workstreams SET state = 'open', close_pending = 0, finished_at = NULL WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND state = 'closed';
-
--- name: FillAndReopenWorkstream :execrows
-UPDATE workstreams SET title = ?, body = ?, created_at = ?, state = 'open', close_pending = 0, finished_at = NULL
-WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND state = 'closed';
 
 -- name: HasLeadEventKind :one
 SELECT EXISTS (SELECT 1 FROM lead_events WHERE repository = ? AND workstream = ? AND kind = ?);
@@ -876,30 +765,11 @@ RETURNING id;
 INSERT INTO blockers (issue, blocker) VALUES (?, ?)
 ON CONFLICT DO NOTHING;
 
--- name: DeleteCopiedBlockersOfIssue :exec
-DELETE FROM blockers WHERE issue = ?;
-
 -- name: DeleteCopiedOpenBlockersOfIssue :exec
 DELETE FROM blockers WHERE issue = ? AND blocker IN (SELECT id FROM issues WHERE state = 'open');
 
 -- name: GetWorkstreamID :one
 SELECT id FROM workstreams WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER);
-
--- The buckets and the nested Workstreams are the direct sub-issues of the Workstream that are no rows of issues.
--- name: SetCopiedTreeData :exec
-UPDATE workstreams
-SET metadata = json_set(metadata, '$.github', json(json_set(coalesce(json_extract(metadata, '$.github'), json_object()),
-    '$.buckets', json((
-        SELECT json_group_array(json(entry)) FROM (
-            SELECT n.value AS entry FROM json_each(CAST(sqlc.arg(buckets) AS TEXT)) n
-            UNION ALL
-            SELECT p.value FROM json_each(workstreams.metadata, '$.github.buckets') p
-            WHERE json_extract(p.value, '$.pending') = 1
-              AND NOT EXISTS (SELECT 1 FROM json_each(CAST(sqlc.arg(buckets) AS TEXT)) n
-                              WHERE json_extract(n.value, '$.number') = json_extract(p.value, '$.number')))
-    )),
-    '$.nested', json(CAST(sqlc.arg(nested) AS TEXT)))))
-WHERE id = sqlc.arg(id);
 
 -- name: GetCopiedBuckets :one
 SELECT CAST(coalesce(json_extract(metadata, '$.github.buckets'), '[]') AS TEXT) AS buckets
@@ -970,17 +840,6 @@ WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND state = 
 -- name: SetCopiedAutopilot :exec
 UPDATE workstreams SET autopilot = CAST(sqlc.arg(autopilot) AS BOOLEAN), auto_merge = CAST(sqlc.arg(auto_merge) AS BOOLEAN)
 WHERE repository = sqlc.arg(repository) AND number = CAST(sqlc.arg(number) AS INTEGER);
-
--- The labels in the metadata are a copy of GitHub.
--- name: RefreshCopiedTreeIssue :exec
-UPDATE issues
-SET author = sqlc.arg(author),
-    metadata = json_set(issues.metadata, '$.github', json(json_set(coalesce(json_extract(issues.metadata, '$.github'), json_object()),
-        '$.id', CAST(sqlc.arg(github_id) AS INTEGER), '$.labels', json(CAST(sqlc.arg(labels) AS TEXT)))))
-WHERE issues.repository = sqlc.arg(repository) AND issues.number = CAST(sqlc.arg(number) AS INTEGER);
-
--- name: GetCopiedIssue :one
-SELECT id, state, body, metadata FROM issues WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER);
 
 -- name: GetTreeIssue :one
 SELECT i.id, i.repository, i.number, i.body, i.state, i.workstream, i.kind, i.metadata,
@@ -1098,10 +957,6 @@ JOIN issues bi ON bi.id = b.blocker
 WHERE i.repository = ? AND i.number = CAST(sqlc.arg(number) AS INTEGER) AND bi.state = 'open' AND bi.number IS NOT NULL
 ORDER BY bi.repository, bi.number;
 
--- name: SetCopiedIssueLabels :exec
-UPDATE issues SET metadata = json_set(metadata, '$.github.labels', json(CAST(sqlc.arg(labels) AS TEXT)))
-WHERE repository = sqlc.arg(repository) AND number = CAST(sqlc.arg(number) AS INTEGER);
-
 -- name: GetCopiedIssueWorkstreamOf :one
 SELECT w.repository, CAST(w.number AS INTEGER) AS number FROM issues i
 JOIN workstreams w ON w.id = i.workstream
@@ -1191,13 +1046,6 @@ UPDATE issues SET workstream = ?, parent = ? WHERE id = ?;
 -- name: SetIssueWorkstream :exec
 UPDATE issues SET workstream = ? WHERE id = ?;
 
--- name: DetachIssue :exec
-UPDATE issues
-SET workstream = NULL,
-    parent = NULL,
-    metadata = json_remove(metadata, '$.github.bucket')
-WHERE id = ?;
-
 -- name: SetIssueBucket :exec
 UPDATE issues
 SET metadata = CASE
@@ -1205,12 +1053,6 @@ SET metadata = CASE
     ELSE json_set(metadata, '$.github.bucket', CAST(sqlc.arg(bucket) AS INTEGER))
 END
 WHERE id = sqlc.arg(id);
-
--- A blocker that stays after the close of its Workstream keeps the id of that Workstream in its metadata, so a task
--- still shows the title of the Workstream of the blocker.
--- name: KeepWorkstreamOfBlockers :exec
-UPDATE issues SET metadata = json_set(metadata, '$.github.workstream', workstream)
-WHERE workstream = ? AND EXISTS (SELECT 1 FROM blockers WHERE blockers.blocker = issues.id);
 
 -- stopped is true for an issue whose live task is in needs_human, or that has an open lost item. question is true for an
 -- issue that has an open question item.
@@ -1725,9 +1567,6 @@ JOIN workstream_mcp_servers w ON w.server = s.id
 WHERE w.repository = ? AND w.workstream = ?
 ORDER BY s.name;
 
--- name: DeleteWorkstreamMcpServers :exec
-DELETE FROM workstream_mcp_servers WHERE repository = ? AND workstream = ?;
-
 -- name: GetIssueRepositoryChoice :one
 SELECT repository FROM issue_repositories WHERE organization = ?;
 
@@ -1796,22 +1635,8 @@ SELECT kept_until FROM kept_sessions WHERE session = ?;
 -- name: HasKeptSession :one
 SELECT EXISTS (SELECT 1 FROM kept_sessions WHERE task_id = ?);
 
--- name: GetLabelChange :one
-SELECT CAST(COALESCE(MAX(count), 0) AS INTEGER) AS count FROM label_changes
-WHERE repository = sqlc.arg(repository) AND number = CAST(sqlc.arg(number) AS INTEGER);
-
 -- name: GetRepositoryLabelChanges :one
 SELECT CAST(COALESCE(MAX(count), 0) AS INTEGER) AS count FROM label_changes WHERE repository = ?;
-
--- name: ListLabelChanges :many
-SELECT repository, number, count FROM label_changes;
-
--- name: GetBlockerChange :one
-SELECT CAST(COALESCE(MAX(count), 0) AS INTEGER) AS count FROM blocker_changes
-WHERE repository = sqlc.arg(repository) AND number = CAST(sqlc.arg(number) AS INTEGER);
-
--- name: ListBlockerChanges :many
-SELECT repository, number, count FROM blocker_changes;
 
 -- name: CountBlockerChange :exec
 INSERT INTO blocker_changes (repository, number, count, changed_at)

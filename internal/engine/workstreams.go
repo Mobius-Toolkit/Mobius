@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"slices"
 	"time"
 
@@ -143,22 +144,10 @@ func (e *Engine) setTitle(ctx context.Context, repository github.Repository, num
 // writes its state to GitHub, stops its work, and starts a Curator. The creator Lead gets a close event with reason.
 // When the row is already closed and no earlier closeWorkstream failed, it stops.
 func (e *Engine) handleWorkstreamClose(ctx context.Context, repository github.Repository, number int64, reason string) error {
-	var changeID int64
-	var recurring []int64
-	closed, err := e.closeWorkstreamRow(ctx, repository.FullName, number, reason, func(q *store.Queries) error {
-		var err error
-		recurring, err = deleteWorkstreamRecurringTasks(ctx, q, repository.FullName, number)
-		if err != nil {
-			return err
-		}
-		if err := q.DeleteWorkstreamMcpServers(ctx, store.DeleteWorkstreamMcpServersParams{Repository: repository.FullName, Workstream: number}); err != nil {
-			return err
-		}
-		changeID, err = addFieldChange(ctx, q, repository.FullName, number, stateField)
-		return err
-	})
+	closedRow, err := e.closeWorkstreamRow(ctx, repository.FullName, number, reason, true)
+	closed, changeID := closedRow.Closed, closedRow.ChangeID
 	if closed {
-		e.removeRecurringDirs(recurring...)
+		e.removeRecurringDirs(closedRow.Recurring...)
 	}
 	if err != nil {
 		return err
@@ -216,49 +205,83 @@ const (
 	closedNotPlanned = "not planned"
 )
 
-// closeWorkstreamRow sets the row of the Workstream number of repository to closed and runs write in the same
-// transaction. When the row was open and its creator Workstream is open, the transaction also adds a close event for
-// the creator Lead, and the Lead gets it after the commit. It tells if the row was open.
-func (e *Engine) closeWorkstreamRow(ctx context.Context, repository string, number int64, reason string, write func(*store.Queries) error) (bool, error) {
+// closeWorkstreamRow asks the Bun server program to set the row of the Workstream number of repository to closed, with
+// its recurring tasks and MCP servers, and with the outgoing state change when stateChange is true. When the row was
+// open and its creator Workstream is open, it then stores a close event for the creator Lead and gives it to the Lead.
+// It tells if the row was open.
+func (e *Engine) closeWorkstreamRow(ctx context.Context, repository string, number int64, reason string, stateChange bool) (closedWorkstreamRow, error) {
 	e.chatOrder.Lock()
 	defer e.chatOrder.Unlock()
-	closed := false
-	creator := int64(0)
-	var message store.ChatMessage
-	err := e.inTx(ctx, func(q *store.Queries) error {
-		updated, err := q.CloseWorkstream(ctx, store.CloseWorkstreamParams{Repository: repository, Number: number})
-		if err != nil || updated == 0 {
-			return err
-		}
-		closed = true
-		if err := write(q); err != nil {
-			return err
-		}
-		row, err := q.GetOpenCreatorOfWorkstream(ctx, store.GetOpenCreatorOfWorkstreamParams{Repository: repository, Number: number})
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		creator = row.Number
-		name, link := eventName(repository, repository, number, row.Title, workstreamLink)
+	request := map[string]any{
+		"repository":  repository,
+		"number":      number,
+		"stateChange": stateChange,
+	}
+	var closed closedWorkstreamRow
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/copy-tree/close-row", request, &closed); err != nil || !closed.Closed {
+		return closedWorkstreamRow{}, err
+	}
+	if closed.Creator != 0 {
+		name, link := eventName(repository, repository, number, closed.Title, workstreamLink)
 		text := fmt.Sprintf("%s close of Workstream %s that you created: %s.", time.Now().UTC().Format(timeFormat), name, reason)
-		message, _, err = e.storeLeadEvent(ctx, q, repository, creator, "", sql.NullInt64{}, "workstream_closed", text, now(), commentRef{}, []ChatLink{link})
+		message, _, err := e.storeLeadEvent(ctx, e.queries, repository, closed.Creator, "", sql.NullInt64{}, "workstream_closed", text, now(), commentRef{}, []ChatLink{link})
+		if err != nil {
+			return closed, err
+		}
+		if err := e.announceChatMessage(ctx, leadChat(repository, closed.Creator), eventAuthor, message); err != nil {
+			return closed, err
+		}
+		if err := e.sendEvents(ctx, repository, closed.Creator); err != nil {
+			return closed, err
+		}
+	}
+	return closed, nil
+}
+
+// closedWorkstreamRow is the answer of the Bun server program to the close of a Workstream row. ChangeID is the
+// outgoing state change, Recurring are the ids of the deleted recurring tasks, Creator is the open creator Workstream,
+// and Title is the title of the closed Workstream.
+type closedWorkstreamRow struct {
+	Closed    bool    `json:"closed"`
+	Recurring []int64 `json:"recurring"`
+	ChangeID  int64   `json:"changeId"`
+	Creator   int64   `json:"creator"`
+	Title     string  `json:"title"`
+}
+
+// closeCopiedWorkstream closes the row of the Workstream number of repository, deletes its recurring tasks and MCP
+// servers, and publishes the Workstreams change. The creator Lead gets a close event with reason, as
+// closeWorkstreamRow gives it. The tree stays until removeClosedWorkstreamTree.
+func (e *Engine) closeCopiedWorkstream(ctx context.Context, repository github.Repository, number int64, reason string) error {
+	closed, err := e.closeWorkstreamRow(ctx, repository.FullName, number, reason, false)
+	if closed.Closed {
+		e.removeRecurringDirs(closed.Recurring...)
+	}
+	if err != nil || !closed.Closed {
 		return err
-	})
-	if err != nil || !closed {
-		return false, err
 	}
-	if creator != 0 {
-		if err := e.announceChatMessage(ctx, leadChat(repository, creator), eventAuthor, message); err != nil {
-			return true, err
-		}
-		if err := e.sendEvents(ctx, repository, creator); err != nil {
-			return true, err
+	e.publish(Change{Workstreams: true})
+	return nil
+}
+
+// recopyAfterRemoval copies the subtree rooted at number into the Workstream above it, because the issue is no
+// Workstream, so it is a task of that Workstream. Existing rows of other issues stay unchanged.
+func (e *Engine) recopyAfterRemoval(ctx context.Context, repository github.Repository, number int64) error {
+	parentRepository, parent, err := e.workstreamOf(ctx, repository, number)
+	if err != nil || parent == 0 {
+		return err
+	}
+	stored, err := e.queries.HasCopiedWorkstream(ctx, store.HasCopiedWorkstreamParams{Repository: parentRepository, Number: parent})
+	if err != nil {
+		return err
+	}
+	if stored {
+		if err := e.copySubtreeIntoWorkstream(ctx, issueRef{parentRepository, parent}, repository.FullName, number); err != nil {
+			return err
 		}
 	}
-	return true, nil
+	e.publish(Change{Workstreams: true})
+	return nil
 }
 
 // reopenWorkstream reopens the Workstream of issue when its row is closed (filling title, body and created_at from the
@@ -266,109 +289,26 @@ func (e *Engine) closeWorkstreamRow(ctx context.Context, repository string, numb
 // event for the Lead. It tells if the tree copy failed.
 func (e *Engine) reopenWorkstream(ctx context.Context, repository github.Repository, issue *gh.Issue, actor string, copyTree bool) (bool, error) {
 	number := int64(issue.GetNumber())
-	row, err := e.queries.GetWorkstream(ctx, store.GetWorkstreamParams{Repository: repository.FullName, Number: number})
-	if err == nil && row.State != "closed" {
-		return false, nil
+	request := map[string]any{"repository": repository.FullName, "issue": copiedWorkstreamIssueOf(issue), "copy": copyTree}
+	var answer struct {
+		Reopened   bool  `json:"reopened"`
+		ChangeID   int64 `json:"changeId"`
+		CopyFailed bool  `json:"copyFailed"`
 	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/copy-tree/reopen", request, &answer); err != nil {
 		return false, err
 	}
-	var changeID int64
-	reopened := false
-	reopenTx := func(q *store.Queries) error {
-		row, err := q.GetWorkstream(ctx, store.GetWorkstreamParams{Repository: repository.FullName, Number: number})
-		if errors.Is(err, sql.ErrNoRows) {
-			added, err := e.addWorkstreamRow(ctx, q, repository.FullName, issue)
-			if err != nil || added == 0 {
-				return err
-			}
-			reopened = true
-			changeID, err = addFieldChange(ctx, q, repository.FullName, number, stateField)
-			return err
-		}
-		if err != nil || row.State != "closed" {
-			return err
-		}
-		var updated int64
-		if row.Body == "" {
-			updated, err = q.FillAndReopenWorkstream(ctx, store.FillAndReopenWorkstreamParams{
-				Title:      issue.GetTitle(),
-				Body:       e.WithoutChatLink(repository.FullName, number, issue.GetBody()),
-				CreatedAt:  issue.GetCreatedAt().UTC().Format(time.RFC3339Nano),
-				Repository: repository.FullName,
-				Number:     number,
-			})
-		} else {
-			updated, err = q.ReopenWorkstream(ctx, store.ReopenWorkstreamParams{Repository: repository.FullName, Number: number})
-		}
-		if err != nil || updated == 0 {
-			return err
-		}
-		reopened = true
-		if err := e.detachIssueNode(ctx, q, repository.FullName, number, false); err != nil {
-			return err
-		}
-		changeID, err = addFieldChange(ctx, q, repository.FullName, number, stateField)
-		return err
+	copyFailed := answer.CopyFailed
+	if !answer.Reopened {
+		return copyFailed, nil
 	}
-	copyFailed := false
-	if copyTree {
-		before, beforeErr := e.labelChangesNow(ctx)
-		if beforeErr != nil {
-			return false, beforeErr
-		}
-		tree, treeErr := e.readTree(ctx, repository, number)
-		if treeErr == nil {
-			err = e.writeRead(ctx, before, []copiedTree{tree}, func(q *store.Queries) error {
-				if err := reopenTx(q); err != nil || !reopened {
-					return err
-				}
-				return replaceTree(ctx, q, repository.FullName, number, tree)
-			})
-		} else {
-			log.Printf("copy the Workstream %s#%d: %v", repository.FullName, number, treeErr)
-			copyFailed = true
-			err = e.inTx(ctx, func(q *store.Queries) error {
-				if err := reopenTx(q); err != nil {
-					return err
-				}
-				return deleteUnusedIssues(ctx, q)
-			})
-		}
-	} else {
-		err = e.inTx(ctx, func(q *store.Queries) error {
-			if err := reopenTx(q); err != nil {
-				return err
-			}
-			return deleteUnusedIssues(ctx, q)
-		})
-	}
-	if err != nil || !reopened {
-		return copyFailed, err
-	}
+	changeID := answer.ChangeID
 	e.publish(Change{Workstreams: true})
 	if err := e.sendNow(ctx, repository, changeID); err != nil {
 		return copyFailed, err
 	}
 	_, link := eventName(repository.FullName, repository.FullName, number, issue.GetTitle(), workstreamLink)
 	return copyFailed, e.addLeadEvent(ctx, repository.FullName, number, "", sql.NullInt64{}, "reopen", eventText(time.Now(), "reopen of Workstream", fmt.Sprintf("#%d", number), issue, actor, issue.GetBody()), link)
-}
-
-func (e *Engine) detachIssueNode(ctx context.Context, q *store.Queries, repository string, number int64, cleanup bool) error {
-	node, err := q.GetIssueTreeNode(ctx, store.GetIssueTreeNodeParams{Repository: repository, Number: number})
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if err := e.detachIssueSubtreeTx(ctx, q, node.ID); err != nil {
-		return err
-	}
-	if cleanup {
-		return deleteUnusedIssues(ctx, q)
-	}
-	return nil
 }
 
 // addWorkstreamFromEvent adds the row of the open Workstream issue if missing, copies its tree when copyTree is true,
@@ -379,59 +319,19 @@ func (e *Engine) addWorkstreamFromEvent(ctx context.Context, repository github.R
 		return false, nil
 	}
 	number := int64(issue.GetNumber())
-	var added int64
-	copyFailed := false
-	var err error
-	if copyTree {
-		before, beforeErr := e.labelChangesNow(ctx)
-		if beforeErr != nil {
-			return false, beforeErr
-		}
-		tree, treeErr := e.readTree(ctx, repository, number)
-		if treeErr == nil {
-			err = e.writeRead(ctx, before, []copiedTree{tree}, func(q *store.Queries) error {
-				added, err = e.addWorkstreamRow(ctx, q, repository.FullName, issue)
-				if err != nil {
-					return err
-				}
-				if err := e.detachIssueNode(ctx, q, repository.FullName, number, false); err != nil {
-					return err
-				}
-				return replaceTree(ctx, q, repository.FullName, number, tree)
-			})
-			if err == nil {
-				e.publish(Change{Workstreams: true})
-			}
-		} else {
-			log.Printf("copy the Workstream %s#%d: %v", repository.FullName, number, treeErr)
-			copyFailed = true
-			err = e.inTx(ctx, func(q *store.Queries) error {
-				added, err = e.addWorkstreamRow(ctx, q, repository.FullName, issue)
-				if err != nil {
-					return err
-				}
-				return e.detachIssueNode(ctx, q, repository.FullName, number, true)
-			})
-			if err == nil && added > 0 {
-				e.publish(Change{Workstreams: true})
-			}
-		}
-	} else {
-		err = e.inTx(ctx, func(q *store.Queries) error {
-			added, err = e.addWorkstreamRow(ctx, q, repository.FullName, issue)
-			if err != nil {
-				return err
-			}
-			return e.detachIssueNode(ctx, q, repository.FullName, number, true)
-		})
-		if err == nil && added > 0 {
-			e.publish(Change{Workstreams: true})
-		}
+	request := map[string]any{"repository": repository.FullName, "issue": copiedWorkstreamIssueOf(issue), "copy": copyTree}
+	var answer struct {
+		Added      bool `json:"added"`
+		CopyFailed bool `json:"copyFailed"`
 	}
-	if err != nil {
-		return copyFailed, err
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/copy-tree/add", request, &answer); err != nil {
+		return false, err
 	}
-	addCreation := added > 0
+	copyFailed := answer.CopyFailed
+	if answer.Added || copyTree && !copyFailed {
+		e.publish(Change{Workstreams: true})
+	}
+	addCreation := answer.Added
 	if !addCreation {
 		hasCreation, err := e.queries.HasLeadEventKind(ctx, store.HasLeadEventKindParams{Repository: repository.FullName, Workstream: number, Kind: "creation"})
 		if err != nil {
@@ -451,28 +351,16 @@ func (e *Engine) addWorkstreamFromEvent(ctx context.Context, repository github.R
 // removeWorkstream deletes the row of the Workstream number of repository, removes its copied tree and owned data,
 // rebuilds blocked Workstreams, and stops its live work.
 func (e *Engine) removeWorkstream(ctx context.Context, repository github.Repository, number int64) error {
-	deleted := false
-	var recurring []int64
-	err := e.inTx(ctx, func(q *store.Queries) error {
-		if err := removeTree(ctx, q, repository.FullName, number); err != nil {
-			return err
-		}
-		n, err := q.DeleteCopiedWorkstream(ctx, store.DeleteCopiedWorkstreamParams{Repository: repository.FullName, Number: number})
-		if err != nil || n == 0 {
-			return err
-		}
-		deleted = true
-		recurring, err = deleteWorkstreamRecurringTasks(ctx, q, repository.FullName, number)
-		if err != nil {
-			return err
-		}
-		return q.DeleteWorkstreamMcpServers(ctx, store.DeleteWorkstreamMcpServersParams{Repository: repository.FullName, Workstream: number})
-	})
-	if err != nil {
+	var answer struct {
+		Deleted   bool    `json:"deleted"`
+		Recurring []int64 `json:"recurring"`
+	}
+	request := map[string]any{"repository": repository.FullName, "number": number}
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/copy-tree/remove", request, &answer); err != nil {
 		return err
 	}
-	if deleted {
-		e.removeRecurringDirs(recurring...)
+	if answer.Deleted {
+		e.removeRecurringDirs(answer.Recurring...)
 		e.publish(Change{Workstreams: true})
 		if err := e.recopyAfterRemoval(ctx, repository, number); err != nil {
 			log.Printf("copy the trees after the removal of the Workstream %s#%d: %v", repository.FullName, number, err)
