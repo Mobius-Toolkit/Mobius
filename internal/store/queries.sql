@@ -710,9 +710,6 @@ UPDATE workstreams SET finished_at = ? WHERE repository = ? AND number = CAST(sq
 -- name: GetWorkstreamFinishedAt :one
 SELECT finished_at FROM workstreams WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND state = 'open';
 
--- name: HasLeadEventKind :one
-SELECT EXISTS (SELECT 1 FROM lead_events WHERE repository = ? AND workstream = ? AND kind = ?);
-
 -- name: GetWorkstreamSettings :one
 SELECT CAST(autopilot AS BOOLEAN) AS autopilot, CAST(auto_merge AS BOOLEAN) AS auto_merge, CAST(evergreen AS BOOLEAN) AS evergreen,
        CAST(maintenance AS BOOLEAN) AS maintenance, CAST(skills AS BOOLEAN) AS skills

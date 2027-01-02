@@ -28,11 +28,6 @@ export const CopyTreeHandlers = HttpApiBuilder.group(
       )
       .handle("removeClosedTree", ({ payload }) =>
         copyTree.removeClosedTree(payload.repository, payload.number).pipe(Effect.map(() => ({}))),
-      )
-      .handle("reopen", ({ payload }) =>
-        copyTree.reopen(payload.repository, payload.issue, payload.copy),
-      )
-      .handle("add", ({ payload }) => copyTree.add(payload.repository, payload.issue, payload.copy))
-      .handle("remove", ({ payload }) => copyTree.remove(payload.repository, payload.number));
+      );
   }),
 );

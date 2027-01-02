@@ -1,10 +1,15 @@
 import { BunServices } from "@effect/platform-bun";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { assert, describe, it } from "@effect/vitest";
+import { Octokit } from "@octokit/core";
 import { ConfigProvider, Effect, Layer, Ref } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
+import { CopyState } from "../src/CopyState.ts";
+import { CopyTree } from "../src/CopyTree.ts";
+import { GitHub, type Repository } from "../src/GitHub.ts";
 import { GoSession } from "../src/GoSession.ts";
-import { GoSocket } from "../src/GoSocket.ts";
+import { GoSocket, GoSocketError } from "../src/GoSocket.ts";
 import { Workstreams } from "../src/Workstreams.ts";
 import { testDatabase } from "./testDatabase.ts";
 
@@ -15,11 +20,91 @@ const events = Ref.makeUnsafe<
   ReadonlyArray<{ kind: string; text: string; workstream: number; link: string }>
 >([]);
 
+const calls: Array<string> = [];
+const issueState = { labels: ["mobius:workstream"], state: "open" };
+const treeAnswer = {
+  added: true,
+  reopened: true,
+  changeId: 7,
+  copyFailed: false,
+  deleted: true,
+  recurring: [3, 4],
+};
+let copied = true;
+let recopyFails = false;
+
+const fakeFetch = async () =>
+  new Response(
+    JSON.stringify({
+      number: 12,
+      title: "Loyalty",
+      body: "Brief\nmore",
+      state: issueState.state,
+      created_at: "2026-01-02T03:04:05Z",
+      labels: issueState.labels.map((name) => ({ name })),
+    }),
+    { status: 200, headers: { "content-type": "application/json" } },
+  );
+
+const repository: Repository = {
+  fullName: shop,
+  owner: "acme",
+  name: "shop",
+  defaultBranch: "main",
+  cloneUrl: "",
+  appId: 1,
+  appSlug: "mobius",
+  octokit: new Octokit({ request: { fetch: fakeFetch } }),
+  token: () => Effect.succeed(""),
+  readToken: () => Effect.succeed(""),
+};
+
 const services = Workstreams.layer.pipe(
   Layer.provide([
+    Layer.mock(GitHub)({ repository: () => Effect.succeed(repository) }),
+    Layer.mock(CopyState)({
+      isCopied: () => Effect.succeed(copied),
+      breakCopy: () =>
+        Effect.sync(() => {
+          calls.push("break");
+        }),
+    }),
+    Layer.mock(CopyTree)({
+      add: (_name, image, copy) =>
+        Effect.sync(() => {
+          calls.push(`tree add ${image.number} ${image.title} ${image.labels.join()} ${copy}`);
+          return { added: treeAnswer.added, copyFailed: treeAnswer.copyFailed };
+        }),
+      reopen: () =>
+        Effect.succeed({
+          reopened: treeAnswer.reopened,
+          changeId: treeAnswer.changeId,
+          copyFailed: treeAnswer.copyFailed,
+        }),
+      remove: () =>
+        Effect.succeed({ deleted: treeAnswer.deleted, recurring: treeAnswer.recurring }),
+    }),
     Layer.mock(GoSocket)({
-      publishWorkstreams: Ref.update(published, (count) => count + 1),
+      publishWorkstreams: Effect.sync(() => {
+        calls.push("publish");
+      }).pipe(Effect.andThen(Ref.update(published, (count) => count + 1))),
       sendOutgoing: (_name, id) => Ref.update(sent, (all) => [...all, id]),
+      removeRecurringDirs: (ids) =>
+        Effect.sync(() => {
+          calls.push(`dirs ${ids.join()}`);
+        }),
+      recopyAfterRemoval: (_name, number) =>
+        Effect.sync(() => {
+          calls.push(`recopy ${number}`);
+        }).pipe(
+          Effect.andThen(
+            recopyFails ? Effect.fail(new GoSocketError({ message: "refused" })) : Effect.void,
+          ),
+        ),
+      stopWorkstream: (_name, number) =>
+        Effect.sync(() => {
+          calls.push(`stop ${number}`);
+        }),
     }),
     Layer.mock(GoSession)({
       leadEvent: (event) =>
@@ -52,6 +137,19 @@ const reset = Effect.gen(function* () {
   yield* Ref.set(published, 0);
   yield* Ref.set(sent, []);
   yield* Ref.set(events, []);
+  calls.length = 0;
+  issueState.labels = ["mobius:workstream"];
+  issueState.state = "open";
+  Object.assign(treeAnswer, {
+    added: true,
+    reopened: true,
+    changeId: 7,
+    copyFailed: false,
+    deleted: true,
+    recurring: [3, 4],
+  });
+  copied = true;
+  recopyFails = false;
 });
 
 const changes = Effect.gen(function* () {
@@ -302,6 +400,147 @@ describe("the setting changes", () => {
         (yield* changes).map((change) => change.field),
         ["maintenance"],
       );
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("Workstreams.add", () => {
+  it.effect("adds the row with the issue, publishes, and adds a creation event", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const workstreams = yield* Workstreams;
+      yield* TestClock.setTime(Date.UTC(2026, 0, 2, 3, 4, 5));
+
+      yield* workstreams.add(shop, 12, "alice");
+
+      assert.deepStrictEqual(calls, ["tree add 12 Loyalty mobius:workstream true", "publish"]);
+      assert.deepStrictEqual(yield* Ref.get(events), [
+        {
+          kind: "creation",
+          text: '2026-01-02 03:04 UTC creation of Workstream #12 "Loyalty" by @alice:\n\n> Brief\n> more',
+          workstream: 12,
+          link: '#12 "Loyalty"',
+        },
+      ]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("adds no second creation event for a known row, and one when none exists", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const workstreams = yield* Workstreams;
+      const sql = yield* SqlClient.SqlClient;
+      treeAnswer.added = false;
+      copied = false;
+
+      yield* workstreams.add(shop, 12, "alice");
+      assert.strictEqual((yield* Ref.get(events)).length, 1);
+      assert.strictEqual(yield* Ref.get(published), 0);
+
+      yield* sql`INSERT INTO lead_events (repository, workstream, kind, payload, time)
+        VALUES (${shop}, 12, 'creation', 'x', '2026-01-01T00:00:00Z')`;
+      yield* workstreams.add(shop, 12, "alice");
+      assert.strictEqual((yield* Ref.get(events)).length, 1);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("breaks the copy when the tree read failed", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const workstreams = yield* Workstreams;
+      treeAnswer.added = false;
+      treeAnswer.copyFailed = true;
+
+      yield* workstreams.add(shop, 12, "alice");
+
+      assert.deepStrictEqual(calls.slice(-1), ["break"]);
+      assert.strictEqual(yield* Ref.get(published), 0);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("copies the subtree into the Workstream above for an issue with no label", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const workstreams = yield* Workstreams;
+      issueState.labels = [];
+
+      yield* workstreams.add(shop, 12, "alice");
+
+      assert.deepStrictEqual(calls, ["recopy 12"]);
+      assert.deepStrictEqual(yield* Ref.get(events), []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("does nothing for a closed issue", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const workstreams = yield* Workstreams;
+      issueState.state = "closed";
+
+      yield* workstreams.add(shop, 12, "alice");
+
+      assert.deepStrictEqual(calls, []);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("Workstreams.reopen", () => {
+  it.effect("sends the state change, publishes, and adds a reopen event", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const workstreams = yield* Workstreams;
+
+      yield* workstreams.reopen(shop, 12, "alice");
+
+      assert.deepStrictEqual(yield* Ref.get(sent), [7]);
+      assert.strictEqual(yield* Ref.get(published), 1);
+      assert.deepStrictEqual(
+        (yield* Ref.get(events)).map((event) => [event.kind, event.workstream]),
+        [["reopen", 12]],
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("changes nothing for an open row, and breaks the copy after a failed read", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const workstreams = yield* Workstreams;
+      treeAnswer.reopened = false;
+      treeAnswer.copyFailed = true;
+
+      yield* workstreams.reopen(shop, 12, "alice");
+
+      assert.deepStrictEqual(calls, ["break"]);
+      assert.deepStrictEqual(yield* Ref.get(events), []);
+      assert.deepStrictEqual(yield* Ref.get(sent), []);
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("Workstreams.remove", () => {
+  it.effect("removes the directories, copies the subtree above, and stops the work", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const workstreams = yield* Workstreams;
+
+      yield* workstreams.remove(shop, 12);
+
+      assert.deepStrictEqual(calls, ["dirs 3,4", "publish", "recopy 12", "stop 12"]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("stops the work when the copy above fails, and when no row was deleted", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const workstreams = yield* Workstreams;
+      recopyFails = true;
+      yield* workstreams.remove(shop, 12);
+      assert.deepStrictEqual(calls.slice(-1), ["stop 12"]);
+
+      calls.length = 0;
+      treeAnswer.deleted = false;
+      yield* workstreams.remove(shop, 12);
+      assert.deepStrictEqual(calls, ["stop 12"]);
     }).pipe(Effect.provide(services)),
   );
 });

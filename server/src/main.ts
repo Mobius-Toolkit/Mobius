@@ -179,7 +179,18 @@ const IssueCreateLive = IssueCreate.layer.pipe(
   Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer, Slots.layer]),
 );
 
-const WorkstreamsLive = Workstreams.layer.pipe(Layer.provide([GoSocket.layer, GoSession.layer]));
+const CopyStateLive = CopyState.layer.pipe(Layer.provide(GoSocket.layer));
+
+const CopyTreeLive = CopyTree.layer.pipe(
+  Layer.provide([
+    GitHub.layer,
+    TreeCheck.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, CopyStateLive])),
+  ]),
+);
+
+const WorkstreamsLive = Workstreams.layer.pipe(
+  Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer, CopyTreeLive, CopyStateLive]),
+);
 
 const RecordIssuesLive = RecordIssues.layer.pipe(
   Layer.provide([GitHub.layer, GoSocket.layer, IssueCreateLive]),
@@ -298,7 +309,7 @@ const Application = Layer.mergeAll(
       ReviewersLive,
       CuratorsLive,
       IssueTriage.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, TriagersLive])),
-      CopyState.layer.pipe(Layer.provide(GoSocket.layer)),
+      CopyStateLive,
       IncomingEvents.layer,
       IncomingChanges.layer.pipe(
         Layer.provide([
@@ -312,13 +323,7 @@ const Application = Layer.mergeAll(
         ]),
       ),
       IncomingTreeChanges.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
-      TreeCheck.layer.pipe(
-        Layer.provide([
-          GitHub.layer,
-          GoSocket.layer,
-          CopyState.layer.pipe(Layer.provide(GoSocket.layer)),
-        ]),
-      ),
+      TreeCheck.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, CopyStateLive])),
       FailureRecords.layer.pipe(Layer.provide([GitHub.layer, RecordIssuesLive])),
       RecordIssuesLive,
       CiBreaks.layer.pipe(
@@ -331,18 +336,7 @@ const Application = Layer.mergeAll(
           SwitchesLive,
         ]),
       ),
-      CopyTree.layer.pipe(
-        Layer.provide([
-          GitHub.layer,
-          TreeCheck.layer.pipe(
-            Layer.provide([
-              GitHub.layer,
-              GoSocket.layer,
-              CopyState.layer.pipe(Layer.provide(GoSocket.layer)),
-            ]),
-          ),
-        ]),
-      ),
+      CopyTreeLive,
       Labels.layer.pipe(Layer.provide(GitHub.layer)),
       Comments.layer.pipe(Layer.provide(GitHub.layer)),
       Trust.layer,

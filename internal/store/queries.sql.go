@@ -4000,23 +4000,6 @@ func (q *Queries) HasLeadEvent(ctx context.Context, arg HasLeadEventParams) (boo
 	return exists, err
 }
 
-const hasLeadEventKind = `-- name: HasLeadEventKind :one
-SELECT EXISTS (SELECT 1 FROM lead_events WHERE repository = ? AND workstream = ? AND kind = ?)
-`
-
-type HasLeadEventKindParams struct {
-	Repository string
-	Workstream int64
-	Kind       string
-}
-
-func (q *Queries) HasLeadEventKind(ctx context.Context, arg HasLeadEventKindParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasLeadEventKind, arg.Repository, arg.Workstream, arg.Kind)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const hasOwnWrite = `-- name: HasOwnWrite :one
 SELECT EXISTS (SELECT 1 FROM own_writes WHERE repository = ? AND number = ?)
 `

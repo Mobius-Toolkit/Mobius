@@ -362,7 +362,6 @@ export class IncomingChanges extends Context.Service<
           repository,
           op,
           number: change.number,
-          actor: change.actor,
           level: "",
           reason: "",
           ...input,
@@ -372,7 +371,7 @@ export class IncomingChanges extends Context.Service<
         repository: string,
         change: typeof FieldChange.Type,
       ) {
-        yield* operation(repository, change, "reopen");
+        yield* workstreams.reopen(repository, change.number, change.actor);
       });
 
       const applyWorkstream = Effect.fn("IncomingChanges.applyWorkstream")(function* (
@@ -389,12 +388,12 @@ export class IncomingChanges extends Context.Service<
         if (change.field === workstreamField) {
           if (change.change === labeledChange && !stored) {
             return allowed
-              ? yield* operation(repository, change, "add")
+              ? yield* workstreams.add(repository, change.number, change.actor)
               : yield* writeBack(from, change, change.field);
           }
           if (change.change === unlabeledChange && stored) {
             return allowed
-              ? yield* operation(repository, change, "remove")
+              ? yield* workstreams.remove(repository, change.number)
               : yield* writeBack(from, change, change.field);
           }
           return;
