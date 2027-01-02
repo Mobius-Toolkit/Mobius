@@ -11,6 +11,7 @@ import { IncomingTreeChanges } from "../src/IncomingTreeChanges.ts";
 import { IssueStarts } from "../src/IssueStarts.ts";
 import { IssueTriage } from "../src/IssueTriage.ts";
 import { Trust } from "../src/Trust.ts";
+import { Workstreams } from "../src/Workstreams.ts";
 import { testDatabase } from "./testDatabase.ts";
 
 const calls: Array<string> = [];
@@ -71,16 +72,7 @@ const services = IncomingChanges.layer.pipe(
       workstreamChange: (request) =>
         Effect.sync(() => {
           calls.push(
-            [
-              request.op,
-              request.number,
-              request.actor,
-              request.title,
-              request.body,
-              request.level,
-              request.reason,
-              request.on,
-            ].join("|"),
+            [request.op, request.number, request.actor, request.level, request.reason].join("|"),
           );
         }),
       sendOutgoing: (name, id) =>
@@ -94,6 +86,32 @@ const services = IncomingChanges.layer.pipe(
       addStartedRecord: (name, change) =>
         Effect.sync(() => {
           calls.push(`record ${name} ${change.actor}`);
+        }),
+    }),
+    Layer.mock(Workstreams)({
+      setTitle: (name, number, title) =>
+        Effect.sync(() => {
+          calls.push(`title ${name} ${number} ${title}`);
+        }),
+      changeBrief: (name, number, actor, brief) =>
+        Effect.sync(() => {
+          calls.push(`brief ${name} ${number} ${actor} ${brief}`);
+        }),
+      changeLevel: (name, number, title, level, actor) =>
+        Effect.sync(() => {
+          calls.push(`level ${name} ${number} ${title} ${level} ${actor}`);
+        }),
+      setEvergreen: (name, number, on) =>
+        Effect.sync(() => {
+          calls.push(`evergreen ${name} ${number} ${on}`);
+        }),
+      setMaintenance: (name, number, on) =>
+        Effect.sync(() => {
+          calls.push(`maintenance ${name} ${number} ${on}`);
+        }),
+      setSkills: (name, number, on) =>
+        Effect.sync(() => {
+          calls.push(`skills ${name} ${number} ${on}`);
         }),
     }),
     Layer.mock(IssueStarts)({
@@ -429,7 +447,7 @@ describe("IncomingChanges.applyWorkstream", () => {
         false,
       );
 
-      assert.deepStrictEqual(calls.slice(0, 1), ["add|5|alice|||||false"]);
+      assert.deepStrictEqual(calls.slice(0, 1), ["add|5|alice||"]);
       assert.deepStrictEqual(
         (yield* outgoing(sql)).map((row) => [row.number, row.field]),
         [[5, "workstream"]],
@@ -455,7 +473,7 @@ describe("IncomingChanges.applyWorkstream", () => {
         true,
       );
 
-      assert.deepStrictEqual(calls, ["remove|5|alice|||||false"]);
+      assert.deepStrictEqual(calls, ["remove|5|alice||"]);
     }).pipe(Effect.provide(services)),
   );
 
@@ -472,10 +490,7 @@ describe("IncomingChanges.applyWorkstream", () => {
       );
       yield* changes.applyWorkstream("owner/shop", fieldChange("state", "reopened", "alice"), true);
 
-      assert.deepStrictEqual(calls, [
-        "close|5|mobius[bot]||||not planned|false",
-        "reopen|5|alice|||||false",
-      ]);
+      assert.deepStrictEqual(calls, ["close|5|mobius[bot]||not planned", "reopen|5|alice||"]);
     }).pipe(Effect.provide(services)),
   );
 
@@ -503,8 +518,8 @@ describe("IncomingChanges.applyWorkstream", () => {
       );
 
       assert.deepStrictEqual(calls.slice(0, 2), [
-        "title|5|alice|New||||false",
-        "brief|5|alice||Text|||false",
+        "title owner/shop 5 New",
+        "brief owner/shop 5 alice Text",
       ]);
       assert.deepStrictEqual(
         (yield* outgoing(sql)).map((row) => row.field),
@@ -525,7 +540,7 @@ describe("IncomingChanges.applyWorkstream", () => {
         false,
       );
 
-      assert.deepStrictEqual(calls, ["reopen|5|mobius[bot]|||||false"]);
+      assert.deepStrictEqual(calls, ["reopen|5|mobius[bot]||"]);
     }).pipe(Effect.provide(services)),
   );
 });
@@ -540,7 +555,10 @@ describe("IncomingChanges.applySetting", () => {
 
       yield* changes.applySetting("owner/shop", fieldChange("autopilot", "labeled", "alice"), true);
 
-      assert.deepStrictEqual(calls, ["level|5|alice|Shop||start_and_merge||false"]);
+      assert.deepStrictEqual(calls, [
+        "level owner/shop 5 Shop start_and_merge @alice",
+        "apply-level|5|alice|start_and_merge|",
+      ]);
     }).pipe(Effect.provide(services)),
   );
 
@@ -561,8 +579,8 @@ describe("IncomingChanges.applySetting", () => {
       yield* changes.applySetting("owner/shop", fieldChange("evergreen", "labeled", "alice"), true);
 
       assert.deepStrictEqual(calls.slice(0, 2), [
-        "skills|5|alice|||||true",
-        "maintenance|5|alice|||||false",
+        "skills owner/shop 5 true",
+        "maintenance owner/shop 5 false",
       ]);
       assert.deepStrictEqual(
         (yield* outgoing(sql)).map((row) => row.field),
@@ -663,7 +681,7 @@ describe("IncomingChanges.applyPending", () => {
 
       yield* changes.applyPending("owner/shop", "owner/shop");
 
-      assert.strictEqual(calls[0], "reopen|5|alice|||||false");
+      assert.strictEqual(calls[0], "reopen|5|alice||");
     }).pipe(Effect.provide(services)),
   );
 });

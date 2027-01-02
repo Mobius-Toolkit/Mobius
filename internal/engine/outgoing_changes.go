@@ -120,11 +120,6 @@ func addIssueChange(ctx context.Context, q *store.Queries, repository string, nu
 	})
 }
 
-// addSettingChange adds a pending outgoing change that writes the label of the setting field of the Workstream number.
-func addSettingChange(ctx context.Context, q *store.Queries, repository string, number int64, field string) (int64, error) {
-	return addFieldChange(ctx, q, repository, number, field)
-}
-
 // postComment adds a comment on the issue or the pull request number as an outgoing change, and sends it at once.
 func (e *Engine) postComment(ctx context.Context, repository github.Repository, number int64, text string) error {
 	id, err := e.addOutgoingChange(ctx, e.queries, repository.FullName, number, 0, commentField, text)

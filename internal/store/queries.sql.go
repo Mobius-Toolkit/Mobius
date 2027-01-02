@@ -7880,76 +7880,6 @@ func (q *Queries) SetChatSeen(ctx context.Context, arg SetChatSeenParams) error 
 	return err
 }
 
-const setCopiedAutopilot = `-- name: SetCopiedAutopilot :exec
-UPDATE workstreams SET autopilot = CAST(?1 AS BOOLEAN), auto_merge = CAST(?2 AS BOOLEAN)
-WHERE repository = ?3 AND number = CAST(?4 AS INTEGER)
-`
-
-type SetCopiedAutopilotParams struct {
-	Autopilot  bool
-	AutoMerge  bool
-	Repository string
-	Number     int64
-}
-
-func (q *Queries) SetCopiedAutopilot(ctx context.Context, arg SetCopiedAutopilotParams) error {
-	_, err := q.db.ExecContext(ctx, setCopiedAutopilot,
-		arg.Autopilot,
-		arg.AutoMerge,
-		arg.Repository,
-		arg.Number,
-	)
-	return err
-}
-
-const setCopiedEvergreen = `-- name: SetCopiedEvergreen :exec
-UPDATE workstreams SET evergreen = CAST(?1 AS BOOLEAN)
-WHERE repository = ?2 AND number = CAST(?3 AS INTEGER)
-`
-
-type SetCopiedEvergreenParams struct {
-	Evergreen  bool
-	Repository string
-	Number     int64
-}
-
-func (q *Queries) SetCopiedEvergreen(ctx context.Context, arg SetCopiedEvergreenParams) error {
-	_, err := q.db.ExecContext(ctx, setCopiedEvergreen, arg.Evergreen, arg.Repository, arg.Number)
-	return err
-}
-
-const setCopiedMaintenance = `-- name: SetCopiedMaintenance :exec
-UPDATE workstreams SET maintenance = CAST(?1 AS BOOLEAN)
-WHERE repository = ?2 AND number = CAST(?3 AS INTEGER)
-`
-
-type SetCopiedMaintenanceParams struct {
-	Maintenance bool
-	Repository  string
-	Number      int64
-}
-
-func (q *Queries) SetCopiedMaintenance(ctx context.Context, arg SetCopiedMaintenanceParams) error {
-	_, err := q.db.ExecContext(ctx, setCopiedMaintenance, arg.Maintenance, arg.Repository, arg.Number)
-	return err
-}
-
-const setCopiedSkills = `-- name: SetCopiedSkills :exec
-UPDATE workstreams SET skills = CAST(?1 AS BOOLEAN)
-WHERE repository = ?2 AND number = CAST(?3 AS INTEGER)
-`
-
-type SetCopiedSkillsParams struct {
-	Skills     bool
-	Repository string
-	Number     int64
-}
-
-func (q *Queries) SetCopiedSkills(ctx context.Context, arg SetCopiedSkillsParams) error {
-	_, err := q.db.ExecContext(ctx, setCopiedSkills, arg.Skills, arg.Repository, arg.Number)
-	return err
-}
-
 const setDrainSealed = `-- name: SetDrainSealed :exec
 UPDATE drain_state SET sealed = ?
 `
@@ -9043,24 +8973,6 @@ func (q *Queries) SetUserTokens(ctx context.Context, arg SetUserTokensParams) er
 	return err
 }
 
-const setWorkstreamBody = `-- name: SetWorkstreamBody :execrows
-UPDATE workstreams SET body = ? WHERE repository = ? AND number = CAST(?3 AS INTEGER) AND state = 'open'
-`
-
-type SetWorkstreamBodyParams struct {
-	Body       string
-	Repository string
-	Number     int64
-}
-
-func (q *Queries) SetWorkstreamBody(ctx context.Context, arg SetWorkstreamBodyParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setWorkstreamBody, arg.Body, arg.Repository, arg.Number)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const setWorkstreamFinishedAt = `-- name: SetWorkstreamFinishedAt :execrows
 UPDATE workstreams SET finished_at = ? WHERE repository = ? AND number = CAST(?3 AS INTEGER) AND state = 'open'
 `
@@ -9073,24 +8985,6 @@ type SetWorkstreamFinishedAtParams struct {
 
 func (q *Queries) SetWorkstreamFinishedAt(ctx context.Context, arg SetWorkstreamFinishedAtParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setWorkstreamFinishedAt, arg.FinishedAt, arg.Repository, arg.Number)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const setWorkstreamTitle = `-- name: SetWorkstreamTitle :execrows
-UPDATE workstreams SET title = ? WHERE repository = ? AND number = CAST(?3 AS INTEGER)
-`
-
-type SetWorkstreamTitleParams struct {
-	Title      string
-	Repository string
-	Number     int64
-}
-
-func (q *Queries) SetWorkstreamTitle(ctx context.Context, arg SetWorkstreamTitleParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setWorkstreamTitle, arg.Title, arg.Repository, arg.Number)
 	if err != nil {
 		return 0, err
 	}

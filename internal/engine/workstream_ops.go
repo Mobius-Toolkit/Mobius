@@ -12,11 +12,8 @@ type WorkstreamOp struct {
 	Op         string `json:"op"`
 	Number     int64  `json:"number"`
 	Actor      string `json:"actor"`
-	Title      string `json:"title"`
-	Body       string `json:"body"`
 	Level      string `json:"level"`
 	Reason     string `json:"reason"`
-	On         bool   `json:"on"`
 }
 
 // ApplyWorkstreamOp runs the function that the op names for the Workstream number of the repository.
@@ -50,31 +47,13 @@ func (e *Engine) ApplyWorkstreamOp(ctx context.Context, request WorkstreamOp) er
 		return e.handleWorkstreamClose(ctx, repository, request.Number, request.Reason)
 	case "remove":
 		return e.removeWorkstream(ctx, repository, request.Number)
-	case "title":
-		return e.setTitle(ctx, repository, request.Number, request.Title)
-	case "brief":
-		return e.changeBrief(ctx, repository, request.Number, request.Actor, request.Body)
-	case "level":
-		if err := e.changeLevel(ctx, repository, request.Number, request.Title, request.Level, "@"+request.Actor); err != nil {
-			return err
-		}
+	case "apply-level":
 		// The level is stored, so a failed read of GitHub must not hold the change or the poll.
 		if err := e.applyLevel(ctx, request.Repository, request.Number, request.Level); err != nil {
 			log.Printf("act on the live tasks of %s#%d after the level %s: %v", request.Repository, request.Number, request.Level, err)
 		}
 		return nil
-	case "evergreen":
-		err = e.setEvergreen(ctx, repository, request.Number, request.On)
-	case "maintenance":
-		err = e.setMaintenance(ctx, repository, request.Number, request.On)
-	case "skills":
-		err = e.setSkills(ctx, repository, request.Number, request.On)
 	default:
 		return fmt.Errorf("unknown Workstream operation %q", request.Op)
 	}
-	if err != nil {
-		return err
-	}
-	e.publish(Change{Workstreams: true})
-	return nil
 }

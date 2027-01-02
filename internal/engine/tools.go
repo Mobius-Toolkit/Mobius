@@ -2631,14 +2631,14 @@ func (e *Engine) editWorkstream(ctx context.Context, c caller, repository github
 		}
 	}
 	if !empty(input.Title) {
-		if err := e.setTitle(ctx, repository, c.workstream, input.Title); err != nil {
+		if err := e.setTitle(ctx, repository.FullName, c.workstream, input.Title); err != nil {
 			return "", err
 		}
 	}
 	if empty(input.Brief) {
 		return text, nil
 	}
-	id, err := e.setBrief(ctx, repository, c.workstream, input.Brief)
+	id, err := e.setBrief(ctx, repository.FullName, c.workstream, input.Brief)
 	if err != nil {
 		return "", err
 	}
