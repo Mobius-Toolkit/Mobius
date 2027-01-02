@@ -77,18 +77,6 @@ func (e *Engine) copiedWorkstreamOf(ctx context.Context, repository string, numb
 // The local copy holds the open Workstreams of each managed repository with their trees. The Workstream list reads
 // only the copy. Mobius never writes to GitHub from the copy.
 
-// copiedBucket is a bucket of a Workstream on GitHub. The key github of workstreams.metadata holds the buckets. A
-// pending bucket is not complete: its issue is open when it has to be closed, or it is no sub-issue of the Workstream
-// yet. Marker is the marker in the body of the issue of a bucket that fillBuckets made, and Number is empty until
-// fillBuckets knows the issue.
-type copiedBucket struct {
-	Number  int64  `json:"number,omitempty"`
-	State   string `json:"state"`
-	Title   string `json:"title"`
-	Pending bool   `json:"pending,omitempty"`
-	Marker  string `json:"marker,omitempty"`
-}
-
 // issueGitHub is the key github of issues.metadata.
 type issueGitHub struct {
 	ID     int64    `json:"id"`
