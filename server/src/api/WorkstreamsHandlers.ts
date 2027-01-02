@@ -36,6 +36,11 @@ export const WorkstreamsHandlers = HttpApiBuilder.group(
         workstreams
           .setEvergreen(payload.repository, payload.number, payload.on)
           .pipe(Effect.catchTag("GoSocketError", Effect.die), Effect.as({})),
+      )
+      .handle("recopyAfterRemoval", ({ payload }) =>
+        workstreams
+          .recopyAfterRemoval(payload.repository, payload.number)
+          .pipe(Effect.catchTag("GoSocketError", Effect.die), Effect.as({})),
       );
   }),
 );

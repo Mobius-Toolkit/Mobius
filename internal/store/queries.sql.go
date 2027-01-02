@@ -1166,20 +1166,6 @@ func (q *Queries) ClearTaskMergeQueuedAt(ctx context.Context, id int64) (int64, 
 	return result.RowsAffected()
 }
 
-const clearWorkstreamClosePending = `-- name: ClearWorkstreamClosePending :exec
-UPDATE workstreams SET close_pending = 0 WHERE repository = ? AND number = CAST(?2 AS INTEGER)
-`
-
-type ClearWorkstreamClosePendingParams struct {
-	Repository string
-	Number     int64
-}
-
-func (q *Queries) ClearWorkstreamClosePending(ctx context.Context, arg ClearWorkstreamClosePendingParams) error {
-	_, err := q.db.ExecContext(ctx, clearWorkstreamClosePending, arg.Repository, arg.Number)
-	return err
-}
-
 const completeBucket = `-- name: CompleteBucket :exec
 UPDATE workstreams
 SET metadata = json_set(json_remove(metadata, '$.github.buckets[' || (
@@ -1258,23 +1244,6 @@ SELECT count(*) FROM drain_sessions WHERE uncounted = 0
 
 func (q *Queries) CountDrainSessions(ctx context.Context) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countDrainSessions)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const countOpenWorkstreamTodos = `-- name: CountOpenWorkstreamTodos :one
-SELECT COUNT(*) FROM inbox_items
-WHERE kind = 'todo' AND workstream_repository = ? AND workstream = ? AND dismissed_at IS NULL
-`
-
-type CountOpenWorkstreamTodosParams struct {
-	WorkstreamRepository string
-	Workstream           int64
-}
-
-func (q *Queries) CountOpenWorkstreamTodos(ctx context.Context, arg CountOpenWorkstreamTodosParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countOpenWorkstreamTodos, arg.WorkstreamRepository, arg.Workstream)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -3661,22 +3630,6 @@ func (q *Queries) GetWorkstreamBrief(ctx context.Context, arg GetWorkstreamBrief
 	return i, err
 }
 
-const getWorkstreamFinishedAt = `-- name: GetWorkstreamFinishedAt :one
-SELECT finished_at FROM workstreams WHERE repository = ? AND number = CAST(?2 AS INTEGER) AND state = 'open'
-`
-
-type GetWorkstreamFinishedAtParams struct {
-	Repository string
-	Number     int64
-}
-
-func (q *Queries) GetWorkstreamFinishedAt(ctx context.Context, arg GetWorkstreamFinishedAtParams) (sql.NullString, error) {
-	row := q.db.QueryRowContext(ctx, getWorkstreamFinishedAt, arg.Repository, arg.Number)
-	var finished_at sql.NullString
-	err := row.Scan(&finished_at)
-	return finished_at, err
-}
-
 const getWorkstreamID = `-- name: GetWorkstreamID :one
 SELECT id FROM workstreams WHERE repository = ? AND number = CAST(?2 AS INTEGER)
 `
@@ -4225,22 +4178,6 @@ type IsIssueBlockedParams struct {
 
 func (q *Queries) IsIssueBlocked(ctx context.Context, arg IsIssueBlockedParams) (bool, error) {
 	row := q.db.QueryRowContext(ctx, isIssueBlocked, arg.Repository, arg.Number)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const isWorkstreamClosePending = `-- name: IsWorkstreamClosePending :one
-SELECT EXISTS (SELECT 1 FROM workstreams WHERE repository = ? AND number = CAST(?2 AS INTEGER) AND close_pending != 0)
-`
-
-type IsWorkstreamClosePendingParams struct {
-	Repository string
-	Number     int64
-}
-
-func (q *Queries) IsWorkstreamClosePending(ctx context.Context, arg IsWorkstreamClosePendingParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, isWorkstreamClosePending, arg.Repository, arg.Number)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -4817,33 +4754,6 @@ func (q *Queries) ListChatMessagesPage(ctx context.Context, arg ListChatMessages
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listClosePendingWorkstreams = `-- name: ListClosePendingWorkstreams :many
-SELECT CAST(number AS INTEGER) AS number FROM workstreams WHERE repository = ? AND close_pending != 0 AND number IS NOT NULL ORDER BY number
-`
-
-func (q *Queries) ListClosePendingWorkstreams(ctx context.Context, repository string) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, listClosePendingWorkstreams, repository)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []int64
-	for rows.Next() {
-		var number int64
-		if err := rows.Scan(&number); err != nil {
-			return nil, err
-		}
-		items = append(items, number)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -6778,44 +6688,6 @@ func (q *Queries) ListStartIssues(ctx context.Context, repository string) ([]Lis
 			&i.WorkstreamState,
 			&i.Blocked,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTaskPullRequests = `-- name: ListTaskPullRequests :many
-SELECT repository, CAST(pull_request AS INTEGER) AS pull_request FROM tasks
-WHERE workstream_repository = ? AND workstream = ? AND pull_request IS NOT NULL ORDER BY id
-`
-
-type ListTaskPullRequestsParams struct {
-	WorkstreamRepository string
-	Workstream           int64
-}
-
-type ListTaskPullRequestsRow struct {
-	Repository  string
-	PullRequest int64
-}
-
-func (q *Queries) ListTaskPullRequests(ctx context.Context, arg ListTaskPullRequestsParams) ([]ListTaskPullRequestsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listTaskPullRequests, arg.WorkstreamRepository, arg.Workstream)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListTaskPullRequestsRow
-	for rows.Next() {
-		var i ListTaskPullRequestsRow
-		if err := rows.Scan(&i.Repository, &i.PullRequest); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

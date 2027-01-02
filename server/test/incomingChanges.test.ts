@@ -11,6 +11,7 @@ import { IncomingTreeChanges } from "../src/IncomingTreeChanges.ts";
 import { IssueStarts } from "../src/IssueStarts.ts";
 import { IssueTriage } from "../src/IssueTriage.ts";
 import { Trust } from "../src/Trust.ts";
+import { WorkstreamClose } from "../src/WorkstreamClose.ts";
 import { Workstreams } from "../src/Workstreams.ts";
 import { testDatabase } from "./testDatabase.ts";
 
@@ -69,9 +70,9 @@ const services = IncomingChanges.layer.pipe(
         }),
     }),
     Layer.mock(GoSocket)({
-      workstreamChange: (request) =>
+      applyLevel: (_name, number, level) =>
         Effect.sync(() => {
-          calls.push([request.op, request.number, request.level, request.reason].join("|"));
+          calls.push(`apply-level|${number}|${level}|`);
         }),
       sendOutgoing: (name, id) =>
         Effect.sync(() => {
@@ -84,6 +85,12 @@ const services = IncomingChanges.layer.pipe(
       addStartedRecord: (name, change) =>
         Effect.sync(() => {
           calls.push(`record ${name} ${change.actor}`);
+        }),
+    }),
+    Layer.mock(WorkstreamClose)({
+      close: (_name, number, reason) =>
+        Effect.sync(() => {
+          calls.push(`close|${number}||${reason}`);
         }),
     }),
     Layer.mock(Workstreams)({

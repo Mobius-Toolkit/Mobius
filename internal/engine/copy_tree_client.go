@@ -21,21 +21,3 @@ func (e *Engine) syncCopy(ctx context.Context, repository github.Repository) err
 	}
 	return nil
 }
-
-// copySubtreeIntoWorkstream asks the Bun server program to copy the subtree rooted at the issue root into the
-// Workstream. Existing rows of other issues stay unchanged.
-func (e *Engine) copySubtreeIntoWorkstream(ctx context.Context, workstream issueRef, rootRepo string, rootNum int64) error {
-	request := map[string]any{"workstreamRepository": workstream.repository, "workstream": workstream.number, "rootRepository": rootRepo, "root": rootNum}
-	return e.bunCall(ctx, http.MethodPost, "/internal/copy-tree/copy-subtree", request, nil)
-}
-
-// removeClosedWorkstreamTree takes the tree of the closed Workstream number of repository out of issues. closeWorkstream
-// reads the tree, so it runs first, and a retry of a failed closeWorkstream still finds the tree.
-func (e *Engine) removeClosedWorkstreamTree(ctx context.Context, repository string, number int64) error {
-	request := map[string]any{"repository": repository, "number": number}
-	if err := e.bunCall(ctx, http.MethodPost, "/internal/copy-tree/remove-closed-tree", request, nil); err != nil {
-		return err
-	}
-	e.publish(Change{Workstreams: true})
-	return nil
-}

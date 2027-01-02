@@ -1252,12 +1252,30 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("POST /internal/workstreams/change", func(w http.ResponseWriter, r *http.Request) {
-		var body engine.WorkstreamOp
+	mux.HandleFunc("POST /internal/workstreams/apply-level", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Repository string `json:"repository"`
+			Number     int64  `json:"number"`
+			Level      string `json:"level"`
+		}
 		if !readGoSocketBody(w, r, &body) {
 			return
 		}
-		if err := e.ApplyWorkstreamOp(r.Context(), body); err != nil {
+		e.ApplyLevel(r.Context(), body.Repository, body.Number, body.Level)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/workstreams/creator-closed", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Repository string `json:"repository"`
+			Number     int64  `json:"number"`
+			Creator    int64  `json:"creator"`
+			Title      string `json:"title"`
+			Reason     string `json:"reason"`
+		}
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.StoreCreatorClosed(r.Context(), body.Repository, body.Number, body.Creator, body.Title, body.Reason); err != nil {
 			writeGoSocketError(w, err)
 			return
 		}
@@ -1271,20 +1289,6 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 			return
 		}
 		e.RemoveRecurringDirs(body.IDs)
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("POST /internal/workstreams/recopy", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Repository string `json:"repository"`
-			Number     int64  `json:"number"`
-		}
-		if !readGoSocketBody(w, r, &body) {
-			return
-		}
-		if err := e.RecopyAfterRemoval(r.Context(), body.Repository, body.Number); err != nil {
-			writeGoSocketError(w, err)
-			return
-		}
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /internal/workstreams/stop", func(w http.ResponseWriter, r *http.Request) {

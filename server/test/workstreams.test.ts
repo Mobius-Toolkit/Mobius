@@ -9,7 +9,7 @@ import { CopyState } from "../src/CopyState.ts";
 import { CopyTree } from "../src/CopyTree.ts";
 import { GitHub, type Repository } from "../src/GitHub.ts";
 import { GoSession } from "../src/GoSession.ts";
-import { GoSocket, GoSocketError } from "../src/GoSocket.ts";
+import { GoSocket } from "../src/GoSocket.ts";
 import { Workstreams } from "../src/Workstreams.ts";
 import { testDatabase } from "./testDatabase.ts";
 
@@ -31,10 +31,25 @@ const treeAnswer = {
   recurring: [3, 4],
 };
 let copied = true;
-let recopyFails = false;
+let parent: "none" | "found" | "fails" = "none";
 
-const fakeFetch = async () =>
-  new Response(
+const fakeFetch = async (url: string | URL | Request) => {
+  if (new URL(String(url)).pathname.endsWith("/parent")) {
+    return parent === "found"
+      ? new Response(
+          JSON.stringify({
+            number: 7,
+            repository_url: "https://api.github.com/repos/acme/shop",
+            labels: [{ name: "mobius:workstream" }],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        )
+      : new Response("{}", {
+          status: parent === "fails" ? 500 : 404,
+          headers: { "content-type": "application/json" },
+        });
+  }
+  return new Response(
     JSON.stringify({
       number: 12,
       title: "Loyalty",
@@ -45,6 +60,7 @@ const fakeFetch = async () =>
     }),
     { status: 200, headers: { "content-type": "application/json" } },
   );
+};
 
 const repository: Repository = {
   fullName: shop,
@@ -83,6 +99,10 @@ const services = Workstreams.layer.pipe(
         }),
       remove: () =>
         Effect.succeed({ deleted: treeAnswer.deleted, recurring: treeAnswer.recurring }),
+      copySubtree: (_workstreamRepository, workstream, _rootRepository, root) =>
+        Effect.sync(() => {
+          calls.push(`copy ${workstream} ${root}`);
+        }),
     }),
     Layer.mock(GoSocket)({
       publishWorkstreams: Effect.sync(() => {
@@ -93,14 +113,6 @@ const services = Workstreams.layer.pipe(
         Effect.sync(() => {
           calls.push(`dirs ${ids.join()}`);
         }),
-      recopyAfterRemoval: (_name, number) =>
-        Effect.sync(() => {
-          calls.push(`recopy ${number}`);
-        }).pipe(
-          Effect.andThen(
-            recopyFails ? Effect.fail(new GoSocketError({ message: "refused" })) : Effect.void,
-          ),
-        ),
       stopWorkstream: (_name, number) =>
         Effect.sync(() => {
           calls.push(`stop ${number}`);
@@ -149,7 +161,7 @@ const reset = Effect.gen(function* () {
     recurring: [3, 4],
   });
   copied = true;
-  recopyFails = false;
+  parent = "none";
 });
 
 const changes = Effect.gen(function* () {
@@ -463,10 +475,14 @@ describe("Workstreams.add", () => {
       yield* reset;
       const workstreams = yield* Workstreams;
       issueState.labels = [];
+      parent = "found";
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO workstreams (repository, number, state, title, body)
+        VALUES (${shop}, 7, 'open', 'Above', '')`;
 
       yield* workstreams.add(shop, 12, "alice");
 
-      assert.deepStrictEqual(calls, ["recopy 12"]);
+      assert.deepStrictEqual(calls, ["copy 7 12", "publish"]);
       assert.deepStrictEqual(yield* Ref.get(events), []);
     }).pipe(Effect.provide(services)),
   );
@@ -525,7 +541,7 @@ describe("Workstreams.remove", () => {
 
       yield* workstreams.remove(shop, 12);
 
-      assert.deepStrictEqual(calls, ["dirs 3,4", "publish", "recopy 12", "stop 12"]);
+      assert.deepStrictEqual(calls, ["dirs 3,4", "publish", "stop 12"]);
     }).pipe(Effect.provide(services)),
   );
 
@@ -533,7 +549,7 @@ describe("Workstreams.remove", () => {
     Effect.gen(function* () {
       yield* reset;
       const workstreams = yield* Workstreams;
-      recopyFails = true;
+      parent = "fails";
       yield* workstreams.remove(shop, 12);
       assert.deepStrictEqual(calls.slice(-1), ["stop 12"]);
 

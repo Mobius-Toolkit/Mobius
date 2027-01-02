@@ -49,9 +49,17 @@ func (h *handlers) ListWorkstreams(ctx context.Context, _ ListWorkstreamsRequest
 	if err != nil {
 		return nil, err
 	}
+	closingRows, err := h.engine.ClosingWorkstreams(ctx)
+	if err != nil {
+		return nil, err
+	}
+	closing := map[engine.ClosingWorkstream]bool{}
+	for _, row := range closingRows {
+		closing[row] = true
+	}
 	workstreams := make([]Workstream, 0, len(rows))
 	for _, row := range rows {
-		if h.engine.IsClosing(row.Repository, row.Number) {
+		if closing[engine.ClosingWorkstream{Repository: row.Repository, Number: row.Number}] {
 			continue
 		}
 		workstreams = append(workstreams, Workstream{

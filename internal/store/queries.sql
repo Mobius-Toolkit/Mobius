@@ -20,10 +20,6 @@ FROM workstreams w
 WHERE w.state = 'open' AND w.number IS NOT NULL
 ORDER BY w.repository, w.number DESC;
 
--- name: CountOpenWorkstreamTodos :one
-SELECT COUNT(*) FROM inbox_items
-WHERE kind = 'todo' AND workstream_repository = ? AND workstream = ? AND dismissed_at IS NULL;
-
 -- name: AddDeviceLogin :exec
 INSERT INTO device_logins (token_hash, password_fingerprint, user_agent, created_at)
 VALUES (?, ?, ?, ?);
@@ -670,24 +666,11 @@ UPDATE tasks SET state = 'stopped', merge_queued_at = NULL, merge_head_at = NULL
 -- name: ListLiveTaskRepositories :many
 SELECT DISTINCT repository FROM tasks WHERE state <> 'ended' ORDER BY repository;
 
--- name: ListTaskPullRequests :many
-SELECT repository, CAST(pull_request AS INTEGER) AS pull_request FROM tasks
-WHERE workstream_repository = ? AND workstream = ? AND pull_request IS NOT NULL ORDER BY id;
-
 -- name: ListWorkstreamLiveTasks :many
 SELECT * FROM tasks WHERE workstream_repository = ? AND workstream = ? AND state <> 'ended' ORDER BY id;
 
 -- name: ListRepositoriesWithOpenWorkstreams :many
 SELECT DISTINCT repository FROM workstreams WHERE state = 'open';
-
--- name: ClearWorkstreamClosePending :exec
-UPDATE workstreams SET close_pending = 0 WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER);
-
--- name: ListClosePendingWorkstreams :many
-SELECT CAST(number AS INTEGER) AS number FROM workstreams WHERE repository = ? AND close_pending != 0 AND number IS NOT NULL ORDER BY number;
-
--- name: IsWorkstreamClosePending :one
-SELECT EXISTS (SELECT 1 FROM workstreams WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND close_pending != 0);
 
 -- name: ListWaitingWorkstreams :many
 SELECT id, repository, title, CAST(evergreen AS BOOLEAN) AS evergreen
@@ -706,9 +689,6 @@ SELECT EXISTS (SELECT 1 FROM workstreams WHERE repository = ? AND number = CAST(
 
 -- name: SetWorkstreamFinishedAt :execrows
 UPDATE workstreams SET finished_at = ? WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND state = 'open';
-
--- name: GetWorkstreamFinishedAt :one
-SELECT finished_at FROM workstreams WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER) AND state = 'open';
 
 -- name: GetWorkstreamSettings :one
 SELECT CAST(autopilot AS BOOLEAN) AS autopilot, CAST(auto_merge AS BOOLEAN) AS auto_merge, CAST(evergreen AS BOOLEAN) AS evergreen,

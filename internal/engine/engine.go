@@ -109,10 +109,6 @@ type Engine struct {
 	// startAutopilot reads the tasks before it reads the issue from GitHub. It is taken after copyStepsMu and before
 	// stopMu.
 	dispatchMu sync.Mutex
-	// closingMu guards closing.
-	closingMu sync.Mutex
-	// closing holds the Workstreams whose close runs now. The Workstream list leaves them out.
-	closing map[pullKey]bool
 	// ciWait holds the head of each task in checks that has no CI, with the time of its first poll, by the id of the task.
 	// Only the poll uses it.
 	ciWait map[int64]ciWait
@@ -273,7 +269,6 @@ func New(db *sql.DB, gh *github.GitHub, cfg *config.Config, agents Agents) *Engi
 		pushed:          map[pullKey]bool{},
 		pollWake:        make(chan struct{}, 1),
 		dispatchWake:    make(chan struct{}, 1),
-		closing:         map[pullKey]bool{},
 		ciWait:          map[int64]ciWait{},
 		refusedRuns:     map[int64]refusedRun{},
 		newest:          map[string]newestVersion{},

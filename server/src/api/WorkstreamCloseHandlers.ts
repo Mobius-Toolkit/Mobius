@@ -10,20 +10,40 @@ export const WorkstreamCloseHandlers = HttpApiBuilder.group(
     const close = yield* WorkstreamClose;
 
     return handlers
-      .handle("closeUncopiedSubIssues", ({ payload }) =>
+      .handle("retryWorkstreamCloses", ({ payload }) =>
         close
-          .closeUncopiedSubIssues(payload.repository, payload.number)
+          .retryCloses(payload.repository)
           .pipe(Effect.catchTag("GoSocketError", Effect.die), Effect.as({})),
       )
-      .handle("closeWorkstream", ({ payload }) =>
-        close
-          .closeWorkstream(payload.repository, payload.number)
-          .pipe(Effect.catchTag("GoSocketError", Effect.die), Effect.as({})),
+      .handle("completeWorkstream", ({ payload }) =>
+        close.complete(payload.repository, payload.number).pipe(
+          Effect.map((title) => ({ title, refused: "" })),
+          Effect.catchTag("WorkstreamRefused", (error) =>
+            Effect.succeed({ title: "", refused: error.message }),
+          ),
+          Effect.catchTag("GoSocketError", Effect.die),
+        ),
       )
-      .handle("closeTreeIssue", ({ payload }) =>
-        close
-          .closeTreeIssue(payload.repository, payload.number, payload.reason)
-          .pipe(Effect.catchTag("GoSocketError", Effect.die), Effect.as({})),
+      .handle("closeWorkstreamWontDo", ({ payload }) =>
+        close.closeWontDo(payload.repository, payload.number).pipe(
+          Effect.map((title) => ({ title, refused: "" })),
+          Effect.catchTag("WorkstreamRefused", (error) =>
+            Effect.succeed({ title: "", refused: error.message }),
+          ),
+          Effect.catchTag("GoSocketError", Effect.die),
+        ),
+      )
+      .handle("workstreamClosure", ({ payload }) =>
+        close.closure(payload.repository, payload.number).pipe(
+          Effect.map((items) => ({ items, refused: "" })),
+          Effect.catchTag("WorkstreamRefused", (error) =>
+            Effect.succeed({ items: [], refused: error.message }),
+          ),
+          Effect.catchTag("GoSocketError", Effect.die),
+        ),
+      )
+      .handle("closingWorkstreams", () =>
+        close.closing.pipe(Effect.map((workstreams) => ({ workstreams }))),
       );
   }),
 );

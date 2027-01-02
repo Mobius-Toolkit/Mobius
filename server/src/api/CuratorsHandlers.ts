@@ -10,7 +10,6 @@ export const CuratorsHandlers = HttpApiBuilder.group(
     const curators = yield* Curators;
 
     return handlers
-      .handle("startCurator", ({ payload }) => curators.start(payload.repository))
       .handle("startCuratorForRequests", ({ payload }) =>
         curators.startForRequests(payload.repository).pipe(Effect.as({})),
       )

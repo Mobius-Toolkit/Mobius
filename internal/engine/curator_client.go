@@ -22,21 +22,6 @@ type CuratorSettings struct {
 	RetryPrefix  string `json:"retryPrefix"`
 }
 
-// startCurator starts a Curator for repository in the Bun server program. While a Curator of repository runs, it makes one
-// more Curator wait for the end of the running Curator.
-func (e *Engine) startCurator(ctx context.Context, repository string) error {
-	var started struct {
-		Refused bool `json:"refused"`
-	}
-	if err := e.bunCall(ctx, http.MethodPost, "/internal/curators/start", map[string]any{"repository": repository}, &started); err != nil {
-		return err
-	}
-	if started.Refused {
-		return refuse("Mobius stops, so no Curator starts now.")
-	}
-	return nil
-}
-
 // startCuratorAfterEnds asks the Bun server program to start a Curator for repository when enough sessions of the
 // repository ended, and the Curator of the skill repository when enough sessions of the organization ended.
 func (e *Engine) startCuratorAfterEnds(ctx context.Context, repository string) error {
