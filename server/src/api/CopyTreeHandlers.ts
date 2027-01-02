@@ -11,9 +11,7 @@ export const CopyTreeHandlers = HttpApiBuilder.group(
 
     return handlers
       .handle("sync", ({ payload }) =>
-        copyTree
-          .syncTrees(payload.repository, payload.mode, payload.hasTree, payload.broken)
-          .pipe(Effect.map((changed) => ({ changed }))),
+        copyTree.syncTrees(payload.repository).pipe(Effect.map((changed) => ({ changed }))),
       )
       .handle("copySubtree", ({ payload }) =>
         copyTree

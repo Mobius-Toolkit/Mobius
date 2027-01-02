@@ -233,3 +233,33 @@ describe("CopyTree workstream rows", () => {
     }).pipe(Effect.provide(services)),
   );
 });
+
+describe("CopyTree.syncTrees", () => {
+  it.effect("rebuilds with no tree, keeps a tree with no break, and refreshes after a break", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      const tree = yield* CopyTree;
+      yield* sql`INSERT INTO sync_cursors (repository, endpoint)
+        VALUES ('owner/shop', 'issues')`;
+      subIssues.set("owner/shop#1", [issue("owner/shop", 10)]);
+
+      const rebuilt = yield* tree.syncTrees("owner/shop");
+      subIssues.set("owner/shop#1", [issue("owner/shop", 10), issue("owner/shop", 11)]);
+      const kept = yield* tree.syncTrees("owner/shop");
+      yield* sql`INSERT INTO sync_cursors (repository, endpoint)
+        VALUES ('owner/shop', 'copy_repair')`;
+      const refreshed = yield* tree.syncTrees("owner/shop");
+
+      assert.deepStrictEqual([rebuilt, kept, refreshed], [true, false, true]);
+      assert.deepStrictEqual(
+        (yield* issueRows(sql)).map((row) => row.number),
+        [10],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT 1 FROM sync_cursors WHERE endpoint = 'copy_repair'`,
+        [],
+      );
+    }).pipe(Effect.provide(services)),
+  );
+});

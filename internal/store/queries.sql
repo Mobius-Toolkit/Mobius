@@ -1003,13 +1003,6 @@ LIMIT 1;
 -- name: GetCopiedIssueBody :one
 SELECT body FROM issues WHERE repository = ? AND number = CAST(sqlc.arg(number) AS INTEGER);
 
--- name: HasRepositoryTreeIssues :one
-SELECT EXISTS (
-    SELECT 1 FROM issues i
-    JOIN workstreams w ON w.id = i.workstream
-    WHERE w.repository = ? AND w.state = 'open'
-);
-
 -- name: ListCopiedTreeBlockers :many
 SELECT b.issue, bi.repository AS blocker_repository, CAST(bi.number AS INTEGER) AS number,
        bw.number AS blocker_workstream, bw.title AS blocker_workstream_title
