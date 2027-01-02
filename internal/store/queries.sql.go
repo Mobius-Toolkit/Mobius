@@ -4100,21 +4100,6 @@ func (q *Queries) HasProjectDoneSince(ctx context.Context, arg HasProjectDoneSin
 	return exists, err
 }
 
-const hasRepositoryTreeIssues = `-- name: HasRepositoryTreeIssues :one
-SELECT EXISTS (
-    SELECT 1 FROM issues i
-    JOIN workstreams w ON w.id = i.workstream
-    WHERE w.repository = ? AND w.state = 'open'
-)
-`
-
-func (q *Queries) HasRepositoryTreeIssues(ctx context.Context, repository string) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasRepositoryTreeIssues, repository)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const hasTask = `-- name: HasTask :one
 SELECT EXISTS (SELECT 1 FROM tasks WHERE repository = ? AND issue = ?)
 `

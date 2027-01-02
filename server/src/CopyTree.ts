@@ -176,14 +176,12 @@ const database = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 export class CopyTree extends Context.Service<
   CopyTree,
   {
-    // syncTrees copies the trees of the open Workstreams of the repository. The mode first also adds the row of each
-    // open Workstream issue. The modes refresh and rebuild need the checks hasTree and broken of the caller to be true
-    // when the write runs. It tells if it changed the copy.
+    // syncTrees copies the trees of the open Workstreams of the repository. With no issues cursor, it also adds the row
+    // of each open Workstream issue. When the database holds tree issues and no failed update is recorded, it reads and
+    // writes nothing. After a failed update, it refreshes only the author and GitHub metadata of the tree issues. It
+    // tells if it changed the copy.
     readonly syncTrees: (
       repository: string,
-      mode: "first" | "refresh" | "rebuild",
-      hasTree: boolean,
-      broken: boolean,
     ) => Effect.Effect<boolean, DatabaseError | GitHubError | UnknownRepository>;
     // copyTree updates the bucket metadata of the Workstream and adds only the new issues that the Mobius App created
     // for it. The rows that exist keep their parent, Workstream and blockers.
@@ -1164,16 +1162,24 @@ export class CopyTree extends Context.Service<
         );
       });
 
-      const syncTrees = Effect.fn("CopyTree.syncTrees")(function* (
-        repositoryName: string,
-        mode: "first" | "refresh" | "rebuild",
-        hasTree: boolean,
-        broken: boolean,
-      ) {
+      const syncTrees = Effect.fn("CopyTree.syncTrees")(function* (repositoryName: string) {
         const repository = yield* github.repository(repositoryName);
-        return mode === "first"
-          ? yield* syncFirst(repository)
-          : yield* syncAgain(repository, mode, hasTree, broken);
+        const first =
+          (yield* database(
+            findSyncCursor({ repository: repository.fullName, endpoint: issuesEndpoint }),
+          )).length === 0;
+        if (first) {
+          return yield* syncFirst(repository);
+        }
+        const hasTree = (yield* database(hasRepositoryTreeIssues(repository.fullName))).length > 0;
+        const broken =
+          (yield* database(
+            findSyncCursor({ repository: repository.fullName, endpoint: copyRepairEndpoint }),
+          )).length > 0;
+        if (hasTree && !broken) {
+          return false;
+        }
+        return yield* syncAgain(repository, hasTree ? "refresh" : "rebuild", hasTree, broken);
       });
 
       // Workstream rows -----------------------------------------------------------------------------------------------
