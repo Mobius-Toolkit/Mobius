@@ -79,6 +79,8 @@ type Engine struct {
 	outgoingItems sync.Map
 	// judgeRuns holds the judgeRun of each Judge session that the Bun server program runs, by the id of the task.
 	judgeRuns sync.Map
+	// reviewRuns holds the reviewRun of each Reviewer session that the Bun server program runs, by the id of the task.
+	reviewRuns sync.Map
 	// pulls holds what the poll read of each pull request, for the Judge. Only the poll uses it.
 	pulls map[pullKey]*pullState
 	// pushedMu guards pushed.

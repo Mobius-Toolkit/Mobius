@@ -54,6 +54,8 @@ import { GoTriagers } from "./GoTriagers.ts";
 import { GoCurators } from "./GoCurators.ts";
 import { Curators } from "./Curators.ts";
 import { Judges } from "./Judges.ts";
+import { GoReviewers } from "./GoReviewers.ts";
+import { Reviewers } from "./Reviewers.ts";
 import { Triagers } from "./Triagers.ts";
 import { Session } from "./Session.ts";
 import { SessionEnd } from "./SessionEnd.ts";
@@ -163,6 +165,10 @@ const TriagersLive = Triagers.layer.pipe(
 
 const JudgesLive = Judges.layer.pipe(
   Layer.provide([HarnessRoleLive, FilesLive, Git.layer, GitLock.layer, GoJudges.layer]),
+);
+
+const ReviewersLive = Reviewers.layer.pipe(
+  Layer.provide([HarnessRoleLive, FilesLive, Git.layer, GitLock.layer, GoReviewers.layer]),
 );
 
 const IssueCreateLive = IssueCreate.layer.pipe(
@@ -277,6 +283,7 @@ const Application = Layer.mergeAll(
       IssueStarts.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
       TriagersLive,
       JudgesLive,
+      ReviewersLive,
       CuratorsLive,
       IssueTriage.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, TriagersLive])),
       CopyState.layer.pipe(Layer.provide(GoSocket.layer)),

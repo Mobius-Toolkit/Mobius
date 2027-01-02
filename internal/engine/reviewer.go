@@ -6,9 +6,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -241,80 +239,15 @@ func (e *Engine) reviewer(ctx context.Context, j *reviewJob) error {
 		}
 		return e.postComment(ctx, repository, number, fmt.Sprintf("Review not started. Limit reached (%d of %d). Mobius added mobius:needs-human. Add a comment on this pull request to continue.", limit, limit))
 	}
-	a, err := e.addAgent(ctx, OpenRequest{
-		Role:                 ReviewerRole,
-		Organization:         owner(task.Repository),
-		Repository:           task.Repository,
-		WorkstreamRepository: task.WorkstreamRepository,
-		Workstream:           task.Workstream,
-		Issue:                sql.NullInt64{Int64: task.Issue, Valid: true},
-		Parent:               j.parent,
-		Task:                 task.ID,
-		PullRequest:          number,
-	})
-	if err != nil {
-		if errors.Is(err, ErrLeftQueue) || ctx.Err() != nil {
-			return nil
-		}
-		return err
-	}
-	ended := context.WithoutCancel(ctx)
-	// A comment of a trusted user during the wait for the slot resets the counters of the task.
-	task, err = e.queries.GetLiveTask(ctx, store.GetLiveTaskParams{Repository: task.Repository, Issue: task.Issue})
-	if errors.Is(err, sql.ErrNoRows) {
-		return a.End(ended, "stopped")
-	}
-	if err != nil {
-		return a.Fail(ended, err)
-	}
-	a.dir = runner.ReviewDir(e.config.DataDir, task.Repository, a.id)
-	a.head = j.head
-	err = e.reviewRound(ctx, a, j, task)
-	reason := ""
-	switch {
-	case ctx.Err() != nil:
-		reason = "The task stopped."
-	case errors.Is(err, errMoved):
-		reason = "The Reviewer moved."
-		if roles, rolesErr := e.mergedRoles(ctx); rolesErr == nil {
-			binding := roleBinding(&roles, ReviewerRole)
-			reason = fmt.Sprintf("The Reviewer moved to %s.", binding.Harness)
-		}
-	case err != nil:
-		reason = "The run failed: " + err.Error()
-	}
-	if reason != "" {
-		if abandonErr := e.abandonRound(ended, repository, task, reason); abandonErr != nil {
-			log.Printf("update the review comment of %s#%d: %v", task.Repository, task.Issue, abandonErr)
-		}
-	}
-	if lockErr := e.gitMu.LockContext(ended); lockErr != nil {
-		err = errors.Join(err, lockErr)
-	} else {
-		if _, statErr := os.Stat(a.dir); !errors.Is(statErr, fs.ErrNotExist) {
-			err = errors.Join(err, runner.RemoveWorktree(ended, e.config.DataDir, task.Repository, a.dir))
-		}
-		e.gitMu.Unlock()
-	}
-	switch {
-	case ctx.Err() != nil:
-		return a.End(ended, "stopped")
-	case errors.Is(err, errMoved):
-		return errors.Join(err, a.End(ended, "moved"))
-	case errors.Is(err, errHung):
-		return e.endHungTask(ended, a, task, j.title)
-	case err != nil:
-		return a.Fail(ended, err)
-	}
-	return a.End(ended, "done")
+	return e.runReviewerSession(ctx, repository, j, task)
 }
 
-// reviewRound posts the comment of the review round, runs the turn of the Reviewer a in a worktree detached at the
-// head, and acts on the open review threads after the turn.
-func (e *Engine) reviewRound(ctx context.Context, a *Agent, j *reviewJob, task store.Task) error {
+// reviewPrompt posts the comment of the review round, and gives the prompt of the Reviewer of task with the images of
+// its attachments. base is the base commit of the diff.
+func (e *Engine) reviewPrompt(ctx context.Context, j *reviewJob, task store.Task, base string) (string, []Image, error) {
 	repository, err := e.repository(task.Repository)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	number := int64(j.pullRequest.GetNumber())
 	// Each run gets a new comment, also a restart with the same round number. The task has no review comment until
@@ -337,93 +270,52 @@ func (e *Engine) reviewRound(ctx context.Context, a *Agent, j *reviewJob, task s
 		return err
 	})
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	if err := e.sendNow(ctx, repository, started); err != nil {
-		return err
-	}
-	dataDir, name := e.config.DataDir, repository.FullName
-	var base string
-	err = e.fetchRepository(ctx, repository)
-	if err == nil {
-		if err = e.gitMu.LockContext(ctx); err == nil {
-			err = runner.AddDetachedWorktree(ctx, dataDir, name, a.dir, j.head)
-			if err == nil {
-				base, err = runner.MergeBase(ctx, dataDir, name, "origin/"+repository.DefaultBranch, j.head)
-			}
-			e.gitMu.Unlock()
-		}
-	}
-	if err != nil {
-		return err
+		return "", nil, err
 	}
 	brief, err := e.workstreamBrief(ctx, task)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	project, err := e.workstreamProject(ctx, task)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	sections, _, err := e.repositorySections(ctx, repository, ReviewerRole)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	issue, err := e.existingIssue(ctx, repository, task.Issue)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	files := assetFiles{}
 	if err := e.downloadBriefAssets(ctx, task, files); err != nil {
-		return err
+		return "", nil, err
 	}
 	if err := e.downloadAssets(ctx, repository, issueItem(task.Issue), issue.GetBody(), files); err != nil {
-		return err
+		return "", nil, err
 	}
 	reviewThreads, err := e.reviewThreads(ctx, repository, number, files)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	todos, err := e.deploymentTodosSection(ctx, task.ID)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	ownerAction, err := e.reviewerOwnerActionSection(ctx, task)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	j.body = issue.GetBody()
 	j.report = reportText(task)
 	prompt, attachments := files.mark(fmt.Sprintf("%s\n%s# Brief\n\n%s\n\n%s# Issue\n\n#%d %s\n\n%s\n\n# Pull request\n\n#%d %s\n\n# Report\n\n%s\n\n%s# Commits\n\nBase commit: %s\nHead commit: %s\n\nThe changes are `git diff %s %s`.\n\n%s# Review threads\n%s",
 		reviewerPrompt, sections, brief, project, task.Issue, issue.GetTitle(), issue.GetBody(), j.pullRequest.GetNumber(), j.pullRequest.GetHTMLURL(), j.report, todos, base, j.head, base, j.head, ownerAction, reviewThreads))
 	images, err := assetImages(attachments)
-	if err != nil {
-		return err
-	}
-	if err := a.open(ctx); err != nil {
-		return err
-	}
-	if err := a.Prompt(ctx, prompt, images); err != nil {
-		return err
-	}
-	if err := a.waitBackground(ctx, backgroundPrompt); err != nil {
-		return err
-	}
-	if err := e.requireDeploymentNeeds(ctx, a); err != nil {
-		return err
-	}
-	a.closeHarness()
-	if err = e.gitMu.LockContext(ctx); err == nil {
-		err = runner.RemoveWorktree(ctx, dataDir, name, a.dir)
-		e.gitMu.Unlock()
-	}
-	if err != nil {
-		return err
-	}
-	a.mu.Lock()
-	action := a.ownerAction
-	a.mu.Unlock()
-	return e.endReview(ctx, repository, j, a.id, action)
+	return prompt, images, err
 }
 
 // deploymentTodosSection gives the section "# Deployment todos of the task" of the Reviewer prompt: a line for each
@@ -450,30 +342,6 @@ func (e *Engine) deploymentTodosSection(ctx context.Context, task int64) (string
 	}
 	b.WriteString("\n")
 	return b.String(), nil
-}
-
-// requireDeploymentNeeds sends the Reviewer one more prompt when its turn made no valid report_deployment_needs
-// call. A second turn with no valid call fails the run.
-func (e *Engine) requireDeploymentNeeds(ctx context.Context, a *Agent) error {
-	if e.deploymentNeedsReported(a) {
-		return nil
-	}
-	if err := a.Prompt(ctx, deploymentNeedsPrompt, nil); err != nil {
-		return err
-	}
-	if err := a.waitBackground(ctx, deploymentNeedsPrompt+" "+backgroundPrompt); err != nil {
-		return err
-	}
-	if ctx.Err() == nil && !e.deploymentNeedsReported(a) {
-		return refuse("The Reviewer gave no deployment needs.")
-	}
-	return nil
-}
-
-func (e *Engine) deploymentNeedsReported(a *Agent) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.reported
 }
 
 // DeploymentNeeds gives the stored deployment needs of the task, the oldest first.
