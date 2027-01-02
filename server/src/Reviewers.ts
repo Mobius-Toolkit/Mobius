@@ -372,7 +372,7 @@ export class Reviewers extends Context.Service<
         if (cleaned._tag === "Failure") {
           return yield* new ReviewerFailed({ error: describe(cleaned.failure) });
         }
-        yield* finish(attempt, "done", undefined);
+        // The Go host ends the session after it acted on the review threads.
         return ended(attempt, "done", "");
       });
 

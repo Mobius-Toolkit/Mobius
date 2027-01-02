@@ -99,9 +99,9 @@ func (e *Engine) runReviewerSession(ctx context.Context, repository github.Repos
 	}
 	if err := e.endReview(ended, repository, j, answer.Session, ownerAction); err != nil {
 		abandon("The run failed: " + err.Error())
-		return err
+		return errors.Join(err, e.failReviewer(ended, agent, err))
 	}
-	return nil
+	return e.endReviewer(ended, agent, answer.Session)
 }
 
 // endLostReviewer ends the session of a run that gave no answer, for example after a restart of the Bun server program.
@@ -207,4 +207,21 @@ func (e *Engine) ReviewerNeedsReported(taskID int64) (bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.reported, nil
+}
+
+// endReviewer ends the session of a Reviewer whose run gave the outcome done, after the Go host acted on the review
+// threads.
+func (e *Engine) endReviewer(ctx context.Context, a *Agent, session int64) error {
+	if a == nil {
+		return fmt.Errorf("the Reviewer session %d has no live agent", session)
+	}
+	return a.End(ctx, "done")
+}
+
+// failReviewer ends the session of a Reviewer with the error of the step after its run.
+func (e *Engine) failReviewer(ctx context.Context, a *Agent, cause error) error {
+	if a == nil {
+		return nil
+	}
+	return a.Fail(ctx, cause)
 }

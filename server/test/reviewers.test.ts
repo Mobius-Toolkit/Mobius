@@ -177,6 +177,7 @@ describe("run", () => {
       const run = yield* reviewers.run(request);
 
       assert.deepStrictEqual(run, { outcome: "done", session: 41, error: "" });
+      assert.notInclude(calls, "end 41 done");
       assert.deepStrictEqual(calls, [
         "add 30 7 false",
         "register 7 41 5 abc",
@@ -188,7 +189,6 @@ describe("run", () => {
         "close acp",
         "key mcp",
         `remove ${shop} ${worktree(41)}`,
-        "end 41 done",
       ]);
     }).pipe(Effect.provide(services)),
   );
