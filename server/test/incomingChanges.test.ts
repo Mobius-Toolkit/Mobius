@@ -71,9 +71,7 @@ const services = IncomingChanges.layer.pipe(
     Layer.mock(GoSocket)({
       workstreamChange: (request) =>
         Effect.sync(() => {
-          calls.push(
-            [request.op, request.number, request.actor, request.level, request.reason].join("|"),
-          );
+          calls.push([request.op, request.number, request.level, request.reason].join("|"));
         }),
       sendOutgoing: (name, id) =>
         Effect.sync(() => {
@@ -89,6 +87,18 @@ const services = IncomingChanges.layer.pipe(
         }),
     }),
     Layer.mock(Workstreams)({
+      add: (_name, number, actor) =>
+        Effect.sync(() => {
+          calls.push(`add|${number}|${actor}`);
+        }),
+      reopen: (_name, number, actor) =>
+        Effect.sync(() => {
+          calls.push(`reopen|${number}|${actor}`);
+        }),
+      remove: (_name, number) =>
+        Effect.sync(() => {
+          calls.push(`remove|${number}`);
+        }),
       setTitle: (name, number, title) =>
         Effect.sync(() => {
           calls.push(`title ${name} ${number} ${title}`);
@@ -447,7 +457,7 @@ describe("IncomingChanges.applyWorkstream", () => {
         false,
       );
 
-      assert.deepStrictEqual(calls.slice(0, 1), ["add|5|alice||"]);
+      assert.deepStrictEqual(calls.slice(0, 1), ["add|5|alice"]);
       assert.deepStrictEqual(
         (yield* outgoing(sql)).map((row) => [row.number, row.field]),
         [[5, "workstream"]],
@@ -473,7 +483,7 @@ describe("IncomingChanges.applyWorkstream", () => {
         true,
       );
 
-      assert.deepStrictEqual(calls, ["remove|5|alice||"]);
+      assert.deepStrictEqual(calls, ["remove|5"]);
     }).pipe(Effect.provide(services)),
   );
 
@@ -490,7 +500,7 @@ describe("IncomingChanges.applyWorkstream", () => {
       );
       yield* changes.applyWorkstream("owner/shop", fieldChange("state", "reopened", "alice"), true);
 
-      assert.deepStrictEqual(calls, ["close|5|mobius[bot]||not planned", "reopen|5|alice||"]);
+      assert.deepStrictEqual(calls, ["close|5||not planned", "reopen|5|alice"]);
     }).pipe(Effect.provide(services)),
   );
 
@@ -540,7 +550,7 @@ describe("IncomingChanges.applyWorkstream", () => {
         false,
       );
 
-      assert.deepStrictEqual(calls, ["reopen|5|mobius[bot]||"]);
+      assert.deepStrictEqual(calls, ["reopen|5|mobius[bot]"]);
     }).pipe(Effect.provide(services)),
   );
 });
@@ -557,7 +567,7 @@ describe("IncomingChanges.applySetting", () => {
 
       assert.deepStrictEqual(calls, [
         "level owner/shop 5 Shop start_and_merge @alice",
-        "apply-level|5|alice|start_and_merge|",
+        "apply-level|5|start_and_merge|",
       ]);
     }).pipe(Effect.provide(services)),
   );
@@ -681,7 +691,7 @@ describe("IncomingChanges.applyPending", () => {
 
       yield* changes.applyPending("owner/shop", "owner/shop");
 
-      assert.strictEqual(calls[0], "reopen|5|alice||");
+      assert.strictEqual(calls[0], "reopen|5|alice");
     }).pipe(Effect.provide(services)),
   );
 });

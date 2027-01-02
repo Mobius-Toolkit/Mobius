@@ -3,14 +3,6 @@ import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { DatabaseError } from "./DatabaseError.ts";
 import { GitHubError, UnknownRepository } from "./GitHubErrors.ts";
 
-export const CopiedWorkstreamIssue = Schema.Struct({
-  number: Schema.Int,
-  title: Schema.String,
-  body: Schema.String,
-  createdAt: Schema.String,
-  labels: Schema.Array(Schema.String),
-});
-
 export class CopyTreeApiGroup extends HttpApiGroup.make("copyTree").add(
   HttpApiEndpoint.post("sync", "/internal/copy-tree/sync", {
     payload: Schema.Struct({
@@ -47,33 +39,6 @@ export class CopyTreeApiGroup extends HttpApiGroup.make("copyTree").add(
   HttpApiEndpoint.post("removeClosedTree", "/internal/copy-tree/remove-closed-tree", {
     payload: Schema.Struct({ repository: Schema.String, number: Schema.Int }),
     success: Schema.Struct({}),
-    error: [DatabaseError],
-  }),
-  HttpApiEndpoint.post("reopen", "/internal/copy-tree/reopen", {
-    payload: Schema.Struct({
-      repository: Schema.String,
-      issue: CopiedWorkstreamIssue,
-      copy: Schema.Boolean,
-    }),
-    success: Schema.Struct({
-      reopened: Schema.Boolean,
-      changeId: Schema.Int,
-      copyFailed: Schema.Boolean,
-    }),
-    error: [DatabaseError, UnknownRepository],
-  }),
-  HttpApiEndpoint.post("add", "/internal/copy-tree/add", {
-    payload: Schema.Struct({
-      repository: Schema.String,
-      issue: CopiedWorkstreamIssue,
-      copy: Schema.Boolean,
-    }),
-    success: Schema.Struct({ added: Schema.Boolean, copyFailed: Schema.Boolean }),
-    error: [DatabaseError, UnknownRepository],
-  }),
-  HttpApiEndpoint.post("remove", "/internal/copy-tree/remove", {
-    payload: Schema.Struct({ repository: Schema.String, number: Schema.Int }),
-    success: Schema.Struct({ deleted: Schema.Boolean, recurring: Schema.Array(Schema.Int) }),
     error: [DatabaseError],
   }),
 ) {}

@@ -94,9 +94,8 @@ export const CiTaskRequest = Schema.Struct({
 // The request of a Go Workstream function. op names the function, and each other field is the input that it reads.
 export const WorkstreamOp = Schema.Struct({
   repository: Schema.String,
-  op: Schema.Literals(["add", "reopen", "close", "remove", "apply-level"]),
+  op: Schema.Literals(["close", "apply-level"]),
   number: Schema.Int,
-  actor: Schema.String,
   level: Schema.String,
   reason: Schema.String,
 });
@@ -185,6 +184,20 @@ export class GoSocket extends Context.Service<
     // workstreamChange runs the Go Workstream function that the op names.
     readonly workstreamChange: (
       request: typeof WorkstreamOp.Type,
+    ) => Effect.Effect<void, GoSocketError>;
+    // removeRecurringDirs removes the directories of the recurring tasks with the ids, until P15.
+    readonly removeRecurringDirs: (
+      ids: ReadonlyArray<number>,
+    ) => Effect.Effect<void, GoSocketError>;
+    // recopyAfterRemoval copies the subtree rooted at the issue into the Workstream above it, until #2788.
+    readonly recopyAfterRemoval: (
+      repository: string,
+      number: number,
+    ) => Effect.Effect<void, GoSocketError>;
+    // stopWorkstream stops the Lead and ends the live tasks of the Workstream, until P16.
+    readonly stopWorkstream: (
+      repository: string,
+      number: number,
     ) => Effect.Effect<void, GoSocketError>;
     // dispatchCiTask adds the task of the issue of a CI break in the Workstream, with the Go dispatch, until P18.
     readonly dispatchCiTask: (
@@ -412,6 +425,26 @@ export class GoSocket extends Context.Service<
       yield* postRaw("/internal/workstreams/change", request);
     });
 
+    const removeRecurringDirs = Effect.fn("GoSocket.removeRecurringDirs")(function* (
+      ids: ReadonlyArray<number>,
+    ) {
+      yield* postRaw("/internal/workstreams/remove-recurring-dirs", { ids });
+    });
+
+    const recopyAfterRemoval = Effect.fn("GoSocket.recopyAfterRemoval")(function* (
+      repository: string,
+      number: number,
+    ) {
+      yield* postRaw("/internal/workstreams/recopy", { repository, number });
+    });
+
+    const stopWorkstream = Effect.fn("GoSocket.stopWorkstream")(function* (
+      repository: string,
+      number: number,
+    ) {
+      yield* postRaw("/internal/workstreams/stop", { repository, number });
+    });
+
     return GoSocket.of({
       publishWorkstreams: send(
         "/internal/publish",
@@ -477,6 +510,9 @@ export class GoSocket extends Context.Service<
       dispatchCiTask,
       startCiImplementer,
       workstreamChange,
+      removeRecurringDirs,
+      recopyAfterRemoval,
+      stopWorkstream,
     });
   });
 

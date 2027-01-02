@@ -1,6 +1,9 @@
-import { Config, Context, DateTime, Effect, Layer, Schema } from "effect";
+import { Config, Context, DateTime, Effect, Layer, Option, Predicate, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
+import { CopyState } from "./CopyState.ts";
+import { CopyTree, type WorkstreamIssue } from "./CopyTree.ts";
+import { GitHub, issue, type GitHubError, type UnknownRepository } from "./GitHub.ts";
 import { GoSession } from "./GoSession.ts";
 import { GoSocket, type GoSocketError } from "./GoSocket.ts";
 
@@ -11,6 +14,7 @@ const autoMergeField = "auto_merge";
 const evergreenField = "evergreen";
 const maintenanceField = "maintenance";
 const skillsField = "skills";
+const workstreamLabel = "mobius:workstream";
 
 const levelNames: Record<string, string> = {
   off: "Off",
@@ -54,6 +58,8 @@ const timeText = (at: DateTime.DateTime) => {
 };
 
 type WorkstreamsError = DatabaseError | GoSocketError;
+
+type AddError = WorkstreamsError | GitHubError | UnknownRepository;
 
 export class Workstreams extends Context.Service<
   Workstreams,
@@ -120,6 +126,27 @@ export class Workstreams extends Context.Service<
       number: number,
       on: boolean,
     ) => Effect.Effect<void, WorkstreamsError>;
+    // add adds the row of the open Workstream issue when it has none, and copies its tree when the copy of the
+    // repository is complete. It adds a creation event for the Lead when it added the row or when none exists. An issue
+    // with no label mobius:workstream is no Workstream, so the subtree of the issue goes to the Workstream above it.
+    readonly add: (
+      repository: string,
+      number: number,
+      actor: string,
+    ) => Effect.Effect<void, AddError>;
+    // reopen reopens the Workstream of the issue when its row is closed, adds its outgoing state change, copies its tree
+    // when the copy of the repository is complete, and adds a reopen event for the Lead.
+    readonly reopen: (
+      repository: string,
+      number: number,
+      actor: string,
+    ) => Effect.Effect<void, AddError>;
+    // remove deletes the row of the Workstream with its tree and owned data, copies the subtree into the Workstream
+    // above it, and stops its live work.
+    readonly remove: (
+      repository: string,
+      number: number,
+    ) => Effect.Effect<void, DatabaseError | GoSocketError>;
   }
 >()("mobius/server/Workstreams") {
   static readonly layer = Layer.effect(
@@ -128,6 +155,9 @@ export class Workstreams extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const goSocket = yield* GoSocket;
       const goSession = yield* GoSession;
+      const github = yield* GitHub;
+      const copyTree = yield* CopyTree;
+      const copyState = yield* CopyState;
       const uiURL = yield* Config.String("MOBIUS_UI_URL").pipe(Config.withDefault(""));
 
       const addChange = SqlSchema.findOne({
@@ -205,6 +235,19 @@ export class Workstreams extends Context.Service<
       ) {
         yield* sql`UPDATE workstreams SET ${sql(column)} = ${on ? 1 : 0}
           WHERE repository = ${repository} AND number = ${number}`;
+      });
+
+      const hasEvent = SqlSchema.findAll({
+        Request: Schema.Struct({
+          repository: Schema.String,
+          number: Schema.Int,
+          kind: Schema.String,
+        }),
+        Result: Id,
+        execute: (row) => sql`
+          SELECT id FROM lead_events
+          WHERE repository = ${row.repository} AND workstream = ${row.number} AND kind = ${row.kind}
+          LIMIT 1`,
       });
 
       const withoutChatLink = (repository: string, number: number, body: string) => {
@@ -451,7 +494,132 @@ export class Workstreams extends Context.Service<
         yield* goSocket.publishWorkstreams;
       });
 
+      const readIssue = Effect.fn("Workstreams.readIssue")(function* (
+        repository: string,
+        number: number,
+      ) {
+        const found = yield* issue(yield* github.repository(repository), number);
+        return Option.flatMap(found, (data) => {
+          const labels = data.labels.map((label) =>
+            Predicate.isString(label) ? label : (label.name ?? ""),
+          );
+          return labels.includes(workstreamLabel)
+            ? Option.some({
+                open: data.state === "open",
+                issue: {
+                  number,
+                  title: data.title,
+                  body: data.body ?? "",
+                  createdAt: data.created_at,
+                  labels,
+                } satisfies typeof WorkstreamIssue.Type,
+              })
+            : Option.none();
+        });
+      });
+
+      const workstreamEvent = Effect.fn("Workstreams.workstreamEvent")(function* (
+        kind: string,
+        what: string,
+        repository: string,
+        found: typeof WorkstreamIssue.Type,
+        actor: string,
+      ) {
+        const at = timeText(yield* DateTime.now);
+        yield* leadEvent(
+          repository,
+          found.number,
+          found.title,
+          kind,
+          `${at} ${what} #${found.number} "${found.title}" by @${actor}:\n\n${quote(found.body)}`,
+        );
+      });
+
+      const add = Effect.fn("Workstreams.add")(function* (
+        repository: string,
+        number: number,
+        actor: string,
+      ) {
+        const found = yield* readIssue(repository, number);
+        if (Option.isNone(found)) {
+          return yield* goSocket.recopyAfterRemoval(repository, number);
+        }
+        if (!found.value.open) {
+          return;
+        }
+        const copy = yield* copyState.isCopied(repository);
+        const answer = yield* copyTree.add(repository, found.value.issue, copy);
+        if (answer.copyFailed) {
+          yield* copyState.breakCopy(repository);
+        }
+        if (answer.added || (copy && !answer.copyFailed)) {
+          yield* goSocket.publishWorkstreams;
+        }
+        const created =
+          answer.added ||
+          (yield* database(hasEvent({ repository, number, kind: "creation" }))).length === 0;
+        if (created) {
+          yield* workstreamEvent(
+            "creation",
+            "creation of Workstream",
+            repository,
+            found.value.issue,
+            actor,
+          );
+        }
+      });
+
+      const reopen = Effect.fn("Workstreams.reopen")(function* (
+        repository: string,
+        number: number,
+        actor: string,
+      ) {
+        const found = yield* readIssue(repository, number);
+        if (Option.isNone(found)) {
+          return;
+        }
+        const copy = yield* copyState.isCopied(repository);
+        const answer = yield* copyTree.reopen(repository, found.value.issue, copy);
+        if (answer.copyFailed) {
+          yield* copyState.breakCopy(repository);
+        }
+        if (!answer.reopened) {
+          return;
+        }
+        yield* goSocket.publishWorkstreams;
+        yield* goSocket.sendOutgoing(repository, answer.changeId);
+        yield* workstreamEvent(
+          "reopen",
+          "reopen of Workstream",
+          repository,
+          found.value.issue,
+          actor,
+        );
+      });
+
+      const remove = Effect.fn("Workstreams.remove")(function* (
+        repository: string,
+        number: number,
+      ) {
+        const answer = yield* copyTree.remove(repository, number);
+        if (answer.deleted) {
+          yield* goSocket.removeRecurringDirs(answer.recurring);
+          yield* goSocket.publishWorkstreams;
+          yield* goSocket
+            .recopyAfterRemoval(repository, number)
+            .pipe(
+              Effect.catchTag("GoSocketError", (error) =>
+                Effect.logWarning("copy the trees after the removal of the Workstream", error),
+              ),
+            );
+        }
+        yield* goSocket.stopWorkstream(repository, number);
+      });
+
       return Workstreams.of({
+        add,
+        reopen,
+        remove,
         setBrief,
         changeBrief,
         setTitle,

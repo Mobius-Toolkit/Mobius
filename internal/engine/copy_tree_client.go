@@ -3,9 +3,6 @@ package engine
 import (
 	"context"
 	"net/http"
-	"time"
-
-	gh "github.com/google/go-github/v93/github"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
 )
@@ -23,25 +20,6 @@ func (e *Engine) syncCopy(ctx context.Context, repository github.Repository) err
 		e.publish(Change{Workstreams: true})
 	}
 	return nil
-}
-
-// copiedWorkstreamIssue is the part of a Workstream issue that the Bun server program writes into its row.
-type copiedWorkstreamIssue struct {
-	Number    int64    `json:"number"`
-	Title     string   `json:"title"`
-	Body      string   `json:"body"`
-	CreatedAt string   `json:"createdAt"`
-	Labels    []string `json:"labels"`
-}
-
-func copiedWorkstreamIssueOf(issue *gh.Issue) copiedWorkstreamIssue {
-	return copiedWorkstreamIssue{
-		Number:    int64(issue.GetNumber()),
-		Title:     issue.GetTitle(),
-		Body:      issue.GetBody(),
-		CreatedAt: issue.GetCreatedAt().UTC().Format(time.RFC3339Nano),
-		Labels:    labelNames(issue),
-	}
 }
 
 // copySubtreeIntoWorkstream asks the Bun server program to copy the subtree rooted at the issue root into the

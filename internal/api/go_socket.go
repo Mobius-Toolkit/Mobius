@@ -1263,6 +1263,44 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("POST /internal/workstreams/remove-recurring-dirs", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			IDs []int64 `json:"ids"`
+		}
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		e.RemoveRecurringDirs(body.IDs)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/workstreams/recopy", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Repository string `json:"repository"`
+			Number     int64  `json:"number"`
+		}
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.RecopyAfterRemoval(r.Context(), body.Repository, body.Number); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/workstreams/stop", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Repository string `json:"repository"`
+			Number     int64  `json:"number"`
+		}
+		if !readGoSocketBody(w, r, &body) {
+			return
+		}
+		if err := e.StopWorkstream(r.Context(), body.Repository, body.Number); err != nil {
+			writeGoSocketError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("POST /internal/issues/set-state", func(w http.ResponseWriter, r *http.Request) {
 		var body goSetIssueStateRequest
 		if !readGoSocketBody(w, r, &body) {
