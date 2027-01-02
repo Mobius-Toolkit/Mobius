@@ -1423,9 +1423,6 @@ func TestANewLabelAndANewTitleOfASubIssueOfAnotherRepositoryChangeTheCopy(t *tes
 func TestALabelChangeAfterTheReadOfGitHubKeepsTheNewLabelInTheCopiedRow(t *testing.T) {
 	t.Parallel()
 	for name, write := range map[string]func(*engine.Engine, context.Context, func()) error{
-		"the write of a tree": func(e *engine.Engine, ctx context.Context, between func()) error {
-			return e.WriteTreeReadBefore(ctx, shop, 41, between)
-		},
 		"the update of an issue": func(e *engine.Engine, ctx context.Context, between func()) error {
 			return e.UpdateCopiedIssueReadBefore(ctx, shop, 41, between)
 		},

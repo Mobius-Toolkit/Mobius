@@ -40,13 +40,4 @@ export class TreeCheckApiGroup extends HttpApiGroup.make("treeCheck").add(
     success: Schema.Struct({ subIssues: Schema.Array(AddedSubIssue) }),
     error: [DatabaseError, GitHubError, UnknownRepository],
   }),
-  HttpApiEndpoint.post("appAddedIssues", "/internal/tree-check/app-added", {
-    payload: Schema.Struct({
-      repository: Schema.String,
-      workstream: Schema.Int,
-      issues: Schema.Array(AddedByAppIssue),
-    }),
-    success: Schema.Struct({ added: Schema.Array(RepositoryNumber) }),
-    error: [DatabaseError, GitHubError, UnknownRepository],
-  }),
 ) {}

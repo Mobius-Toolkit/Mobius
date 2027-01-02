@@ -55,7 +55,7 @@ func TestAutopilotDispatchesTheIssueBelowAnOpenBucketAndListTasksLeavesTheBucket
 	}
 }
 
-// Serial: the test sets the hooks beforeRecopyTrees and afterCopiedTasksTree.
+// Serial: the test sets the hook afterCopiedTasksTree.
 func TestTheDetailsOfAWorkstreamCountTheIssuesBelowABucketAndNotTheBucketAndTheClosureKeepsTheBucket(t *testing.T) {
 	fake := testkit.NewFakeGitHub(t)
 	fake.AddIssue(shop, 12, "Integrate loyalty plans")
@@ -71,21 +71,12 @@ func TestTheDetailsOfAWorkstreamCountTheIssuesBelowABucketAndNotTheBucketAndTheC
 	fake.AddIssue(shop, 52, "Other open task")
 	fake.AddSubIssue(shop, 12, 52)
 
-	holdRecopy := make(chan struct{})
-	*engine.BeforeRecopyTrees = func() {
-		*engine.BeforeRecopyTrees = nil
-		<-holdRecopy
-	}
-	t.Cleanup(func() {
-		*engine.BeforeRecopyTrees = nil
-		*engine.AfterCopiedTasksTree = nil
-	})
+	t.Cleanup(func() { *engine.AfterCopiedTasksTree = nil })
 
 	server := startCopied(t, fake)
 
 	*engine.AfterCopiedTasksTree = func() {
 		*engine.AfterCopiedTasksTree = nil
-		close(holdRecopy)
 		testkit.WaitFor(t, func() bool {
 			var count int
 			_ = server.DB.QueryRow("SELECT json_array_length(metadata, '$.github.buckets') FROM workstreams WHERE repository = ? AND number = 12", shop).Scan(&count)
