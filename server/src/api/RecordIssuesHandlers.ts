@@ -9,17 +9,8 @@ export const RecordIssuesHandlers = HttpApiBuilder.group(
   Effect.fn(function* (handlers) {
     const records = yield* RecordIssues;
 
-    return handlers
-      .handle("maintenance", ({ payload }) =>
-        records
-          .maintenance(payload.organization)
-          .pipe(Effect.catchTag("GoSocketError", Effect.die)),
-      )
-      .handle("createRecordIssue", ({ payload }) =>
-        records.create(payload).pipe(
-          Effect.catchTag("GoSocketError", Effect.die),
-          Effect.map((status) => ({ status })),
-        ),
-      );
+    return handlers.handle("maintenance", ({ payload }) =>
+      records.maintenance(payload.organization).pipe(Effect.catchTag("GoSocketError", Effect.die)),
+    );
   }),
 );

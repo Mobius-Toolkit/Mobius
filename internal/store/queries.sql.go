@@ -1901,19 +1901,6 @@ func (q *Queries) FreeLeadEvents(ctx context.Context, arg FreeLeadEventsParams) 
 	return items, nil
 }
 
-const getCIBreakFailureIssue = `-- name: GetCIBreakFailureIssue :one
-SELECT ci_failures.issue FROM ci_failures JOIN ci_failure_places ON ci_failure_places.failure = ci_failures.id
-WHERE ci_failure_places.ci_break = ? AND ci_failures.issue != 0 AND ci_failures.ended_at = ''
-ORDER BY ci_failures.id LIMIT 1
-`
-
-func (q *Queries) GetCIBreakFailureIssue(ctx context.Context, ciBreak int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, getCIBreakFailureIssue, ciBreak)
-	var issue int64
-	err := row.Scan(&issue)
-	return issue, err
-}
-
 const getChatMessage = `-- name: GetChatMessage :one
 SELECT id, repository, workstream, author, time, text, organization, browser_id, delivered_at, stopped_at, inbox_items, failed_at, cancelled_at, voice, selections, display_only, voice_seconds, links FROM chat_messages WHERE id = ?
 `
@@ -4819,57 +4806,6 @@ func (q *Queries) ListBoardTasks(ctx context.Context, endedSince interface{}) ([
 			&i.WorkstreamTitle,
 			&i.Merging,
 			&i.MergeRefusal,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listCIBreaksWithoutIssue = `-- name: ListCIBreaksWithoutIssue :many
-SELECT id, repository, workflow_id, workflow_name, run_id, run_url, run_attempt, rerun_at, result, ended_run_id, ended_at, issue, started_at, run_event, issue_row FROM ci_breaks
-WHERE ci_breaks.repository = ? AND issue = 0 AND issue_row IS NULL AND (result = 'flaky' OR result = 'hard' AND ended_at = '')
-  AND NOT EXISTS (SELECT 1 FROM ci_diagnoses WHERE ci_diagnoses.ci_break = ci_breaks.id AND ci_diagnoses.ended_at = '')
-  AND NOT EXISTS (
-    SELECT 1 FROM ci_failures JOIN ci_failure_places ON ci_failure_places.failure = ci_failures.id
-    WHERE ci_failure_places.ci_break = ci_breaks.id AND ci_failures.issue = 0 AND ci_failures.issue_row IS NOT NULL AND ci_failures.ended_at = ''
-  )
-ORDER BY id
-`
-
-// A break waits while a failure with a place of it has a pending create, so the break can take the issue of the failure.
-func (q *Queries) ListCIBreaksWithoutIssue(ctx context.Context, repository string) ([]CiBreak, error) {
-	rows, err := q.db.QueryContext(ctx, listCIBreaksWithoutIssue, repository)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []CiBreak
-	for rows.Next() {
-		var i CiBreak
-		if err := rows.Scan(
-			&i.ID,
-			&i.Repository,
-			&i.WorkflowID,
-			&i.WorkflowName,
-			&i.RunID,
-			&i.RunUrl,
-			&i.RunAttempt,
-			&i.RerunAt,
-			&i.Result,
-			&i.EndedRunID,
-			&i.EndedAt,
-			&i.Issue,
-			&i.StartedAt,
-			&i.RunEvent,
-			&i.IssueRow,
 		); err != nil {
 			return nil, err
 		}
@@ -7978,20 +7914,6 @@ func (q *Queries) SetBucketState(ctx context.Context, arg SetBucketStateParams) 
 		arg.Repository,
 		arg.Workstream,
 	)
-	return err
-}
-
-const setCIBreakIssue = `-- name: SetCIBreakIssue :exec
-UPDATE ci_breaks SET issue = ? WHERE id = ?
-`
-
-type SetCIBreakIssueParams struct {
-	Issue int64
-	ID    int64
-}
-
-func (q *Queries) SetCIBreakIssue(ctx context.Context, arg SetCIBreakIssueParams) error {
-	_, err := q.db.ExecContext(ctx, setCIBreakIssue, arg.Issue, arg.ID)
 	return err
 }
 

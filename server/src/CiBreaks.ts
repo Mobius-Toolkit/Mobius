@@ -1,4 +1,5 @@
 import { Clock, Context, DateTime, Duration, Effect, Layer, Option, Schema } from "effect";
+import { HttpClient } from "effect/http";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseError } from "./api/DatabaseError.ts";
 import type { ReadCiBreaksResult } from "./api/CiBreaks.ts";
@@ -10,6 +11,7 @@ import {
   type GitHubError,
   isGone,
   issue as readIssue,
+  jobLog,
   refusedByGitHub,
   rerunFailedJobs,
   type Repository,
@@ -21,7 +23,10 @@ import {
 import type { GoNotFound } from "./GoNotices.ts";
 import { GoNotices } from "./GoNotices.ts";
 import { GoSocket, type GoSocketError } from "./GoSocket.ts";
+import { byteLength, issueBodyBytes, jobLogTail } from "./FailureRecords.ts";
 import { IncomingEvents } from "./IncomingEvents.ts";
+import { RecordIssues } from "./RecordIssues.ts";
+import { Switches } from "./Switches.ts";
 
 // The longest age of a failed run to start a CI break.
 const maxBreakRunAge = Duration.hours(24);
@@ -29,6 +34,8 @@ const maxBreakRunAge = Duration.hours(24);
 // The start of the message of the annotation that GitHub adds to a job that passed its time limit. GitHub gives such a
 // job, its run and its step the conclusion cancelled, as it does for a cancel by a newer push.
 const timeLimitPrefix = "The job has exceeded the maximum execution time";
+
+const logSection = (log: string) => `\nEnd of the job log:\n\n\`\`\`\`\n${log}\n\`\`\`\`\n`;
 
 const database = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.mapError((cause) => new DatabaseError({ cause })));
@@ -120,6 +127,23 @@ const refusedAs = <A, R>(value: A, effect: Effect.Effect<A, GitHubError, R>) =>
     ),
   );
 
+// failedBreakStep gives the name of the first failed step of the job. A job that passed its time limit has no failed
+// step, so the first cancelled step is the one.
+const failedBreakStep = (
+  job: {
+    readonly steps?: ReadonlyArray<{
+      readonly name: string;
+      readonly conclusion: string | null;
+    }>;
+  },
+  timeLimit: string,
+) =>
+  job.steps?.find(
+    (step) =>
+      failedRunConclusion(step.conclusion ?? "") ||
+      (timeLimit !== "" && step.conclusion === "cancelled"),
+  )?.name ?? "";
+
 // newerRunRuns tells whether a run of the workflow of the break with an id above the failed run is queued or in
 // progress.
 const newerRunRuns = (byId: ReadonlyMap<number, Run>, ciBreak: typeof CiBreak.Type) =>
@@ -151,6 +175,22 @@ export class CiBreaks extends Context.Service<
       typeof ReadCiBreaksResult.Type,
       DatabaseError | GitHubError | UnknownRepository | GoSocketError | GoNotFound
     >;
+    // createIssues creates the task issue of each break of the repository that needs one: a hard break that is open, and
+    // a flaky break. The issue goes below the maintenance Workstream of the organization, with the label mobius:ready
+    // only for a flaky break. An organization with no open maintenance Workstream, or with no issue repository that
+    // Mobius can find, gets no issue, and the next poll tries again. A break whose issue fails gets a log line, and the
+    // next poll tries it again. It does not stop the other breaks. When an open failure record with a place of the break
+    // has an issue that is open, the break takes that issue and Mobius creates none. When GitHub refuses the list of jobs,
+    // Mobius creates no issue.
+    readonly createIssues: (
+      repository: string,
+    ) => Effect.Effect<void, DatabaseError | GitHubError | UnknownRepository | GoSocketError>;
+    // startTasks dispatches the task issue of each open hard break that never had a task, and starts its Implementer at
+    // once, also with Autopilot off. An issue that had a task, also an ended one, gets no new start. When the Implementer
+    // fails to start, the task stays dispatched, and the Lead can start it. A switch that is off holds the start.
+    readonly startTasks: (
+      repository: string,
+    ) => Effect.Effect<void, DatabaseError | GitHubError | UnknownRepository | GoSocketError>;
   }
 >()("mobius/server/CiBreaks") {
   static readonly layer = Layer.effect(
@@ -161,6 +201,9 @@ export class CiBreaks extends Context.Service<
       const goSocket = yield* GoSocket;
       const goNotices = yield* GoNotices;
       const incomingEvents = yield* IncomingEvents;
+      const recordIssues = yield* RecordIssues;
+      const switches = yield* Switches;
+      const http = yield* HttpClient.HttpClient;
 
       const openBreaks = SqlSchema.findAll({
         Request: Schema.Struct({ repository: Schema.String }),
@@ -259,6 +302,55 @@ export class CiBreaks extends Context.Service<
           LIMIT 1`,
       });
 
+      const breaksWithoutIssue = SqlSchema.findAll({
+        Request: Schema.Struct({ repository: Schema.String }),
+        Result: CiBreak,
+        execute: (row) => sql`
+          SELECT id, workflow_id AS workflowId, workflow_name AS workflowName, run_id AS runId, run_url AS runUrl,
+                 run_attempt AS runAttempt, run_event AS runEvent, rerun_at AS rerunAt, result, issue
+          FROM ci_breaks
+          WHERE repository = ${row.repository} AND issue = 0 AND issue_row IS NULL
+            AND (result = 'flaky' OR result = 'hard' AND ended_at = '')
+            AND NOT EXISTS (SELECT 1 FROM ci_diagnoses WHERE ci_diagnoses.ci_break = ci_breaks.id AND ci_diagnoses.ended_at = '')
+            AND NOT EXISTS (
+              SELECT 1 FROM ci_failures JOIN ci_failure_places ON ci_failure_places.failure = ci_failures.id
+              WHERE ci_failure_places.ci_break = ci_breaks.id AND ci_failures.issue = 0
+                AND ci_failures.issue_row IS NOT NULL AND ci_failures.ended_at = ''
+            )
+          ORDER BY id`,
+      });
+
+      const openHardBreaks = SqlSchema.findAll({
+        Request: Schema.Struct({ repository: Schema.String }),
+        Result: CiBreak,
+        execute: (row) => sql`
+          SELECT id, workflow_id AS workflowId, workflow_name AS workflowName, run_id AS runId, run_url AS runUrl,
+                 run_attempt AS runAttempt, run_event AS runEvent, rerun_at AS rerunAt, result, issue
+          FROM ci_breaks WHERE repository = ${row.repository} AND ended_at = '' AND result = 'hard' ORDER BY id`,
+      });
+
+      const failureIssue = SqlSchema.findAll({
+        Request: Schema.Struct({ id: Schema.Int }),
+        Result: Schema.Struct({ issue: Schema.Int }),
+        execute: (row) => sql`
+          SELECT ci_failures.issue AS issue FROM ci_failures
+          JOIN ci_failure_places ON ci_failure_places.failure = ci_failures.id
+          WHERE ci_failure_places.ci_break = ${row.id} AND ci_failures.issue != 0 AND ci_failures.ended_at = ''
+          ORDER BY ci_failures.id LIMIT 1`,
+      });
+
+      const setBreakIssue = SqlSchema.void({
+        Request: Schema.Struct({ id: Schema.Int, issue: Schema.Int }),
+        execute: (row) => sql`UPDATE ci_breaks SET issue = ${row.issue} WHERE id = ${row.id}`,
+      });
+
+      const hasTask = SqlSchema.findAll({
+        Request: Schema.Struct({ repository: Schema.String, issue: Schema.Int }),
+        Result: Schema.Struct({ found: Schema.Int }),
+        execute: (row) => sql`
+          SELECT 1 AS found FROM tasks WHERE repository = ${row.repository} AND issue = ${row.issue}`,
+      });
+
       const deleteOwnWrite = SqlSchema.void({
         Request: Schema.Struct({ id: Schema.Int }),
         execute: (row) => sql`DELETE FROM own_writes WHERE id = ${row.id}`,
@@ -295,6 +387,226 @@ export class CiBreaks extends Context.Service<
           }
         }
         return false;
+      });
+
+      // ciBreakBody gives the body of the issue of the break: the run, the result of the re-run, and each failed job of
+      // the failed attempt with its failed step and the end of its log. The body has less than issueBodyBytes bytes: a
+      // long log loses its first lines. A job log that GitHub refuses with a 4xx status, for example an expired log, gives
+      // a job with no log.
+      const ciBreakBody = Effect.fn("CiBreaks.body")(function* (
+        repository: Repository,
+        ciBreak: typeof CiBreak.Type,
+      ) {
+        const jobs = yield* runAttemptJobs(repository, ciBreak.runId, ciBreak.runAttempt);
+        const result =
+          ciBreak.result === "flaky"
+            ? "Result of the re-run: flaky. The re-run of the failed jobs passed.\n"
+            : "Result of the re-run: hard. One of these causes applies: the re-run of the failed jobs failed, GitHub refused the re-run, or a newer run of the workflow failed.\n";
+        const head = `The workflow "${ciBreak.workflowName}" failed on ${repository.defaultBranch}.\n\nRun: ${ciBreak.runUrl}\nAttempt: ${ciBreak.runAttempt}\n\n${result}`;
+        const sections: Array<string> = [];
+        const logs: Array<string> = [];
+        let used = byteLength(head);
+        for (const job of jobs) {
+          const timeLimit = yield* jobTimeLimit(repository, job);
+          if (timeLimit === "" && !failedRunConclusion(job.conclusion ?? "")) {
+            continue;
+          }
+          const step = failedBreakStep(job, timeLimit);
+          const section =
+            `\nFailed job: ${job.name}\n` +
+            (step === "" ? "" : `Failed step: ${step}\n`) +
+            (timeLimit === "" ? "" : `Time limit: ${timeLimit}\n`);
+          sections.push(section);
+          const log = yield* refusedAs(
+            "",
+            jobLog(repository, Number(job.id)).pipe(
+              Effect.provideService(HttpClient.HttpClient, http),
+            ),
+          );
+          logs.push(log.replace(/\n+$/, ""));
+          used += byteLength(section) + byteLength(logSection(""));
+        }
+        const limit = Math.floor(Math.max(0, issueBodyBytes - used) / sections.length);
+        return sections.reduce(
+          (body, section, index) =>
+            body +
+            section +
+            (logs[index] === "" ? "" : logSection(jobLogTail(logs[index] ?? "", limit))),
+          head,
+        );
+      });
+
+      // createIssue creates the issue of the break. The send of the create stores its number in the break and in each
+      // open failure record with a place of the break and no issue.
+      const createIssue = Effect.fn("CiBreaks.createIssue")(function* (
+        repository: Repository,
+        ciBreak: typeof CiBreak.Type,
+      ) {
+        const [shared] = yield* database(failureIssue({ id: ciBreak.id }));
+        if (shared !== undefined) {
+          const found = yield* readIssue(repository, shared.issue).pipe(
+            Effect.catchTag("GitHubError", (error) =>
+              refusedByGitHub(error)
+                ? Effect.logWarning("Mobius cannot read the issue of a failure record").pipe(
+                    Effect.annotateLogs({
+                      repository: repository.fullName,
+                      issue: shared.issue,
+                      error: String(error.cause),
+                    }),
+                    Effect.as("refused" as const),
+                  )
+                : Effect.fail(error),
+            ),
+          );
+          if (found === "refused") {
+            return;
+          }
+          if (Option.isSome(found) && found.value.state === "open") {
+            yield* database(setBreakIssue({ id: ciBreak.id, issue: shared.issue }));
+            if (ciBreak.result === "hard") {
+              yield* goSocket.publishCIStops;
+            }
+            return;
+          }
+        }
+        const body = yield* ciBreakBody(repository, ciBreak).pipe(
+          Effect.catchTag("GitHubError", (error) =>
+            refusedByGitHub(error)
+              ? Effect.logWarning("Mobius cannot read the jobs of a CI break").pipe(
+                  Effect.annotateLogs({
+                    repository: repository.fullName,
+                    run: ciBreak.runId,
+                    error: String(error.cause),
+                  }),
+                  Effect.as(undefined),
+                )
+              : Effect.fail(error),
+          ),
+        );
+        if (body === undefined) {
+          return;
+        }
+        yield* recordIssues.create({
+          repository: repository.fullName,
+          title: `Fix the failed workflow "${ciBreak.workflowName}" on ${repository.defaultBranch}`,
+          body,
+          start: ciBreak.result === "flaky",
+          kind: "ci_break",
+          id: ciBreak.id,
+        });
+      });
+
+      const createIssues = Effect.fn("CiBreaks.createIssues")(function* (name: string) {
+        const repository = yield* github.repository(name);
+        const breaks = yield* database(breaksWithoutIssue({ repository: repository.fullName }));
+        if (breaks.length === 0) {
+          return;
+        }
+        const workstream = yield* recordIssues.maintenance(repository.owner);
+        if (workstream.refusal !== "") {
+          yield* Effect.logWarning("Mobius cannot find the maintenance Workstream").pipe(
+            Effect.annotateLogs({ repository: repository.fullName, refusal: workstream.refusal }),
+          );
+          return;
+        }
+        if (workstream.number === 0) {
+          return;
+        }
+        for (const ciBreak of breaks) {
+          yield* createIssue(repository, ciBreak).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Mobius cannot create the issue of a CI break").pipe(
+                Effect.annotateLogs({
+                  repository: repository.fullName,
+                  ciBreak: ciBreak.id,
+                  error: String(error),
+                }),
+              ),
+            ),
+          );
+        }
+      });
+
+      // heldBySwitch records the issue as held work and tells true when the switch Start is off, or the switch Repairs is
+      // off: the issue is the issue of a CI break.
+      const heldBySwitch = Effect.fn("CiBreaks.heldBySwitch")(function* (
+        repository: string,
+        issue: number,
+      ) {
+        const off = yield* switches.off;
+        if (off.start) {
+          yield* switches.hold("start", repository, issue);
+          return true;
+        }
+        if (off.repairs) {
+          yield* switches.hold("repairs", repository, issue);
+          return true;
+        }
+        return false;
+      });
+
+      const startTasks = Effect.fn("CiBreaks.startTasks")(function* (name: string) {
+        const repository = yield* github.repository(name);
+        const breaks = yield* database(openHardBreaks({ repository: repository.fullName }));
+        for (const ciBreak of breaks) {
+          if (ciBreak.issue === 0) {
+            continue;
+          }
+          const had = yield* database(
+            hasTask({ repository: repository.fullName, issue: ciBreak.issue }),
+          );
+          if (had.length > 0) {
+            continue;
+          }
+          const workstream = yield* recordIssues.maintenance(repository.owner);
+          if (workstream.refusal !== "") {
+            yield* Effect.logWarning("Mobius cannot find the maintenance Workstream").pipe(
+              Effect.annotateLogs({ repository: repository.fullName, refusal: workstream.refusal }),
+            );
+            return;
+          }
+          if (workstream.number === 0) {
+            return;
+          }
+          const found = yield* readIssue(repository, ciBreak.issue).pipe(
+            Effect.catchTag("GitHubError", (error) =>
+              refusedByGitHub(error)
+                ? Effect.logWarning("Mobius cannot read the issue of a CI break").pipe(
+                    Effect.annotateLogs({
+                      repository: repository.fullName,
+                      issue: ciBreak.issue,
+                      error: String(error.cause),
+                    }),
+                    Effect.as(Option.none()),
+                  )
+                : Effect.fail(error),
+            ),
+          );
+          if (Option.isNone(found) || found.value.state !== "open") {
+            continue;
+          }
+          if (yield* heldBySwitch(repository.fullName, ciBreak.issue)) {
+            continue;
+          }
+          const request = {
+            repository: repository.fullName,
+            issue: ciBreak.issue,
+            workstreamRepository: workstream.repository,
+            workstream: workstream.number,
+          };
+          yield* goSocket.dispatchCiTask(request);
+          yield* goSocket.startCiImplementer(request).pipe(
+            Effect.catchTag("GoSocketError", (error) =>
+              Effect.logWarning("Mobius cannot start the Implementer of a CI break").pipe(
+                Effect.annotateLogs({
+                  repository: repository.fullName,
+                  issue: ciBreak.issue,
+                  error: error.message,
+                }),
+              ),
+            ),
+          );
+        }
       });
 
       // markTimedOutRuns gives the runs where the newest run of a workflow has the conclusion timed_out when the run is
@@ -665,7 +977,7 @@ export class CiBreaks extends Context.Service<
         return { skipped: false };
       });
 
-      return CiBreaks.of({ read });
+      return CiBreaks.of({ read, createIssues, startTasks });
     }),
   );
 }
