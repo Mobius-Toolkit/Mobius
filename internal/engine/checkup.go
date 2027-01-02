@@ -88,9 +88,11 @@ func (e *Engine) Checkup(ctx context.Context, organization string) (Checkup, err
 		return Checkup{}, err
 	default:
 		checkup.IssueRepository, checkup.IssueRepositorySource = issueRepository.FullName, source
-		if checkup.MaintenanceWorkstream, err = e.maintenanceWorkstream(ctx, issueRepository); err != nil {
+		maintenance, err := e.organizationMaintenance(ctx, organization)
+		if err != nil {
 			return Checkup{}, err
 		}
+		checkup.MaintenanceWorkstream = maintenance.number
 	}
 	if skills, ok := e.github.SkillRepository(organization); ok {
 		checkup.SkillRepository = skills.FullName

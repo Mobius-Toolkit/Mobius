@@ -3141,21 +3141,6 @@ func (q *Queries) GetLiveTaskMerging(ctx context.Context, arg GetLiveTaskMerging
 	return i, err
 }
 
-const getMaintenanceWorkstream = `-- name: GetMaintenanceWorkstream :one
-SELECT CAST(w.number AS INTEGER) AS number FROM workstreams w
-WHERE w.state = 'open' AND w.number IS NOT NULL AND w.maintenance AND w.repository = ?
-ORDER BY w.number
-LIMIT 1
-`
-
-// The open Workstream with the label mobius:maintenance in a repository, with the lowest number.
-func (q *Queries) GetMaintenanceWorkstream(ctx context.Context, repository string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, getMaintenanceWorkstream, repository)
-	var number int64
-	err := row.Scan(&number)
-	return number, err
-}
-
 const getMergeQueueHead = `-- name: GetMergeQueueHead :one
 SELECT id, repository, issue, workstream, state, dispatched_at, branch, queued_at, fix_rounds, pull_request, judged_at, worker_restarts, worker, worker_input, review_rounds, review_comment, check_head, approved_review, refused_review, needs_human_at, conflict_head, ci_failed_head, state_at, long_wait_at, check_errors, lead_findings, recoveries, break_wait_head, rerun_head, rerun_runs, workstream_repository, branch_checked, auto_merge, approved_head, report, approved_report, approved_again_head, approved_again_comment, approved_report_head, merge_queued_at, reviewed_head, approved_again_change, merge_head_at, total_fix_rounds, total_review_rounds, review_head, review_body, review_report FROM tasks
 WHERE repository = ? AND state <> 'ended' AND merge_queued_at IS NOT NULL
@@ -5693,6 +5678,7 @@ type ListCopiedWorkstreamsWithIssueRow struct {
 	Workstream int64
 }
 
+// The open Workstream with the label mobius:maintenance in a repository, with the lowest number.
 func (q *Queries) ListCopiedWorkstreamsWithIssue(ctx context.Context, arg ListCopiedWorkstreamsWithIssueParams) ([]ListCopiedWorkstreamsWithIssueRow, error) {
 	rows, err := q.db.QueryContext(ctx, listCopiedWorkstreamsWithIssue, arg.Repository, arg.Number)
 	if err != nil {

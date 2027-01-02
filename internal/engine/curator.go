@@ -1,17 +1,12 @@
 package engine
 
 import (
-	"context"
-	"database/sql"
 	_ "embed"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/Mobius-Toolkit/Mobius/internal/github"
 )
 
 //go:embed prompts/curator.md
@@ -30,16 +25,6 @@ type editMemoryInput struct {
 	Old    string `json:"old"`
 	New    string `json:"new"`
 	Reason string `json:"reason"`
-}
-
-// maintenanceWorkstream gives the number of the maintenance Workstream of repository: the open Workstream with
-// the maintenance setting and the lowest number. It gives 0 when repository has none.
-func (e *Engine) maintenanceWorkstream(ctx context.Context, repository github.Repository) (int64, error) {
-	number, err := e.queries.GetMaintenanceWorkstream(ctx, repository.FullName)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
-	}
-	return number, err
 }
 
 func (e *Engine) checkTellCurator(c caller, input tellCuratorInput) error {

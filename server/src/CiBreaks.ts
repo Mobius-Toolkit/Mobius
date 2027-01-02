@@ -83,8 +83,6 @@ const newestWorkflowRuns = (runs: ReadonlyArray<Run>) => {
   return newest;
 };
 
-// newerRunRuns tells whether a run of the workflow of the break with an id above the failed run is queued or in
-// progress.
 const toRun = (raw: {
   readonly id: number | bigint;
   readonly workflow_id: number | bigint;
@@ -122,6 +120,8 @@ const refusedAs = <A, R>(value: A, effect: Effect.Effect<A, GitHubError, R>) =>
     ),
   );
 
+// newerRunRuns tells whether a run of the workflow of the break with an id above the failed run is queued or in
+// progress.
 const newerRunRuns = (byId: ReadonlyMap<number, Run>, ciBreak: typeof CiBreak.Type) =>
   [...byId.values()].some(
     (run) =>

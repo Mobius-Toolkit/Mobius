@@ -925,12 +925,6 @@ ORDER BY w.number, w.repository
 LIMIT 1;
 
 -- The open Workstream with the label mobius:maintenance in a repository, with the lowest number.
--- name: GetMaintenanceWorkstream :one
-SELECT CAST(w.number AS INTEGER) AS number FROM workstreams w
-WHERE w.state = 'open' AND w.number IS NOT NULL AND w.maintenance AND w.repository = ?
-ORDER BY w.number
-LIMIT 1;
-
 -- name: ListCopiedWorkstreamsWithIssue :many
 SELECT w.repository, CAST(w.number AS INTEGER) AS workstream FROM issues i
 JOIN workstreams w ON w.id = i.workstream
