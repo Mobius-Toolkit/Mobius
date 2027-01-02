@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/github"
-	"github.com/Mobius-Toolkit/Mobius/internal/store"
 )
 
 // requestStart sets the Start of the issue number in the Bun server program. It gives false when the issue has no row
@@ -27,28 +26,4 @@ func (e *Engine) clearStart(ctx context.Context, repositoryName string, number i
 // changes, one time on the first poll of a repository or after an upgrade.
 func (e *Engine) upgradeReadyStarts(ctx context.Context, repository github.Repository) error {
 	return e.bunCall(ctx, http.MethodPost, "/internal/issues/upgrade-ready-starts", map[string]any{"repository": repository.FullName}, nil)
-}
-
-// sendStart removes the label mobius:ready from the issue as an own write, and drops it from the copied labels of the
-// row.
-func (e *Engine) sendStart(ctx context.Context, repository github.Repository, change store.OutgoingChange) (bool, error) {
-	number := change.Number.Int64
-	issue, err := repository.Issue(ctx, number)
-	if err != nil {
-		return e.failed(ctx, repository, change, err)
-	}
-	if issue == nil {
-		return false, e.refuse(ctx, change)
-	}
-	if pending, err := e.sendLabel(ctx, repository, change, issue, readyLabel, false); pending || err != nil {
-		return pending, err
-	}
-	if !hasLabel(issue, readyLabel) {
-		return false, nil
-	}
-	sent, err := e.queries.GetOutgoingChange(ctx, change.ID)
-	if err != nil || sent.Status != "sent" {
-		return false, err
-	}
-	return false, e.changeCopiedLabels(ctx, change.Repository, number, nil, []string{readyLabel})
 }
