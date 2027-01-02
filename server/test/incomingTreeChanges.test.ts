@@ -6,6 +6,7 @@ import { Effect, Layer, Ref } from "effect";
 import { SqlClient } from "effect/sql";
 import { GitHub, type Repository, UnknownRepository } from "../src/GitHub.ts";
 import { GoSocket } from "../src/GoSocket.ts";
+import { OutgoingChanges } from "../src/OutgoingChanges.ts";
 import { IncomingTreeChanges } from "../src/IncomingTreeChanges.ts";
 import { testDatabase } from "./testDatabase.ts";
 
@@ -105,7 +106,9 @@ const services = IncomingTreeChanges.layer.pipe(
           goCalls.push(`state ${name}#${number} ${state}`);
           return 1;
         }),
-      sendOutgoing: (name, id) =>
+    }),
+    Layer.mock(OutgoingChanges)({
+      sendNow: (name, id) =>
         Effect.sync(() => {
           goCalls.push(`send ${name} ${id}`);
         }),

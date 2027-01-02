@@ -72,10 +72,6 @@ type Engine struct {
 	// endRefusedCreate take turns. Else a poll can post the second Approval message of a created Workstream before the
 	// result that the number comes later.
 	approvedResultMu sync.Mutex
-	// outgoingItems holds one mutex for each item with outgoing changes, by "repository#number". It makes the sends of the
-	// item take turns, so a send of the poll and an immediate send cannot both post the same comment. The poll skips an
-	// item that another send holds, so one slow send does not stop the poll of the other items.
-	outgoingItems sync.Map
 	// judgeRuns holds the judgeRun of each Judge session that the Bun server program runs, by the id of the task.
 	judgeRuns sync.Map
 	// reviewRuns holds the reviewRun of each Reviewer session that the Bun server program runs, by the id of the task.

@@ -3,10 +3,8 @@ package engine_test
 import (
 	"net/http"
 	"slices"
-	"sync"
 	"testing"
 
-	"github.com/Mobius-Toolkit/Mobius/internal/engine"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit"
 	"github.com/Mobius-Toolkit/Mobius/internal/testkit/testserver"
 )
@@ -182,20 +180,18 @@ func TestCloseProjectPostsTheReportAndClosesAProjectWithNoOpenSubIssueAsComplete
 	}
 }
 
-// Serial: it sets the hook BeforeSendNowLock, a package variable.
 func TestCloseProjectRefusesWhenAnOpenSubIssueAppearsDuringTheCommentPost(t *testing.T) {
+	t.Parallel()
 	fake := testkit.NewFakeGitHub(t)
-	var once sync.Once
-	previous := *engine.BeforeSendNowLock
-	t.Cleanup(func() { *engine.BeforeSendNowLock = previous })
-	*engine.BeforeSendNowLock = func(e *engine.Engine, _ int64) {
-		once.Do(func() {
-			fake.AddIssue(shop, 42, "Show the counters")
-			fake.AddSubIssue(shop, 41, 42)
-			e.Poll(t.Context())
-		})
-	}
+	reached, release := fake.HoldComment(shop, 41)
 	server, _ := connect(t, fake, closeProject(41, "Each item is on main."))
+	go func() {
+		<-reached
+		fake.AddIssue(shop, 42, "Show the counters")
+		fake.AddSubIssue(shop, 41, 42)
+		server.Engine.Poll(t.Context())
+		release()
+	}()
 	fake.AddIssue(shop, 41, "Stats display")
 	fake.AddLabel(shop, 41, "mobius:project", "owner")
 	fake.AddSubIssue(shop, 12, 41)

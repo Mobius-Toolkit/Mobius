@@ -129,16 +129,7 @@ func (e *Engine) endRefusedCreate(ctx context.Context, workstream int64) error {
 // sendNewWorkstream sends the pending outgoing changes of the new Workstream number in the order of the rows. A change
 // that stays pending holds the later changes until the next poll.
 func (e *Engine) sendNewWorkstream(ctx context.Context, repository github.Repository, number int64) error {
-	pending, err := e.pendingChanges(ctx, repository.FullName, number)
-	if err != nil {
-		return err
-	}
-	for _, change := range pending {
-		if waiting, err := e.sendLocked(ctx, repository, change); err != nil || waiting {
-			return err
-		}
-	}
-	return nil
+	return e.sendPendingChanges(ctx, repository, number)
 }
 
 // endCreate does the steps of the caller of the approved action that created the Workstream row. When the result of the

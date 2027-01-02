@@ -71,6 +71,9 @@ const ToolsListBody = Schema.Struct({ tools: Schema.Array(GoTool) });
 const TokenBody = Schema.Struct({ token: Schema.String });
 const ErrorBody = Schema.Struct({ error: Schema.String });
 
+export const SentField = Schema.Struct({ stays: Schema.Boolean, remaining: Schema.Boolean });
+
+const decodeSentField = HttpClientResponse.schemaBodyJson(SentField);
 const decodeAgentsMemory = HttpClientResponse.schemaBodyJson(AgentsMemory);
 const decodeToolsList = HttpClientResponse.schemaBodyJson(ToolsListBody);
 const decodeToolResult = HttpClientResponse.schemaBodyJson(GoToolResult);
@@ -170,8 +173,13 @@ export class GoSocket extends Context.Service<
     readonly skillNamesEver: (
       organization: string,
     ) => Effect.Effect<ReadonlyArray<string>, GoSocketError>;
-    // sendOutgoing sends the outgoing change id and each older pending change of its item.
-    readonly sendOutgoing: (repository: string, id: number) => Effect.Effect<void, GoSocketError>;
+    // sendField sends the outgoing change id with a field that Go writes, until P14e-3b and P14e-3c. It gives stays
+    // when the change stays pending, and remaining when the change is the create of an issue that is sent, so the
+    // later pending changes of the issue go out under the same item lock.
+    readonly sendField: (
+      repository: string,
+      id: number,
+    ) => Effect.Effect<typeof SentField.Type, GoSocketError>;
     // applyLevel acts on the live tasks of the Workstream for the level, until P16.
     readonly applyLevel: (
       repository: string,
@@ -372,11 +380,11 @@ export class GoSocket extends Context.Service<
       return body.names;
     });
 
-    const sendOutgoing = Effect.fn("GoSocket.sendOutgoing")(function* (
-      repository: string,
-      id: number,
-    ) {
-      yield* postRaw("/internal/outgoing/send", { repository, id });
+    const sendField = Effect.fn("GoSocket.sendField")(function* (repository: string, id: number) {
+      const response = yield* postRaw("/internal/outgoing/send-field", { repository, id });
+      return yield* decodeSentField(response).pipe(
+        Effect.mapError((cause) => new GoSocketError({ message: String(cause) })),
+      );
     });
 
     const applyStateLabels = Effect.fn("GoSocket.applyStateLabels")(function* (
@@ -527,7 +535,7 @@ export class GoSocket extends Context.Service<
       ghToken,
       skillRepository,
       skillNamesEver,
-      sendOutgoing,
+      sendField,
       applyStateLabels,
       addStartedRecord,
       setCopiedIssueState,

@@ -39,12 +39,12 @@ const fakeGoSocket = (found: boolean) =>
         names[organization] === undefined
           ? Effect.fail(new GoSocketError({ message: "no skill repository" }))
           : Effect.succeed(names[organization]),
-      sendOutgoing: () => Effect.die("unused"),
       setCopiedIssueState: () => Effect.die("unused"),
       issueRepository: () => Effect.die("unused"),
       dispatchCiTask: () => Effect.die("unused"),
       startCiImplementer: () => Effect.die("unused"),
       publishCIStops: Effect.void,
+      sendField: () => Effect.die("unused"),
       applyStateLabels: () => Effect.die("unused"),
       addStartedRecord: () => Effect.die("unused"),
       applyLevel: () => Effect.die("unused"),

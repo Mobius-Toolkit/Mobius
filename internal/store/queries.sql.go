@@ -2704,35 +2704,6 @@ func (q *Queries) GetNetworkPause(ctx context.Context) (string, error) {
 	return lost_at, err
 }
 
-const getNewestCommentChange = `-- name: GetNewestCommentChange :one
-SELECT id, integration, repository, number, workstream, issue, reply_to, field, text, status, created_at, tried FROM outgoing_changes WHERE repository = ? AND number = CAST(?2 AS INTEGER) AND field IN ('comment', 'question') ORDER BY id DESC LIMIT 1
-`
-
-type GetNewestCommentChangeParams struct {
-	Repository string
-	Number     int64
-}
-
-func (q *Queries) GetNewestCommentChange(ctx context.Context, arg GetNewestCommentChangeParams) (OutgoingChange, error) {
-	row := q.db.QueryRowContext(ctx, getNewestCommentChange, arg.Repository, arg.Number)
-	var i OutgoingChange
-	err := row.Scan(
-		&i.ID,
-		&i.Integration,
-		&i.Repository,
-		&i.Number,
-		&i.Workstream,
-		&i.Issue,
-		&i.ReplyTo,
-		&i.Field,
-		&i.Text,
-		&i.Status,
-		&i.CreatedAt,
-		&i.Tried,
-	)
-	return i, err
-}
-
 const getNewestInboxItem = `-- name: GetNewestInboxItem :one
 SELECT id, kind, repository, workstream, issue, text, link, time, dismissed_at, organization, title, reason, pull_request, report_link, chat_message, merging, merge_refusal, workstream_repository, questions, answer, withdrawn, metadata, answered_in_chat FROM inbox_items WHERE repository = ? AND issue = ? AND kind = ? ORDER BY id DESC LIMIT 1
 `
@@ -2809,71 +2780,6 @@ type GetNewestTaskParams struct {
 
 func (q *Queries) GetNewestTask(ctx context.Context, arg GetNewestTaskParams) (Task, error) {
 	row := q.db.QueryRowContext(ctx, getNewestTask, arg.Repository, arg.Issue)
-	var i Task
-	err := row.Scan(
-		&i.ID,
-		&i.Repository,
-		&i.Issue,
-		&i.Workstream,
-		&i.State,
-		&i.DispatchedAt,
-		&i.Branch,
-		&i.QueuedAt,
-		&i.FixRounds,
-		&i.PullRequest,
-		&i.JudgedAt,
-		&i.WorkerRestarts,
-		&i.Worker,
-		&i.WorkerInput,
-		&i.ReviewRounds,
-		&i.ReviewComment,
-		&i.CheckHead,
-		&i.ApprovedReview,
-		&i.RefusedReview,
-		&i.NeedsHumanAt,
-		&i.ConflictHead,
-		&i.CiFailedHead,
-		&i.StateAt,
-		&i.LongWaitAt,
-		&i.CheckErrors,
-		&i.LeadFindings,
-		&i.Recoveries,
-		&i.BreakWaitHead,
-		&i.RerunHead,
-		&i.RerunRuns,
-		&i.WorkstreamRepository,
-		&i.BranchChecked,
-		&i.AutoMerge,
-		&i.ApprovedHead,
-		&i.Report,
-		&i.ApprovedReport,
-		&i.ApprovedAgainHead,
-		&i.ApprovedAgainComment,
-		&i.ApprovedReportHead,
-		&i.MergeQueuedAt,
-		&i.ReviewedHead,
-		&i.ApprovedAgainChange,
-		&i.MergeHeadAt,
-		&i.TotalFixRounds,
-		&i.TotalReviewRounds,
-		&i.ReviewHead,
-		&i.ReviewBody,
-		&i.ReviewReport,
-	)
-	return i, err
-}
-
-const getNewestTaskOfPullRequest = `-- name: GetNewestTaskOfPullRequest :one
-SELECT id, repository, issue, workstream, state, dispatched_at, branch, queued_at, fix_rounds, pull_request, judged_at, worker_restarts, worker, worker_input, review_rounds, review_comment, check_head, approved_review, refused_review, needs_human_at, conflict_head, ci_failed_head, state_at, long_wait_at, check_errors, lead_findings, recoveries, break_wait_head, rerun_head, rerun_runs, workstream_repository, branch_checked, auto_merge, approved_head, report, approved_report, approved_again_head, approved_again_comment, approved_report_head, merge_queued_at, reviewed_head, approved_again_change, merge_head_at, total_fix_rounds, total_review_rounds, review_head, review_body, review_report FROM tasks WHERE repository = ? AND pull_request = ? ORDER BY id DESC LIMIT 1
-`
-
-type GetNewestTaskOfPullRequestParams struct {
-	Repository  string
-	PullRequest sql.NullInt64
-}
-
-func (q *Queries) GetNewestTaskOfPullRequest(ctx context.Context, arg GetNewestTaskOfPullRequestParams) (Task, error) {
-	row := q.db.QueryRowContext(ctx, getNewestTaskOfPullRequest, arg.Repository, arg.PullRequest)
 	var i Task
 	err := row.Scan(
 		&i.ID,
@@ -7382,47 +7288,6 @@ func (q *Queries) SetInboxItemChatAnswer(ctx context.Context, arg SetInboxItemCh
 	return err
 }
 
-const setInboxItemReportLink = `-- name: SetInboxItemReportLink :one
-UPDATE inbox_items SET report_link = ? WHERE id = ?
-RETURNING id, kind, repository, workstream, issue, text, link, time, dismissed_at, organization, title, reason, pull_request, report_link, chat_message, merging, merge_refusal, workstream_repository, questions, answer, withdrawn, metadata, answered_in_chat
-`
-
-type SetInboxItemReportLinkParams struct {
-	ReportLink string
-	ID         int64
-}
-
-func (q *Queries) SetInboxItemReportLink(ctx context.Context, arg SetInboxItemReportLinkParams) (InboxItem, error) {
-	row := q.db.QueryRowContext(ctx, setInboxItemReportLink, arg.ReportLink, arg.ID)
-	var i InboxItem
-	err := row.Scan(
-		&i.ID,
-		&i.Kind,
-		&i.Repository,
-		&i.Workstream,
-		&i.Issue,
-		&i.Text,
-		&i.Link,
-		&i.Time,
-		&i.DismissedAt,
-		&i.Organization,
-		&i.Title,
-		&i.Reason,
-		&i.PullRequest,
-		&i.ReportLink,
-		&i.ChatMessage,
-		&i.Merging,
-		&i.MergeRefusal,
-		&i.WorkstreamRepository,
-		&i.Questions,
-		&i.Answer,
-		&i.Withdrawn,
-		&i.Metadata,
-		&i.AnsweredInChat,
-	)
-	return i, err
-}
-
 const setIssueAwaitsNumber = `-- name: SetIssueAwaitsNumber :execrows
 UPDATE issues
 SET metadata = json_set(metadata, '$.mobius.awaits_number', json('true'))
@@ -7640,15 +7505,6 @@ func (q *Queries) SetOutgoingChangeStatus(ctx context.Context, arg SetOutgoingCh
 	return err
 }
 
-const setOutgoingChangeTried = `-- name: SetOutgoingChangeTried :exec
-UPDATE outgoing_changes SET tried = 1 WHERE id = ?
-`
-
-func (q *Queries) SetOutgoingChangeTried(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, setOutgoingChangeTried, id)
-	return err
-}
-
 const setOwnerActionDone = `-- name: SetOwnerActionDone :exec
 UPDATE owner_actions SET done_at = ? WHERE id = ?
 `
@@ -7718,33 +7574,6 @@ type SetPendingActionOldWorkstreamParams struct {
 
 func (q *Queries) SetPendingActionOldWorkstream(ctx context.Context, arg SetPendingActionOldWorkstreamParams) error {
 	_, err := q.db.ExecContext(ctx, setPendingActionOldWorkstream, arg.OldBrief, arg.OldTitle, arg.ID)
-	return err
-}
-
-const setQuestionComment = `-- name: SetQuestionComment :exec
-UPDATE inbox_items SET metadata = json_set(metadata, '$.github.question', CAST(?1 AS INTEGER))
-WHERE id = (
-    SELECT oldest.id FROM inbox_items AS oldest
-    WHERE oldest.repository = ?2 AND oldest.issue = CAST(?3 AS INTEGER) AND oldest.kind = 'question'
-        AND julianday(oldest.time) >= julianday(CAST(?4 AS TEXT))
-    ORDER BY julianday(oldest.time), oldest.id LIMIT 1
-)
-`
-
-type SetQuestionCommentParams struct {
-	Comment    int64
-	Repository string
-	Issue      int64
-	Since      string
-}
-
-func (q *Queries) SetQuestionComment(ctx context.Context, arg SetQuestionCommentParams) error {
-	_, err := q.db.ExecContext(ctx, setQuestionComment,
-		arg.Comment,
-		arg.Repository,
-		arg.Issue,
-		arg.Since,
-	)
 	return err
 }
 
@@ -7873,22 +7702,6 @@ func (q *Queries) SetReviewComment(ctx context.Context, arg SetReviewCommentPara
 	return err
 }
 
-const setReviewCommentOfPullRequest = `-- name: SetReviewCommentOfPullRequest :exec
-UPDATE tasks SET review_comment = ?
-WHERE id = (SELECT t.id FROM tasks t WHERE t.repository = ? AND t.pull_request = ? ORDER BY t.id DESC LIMIT 1)
-`
-
-type SetReviewCommentOfPullRequestParams struct {
-	ReviewComment sql.NullInt64
-	Repository    string
-	PullRequest   sql.NullInt64
-}
-
-func (q *Queries) SetReviewCommentOfPullRequest(ctx context.Context, arg SetReviewCommentOfPullRequestParams) error {
-	_, err := q.db.ExecContext(ctx, setReviewCommentOfPullRequest, arg.ReviewComment, arg.Repository, arg.PullRequest)
-	return err
-}
-
 const setSessionBinding = `-- name: SetSessionBinding :one
 UPDATE sessions SET harness = ?, model = ?, effort = ? WHERE id = ?
 RETURNING id, role, harness, model, repository, workstream, acp_session_id, started_at, ended_at, end_reason, queue_reason, organization, issue, parent, effort, workstream_repository, continued, context_used, context_size, queue_wait
@@ -7976,20 +7789,6 @@ type SetTaskApprovalChangeParams struct {
 
 func (q *Queries) SetTaskApprovalChange(ctx context.Context, arg SetTaskApprovalChangeParams) error {
 	_, err := q.db.ExecContext(ctx, setTaskApprovalChange, arg.ApprovedAgainChange, arg.ID)
-	return err
-}
-
-const setTaskApprovedAgainComment = `-- name: SetTaskApprovedAgainComment :exec
-UPDATE tasks SET approved_again_comment = ? WHERE id = ?
-`
-
-type SetTaskApprovedAgainCommentParams struct {
-	ApprovedAgainComment sql.NullString
-	ID                   int64
-}
-
-func (q *Queries) SetTaskApprovedAgainComment(ctx context.Context, arg SetTaskApprovedAgainCommentParams) error {
-	_, err := q.db.ExecContext(ctx, setTaskApprovedAgainComment, arg.ApprovedAgainComment, arg.ID)
 	return err
 }
 

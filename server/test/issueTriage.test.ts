@@ -5,7 +5,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { DateTime, Effect, Layer, Option, Ref } from "effect";
 import { SqlClient } from "effect/sql";
 import { GitHub, type Repository, UnknownRepository } from "../src/GitHub.ts";
-import { GoSocket } from "../src/GoSocket.ts";
+import { OutgoingChanges } from "../src/OutgoingChanges.ts";
 import { IssueTriage } from "../src/IssueTriage.ts";
 import { Triagers } from "../src/Triagers.ts";
 import { testDatabase } from "./testDatabase.ts";
@@ -122,8 +122,8 @@ const services = IssueTriage.layer.pipe(
       triaging: (issue) =>
         record(`triaging ${issue.state} ${issue.labels.join(",")}`).pipe(Effect.as(triaging)),
     }),
-    Layer.mock(GoSocket)({
-      sendOutgoing: (repo, id) => record(`send ${repo} ${id}`),
+    Layer.mock(OutgoingChanges)({
+      sendNow: (repo, id) => record(`send ${repo} ${id}`),
     }),
   ]),
   Layer.provideMerge(

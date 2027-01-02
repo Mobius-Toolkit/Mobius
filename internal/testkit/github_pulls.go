@@ -322,6 +322,9 @@ func (g *FakeGitHub) replyToReviewComment(w http.ResponseWriter, r *http.Request
 	if !decode(w, r, &request) {
 		return
 	}
+	if id := r.PathValue("id"); id != "" {
+		request.InReplyTo, _ = strconv.ParseInt(id, 10, 64)
+	}
 	caller, _ := g.validToken(r)
 	g.mu.Lock()
 	defer g.mu.Unlock()

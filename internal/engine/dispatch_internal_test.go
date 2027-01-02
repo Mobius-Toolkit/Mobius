@@ -187,7 +187,7 @@ func TestTheQuestionTimeIsTheGitHubTimeOfTheQuestionComment(t *testing.T) {
 	t.Parallel()
 	e := storingEngine(t)
 	askedAt(t, e, 5)
-	err := e.queries.SetQuestionComment(t.Context(), store.SetQuestionCommentParams{Comment: 7, Repository: "owner/shop", Issue: 41, Since: time.Unix(0, 0).UTC().Format(time.RFC3339Nano)})
+	_, err := e.db.ExecContext(t.Context(), `UPDATE inbox_items SET metadata = json_set(metadata, '$.github.question', 7) WHERE kind = 'question'`)
 	if err != nil {
 		t.Fatal(err)
 	}

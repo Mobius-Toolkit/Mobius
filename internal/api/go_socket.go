@@ -1219,16 +1219,17 @@ func GoSocketHandler(e *engine.Engine) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("POST /internal/outgoing/send", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /internal/outgoing/send-field", func(w http.ResponseWriter, r *http.Request) {
 		var body goSendOutgoingRequest
 		if !readGoSocketBody(w, r, &body) {
 			return
 		}
-		if err := e.SendOutgoing(r.Context(), body.Repository, body.ID); err != nil {
+		stays, remaining, err := e.SendField(r.Context(), body.Repository, body.ID)
+		if err != nil {
 			writeGoSocketError(w, err)
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
+		writeGoSocketJSON(w, map[string]bool{"stays": stays, "remaining": remaining})
 	})
 	mux.HandleFunc("POST /internal/incoming/apply-state-labels", func(w http.ResponseWriter, r *http.Request) {
 		var body goIncomingChangeRequest

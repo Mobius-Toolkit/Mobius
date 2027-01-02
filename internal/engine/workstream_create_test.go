@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/Mobius-Toolkit/Mobius/internal/engine"
@@ -261,44 +260,6 @@ func TestACreateThatGitHubMadeButAnsweredWith500IsFoundByItsMarkerAndGitHubHasOn
 	}
 	if got := creationEvents(t, server); got != 1 {
 		t.Errorf("creation events = %d", got)
-	}
-}
-
-// Serial: the test changes the hook beforeSendNowLock.
-func TestACreateThatAPollSentAndGitHubMadeButAnsweredWith500IsFoundByTheApprovalAndGivesTheNumber(t *testing.T) {
-	fake := testkit.NewFakeGitHub(t)
-	server, action := startCreate(t, fake)
-	fake.LoseIssueCreateAnswers(1)
-	var once sync.Once
-	t.Cleanup(func() { *engine.BeforeSendNowLock = nil })
-	*engine.BeforeSendNowLock = func(e *engine.Engine, id int64) {
-		if countRows(t, server, "SELECT count(*) FROM outgoing_changes WHERE id = ? AND field = 'create'", id) == 0 {
-			return
-		}
-		once.Do(func() {
-			if err := e.SendOutgoingChanges(t.Context(), shop); err != nil {
-				t.Error(err)
-			}
-			testkit.WaitFor(t, func() bool { return fake.HasIssue(shop, 13) })
-		})
-	}
-
-	done := decided(t, server, action, "approve", "")
-
-	if done.State != "done" || done.Result != createdNumber {
-		t.Errorf("action = %+v", done)
-	}
-	testkit.WaitFor(t, func() bool { return upkeepRows(t, server, "number = 13") == 1 })
-	testkit.WaitFor(t, func() bool { return slices.Contains(fake.Labels(shop, 13), "mobius:workstream") })
-	waitForPolls(t, fake)
-	if fake.HasIssue(shop, 14) {
-		t.Error("GitHub has two issues")
-	}
-	if got := creationEvents(t, server); got != 1 {
-		t.Errorf("creation events = %d", got)
-	}
-	if got := approvalMessages(t, server, "Created the Workstream #13."); got != 1 {
-		t.Errorf("messages with the number = %d", got)
 	}
 }
 

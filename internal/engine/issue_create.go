@@ -2,8 +2,6 @@ package engine
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"net/http"
 	"slices"
 
@@ -122,43 +120,6 @@ func (e *Engine) addIssueToCreate(ctx context.Context, repository github.Reposit
 	return answer.IssueID, answer.CreateID, nil
 }
 
-// sendIssueCreateNow sends the outgoing create change of issueID while holding the mutex of its item. When the row
-// keeps no number and still exists, it sets awaits_number in the same lock so a later poll sends one issue_created
-// event when it fills the number.
-func (e *Engine) sendIssueCreateNow(ctx context.Context, repository github.Repository, issueID, createID int64) error {
-	item := changeItem{kind: "issue", id: issueID}
-	mu := e.outgoingItem(repository.FullName, item)
-	mu.Lock()
-	defer mu.Unlock()
-	change, err := e.queries.GetOutgoingChange(ctx, createID)
-	if err != nil {
-		return err
-	}
-	if change.Status == "pending" {
-		pending, err := e.pendingItemChanges(ctx, repository.FullName, item)
-		if err != nil {
-			return err
-		}
-		if len(pending) > 0 && pending[0].ID == change.ID {
-			if _, err := e.send(ctx, repository, change); err != nil {
-				return err
-			}
-		}
-	}
-	row, err := e.queries.GetIssueByID(ctx, issueID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if row.Number.Valid {
-		return nil
-	}
-	_, err = e.queries.SetIssueAwaitsNumber(ctx, issueID)
-	return err
-}
-
 // sendIssueCreate asks the Bun server program to create the issue of row on GitHub if it has no number, and to write its
 // number, its GitHub id, its record, its kept Implementer setting and its issue_created event. It then adds the label
 // mobius:triage to the copied row of a new triage issue, and sends the remaining changes of the issue.
@@ -186,20 +147,6 @@ func (e *Engine) sendIssueCreate(ctx context.Context, repository github.Reposito
 	}
 	if answer.Record {
 		e.publish(Change{CIStops: true})
-	}
-	return e.sendNewIssue(ctx, repository, row.ID)
-}
-
-// sendNewIssue sends the remaining pending outgoing changes of issueID under the already held item mutex.
-func (e *Engine) sendNewIssue(ctx context.Context, repository github.Repository, issueID int64) (bool, error) {
-	pending, err := e.pendingItemChanges(ctx, repository.FullName, changeItem{kind: "issue", id: issueID})
-	if err != nil {
-		return false, err
-	}
-	for _, change := range pending {
-		if waiting, err := e.send(ctx, repository, change); err != nil || waiting {
-			return waiting, err
-		}
 	}
 	return false, nil
 }
