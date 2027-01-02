@@ -41,6 +41,7 @@ const fakeGoSocket = (found: boolean) =>
           : Effect.succeed(names[organization]),
       sendOutgoing: () => Effect.die("unused"),
       setCopiedIssueState: () => Effect.die("unused"),
+      createRecordIssue: () => Effect.die("unused"),
       applyStateLabels: () => Effect.die("unused"),
       addStartedRecord: () => Effect.die("unused"),
       workstreamChange: () => Effect.die("unused"),
