@@ -7,6 +7,7 @@ import { SqlClient } from "effect/sql";
 import type { AddToCreate } from "../src/api/IssueCreate.ts";
 import { GitHub, type Repository } from "../src/GitHub.ts";
 import { GoSocket } from "../src/GoSocket.ts";
+import { OutgoingChanges } from "../src/OutgoingChanges.ts";
 import { IssueCreate } from "../src/IssueCreate.ts";
 import { RecordIssues } from "../src/RecordIssues.ts";
 import { testDatabase } from "./testDatabase.ts";
@@ -37,7 +38,9 @@ const services = RecordIssues.layer.pipe(
     Layer.mock(GitHub)({ repository: () => Effect.succeed(repository) }),
     Layer.mock(GoSocket)({
       issueRepository: () => Ref.get(issueRepository),
-      sendOutgoing: (name, id) =>
+    }),
+    Layer.mock(OutgoingChanges)({
+      sendNow: (name, id) =>
         Ref.update(sent, (all) => [...all, `${name}#${id}`]).pipe(Effect.asVoid),
     }),
     Layer.mock(IssueCreate)({

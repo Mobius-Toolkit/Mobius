@@ -35,6 +35,7 @@ import { Labels } from "./Labels.ts";
 import { Comments } from "./Comments.ts";
 import { BlockerCycles } from "./BlockerCycles.ts";
 import { Buckets } from "./Buckets.ts";
+import { OutgoingChanges } from "./OutgoingChanges.ts";
 import { Trust } from "./Trust.ts";
 import { GoSocket } from "./GoSocket.ts";
 import { GoIssueBindings } from "./GoIssueBindings.ts";
@@ -183,6 +184,10 @@ const IssueCreateLive = IssueCreate.layer.pipe(
   Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer, Slots.layer]),
 );
 
+const OutgoingChangesLive = OutgoingChanges.layer.pipe(
+  Layer.provide([GitHub.layer, GoSocket.layer, GoNotices.layer]),
+);
+
 const CopyStateLive = CopyState.layer.pipe(Layer.provide(GoSocket.layer));
 
 const CopyTreeLive = CopyTree.layer.pipe(
@@ -193,7 +198,14 @@ const CopyTreeLive = CopyTree.layer.pipe(
 );
 
 const WorkstreamsLive = Workstreams.layer.pipe(
-  Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer, CopyTreeLive, CopyStateLive]),
+  Layer.provide([
+    GitHub.layer,
+    GoSocket.layer,
+    GoSession.layer,
+    CopyTreeLive,
+    CopyStateLive,
+    OutgoingChangesLive,
+  ]),
 );
 
 const IssueStartsLive = IssueStarts.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer]));
@@ -203,7 +215,7 @@ const TreeCheckLive = TreeCheck.layer.pipe(
 );
 
 const RecordIssuesLive = RecordIssues.layer.pipe(
-  Layer.provide([GitHub.layer, GoSocket.layer, IssueCreateLive]),
+  Layer.provide([GitHub.layer, GoSocket.layer, IssueCreateLive, OutgoingChangesLive]),
 );
 
 const SwitchesLive = Switches.layer.pipe(Layer.provide([GoSocket.layer, Slots.layer]));
@@ -226,6 +238,7 @@ const WorkstreamCloseLive = WorkstreamClose.layer.pipe(
   Layer.provide([
     GitHub.layer,
     GoSocket.layer,
+    OutgoingChangesLive,
     InboxLive,
     IssueStartsLive,
     IncomingEvents.layer,
@@ -346,22 +359,31 @@ const Application = Layer.mergeAll(
       JudgesLive,
       ReviewersLive,
       CuratorsLive,
-      IssueTriage.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, TriagersLive])),
+      IssueTriage.layer.pipe(
+        Layer.provide([GitHub.layer, GoSocket.layer, TriagersLive, OutgoingChangesLive]),
+      ),
       CopyStateLive,
       IncomingEvents.layer,
       IncomingChanges.layer.pipe(
         Layer.provide([
           GitHub.layer,
           GoSocket.layer,
+          OutgoingChangesLive,
           Trust.layer,
           WorkstreamsLive,
           IssueStarts.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
-          IssueTriage.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, TriagersLive])),
-          IncomingTreeChanges.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
+          IssueTriage.layer.pipe(
+            Layer.provide([GitHub.layer, GoSocket.layer, TriagersLive, OutgoingChangesLive]),
+          ),
+          IncomingTreeChanges.layer.pipe(
+            Layer.provide([GitHub.layer, GoSocket.layer, OutgoingChangesLive]),
+          ),
           WorkstreamCloseLive,
         ]),
       ),
-      IncomingTreeChanges.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer])),
+      IncomingTreeChanges.layer.pipe(
+        Layer.provide([GitHub.layer, GoSocket.layer, OutgoingChangesLive]),
+      ),
       TreeCheck.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, CopyStateLive])),
       FailureRecords.layer.pipe(Layer.provide([GitHub.layer, RecordIssuesLive])),
       RecordIssuesLive,
@@ -384,6 +406,7 @@ const Application = Layer.mergeAll(
         Layer.provide([GitHub.layer, GoSocket.layer, CopyStateLive, IncomingEvents.layer]),
       ),
       IssueCreateLive,
+      OutgoingChangesLive,
       WorkstreamCreate.layer.pipe(Layer.provide([GitHub.layer, GoSocket.layer, GoSession.layer])),
       WorkstreamsLive,
       WorkstreamCloseLive,

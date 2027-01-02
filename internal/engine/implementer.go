@@ -625,7 +625,7 @@ func (e *Engine) approve(ctx context.Context, repository github.Repository, task
 			return err
 		}
 	}
-	if err := e.linkSentApproval(ctx, task); err != nil {
+	if err := e.linkSentApproval(ctx, task.ID); err != nil {
 		return err
 	}
 	if blocked && awaitsMerge(task) {
@@ -657,21 +657,6 @@ func (e *Engine) addApprovalComment(ctx context.Context, repository github.Repos
 		return q.SetTaskApprovedAgainHead(ctx, store.SetTaskApprovedAgainHeadParams{ApprovedAgainHead: sql.NullString{String: head, Valid: true}, ID: task.ID})
 	})
 	return id, err
-}
-
-// linkSentApproval gives the newest ready_for_review Inbox item of the task the URL of the approval comment of the task,
-// when the comment is on GitHub. A poll can send the comment before approve adds the item, and then the send finds no
-// item of this approval.
-func (e *Engine) linkSentApproval(ctx context.Context, task store.Task) error {
-	current, err := e.queries.GetTask(ctx, task.ID)
-	if err != nil || !current.ApprovedAgainComment.Valid {
-		return err
-	}
-	item, err := linkReport(ctx, e.queries, current, current.ApprovedAgainComment.String, time.Time{})
-	if err == nil && item != nil {
-		e.publish(Change{Inbox: item})
-	}
-	return err
 }
 
 // cannotDo ends the turn of the Implementer with the reason for the Lead.

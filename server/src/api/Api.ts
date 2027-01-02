@@ -55,6 +55,7 @@ import { LabelsApiGroup } from "./Labels.ts";
 import { CommentsApiGroup } from "./Comments.ts";
 import { BlockerCyclesApiGroup } from "./BlockerCycles.ts";
 import { BucketsApiGroup } from "./Buckets.ts";
+import { OutgoingChangesApiGroup } from "./OutgoingChanges.ts";
 import { TrustApiGroup } from "./Trust.ts";
 import { NoticesApiGroup } from "./Notices.ts";
 import { SwitchControlApiGroup, SwitchesApiGroup } from "./Switches.ts";
@@ -140,4 +141,5 @@ export class Api extends HttpApi.make("mobius")
   .add(TrustApiGroup)
   .add(BlockerCyclesApiGroup)
   .add(BucketsApiGroup)
+  .add(OutgoingChangesApiGroup)
   .add(SkillsApiGroup) {}

@@ -15,6 +15,7 @@ import {
   type UnknownRepository,
 } from "./GitHub.ts";
 import { GoSocket, type GoSocketError } from "./GoSocket.ts";
+import { OutgoingChanges } from "./OutgoingChanges.ts";
 import { IncomingEvents } from "./IncomingEvents.ts";
 import { Inbox } from "./Inbox.ts";
 import { IssueStarts } from "./IssueStarts.ts";
@@ -26,11 +27,8 @@ const closedText = "Workstream closed";
 const closedCompleted = "completed";
 const closedNotPlanned = "not planned";
 const workstreamLabel = "mobius:workstream";
-const commentField = "comment";
 const stateLabelsField = "state_labels";
 const inboxKinds = ["question", "stopped", "lost", "ready for review", "Lead failed"];
-const markLine =
-  /^— (?:Lead|Coordinator|Triager|Implementer|Researcher|Reviewer|Judge|Curator|Diagnoser|Operator)(?: of .*)?$/;
 
 const Id = Schema.Struct({ id: Schema.Int });
 
@@ -61,13 +59,6 @@ const issueLink = (repository: string, number: number) =>
 
 const database = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.mapError((cause) => new DatabaseError({ cause })));
-
-const withoutMark = (body: string) =>
-  body
-    .split("\n")
-    .filter((line) => !markLine.test(line.trim()))
-    .join("\n")
-    .replace(/[ \t\r\n]+$/, "");
 
 const orderedTree = (rows: ReadonlyArray<typeof TreeRow.Type>) => {
   const children = new Map<number, Array<typeof TreeRow.Type>>();
@@ -161,6 +152,7 @@ export class WorkstreamClose extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const github = yield* GitHub;
       const goSocket = yield* GoSocket;
+      const outgoing = yield* OutgoingChanges;
       const inbox = yield* Inbox;
       const issueStarts = yield* IssueStarts;
       const incomingEvents = yield* IncomingEvents;
@@ -192,16 +184,6 @@ export class WorkstreamClose extends Context.Service<
           WHERE workstream_repository = ${row.repository} AND workstream = ${row.number}
             AND pull_request IS NOT NULL
           ORDER BY id`,
-      });
-
-      const newestComment = SqlSchema.findAll({
-        Request: WorkstreamKey,
-        Result: Schema.Struct({ status: Schema.String, text: Schema.NullOr(Schema.String) }),
-        execute: (row) => sql`
-          SELECT status, text FROM outgoing_changes
-          WHERE repository = ${row.repository} AND number = ${row.number}
-            AND field IN ('comment', 'question')
-          ORDER BY id DESC LIMIT 1`,
       });
 
       const getOpenWorkstream = SqlSchema.findAll({
@@ -338,25 +320,7 @@ export class WorkstreamClose extends Context.Service<
             return yield* addChange({ repository, number, field, text, at });
           }),
         );
-        yield* goSocket.sendOutgoing(repository, created.id);
-      });
-
-      // postCommentOnce adds no comment when the newest comment change of the item is pending or sent and has the same
-      // text. A step that runs again after a failure thus makes no second comment.
-      const postCommentOnce = Effect.fn("WorkstreamClose.postCommentOnce")(function* (
-        repository: string,
-        number: number,
-        text: string,
-      ) {
-        const [newest] = yield* database(newestComment({ repository, number }));
-        if (
-          newest !== undefined &&
-          newest.status !== "refused" &&
-          withoutMark(newest.text ?? "") === withoutMark(text)
-        ) {
-          return;
-        }
-        yield* sendNow(repository, number, commentField, text);
+        yield* outgoing.sendNow(repository, created.id);
       });
 
       const closeTreeIssue = Effect.fn("WorkstreamClose.closeTreeIssue")(function* (
@@ -392,7 +356,7 @@ export class WorkstreamClose extends Context.Service<
         if (Option.isNone(current) || current.value.state !== "open") {
           return;
         }
-        yield* postCommentOnce(source.fullName, number, closedText);
+        yield* outgoing.postCommentOnce(source.fullName, number, closedText);
         yield* closeTreeIssue(source, number, "not_planned");
       });
 
@@ -493,7 +457,7 @@ export class WorkstreamClose extends Context.Service<
           if (Option.isNone(pullRequest) || pullRequest.value.state !== "open") {
             continue;
           }
-          yield* postCommentOnce(row.repository, row.pullRequest, closedText);
+          yield* outgoing.postCommentOnce(row.repository, row.pullRequest, closedText);
           yield* closePullRequest(source, row.pullRequest);
         }
         yield* walkTasks(repository, workstream, (source, row) =>
@@ -576,7 +540,7 @@ export class WorkstreamClose extends Context.Service<
           }
         } else {
           yield* goSocket.publishWorkstreams;
-          yield* goSocket.sendOutgoing(repository, row.changeId);
+          yield* outgoing.sendNow(repository, row.changeId);
         }
         yield* closeUncopiedSubIssues(repository, number);
         yield* finishClose(repository, number);
@@ -767,7 +731,7 @@ export class WorkstreamClose extends Context.Service<
                   item.repository === repository.fullName
                     ? `#${number}`
                     : `${repository.fullName}#${number}`;
-                yield* postCommentOnce(
+                yield* outgoing.postCommentOnce(
                   source.fullName,
                   item.number,
                   `The Workstream ${workstream} closed as "won't do".`,

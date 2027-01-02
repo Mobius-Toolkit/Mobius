@@ -75,15 +75,6 @@ func (e *Engine) WithdrawAction(ctx context.Context, id int64) (bool, error) {
 	return true, nil
 }
 
-// SendOutgoing sends the outgoing change id of the repository.
-func (e *Engine) SendOutgoing(ctx context.Context, repository string, id int64) error {
-	found, err := e.repository(repository)
-	if err != nil {
-		return err
-	}
-	return e.sendNow(ctx, found, id)
-}
-
 // SetCopiedIssueState sets the state of the copied row of the issue, and gives the number of changed rows.
 func (e *Engine) SetCopiedIssueState(ctx context.Context, repository string, number int64, state string) (int64, error) {
 	return e.setCopiedIssueState(ctx, repository, number, state)
