@@ -1,14 +1,11 @@
 import { Effect, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
 import { Command } from "foldkit";
-import {
-  getTask,
-  getWorkstreamDetails,
-  listTasks,
-  resumeIssue,
-  startIssue,
-  stopIssue,
-} from "@/api/api.gen";
+import { Api } from "server/api";
+import { getTask, listTasks, resumeIssue, startIssue, stopIssue } from "@/api/api.gen";
 import { answer, request } from "@/lib/effects";
+import { workstreamFailures } from "@/lib/workstreamFailure";
 import { Message } from "./message";
 import { TaskLine } from "./model";
 
@@ -95,19 +92,19 @@ export const FetchFallback = Command.define("FetchFallback", {
   args: { owner: Schema.String, name: Schema.String, number: Schema.Number },
   messages: [Message.FallbackLoaded, Message.LoginRequired, Message.LoadFailed],
   execute: ({ owner, name, number }) =>
-    request(() => getWorkstreamDetails(owner, name, number)).pipe(
-      Effect.map((res) => {
-        if (res.status === 401) {
-          return Message.LoginRequired();
-        }
-        if (res.status !== 200) {
-          return Message.LoadFailed({ error: res.data.error });
-        }
-        return Message.FallbackLoaded({ fallback: res.data.data.implementer });
-      }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(Message.LoadFailed({ error: error.message })),
+    HttpApiClient.make(Api).pipe(
+      Effect.flatMap((api) =>
+        api.workstreamRoutes.getWorkstreamDetails({ params: { owner, name, number } }),
       ),
+      Effect.map((res) => Message.FallbackLoaded({ fallback: res.data.implementer })),
+      Effect.catchTags(
+        workstreamFailures(
+          () => Message.LoginRequired(),
+          (error) => Message.LoadFailed({ error }),
+          "The server cannot read the Workstream.",
+        ),
+      ),
+      Effect.provide(FetchHttpClient.layer),
     ),
 });
 

@@ -62,20 +62,3 @@ func (e *Engine) ClearIssueBinding(ctx context.Context, role, repository string,
 	}
 	return answer.err()
 }
-
-// NextSetting is the binding of the next session of a Role in a Workstream.
-type NextSetting struct {
-	Harness string
-	Model   string
-	Effort  string
-	// Own is true when the Workstream has its own setting, and false when the binding comes from the Role.
-	Own bool
-}
-
-func (e *Engine) nextSetting(ctx context.Context, role, repository string, workstream int64) (NextSetting, error) {
-	binding, level, err := e.NextBinding(ctx, role, repository, workstream)
-	if err != nil {
-		return NextSetting{}, err
-	}
-	return NextSetting{Harness: string(binding.Harness), Model: binding.Model, Effort: binding.Effort, Own: level == LevelWorkstream}, nil
-}

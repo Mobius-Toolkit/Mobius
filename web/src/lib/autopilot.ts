@@ -1,4 +1,6 @@
-import type { WorkstreamAutopilot } from "@/api/api.gen";
+import type { AutopilotLevel } from "server/api/workstream-routes";
+
+export type WorkstreamAutopilot = typeof AutopilotLevel.Type;
 
 const names: Record<WorkstreamAutopilot, string> = {
   off: "Off",

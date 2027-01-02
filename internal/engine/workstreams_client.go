@@ -30,10 +30,3 @@ func (e *Engine) changeLevel(ctx context.Context, repository string, number int6
 	request := map[string]any{"repository": repository, "number": number, "title": title, "level": level, "actor": actor}
 	return e.bunCall(ctx, http.MethodPost, "/internal/workstreams/change-level", request, nil)
 }
-
-// setEvergreen asks the Bun server program to set the evergreen setting, to send the label change and to publish the
-// change.
-func (e *Engine) setEvergreen(ctx context.Context, repository string, number int64, on bool) error {
-	request := map[string]any{"repository": repository, "number": number, "on": on}
-	return e.bunCall(ctx, http.MethodPost, "/internal/workstreams/set-evergreen", request, nil)
-}

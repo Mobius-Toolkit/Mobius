@@ -8,7 +8,6 @@ import { failureOf, unavailable, unreadable } from "@/lib/apiFailure";
 import { goBackOr, pushUrl, replaceUrl, settleScroll } from "@/lib/navigation";
 import {
   cancelUpgrade,
-  completeWorkstream,
   getDrain,
   getNetwork,
   getRelease,
@@ -17,12 +16,12 @@ import {
   listOrganizations,
   listReleaseChanges,
   login,
-  setAutopilot,
   startUpgrade,
 } from "@/api/api.gen";
 import { startLimit } from "@/lib/events";
 import { request } from "@/lib/effects";
 import { showRecord } from "@/lib/notice";
+import { workstreamFailures } from "@/lib/workstreamFailure";
 import { loadWorkstreams } from "@/lib/workstreams";
 import { SwitchKind } from "@/settings/schemas";
 import { Message } from "./message";
@@ -249,33 +248,32 @@ export const SelectAutopilot = Command.define("SelectAutopilot", {
   },
   messages: [Message.SelectAutopilotSucceeded, Message.SelectAutopilotFailed],
   execute: ({ owner, name, number, from, to }) =>
-    request(() => setAutopilot(owner, name, number, { level: to })).pipe(
+    HttpApiClient.make(Api).pipe(
+      Effect.flatMap((client) =>
+        client.workstreamRoutes.setAutopilot({
+          params: { owner, name, number },
+          payload: { level: to },
+        }),
+      ),
       Effect.map((res) => {
-        if (res.status === 200) {
-          showRecord(res.data.record);
-          return Message.SelectAutopilotSucceeded({
-            repository: `${owner}/${name}`,
-            from,
-            to,
-            number,
-          });
-        }
-        return Message.SelectAutopilotFailed({
+        showRecord(res.record);
+        return Message.SelectAutopilotSucceeded({
           repository: `${owner}/${name}`,
+          from,
+          to,
           number,
-          error: res.data.error,
         });
       }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(
-          Message.SelectAutopilotFailed({
-            repository: `${owner}/${name}`,
-            number,
-            error: error.message,
-          }),
+      Effect.catchTags(
+        workstreamFailures(
+          undefined,
+          (error) =>
+            Message.SelectAutopilotFailed({ repository: `${owner}/${name}`, number, error }),
+          "The server cannot set the Autopilot level.",
         ),
       ),
       Effect.tap(() => Effect.forkDetach(loadWorkstreams())),
+      Effect.provide(FetchHttpClient.layer),
     ),
 });
 
@@ -283,27 +281,23 @@ export const CloseWorkstream = Command.define("CloseWorkstream", {
   args: { owner: Schema.String, name: Schema.String, number: Schema.Number },
   messages: [Message.CloseWorkstreamSucceeded, Message.CloseWorkstreamFailed],
   execute: ({ owner, name, number }) =>
-    request(() => completeWorkstream(owner, name, number)).pipe(
+    HttpApiClient.make(Api).pipe(
+      Effect.flatMap((client) =>
+        client.workstreamRoutes.completeWorkstream({ params: { owner, name, number } }),
+      ),
       Effect.map((res) => {
-        if (res.status === 200) {
-          showRecord(res.data.record);
-          return Message.CloseWorkstreamSucceeded({ repository: `${owner}/${name}`, number });
-        }
-        return Message.CloseWorkstreamFailed({
-          repository: `${owner}/${name}`,
-          number,
-          error: res.data.error,
-        });
+        showRecord(res.record);
+        return Message.CloseWorkstreamSucceeded({ repository: `${owner}/${name}`, number });
       }),
-      Effect.catchTag("RequestFailed", (error) =>
-        Effect.succeed(
-          Message.CloseWorkstreamFailed({
-            repository: `${owner}/${name}`,
-            number,
-            error: error.message,
-          }),
+      Effect.catchTags(
+        workstreamFailures(
+          undefined,
+          (error) =>
+            Message.CloseWorkstreamFailed({ repository: `${owner}/${name}`, number, error }),
+          "The server cannot close the Workstream.",
         ),
       ),
+      Effect.provide(FetchHttpClient.layer),
     ),
 });
 

@@ -2,14 +2,9 @@ import { Effect, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { Api } from "server/api";
-import {
-  listNeedsHuman,
-  listWaitingWorkstreams,
-  listWorkstreams,
-  type NeedsHuman,
-  type WaitingWorkstream,
-  type Workstream,
-} from "@/api/api.gen";
+import { listNeedsHuman, type NeedsHuman } from "@/api/api.gen";
+import { failureOf, unavailable, unreadable } from "./apiFailure";
+import type { WaitingWorkstream, Workstream } from "@/workstreams/schemas";
 import { Agent } from "@/transcript/schemas";
 import { request } from "./effects";
 import { onEvent, onReopen } from "./events";
@@ -80,27 +75,34 @@ const loadWorking = HttpApiClient.make(Api).pipe(
   Effect.provide(FetchHttpClient.layer),
 );
 
-const loadList = request(() => listWorkstreams()).pipe(
-  Effect.map((res) => {
-    if (res.status === 401) {
-      showLogin();
-    } else if (res.status === 200) {
-      setState({ list: res.data.data, error: undefined });
-    } else {
-      setState({ error: res.data.error });
-    }
+const loadList = HttpApiClient.make(Api).pipe(
+  Effect.flatMap((client) => client.workstreamRoutes.listWorkstreams()),
+  Effect.map((res) => setState({ list: res.data, error: undefined })),
+  Effect.catchTags({
+    DatabaseError: () =>
+      Effect.sync(() => setState({ error: "The server cannot read the Workstreams." })),
+    HttpClientError: (error) =>
+      failureOf(error).pipe(
+        Effect.map(({ status, error: text }) => {
+          if (status === 401) {
+            showLogin();
+          } else {
+            setState({ error: text || unavailable(status) });
+          }
+        }),
+      ),
+    SchemaError: () => Effect.sync(() => setState({ error: unreadable })),
   }),
-  Effect.catchTag("RequestFailed", (error) =>
-    Effect.sync(() => setState({ error: error.message })),
-  ),
+  Effect.provide(FetchHttpClient.layer),
 );
 
-const loadWaiting = Effect.fnUntraced(function* () {
-  const res = yield* request(() => listWaitingWorkstreams());
-  if (res.status === 200) {
-    setState({ waiting: res.data.data });
-  }
-}, Effect.ignore);
+const loadWaiting = () =>
+  HttpApiClient.make(Api).pipe(
+    Effect.flatMap((client) => client.workstreamRoutes.listWaitingWorkstreams()),
+    Effect.map((res) => setState({ waiting: res.data })),
+    Effect.ignore,
+    Effect.provide(FetchHttpClient.layer),
+  );
 
 const loadNeedsHuman = Effect.fnUntraced(function* () {
   const res = yield* request(() => listNeedsHuman());

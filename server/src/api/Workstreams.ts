@@ -16,8 +16,6 @@ export const ChangeWorkstreamLevel = Schema.Struct({
   actor: Schema.String,
 });
 
-export const SetWorkstreamEvergreen = Schema.Struct({ ...Workstream, on: Schema.Boolean });
-
 export class WorkstreamsApiGroup extends HttpApiGroup.make("workstreams").add(
   HttpApiEndpoint.post("setWorkstreamBrief", "/internal/workstreams/set-brief", {
     payload: SetWorkstreamBrief,
@@ -31,11 +29,6 @@ export class WorkstreamsApiGroup extends HttpApiGroup.make("workstreams").add(
   }),
   HttpApiEndpoint.post("changeWorkstreamLevel", "/internal/workstreams/change-level", {
     payload: ChangeWorkstreamLevel,
-    success: Schema.Struct({}),
-    error: DatabaseError,
-  }),
-  HttpApiEndpoint.post("setWorkstreamEvergreen", "/internal/workstreams/set-evergreen", {
-    payload: SetWorkstreamEvergreen,
     success: Schema.Struct({}),
     error: DatabaseError,
   }),

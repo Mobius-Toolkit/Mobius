@@ -43,6 +43,7 @@ const TreeRow = Schema.Struct({
   repository: Schema.String,
   state: Schema.String,
   title: Schema.String,
+  kind: Schema.String,
 });
 
 const Buckets = Schema.fromJsonString(
@@ -77,6 +78,12 @@ const orderedTree = (rows: ReadonlyArray<typeof TreeRow.Type>) => {
   const walk = (parent: number): ReadonlyArray<typeof TreeRow.Type> =>
     (children.get(parent) ?? []).flatMap((row) => [row, ...walk(row.id)]);
   return walk(0);
+};
+
+export type CopiedTask = typeof ClosureItem.Type & {
+  readonly open: boolean;
+  readonly bucket: boolean;
+  readonly project: boolean;
 };
 
 export type WorkstreamCloseError = DatabaseError | GoSocketError | GitHubError | UnknownRepository;
@@ -124,6 +131,12 @@ export class WorkstreamClose extends Context.Service<
       repository: string,
       number: number,
     ) => Effect.Effect<string, WorkstreamRefusedError>;
+    // copiedTasks gives the buckets of the Workstream, and then the issues of its copied tree in the order of the tree.
+    // It leaves out an issue in a repository that the Mobius App cannot read.
+    readonly copiedTasks: (
+      repository: Repository,
+      number: number,
+    ) => Effect.Effect<ReadonlyArray<CopiedTask>, DatabaseError | GitHubError>;
     // closure gives the items that closeWontDo closes, in the order of the close: the open pull requests of the tasks,
     // the open task issues, and the Workstream issue last.
     readonly closure: (
@@ -164,7 +177,7 @@ export class WorkstreamClose extends Context.Service<
         Request: WorkstreamKey,
         Result: TreeRow,
         execute: (row) => sql`
-          SELECT i.id, i.parent, coalesce(i.number, 0) AS number, i.repository, i.state, i.title
+          SELECT i.id, i.parent, coalesce(i.number, 0) AS number, i.repository, i.state, i.title, i.kind
           FROM issues i
           JOIN workstreams w ON w.id = i.workstream
           WHERE w.repository = ${row.repository} AND w.number = ${row.number}
@@ -644,21 +657,22 @@ export class WorkstreamClose extends Context.Service<
         repository: Repository,
         number: number,
       ) {
-        const tree = orderedTree(
-          yield* database(listTree({ repository: repository.fullName, number })),
+        const key = { repository: repository.fullName, number };
+        const [rows, stored] = yield* database(
+          sql.withTransaction(Effect.all([listTree(key), getBuckets(key)])),
         );
-        const [stored] = yield* database(getBuckets({ repository: repository.fullName, number }));
-        const buckets = yield* database(Schema.decodeEffect(Buckets)(stored?.buckets ?? "[]"));
-        const tasks: Array<typeof ClosureItem.Type & { readonly open: boolean }> = buckets.map(
-          (bucket) => ({
-            pullRequest: false,
-            repository: repository.fullName,
-            number: bucket.number ?? 0,
-            title: bucket.title,
-            url: issueLink(repository.fullName, bucket.number ?? 0),
-            open: bucket.state === "open",
-          }),
-        );
+        const tree = orderedTree(rows);
+        const buckets = yield* database(Schema.decodeEffect(Buckets)(stored[0]?.buckets ?? "[]"));
+        const tasks: Array<CopiedTask> = buckets.map((bucket) => ({
+          pullRequest: false,
+          repository: repository.fullName,
+          number: bucket.number ?? 0,
+          title: bucket.title,
+          url: issueLink(repository.fullName, bucket.number ?? 0),
+          open: bucket.state === "open",
+          bucket: true,
+          project: false,
+        }));
         for (const row of tree) {
           if (row.number === 0) {
             continue;
@@ -674,6 +688,8 @@ export class WorkstreamClose extends Context.Service<
             title: row.title,
             url: issueLink(source.value.fullName, row.number),
             open: row.state === "open",
+            bucket: false,
+            project: row.kind === "project",
           });
         }
         return tasks;
@@ -786,6 +802,7 @@ export class WorkstreamClose extends Context.Service<
         close,
         retryCloses,
         complete,
+        copiedTasks,
         closure,
         closeWontDo,
         closing: Ref.get(running),

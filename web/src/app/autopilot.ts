@@ -1,8 +1,7 @@
 import { cn } from "cn";
 import { Option } from "effect";
 import type { Html, HtmlBuilder } from "foldkit/html";
-import type { WorkstreamAutopilot } from "@/api/api.gen";
-import { levelName, levels } from "@/lib/autopilot";
+import { levelName, levels, type WorkstreamAutopilot } from "@/lib/autopilot";
 import { buttonClass } from "@/ui/button";
 import { renderChoiceItem } from "@/ui/choice";
 import { autopilotIcon, chevronDownIcon } from "@/ui/icons";

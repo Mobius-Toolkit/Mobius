@@ -158,14 +158,10 @@ func TestTheCloseOfAWorkstreamStartsACurator(t *testing.T) {
 			fake.AddIssue(shop, 41, "Add plan model")
 			fake.AddSubIssue(shop, 12, 41)
 			fake.CloseIssue(shop, 41)
-			if _, err := server.Engine.CompleteWorkstream(t.Context(), shop, 12); err != nil {
-				t.Fatal(err)
-			}
+			closeWorkstreamAs(t, server, "complete", 12)
 		},
 		"won't do": func(t *testing.T, server *testserver.Server, _ *testkit.FakeGitHub) {
-			if _, err := server.Engine.CloseWorkstreamWontDo(t.Context(), shop, 12); err != nil {
-				t.Fatal(err)
-			}
+			closeWorkstreamAs(t, server, "close", 12)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -304,9 +300,7 @@ func TestTwoStartsDuringACuratorSessionGiveOneMoreCuratorSession(t *testing.T) {
 		t.Fatalf("Curators after 10 sessions = %+v", sessions)
 	}
 	endLeads(t, server, 12)
-	if _, err := server.Engine.CloseWorkstreamWontDo(t.Context(), shop, 12); err != nil {
-		t.Fatal(err)
-	}
+	closeWorkstreamAs(t, server, "close", 12)
 	if sessions := curatorSessions(t, server); len(sessions) != 2 {
 		t.Fatalf("Curators during the first session = %+v", sessions)
 	}

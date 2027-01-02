@@ -27,6 +27,7 @@ const fakeGoSocket = Layer.succeed(
     applyStateLabels: () => Effect.die("unused"),
     addStartedRecord: () => Effect.die("unused"),
     applyLevel: () => Effect.die("unused"),
+    setLevel: () => Effect.die("unused"),
     creatorClosed: () => Effect.die("unused"),
     removeRecurringDirs: () => Effect.die("unused"),
     stopWorkstream: () => Effect.die("unused"),

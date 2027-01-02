@@ -724,9 +724,7 @@ func TestAnApprovedEditWorkstreamAfterTheWorkstreamClosedChangesNothing(t *testi
 
 	run(t, server, leadSpec(t), "Change both.")
 	action := waitForActions(t, server, 1)[0]
-	if _, err := server.Engine.CloseWorkstreamWontDo(t.Context(), shop, 12); err != nil {
-		t.Fatal(err)
-	}
+	closeWorkstreamAs(t, server, "close", 12)
 	done := decided(t, server, action.ID, "approve", "")
 
 	if done.State != "pending" || done.Error != "The issue is not an open Workstream." {

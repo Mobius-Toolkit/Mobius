@@ -61,7 +61,6 @@ var (
 	HangTimeout              = &hangTimeout
 	AfterActionRun           = &afterActionRun
 	AfterDownload            = &afterDownload
-	AfterCopiedTasksTree     = &afterCopiedTasksTree
 	BeforeLeadIssueWait      = &beforeLeadIssueWait
 	BeforeRemoveResearchCopy = &beforeRemoveResearchCopy
 	ErrHung                  = errHung

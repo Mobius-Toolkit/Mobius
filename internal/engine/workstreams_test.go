@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"reflect"
@@ -27,6 +28,14 @@ type workstream struct {
 	ReportedFinished bool   `json:"reportedFinished"`
 	ReadyToMerge     bool   `json:"readyToMerge"`
 	OpenTodos        int64  `json:"openTodos"`
+}
+
+// closeWorkstreamAs closes the Workstream number as the Owner: action is complete, or close for "won't do".
+func closeWorkstreamAs(t *testing.T, server *testserver.Server, action string, number int64) {
+	t.Helper()
+	if status, body := send(t, server, http.MethodPost, fmt.Sprintf("/api/workstreams/%s/%d/%s", shop, number, action), ""); status != http.StatusOK {
+		t.Fatalf("%s: status = %d: %s", action, status, body)
+	}
 }
 
 // send sends a request with the JSON body to the API path, and gives the status and the body of the response.

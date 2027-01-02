@@ -297,9 +297,7 @@ hang = true
 		return len(sessions) == 1 && len(promptTexts(t, server, sessions[0].ID)) == 1
 	})
 
-	if _, err := server.Engine.CloseWorkstreamWontDo(t.Context(), shop, 12); err != nil {
-		t.Fatal(err)
-	}
+	closeWorkstreamAs(t, server, "close", 12)
 
 	session := endedOperators(t, server, 1)[0]
 	if session.EndReason.String != "stopped" {
