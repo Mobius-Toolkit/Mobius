@@ -45,7 +45,7 @@ import { IncomingTreeChangesApiGroup } from "./IncomingTreeChanges.ts";
 import { TreeCheckApiGroup } from "./TreeCheck.ts";
 import { CopyTreeApiGroup } from "./CopyTree.ts";
 import { FailureRecordsApiGroup } from "./FailureRecords.ts";
-import { CiBreaksApiGroup } from "./CiBreaks.ts";
+import { CiBreaksApiGroup, CiStopsApiGroup } from "./CiBreaks.ts";
 import { RecordIssuesApiGroup } from "./RecordIssues.ts";
 import { IssueTriageApiGroup } from "./IssueTriage.ts";
 import { InboxApiGroup, InboxItemsApiGroup } from "./Inbox.ts";
@@ -124,6 +124,7 @@ export class Api extends HttpApi.make("mobius")
   .add(CopyTreeApiGroup)
   .add(FailureRecordsApiGroup)
   .add(CiBreaksApiGroup)
+  .add(CiStopsApiGroup)
   .add(RecordIssuesApiGroup)
   .add(IssueCreateApiGroup)
   .add(WorkstreamCreateApiGroup)

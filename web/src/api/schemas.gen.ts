@@ -534,21 +534,6 @@ export const UpgradeCheckupToolResponse = S.Struct({
 
 
 /**
- * ListCIStops returns one item for each open hard CI break that has a task issue, in the order of the repositories and then of the break ids.
- */
-export const ListCIStopsResponse = S.Struct({
-  "data": S.Array(S.Struct({
-  "branch": S.String.annotate({ description: 'Branch is the default branch of the repository' }),
-  "issue": S.Number.annotate({ description: 'Issue is the number of the task issue of the break' }),
-  "issueUrl": S.String.annotate({ description: 'IssueUrl is the GitHub URL of the task issue' }),
-  "repository": S.String.annotate({ description: 'Repository is the full name of the repository, as \"owner\/name\"' }),
-  "runUrl": S.String.annotate({ description: 'RunUrl is the GitHub URL of the failed run' }),
-  "workflow": S.String.annotate({ description: 'Workflow is the name of the workflow that fails' })
-}).annotate({ description: 'CIStop is the stop of the dispatch of a repository because of a hard CI break on its default branch.' })).annotate({ description: 'Data is the payload of the response' })
-}).annotate({ description: 'Envelope is the body of each success response.' })
-
-
-/**
  * GetDrain returns the state of the drain.
  */
 export const GetDrainResponse = S.Struct({

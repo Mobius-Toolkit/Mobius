@@ -1091,51 +1091,6 @@
         ]
       }
     },
-    "/api/ci-stops": {
-      "get": {
-        "description": "ListCIStops returns one item for each open hard CI break that has a task issue, in the order of the repositories and then of the break ids.",
-        "operationId": "ListCIStops",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_Array_CIStop"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "422": {
-            "$ref": "#/components/responses/UnprocessableEntity"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          }
-        },
-        "security": [
-          {
-            "mobius_session": []
-          }
-        ],
-        "tags": [
-          "ci-stops"
-        ]
-      }
-    },
     "/api/drain": {
       "get": {
         "description": "GetDrain returns the state of the drain.",
@@ -4943,24 +4898,6 @@
             "description": "Data is the payload of the response",
             "items": {
               "$ref": "#/components/schemas/BoardTask"
-            }
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "description": "Envelope is the body of each success response."
-      },
-      "Envelope_Array_CIStop": {
-        "type": "object",
-        "title": "Envelope_Array_CIStop",
-        "properties": {
-          "data": {
-            "type": "array",
-            "title": "[]CIStop",
-            "description": "Data is the payload of the response",
-            "items": {
-              "$ref": "#/components/schemas/CIStop"
             }
           }
         },

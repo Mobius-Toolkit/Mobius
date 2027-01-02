@@ -190,7 +190,10 @@ const services = CiBreaks.layer.pipe(
       off: Effect.sync(() => fake.off),
       hold: (kind, _repository, issue) => Effect.sync(() => held.push(`${kind} ${issue}`)),
     }),
-    Layer.mock(GitHub)({ repository: () => Effect.succeed(repository) }),
+    Layer.mock(GitHub)({
+      repository: () => Effect.succeed(repository),
+      repositories: () => Effect.succeed([repository]),
+    }),
     Layer.mock(GoSocket)({
       publishCIStops: Ref.update(stops, (count) => count + 1),
       publishWorkstreams: Effect.void,
@@ -936,6 +939,89 @@ describe("CiBreaks tasks", () => {
       assert.deepStrictEqual(
         dispatched.map((request) => request.issue),
         [31],
+      );
+    }).pipe(Effect.provide(services)),
+  );
+});
+
+describe("CiBreaks stops", () => {
+  it.effect("gives the issues of the open hard breaks that have an issue", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      yield* insertBreak("hard", 30, 1);
+      yield* insertBreak("hard", 0, 2);
+      yield* insertBreak("flaky", 31, 3);
+      const breaks = yield* CiBreaks;
+
+      assert.deepStrictEqual(yield* breaks.stop("owner/shop"), [30]);
+      assert.deepStrictEqual(yield* breaks.stop("owner/other"), []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("adds the number 0 for an open hard break with no issue and an open diagnosis", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* insertBreak("hard", 0, 1);
+      yield* sql`INSERT INTO ci_diagnoses (repository, pull_request, ci_break, head, created_at)
+        VALUES ('owner/shop', 0, 1, 'abc', '2027-01-02T10:00:00Z')`;
+      const breaks = yield* CiBreaks;
+
+      assert.deepStrictEqual(yield* breaks.stop("owner/shop"), [0]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("lists the stops of the breaks with an issue and ends them with the break", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* insertBreak("hard", 30, 1);
+      yield* insertBreak("hard", 0, 2);
+      yield* insertBreak("flaky", 31, 3);
+      const breaks = yield* CiBreaks;
+
+      assert.deepStrictEqual(yield* breaks.stops, [
+        {
+          repository: "owner/shop",
+          branch: "main",
+          workflow: "CI",
+          runUrl: "https://github.com/owner/shop/actions/runs/10",
+          issue: 30,
+          issueUrl: "https://github.com/owner/shop/issues/30",
+        },
+      ]);
+
+      yield* sql`UPDATE ci_breaks SET ended_at = '2027-01-02T11:00:00Z' WHERE id = 1`;
+      assert.deepStrictEqual(yield* breaks.stops, []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("refuses a start of another issue and names the issue of the stop", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      yield* insertBreak("hard", 30, 1);
+      const breaks = yield* CiBreaks;
+
+      assert.strictEqual(yield* breaks.stopRefusal("owner/shop", 30), "");
+      assert.strictEqual(
+        yield* breaks.stopRefusal("owner/shop", 31),
+        "Mobius started no task: the CI of main has a hard break. Fix it first in https://github.com/owner/shop/issues/30.",
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("tells that the task issue of the break is not made yet", () =>
+    Effect.gen(function* () {
+      yield* reset;
+      const sql = yield* SqlClient.SqlClient;
+      yield* insertBreak("hard", 0, 1);
+      yield* sql`INSERT INTO ci_diagnoses (repository, pull_request, ci_break, head, created_at)
+        VALUES ('owner/shop', 0, 1, 'abc', '2027-01-02T10:00:00Z')`;
+      const breaks = yield* CiBreaks;
+
+      assert.strictEqual(
+        yield* breaks.stopRefusal("owner/shop", 31),
+        "Mobius started no task: the CI of main has a hard break. Mobius makes its task issue.",
       );
     }).pipe(Effect.provide(services)),
   );
