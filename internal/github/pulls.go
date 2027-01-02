@@ -217,19 +217,6 @@ func (r Repository) Compare(ctx context.Context, base, head string) (*gh.Commits
 	return comparison, nil
 }
 
-// CommitFiles gives the names of the files that the commit sha changes. It reads one page.
-func (r Repository) CommitFiles(ctx context.Context, sha string) ([]string, error) {
-	commit, _, err := r.Client.Repositories.GetCommit(ctx, r.Owner(), r.Name(), sha, &gh.ListOptions{PerPage: 300})
-	if err != nil {
-		return nil, err
-	}
-	names := make([]string, 0, len(commit.Files))
-	for _, file := range commit.Files {
-		names = append(names, file.GetFilename())
-	}
-	return names, nil
-}
-
 // PullRequestFiles gives the names of the files that the pull request number changes.
 func (r Repository) PullRequestFiles(ctx context.Context, number int64) ([]string, error) {
 	files, err := all(r.Client.PullRequests.ListFilesIter(ctx, r.Owner(), r.Name(), int(number), &gh.ListOptions{PerPage: 100}))

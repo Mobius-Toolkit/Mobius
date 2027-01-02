@@ -37,6 +37,7 @@ import { CommentsHandlers } from "./api/CommentsHandlers.ts";
 import { SkillsHandlers } from "./api/SkillsHandlers.ts";
 import { BlockerCyclesHandlers } from "./api/BlockerCyclesHandlers.ts";
 import { BucketsHandlers } from "./api/BucketsHandlers.ts";
+import { ApprovalCommitsHandlers } from "./api/ApprovalCommitsHandlers.ts";
 import { OutgoingChangesHandlers } from "./api/OutgoingChangesHandlers.ts";
 import { TrustHandlers } from "./api/TrustHandlers.ts";
 import { NoticesHandlers } from "./api/NoticesHandlers.ts";
@@ -154,6 +155,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     TrustHandlers,
     BlockerCyclesHandlers,
     BucketsHandlers,
+    ApprovalCommitsHandlers,
     OutgoingChangesHandlers,
   ]),
   Layer.provide([QueryErrorsLayer, RequestLimitsLayer]),
