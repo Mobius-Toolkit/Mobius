@@ -21,11 +21,6 @@ export const WorkstreamsHandlers = HttpApiBuilder.group(
           .setTitle(payload.repository, payload.number, payload.title)
           .pipe(Effect.catchTag("GoSocketError", Effect.die), Effect.as({})),
       )
-      .handle("setWorkstreamLevel", ({ payload }) =>
-        workstreams
-          .setLevel(payload.repository, payload.number, payload.level)
-          .pipe(Effect.catchTag("GoSocketError", Effect.die), Effect.as({})),
-      )
       .handle("changeWorkstreamLevel", ({ payload }) =>
         workstreams
           .changeLevel(

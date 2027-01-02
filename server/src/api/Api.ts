@@ -38,6 +38,7 @@ import { DeploymentTodosApiGroup } from "./DeploymentTodos.ts";
 import { IssueCreateApiGroup } from "./IssueCreate.ts";
 import { WorkstreamCreateApiGroup } from "./WorkstreamCreate.ts";
 import { WorkstreamsApiGroup } from "./Workstreams.ts";
+import { WorkstreamCloseApiGroup } from "./WorkstreamClose.ts";
 import { CopyStateApiGroup } from "./CopyState.ts";
 import { IncomingEventsApiGroup } from "./IncomingEvents.ts";
 import { IncomingChangesApiGroup } from "./IncomingChanges.ts";
@@ -129,6 +130,7 @@ export class Api extends HttpApi.make("mobius")
   .add(IssueCreateApiGroup)
   .add(WorkstreamCreateApiGroup)
   .add(WorkstreamsApiGroup)
+  .add(WorkstreamCloseApiGroup)
   .add(LabelsApiGroup)
   .add(CommentsApiGroup)
   .add(TrustApiGroup)

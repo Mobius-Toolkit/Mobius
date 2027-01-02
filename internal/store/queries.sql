@@ -1407,13 +1407,6 @@ DELETE FROM recurring_tasks WHERE id = ? AND repository = ? AND workstream = ?;
 -- name: DeleteRecurringTaskRuns :exec
 DELETE FROM recurring_task_runs WHERE recurring_task = ?;
 
--- name: DeleteWorkstreamRecurringTaskRuns :exec
-DELETE FROM recurring_task_runs
-WHERE recurring_task IN (SELECT id FROM recurring_tasks WHERE repository = ? AND workstream = ?);
-
--- name: DeleteWorkstreamRecurringTasks :exec
-DELETE FROM recurring_tasks WHERE repository = ? AND workstream = ?;
-
 -- The row changes only when the task still has the cron expression and the check time that the step read, and is not
 -- paused. Else a person changed the task during the step.
 -- name: AdvanceRecurringTask :execrows

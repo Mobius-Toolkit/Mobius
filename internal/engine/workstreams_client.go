@@ -24,13 +24,6 @@ func (e *Engine) setTitle(ctx context.Context, repository string, number int64, 
 	return e.bunCall(ctx, http.MethodPost, "/internal/workstreams/set-title", request, nil)
 }
 
-// setLevel asks the Bun server program to set the Autopilot level and to send the label changes. A Workstream with no
-// row changes nothing.
-func (e *Engine) setLevel(ctx context.Context, repository string, number int64, level string) error {
-	request := map[string]any{"repository": repository, "number": number, "level": level}
-	return e.bunCall(ctx, http.MethodPost, "/internal/workstreams/set-level", request, nil)
-}
-
 // changeLevel asks the Bun server program to set the Autopilot level of the Workstream with title, to publish the
 // change, and to add the Lead event when the level differs from the old level. actor names who changed the level.
 func (e *Engine) changeLevel(ctx context.Context, repository string, number int64, title, level, actor string) error {

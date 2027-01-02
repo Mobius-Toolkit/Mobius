@@ -9,16 +9,10 @@ export const TreeCheckHandlers = HttpApiBuilder.group(
   Effect.fn(function* (handlers) {
     const treeCheck = yield* TreeCheck;
 
-    return handlers
-      .handle("check", ({ payload }) =>
-        treeCheck
-          .check(payload.repository, payload.forceWalk)
-          .pipe(Effect.map((touched) => ({ touched }))),
-      )
-      .handle("addedSubIssues", ({ payload }) =>
-        treeCheck
-          .addedSubIssues(payload.repository, payload.workstream, payload.from, payload.parent)
-          .pipe(Effect.map((subIssues) => ({ subIssues }))),
-      );
+    return handlers.handle("check", ({ payload }) =>
+      treeCheck
+        .check(payload.repository, payload.forceWalk)
+        .pipe(Effect.map((touched) => ({ touched }))),
+    );
   }),
 );

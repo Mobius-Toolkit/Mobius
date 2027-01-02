@@ -17,6 +17,7 @@ import { MemoryHandlers } from "./api/MemoryHandlers.ts";
 import { IssueCreateHandlers } from "./api/IssueCreateHandlers.ts";
 import { WorkstreamCreateHandlers } from "./api/WorkstreamCreateHandlers.ts";
 import { WorkstreamsHandlers } from "./api/WorkstreamsHandlers.ts";
+import { WorkstreamCloseHandlers } from "./api/WorkstreamCloseHandlers.ts";
 import { IssueStartsHandlers } from "./api/IssueStartsHandlers.ts";
 import { InboxHandlers, InboxItemsHandlers } from "./api/InboxHandlers.ts";
 import { DeploymentTodosHandlers } from "./api/DeploymentTodosHandlers.ts";
@@ -142,6 +143,7 @@ const Routes = HttpApiBuilder.layer(Api).pipe(
     IssueCreateHandlers,
     WorkstreamCreateHandlers,
     WorkstreamsHandlers,
+    WorkstreamCloseHandlers,
     LabelsHandlers,
     CommentsHandlers,
     TrustHandlers,

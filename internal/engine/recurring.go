@@ -427,37 +427,6 @@ func (e *Engine) addRecurringChange(ctx context.Context, task store.RecurringTas
 	return e.addLeadEvent(ctx, task.Repository, task.Workstream, "", sql.NullInt64{}, recurringChangeKind, text, recurringLink(name, task.ID))
 }
 
-// deleteRecurringTasks deletes the recurring tasks of the Workstream, their history and their directories.
-func (e *Engine) deleteRecurringTasks(ctx context.Context, repository string, workstream int64) error {
-	var ids []int64
-	err := e.inTx(ctx, func(q *store.Queries) error {
-		var err error
-		ids, err = deleteWorkstreamRecurringTasks(ctx, q, repository, workstream)
-		return err
-	})
-	if err == nil {
-		e.removeRecurringDirs(ids...)
-	}
-	return err
-}
-
-// deleteWorkstreamRecurringTasks deletes the recurring tasks of the Workstream and their history. It gives their ids.
-// The caller removes the directories of the ids after the transaction commits.
-func deleteWorkstreamRecurringTasks(ctx context.Context, q *store.Queries, repository string, workstream int64) ([]int64, error) {
-	tasks, err := q.ListRecurringTasks(ctx, store.ListRecurringTasksParams{Repository: repository, Workstream: workstream})
-	if err != nil {
-		return nil, err
-	}
-	ids := make([]int64, len(tasks))
-	for i, task := range tasks {
-		ids[i] = task.ID
-	}
-	if err := q.DeleteWorkstreamRecurringTaskRuns(ctx, store.DeleteWorkstreamRecurringTaskRunsParams{Repository: repository, Workstream: workstream}); err != nil {
-		return nil, err
-	}
-	return ids, q.DeleteWorkstreamRecurringTasks(ctx, store.DeleteWorkstreamRecurringTasksParams{Repository: repository, Workstream: workstream})
-}
-
 func (e *Engine) removeRecurringDirs(ids ...int64) {
 	for _, id := range ids {
 		if err := os.RemoveAll(recurringDir(e.config.DataDir, id)); err != nil {
