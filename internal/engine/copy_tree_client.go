@@ -6,17 +6,17 @@ import (
 	"time"
 
 	gh "github.com/google/go-github/v93/github"
+
+	"github.com/Mobius-Toolkit/Mobius/internal/github"
 )
 
-// syncTrees asks the Bun server program to copy the trees of the open Workstreams of the repository, and publishes the
-// change when it changed the copy. mode is first, refresh or rebuild, and hasTree and broken are the checks that
-// syncCopy made before.
-func (e *Engine) syncTrees(ctx context.Context, repository, mode string, hasTree, broken bool) error {
-	request := map[string]any{"repository": repository, "mode": mode, "hasTree": hasTree, "broken": broken}
+// syncCopy asks the Bun server program to copy the trees of the open Workstreams of the repository, and publishes the
+// change when it changed the copy.
+func (e *Engine) syncCopy(ctx context.Context, repository github.Repository) error {
 	var answer struct {
 		Changed bool `json:"changed"`
 	}
-	if err := e.bunCall(ctx, http.MethodPost, "/internal/copy-tree/sync", request, &answer); err != nil {
+	if err := e.bunCall(ctx, http.MethodPost, "/internal/copy-tree/sync", map[string]any{"repository": repository.FullName}, &answer); err != nil {
 		return err
 	}
 	if answer.Changed {

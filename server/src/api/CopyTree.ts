@@ -15,9 +15,6 @@ export class CopyTreeApiGroup extends HttpApiGroup.make("copyTree").add(
   HttpApiEndpoint.post("sync", "/internal/copy-tree/sync", {
     payload: Schema.Struct({
       repository: Schema.String,
-      mode: Schema.Literals(["first", "refresh", "rebuild"]),
-      hasTree: Schema.Boolean,
-      broken: Schema.Boolean,
     }),
     success: Schema.Struct({ changed: Schema.Boolean }),
     error: [DatabaseError, GitHubError, UnknownRepository],
