@@ -24,6 +24,8 @@ type reviewRun struct {
 	task store.Task
 	// session is the row that RegisterReviewer got, or 0 when the Bun server program did not register a session.
 	session int64
+	// started tells that prepare added the comment of the review round of this run.
+	started bool
 	// agent is the live agent of the session, or nil.
 	agent *Agent
 }
@@ -59,9 +61,12 @@ func (e *Engine) runReviewerSession(ctx context.Context, repository github.Repos
 		e.tellCount()
 	}
 	held.mu.Lock()
-	task, agent := held.task, held.agent
+	task, agent, started := held.task, held.agent, held.started
 	held.mu.Unlock()
 	abandon := func(reason string) {
+		if !started {
+			return
+		}
 		if err := e.abandonRound(ended, repository, task, reason); err != nil {
 			log.Printf("update the review comment of %s#%d: %v", task.Repository, task.Issue, err)
 		}
@@ -168,7 +173,11 @@ func (e *Engine) PrepareReviewer(ctx context.Context, taskID int64, base string)
 	run.mu.Lock()
 	run.task = task
 	run.mu.Unlock()
-	prompt, images, err := e.reviewPrompt(ctx, run.job, task, base)
+	prompt, images, err := e.reviewPrompt(ctx, run.job, task, base, func() {
+		run.mu.Lock()
+		run.started = true
+		run.mu.Unlock()
+	})
 	if err != nil {
 		return PreparedReview{}, err
 	}

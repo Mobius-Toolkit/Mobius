@@ -244,7 +244,7 @@ func (e *Engine) reviewer(ctx context.Context, j *reviewJob) error {
 
 // reviewPrompt posts the comment of the review round, and gives the prompt of the Reviewer of task with the images of
 // its attachments. base is the base commit of the diff.
-func (e *Engine) reviewPrompt(ctx context.Context, j *reviewJob, task store.Task, base string) (string, []Image, error) {
+func (e *Engine) reviewPrompt(ctx context.Context, j *reviewJob, task store.Task, base string, started func()) (string, []Image, error) {
 	repository, err := e.repository(task.Repository)
 	if err != nil {
 		return "", nil, err
@@ -253,7 +253,7 @@ func (e *Engine) reviewPrompt(ctx context.Context, j *reviewJob, task store.Task
 	// Each run gets a new comment, also a restart with the same round number. The task has no review comment until
 	// the send stores it, so an edit never changes the comment of an earlier run. A pending edit of an earlier run
 	// still needs the comment of that run, and it clears the comment itself when it is sent.
-	var started int64
+	var change int64
 	err = e.inTx(ctx, func(q *store.Queries) error {
 		pending, err := q.ListPendingOutgoingChanges(ctx, repository.FullName)
 		if err != nil {
@@ -266,13 +266,14 @@ func (e *Engine) reviewPrompt(ctx context.Context, j *reviewJob, task store.Task
 				return err
 			}
 		}
-		started, err = e.addOutgoingChange(ctx, q, repository.FullName, number, 0, reviewCommentField, "Review started"+e.reviewRoundText(task))
+		change, err = e.addOutgoingChange(ctx, q, repository.FullName, number, 0, reviewCommentField, "Review started"+e.reviewRoundText(task))
 		return err
 	})
 	if err != nil {
 		return "", nil, err
 	}
-	if err := e.sendNow(ctx, repository, started); err != nil {
+	started()
+	if err := e.sendNow(ctx, repository, change); err != nil {
 		return "", nil, err
 	}
 	brief, err := e.workstreamBrief(ctx, task)
